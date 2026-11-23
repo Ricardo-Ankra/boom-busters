@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, mkdtempSync } from 'node:fs'
-import { homedir, tmpdir } from 'node:os'
+import { existsSync, mkdirSync } from 'node:fs'
+import { homedir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { query } from '@anthropic-ai/claude-agent-sdk'
@@ -32,7 +32,11 @@ try {
 // servers) can reach a call the bridge makes.
 const configDir = path.join(homedir(), '.boom-busters-llm-bridge', 'claude')
 mkdirSync(configDir, { recursive: true })
-const workDir = mkdtempSync(path.join(tmpdir(), 'boom-busters-llm-bridge-'))
+// The empty folder each Claude Code process runs in. Kept beside the config,
+// not in %TEMP%, where a temp-file clean deleted it under a running bridge
+// (decision 508); completeOnSubscription recreates it if it goes anyway.
+const workDir = path.join(homedir(), '.boom-busters-llm-bridge', 'work')
+mkdirSync(workDir, { recursive: true })
 
 const server = createBridgeServer({
   secret: config.secret,
