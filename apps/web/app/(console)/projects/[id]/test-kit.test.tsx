@@ -114,10 +114,11 @@ describe('TestKit', () => {
         )}
       />,
     )
-    expect(screen.queryByRole('link', { name: 'Download thumbnail' })).not.toBeInTheDocument()
+    // Only the on-video row offers its thumbnail; variant 2 shares it.
+    expect(screen.getAllByRole('link', { name: 'Download thumbnail' })).toHaveLength(1)
     expect(screen.queryByRole('button', { name: 'Download thumbnail' })).not.toBeInTheDocument()
     expect(screen.getByText('In Studio choose "Title only".')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Copy title' }))
+    await user.click(screen.getAllByRole('button', { name: 'Copy title' })[1]!)
     expect(writeText).toHaveBeenCalledWith('Title 2')
   })
 
@@ -132,8 +133,9 @@ describe('TestKit', () => {
         )}
       />,
     )
-    expect(screen.queryByRole('button', { name: 'Copy title' })).not.toBeInTheDocument()
-    const download = screen.getByRole('link', { name: 'Download thumbnail' })
+    // Only the on-video row offers its title; variant 2 shares it.
+    expect(screen.getAllByRole('button', { name: 'Copy title' })).toHaveLength(1)
+    const download = screen.getAllByRole('link', { name: 'Download thumbnail' })[1]!
     expect(download).toHaveAttribute('href', 'https://img/2.png')
     expect(download).toHaveAttribute('download')
     expect(screen.getByText('In Studio choose "Thumbnail only".')).toBeInTheDocument()
@@ -166,6 +168,27 @@ describe('TestKit', () => {
     ).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'I have started the test' }))
     expect(markLineUpTestStarted).toHaveBeenCalledWith(TARGET)
+  })
+
+  it('offers no start button while the video is uploading', () => {
+    render(<TestKit item={build(lineUp({ variants: two() }), { status: 'uploading' })} />)
+    expect(
+      screen.getByText('The video is still uploading. Start the test once it is on YouTube.'),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'I have started the test' }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('the on-video row offers its thumbnail and title too', async () => {
+    const user = userEvent.setup()
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.spyOn(navigator.clipboard, 'writeText').mockImplementation(writeText)
+    render(<TestKit item={build(lineUp({ variants: [variantOf(1)], testType: 'both' }))} />)
+    const download = screen.getByRole('link', { name: 'Download thumbnail' })
+    expect(download).toHaveAttribute('href', 'https://img/1.png')
+    await user.click(screen.getByRole('button', { name: 'Copy title' }))
+    expect(writeText).toHaveBeenCalledWith('Title 1')
   })
 
   it('records a winner with the shares typed', async () => {

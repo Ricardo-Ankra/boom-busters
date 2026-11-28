@@ -37,6 +37,9 @@ function TestPanel({ item, variants }: { item: PublishItemModel; variants: Varia
     ),
   )
   const [changing, setChanging] = React.useState(false)
+  // The server refuses a start while the video is still uploading.
+  const canStart =
+    record?.status === 'uploaded' || record?.status === 'scheduled' || record?.status === 'live'
 
   if (variants.length < 2) {
     return (
@@ -49,27 +52,33 @@ function TestPanel({ item, variants }: { item: PublishItemModel; variants: Varia
   if (!startedAtIso) {
     return (
       <div className="flex flex-col gap-1">
-        {record?.status === 'live' ? null : (
+        {record?.status === 'uploading' ? (
+          <p className="text-[12px] text-[var(--color-text-muted)]">
+            The video is still uploading. Start the test once it is on YouTube.
+          </p>
+        ) : record?.status === 'live' ? null : (
           <p className="text-[12px] text-[var(--color-text-muted)]">
             YouTube tests only a public video. Start the test once this one is public.
           </p>
         )}
-        <div>
-          <Button
-            variant="outline"
-            busy={pressed === 'test-started'}
-            disabled={busy}
-            onClick={() =>
-              void act(
-                () => markLineUpTestStarted(item.targetId),
-                'Test marked as started',
-                'test-started',
-              )
-            }
-          >
-            I have started the test
-          </Button>
-        </div>
+        {canStart ? (
+          <div>
+            <Button
+              variant="outline"
+              busy={pressed === 'test-started'}
+              disabled={busy}
+              onClick={() =>
+                void act(
+                  () => markLineUpTestStarted(item.targetId),
+                  'Test marked as started',
+                  'test-started',
+                )
+              }
+            >
+              I have started the test
+            </Button>
+          </div>
+        ) : null}
       </div>
     )
   }
@@ -250,8 +259,11 @@ export function TestKit({ item }: { item: PublishItemModel }) {
       <ul className="flex flex-col gap-2">
         {variants.map((v) => {
           const isOnVideo = onVideo?.id === v.id
-          const differentThumbnail = !isOnVideo && v.thumbnailId !== onVideo?.thumbnailId
-          const differentTitle = !isOnVideo && v.titleId !== onVideo?.titleId
+          // The on-video row offers both files; the others only what differs from it.
+          const offerThumbnail = isOnVideo
+            ? v.thumbnailUrl !== null
+            : v.thumbnailId !== onVideo?.thumbnailId
+          const offerTitle = isOnVideo || v.titleId !== onVideo?.titleId
           return (
             <li
               key={v.id}
@@ -271,10 +283,10 @@ export function TestKit({ item }: { item: PublishItemModel }) {
                 />
               ) : null}
               <span className="min-w-[160px] flex-1 text-[13px]">{v.title}</span>
-              {differentThumbnail ? (
+              {offerThumbnail ? (
                 <DownloadLink href={v.thumbnailUrl} label="Download thumbnail" />
               ) : null}
-              {differentTitle ? (
+              {offerTitle ? (
                 <Button variant="outline" onClick={() => void copy(v.title)}>
                   Copy title
                 </Button>

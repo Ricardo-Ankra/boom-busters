@@ -510,8 +510,9 @@ async function requestUpload(
 ): Promise<ActionResult> {
   let workingTitle = ''
   if (type === 'master') {
-    // A package still being made (or recomposed), or a set still being
-    // planned, is not what the upload should carry.
+    // Variant 1 is what the upload carries (syncOnVideo records it on the
+    // record), so a thumbnail still being composed, or a set still being
+    // planned, is waited for.
     const existing = await getPublishRecord(db, 'master', targetId)
     const now = new Date()
     if (existing) {

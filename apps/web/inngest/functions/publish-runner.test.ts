@@ -197,6 +197,23 @@ describeDb('publish-runner', () => {
     expect(stored?.error).toMatchObject({ message: expect.stringContaining('thumbnail') })
   })
 
+  it("refuses a master with no line-up in the line-up's words", async () => {
+    await doneMasterRender()
+    await draftRecord('master', FIXTURE_PROJECT_ID, { metadata: {} })
+
+    const { result } = await engine.execute({
+      events: requestedEvent('master', FIXTURE_PROJECT_ID),
+    })
+
+    expect(result).toMatchObject({
+      outcome: 'refused',
+      reason: 'Line up a title and a thumbnail first.',
+    })
+    const stored = await getPublishRecord(db, 'master', FIXTURE_PROJECT_ID)
+    expect(stored?.status).toBe('draft')
+    expect(stored?.error).toMatchObject({ message: 'Line up a title and a thumbnail first.' })
+  })
+
   it(
     'a Short schedules without its related-link tick — the chip reminds after upload (decision 226)',
     { timeout: 120_000 },

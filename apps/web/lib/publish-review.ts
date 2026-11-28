@@ -226,7 +226,7 @@ export interface PublishItemModel {
 /**
  * One `depicts` entry as the cast spells the person, or the entry as written
  * (trimmed) when the cast does not hold them. The label's one spelling rule,
- * shared by the film's likenesses and the approved thumbnails' (decision 262).
+ * shared by the film's likenesses and the line-up thumbnails' (decision 262).
  */
 export function canonicalCastName(entry: string, castNames: readonly string[]): string {
   return castNames.find((name) => nameMatches(entry, name)) ?? entry.trim()
@@ -796,7 +796,7 @@ export async function publishModel(
   const masterRecord = recordFor('master', projectId)
   const castNames = cast.map((member) => member.name)
   const likenesses = syntheticLikenesses(slotRows, castNames)
-  // The master's card also counts the people its approved generated
+  // The master's card also counts the people its lined-up generated
   // thumbnails show; a Short's upload keeps the film's list alone.
   const masterLikenesses = masterRecord
     ? [
