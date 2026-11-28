@@ -108,7 +108,7 @@ export function DescriptionEditor({
     )
 
   return (
-    <div className="flex flex-col gap-3">
+    <section className="flex flex-col gap-3" aria-label="Description and tags">
       <div className="flex flex-col gap-3">
         {/* The search description (decision 303): one call writes the opening,
             the chapter notes, the hashtags and tags from the claim list and
@@ -294,6 +294,6 @@ export function DescriptionEditor({
           </p>
         ) : null}
       </div>
-    </div>
+    </section>
   )
 }

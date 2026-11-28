@@ -383,6 +383,40 @@ describe('TitleCandidates', () => {
     expect(screen.queryByRole('button', { name: 'Add as a variant' })).not.toBeInTheDocument()
   })
 
+  it('the title list renders no heading of its own', () => {
+    renderList()
+    expect(screen.queryByRole('heading')).toBeNull()
+    expect(screen.getByRole('region', { name: 'Titles' })).toBeInTheDocument()
+  })
+
+  it('a row that becomes locked while being edited closes its editor', async () => {
+    const user = userEvent.setup()
+    const unlocked = [candidate('c1', 'Soon locked')]
+    const view = renderList({ titles: unlocked })
+    await user.click(within(row('Soon locked')).getByRole('button', { name: 'Edit' }))
+    expect(screen.getByRole('textbox', { name: 'Edit title' })).toBeInTheDocument()
+    view.rerender(
+      <TitleCandidates
+        item={item({ titles: [candidate('c1', 'Soon locked', { locked: true })] })}
+        model={model()}
+        live={false}
+      />,
+    )
+    expect(screen.queryByRole('textbox', { name: 'Edit title' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull()
+    expect(
+      within(row('Soon locked'))
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['Copy'])
+  })
+
+  it('has no Add once the list holds 24 candidates', () => {
+    renderList({ titles: Array.from({ length: 24 }, (_, i) => candidate(`c${i}`, `Title ${i}`)) })
+    expect(screen.getByRole('button', { name: 'Add' })).toBeDisabled()
+  })
+
   it('shows the last scoring note under the list', () => {
     renderList({ titleScoreNote: 'VidIQ kept no scores this time.' })
     expect(screen.getByText('VidIQ kept no scores this time.')).toBeInTheDocument()

@@ -64,7 +64,7 @@ export function TitleCandidates({
     phase !== 'tested' &&
     variantCount < VARIANTS_MAX
   const unscored = titles.filter((title) => !title.scored).length
-  const [editing, setEditing] = React.useState<{ id: string; text: string } | null>(null)
+  const [edit, setEditing] = React.useState<{ id: string; text: string } | null>(null)
   const [typed, setTyped] = React.useState('')
 
   const copy = async (text: string) => {
@@ -84,11 +84,8 @@ export function TitleCandidates({
     act(() => suggestTitles('master', item.targetId), 'Titles suggested', 'suggest')
 
   return (
-    <section className="flex flex-col gap-3" aria-labelledby={`titles-${item.targetId}`}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 id={`titles-${item.targetId}`} className="text-[14px] font-medium">
-          Titles
-        </h3>
+    <section className="flex flex-col gap-3" aria-label="Titles">
+      <div className="flex flex-wrap items-center justify-end gap-2">
         <div className="flex flex-wrap items-center gap-2">
           {live ? (
             <ConfirmButton
@@ -138,140 +135,145 @@ export function TitleCandidates({
         </p>
       ) : (
         <ul className="flex flex-col gap-2">
-          {titles.map((title) => (
-            <li
-              key={title.id}
-              className="flex flex-col gap-2 rounded-[8px] border border-[var(--color-border)] p-3"
-            >
-              {editing?.id === title.id ? (
-                <div className="flex flex-wrap items-center gap-2">
-                  <Input
-                    aria-label="Edit title"
-                    className="min-w-[240px] flex-1"
-                    value={editing.text}
-                    maxLength={TITLE_MAX}
-                    onChange={(e) => setEditing({ id: title.id, text: e.target.value })}
-                  />
-                  <Button
-                    variant="primary"
-                    busy={pressed === `edit-${title.id}`}
-                    disabled={busy}
-                    onClick={() =>
-                      void act(
-                        () => editTitle(title.id, editing.text),
-                        'Title saved',
-                        `edit-${title.id}`,
-                      ).then((ok) => {
-                        if (ok) setEditing(null)
-                      })
-                    }
-                  >
-                    Save
-                  </Button>
-                  <Button variant="outline" disabled={busy} onClick={() => setEditing(null)}>
-                    Cancel
-                  </Button>
-                </div>
-              ) : (
-                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                  <span className="text-[13px]">{title.text}</span>
-                  <span className="text-[12px] text-[var(--color-text-secondary)]">
-                    {scoreLabel(title)}
-                  </span>
-                  <Badge tone="muted">{originLabel(title)}</Badge>
-                  {title.origin !== 'thumbnail' && title.pairedWith !== null ? (
-                    <span className="text-[12px] text-[var(--color-text-secondary)]">
-                      paired with thumbnail {title.pairedWith}
-                    </span>
-                  ) : null}
-                  {title.slotMisses.length > 0 ? (
-                    <span className="text-[12px] text-[var(--color-warning)]">
-                      Missing: {title.slotMisses.map((slot) => SLOT_LABEL[slot]).join(', ')}
-                    </span>
-                  ) : null}
-                </div>
-              )}
-
-              {editing?.id === title.id ? null : (
-                <div className="flex flex-wrap items-center gap-2">
-                  {!title.locked && canLineUp ? (
+          {titles.map((title) => {
+            // A row is in edit mode only while it is unlocked: a refresh that
+            // locks it mid-edit closes the editor.
+            const editing = edit?.id === title.id && !title.locked ? edit : null
+            return (
+              <li
+                key={title.id}
+                className="flex flex-col gap-2 rounded-[8px] border border-[var(--color-border)] p-3"
+              >
+                {editing ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Input
+                      aria-label="Edit title"
+                      className="min-w-[240px] flex-1"
+                      value={editing.text}
+                      maxLength={TITLE_MAX}
+                      onChange={(e) => setEditing({ id: title.id, text: e.target.value })}
+                    />
                     <Button
-                      variant="outline"
-                      busy={pressed === `variant-${title.id}`}
+                      variant="primary"
+                      busy={pressed === `edit-${title.id}`}
                       disabled={busy}
                       onClick={() =>
                         void act(
-                          () => addAsVariant(item.targetId, { titleId: title.id }),
-                          'Added to the line-up',
-                          `variant-${title.id}`,
-                        )
+                          () => editTitle(title.id, editing.text),
+                          'Title saved',
+                          `edit-${title.id}`,
+                        ).then((ok) => {
+                          if (ok) setEditing(null)
+                        })
                       }
                     >
-                      Add as a variant
+                      Save
                     </Button>
-                  ) : null}
-                  <Button variant="outline" disabled={busy} onClick={() => void copy(title.text)}>
-                    Copy
-                  </Button>
-                  {title.locked ? null : (
-                    <>
+                    <Button variant="outline" disabled={busy} onClick={() => setEditing(null)}>
+                      Cancel
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                    <span className="text-[13px]">{title.text}</span>
+                    <span className="text-[12px] text-[var(--color-text-secondary)]">
+                      {scoreLabel(title)}
+                    </span>
+                    <Badge tone="muted">{originLabel(title)}</Badge>
+                    {title.origin !== 'thumbnail' && title.pairedWith !== null ? (
+                      <span className="text-[12px] text-[var(--color-text-secondary)]">
+                        paired with thumbnail {title.pairedWith}
+                      </span>
+                    ) : null}
+                    {title.slotMisses.length > 0 ? (
+                      <span className="text-[12px] text-[var(--color-warning)]">
+                        Missing: {title.slotMisses.map((slot) => SLOT_LABEL[slot]).join(', ')}
+                      </span>
+                    ) : null}
+                  </div>
+                )}
+
+                {editing ? null : (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {!title.locked && canLineUp ? (
                       <Button
                         variant="outline"
-                        disabled={busy}
-                        onClick={() => setEditing({ id: title.id, text: title.text })}
-                      >
-                        Edit
-                      </Button>
-                      {model.hasSearchBrief && !title.scored ? (
-                        live ? (
-                          <ConfirmButton
-                            label="Score"
-                            confirmLabel="Score it"
-                            consequence={`VidIQ scores this title at ${model.titleScoreCredits} credits, against this month's cap.`}
-                            confirmVariant="primary"
-                            busy={pressed === `score-${title.id}`}
-                            disabled={busy}
-                            onConfirm={() =>
-                              act(() => scoreTitle(title.id), 'Title scored', `score-${title.id}`)
-                            }
-                          />
-                        ) : (
-                          <Button
-                            variant="outline"
-                            busy={pressed === `score-${title.id}`}
-                            disabled={busy}
-                            onClick={() =>
-                              void act(
-                                () => scoreTitle(title.id),
-                                'Title scored',
-                                `score-${title.id}`,
-                              )
-                            }
-                          >
-                            Score
-                          </Button>
-                        )
-                      ) : null}
-                      <Button
-                        variant="outline"
-                        busy={pressed === `remove-${title.id}`}
+                        busy={pressed === `variant-${title.id}`}
                         disabled={busy}
                         onClick={() =>
                           void act(
-                            () => removeTitle(title.id),
-                            'Title removed',
-                            `remove-${title.id}`,
+                            () => addAsVariant(item.targetId, { titleId: title.id }),
+                            'Added to the line-up',
+                            `variant-${title.id}`,
                           )
                         }
                       >
-                        Remove
+                        Add as a variant
                       </Button>
-                    </>
-                  )}
-                </div>
-              )}
-            </li>
-          ))}
+                    ) : null}
+                    <Button variant="outline" disabled={busy} onClick={() => void copy(title.text)}>
+                      Copy
+                    </Button>
+                    {title.locked ? null : (
+                      <>
+                        <Button
+                          variant="outline"
+                          disabled={busy}
+                          onClick={() => setEditing({ id: title.id, text: title.text })}
+                        >
+                          Edit
+                        </Button>
+                        {model.hasSearchBrief && !title.scored ? (
+                          live ? (
+                            <ConfirmButton
+                              label="Score"
+                              confirmLabel="Score it"
+                              consequence={`VidIQ scores this title at ${model.titleScoreCredits} credits, against this month's cap.`}
+                              confirmVariant="primary"
+                              busy={pressed === `score-${title.id}`}
+                              disabled={busy}
+                              onConfirm={() =>
+                                act(() => scoreTitle(title.id), 'Title scored', `score-${title.id}`)
+                              }
+                            />
+                          ) : (
+                            <Button
+                              variant="outline"
+                              busy={pressed === `score-${title.id}`}
+                              disabled={busy}
+                              onClick={() =>
+                                void act(
+                                  () => scoreTitle(title.id),
+                                  'Title scored',
+                                  `score-${title.id}`,
+                                )
+                              }
+                            >
+                              Score
+                            </Button>
+                          )
+                        ) : null}
+                        <Button
+                          variant="outline"
+                          busy={pressed === `remove-${title.id}`}
+                          disabled={busy}
+                          onClick={() =>
+                            void act(
+                              () => removeTitle(title.id),
+                              'Title removed',
+                              `remove-${title.id}`,
+                            )
+                          }
+                        >
+                          Remove
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                )}
+              </li>
+            )
+          })}
         </ul>
       )}
 
@@ -293,7 +295,7 @@ export function TitleCandidates({
           <Button
             variant="outline"
             busy={pressed === 'add-title'}
-            disabled={busy || typed.trim() === ''}
+            disabled={busy || typed.trim() === '' || titles.length >= TITLE_CANDIDATES_MAX}
             onClick={() =>
               void act(
                 () => addTitle('master', item.targetId, typed),

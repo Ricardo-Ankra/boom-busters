@@ -153,6 +153,14 @@ describe('ShortEditor', () => {
     expect(savePublishDraft).toHaveBeenCalledWith('short', SHORT, { title: 'Second option' })
   })
 
+  it('offers no Save title for a blank title', async () => {
+    const user = userEvent.setup()
+    renderEditor()
+    await user.clear(screen.getByRole('textbox', { name: 'Title' }))
+    await user.type(screen.getByRole('textbox', { name: 'Title' }), '   ')
+    expect(screen.queryByRole('button', { name: 'Save title' })).not.toBeInTheDocument()
+  })
+
   it('counts the title against the 100 character limit', async () => {
     const user = userEvent.setup()
     renderEditor()

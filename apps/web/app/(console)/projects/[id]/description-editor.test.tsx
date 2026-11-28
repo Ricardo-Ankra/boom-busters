@@ -178,6 +178,12 @@ describe('DescriptionEditor', () => {
     expect(screen.getByText(/Left out to keep room: History/)).toBeInTheDocument()
   })
 
+  it('the description editor renders no heading of its own', () => {
+    renderEditor()
+    expect(screen.queryByRole('heading')).toBeNull()
+    expect(screen.getByRole('region', { name: 'Description and tags' })).toBeInTheDocument()
+  })
+
   it('a Short has no chapter notes', () => {
     renderEditor({ item: item({ targetType: 'short', targetId: SHORT, shortKind: 'excerpt' }) })
     expect(screen.queryByRole('textbox', { name: /Search note for/ })).not.toBeInTheDocument()

@@ -120,7 +120,7 @@ export function ShortEditor({
         </fieldset>
       ) : null}
 
-      {title !== savedTitle ? (
+      {title !== savedTitle && title.trim() !== '' ? (
         <Button
           variant="outline"
           busy={pressed === 'save-title'}
