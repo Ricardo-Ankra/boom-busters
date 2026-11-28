@@ -255,7 +255,7 @@ export async function replaceSearchCandidates(
   })
 }
 
-/** Writes the scores a scoring pass returned. A null score leaves the title unscored. */
+/** Writes the scores a scoring pass returned. A null score (VidIQ gave no number) still counts as scored. */
 export async function setTitleScores(
   db: Database,
   scores: readonly { id: string; score: number | null }[],
@@ -266,7 +266,7 @@ export async function setTitleScores(
     for (const { id, score } of scores) {
       await tx
         .update(titleCandidates)
-        .set({ score, scoredAt: score === null ? null : at })
+        .set({ score, scoredAt: at })
         .where(eq(titleCandidates.id, id))
     }
   })
@@ -283,7 +283,7 @@ export async function unscoredTitleCandidates(
     .where(
       and(
         eq(titleCandidates.publishRecordId, publishRecordId),
-        sql`${titleCandidates.score} is null`,
+        sql`${titleCandidates.scoredAt} is null`,
       ),
     )
     .orderBy(asc(titleCandidates.createdAt), asc(titleCandidates.id))

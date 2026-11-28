@@ -298,4 +298,16 @@ suite('title candidates', () => {
       expect((await unscoredTitleCandidates(db, record.id)).map((r) => r.id)).toEqual([b.id])
     })
   })
+
+  it('a title VidIQ gave no number is stored as scored', async () => {
+    await withRecord(async (record) => {
+      const a = await added(record.id, 'No number came back', 'search')
+      const at = new Date('2026-11-01T10:00:00Z')
+      await setTitleScores(db, [{ id: a.id, score: null }], at)
+      const row = await getTitleCandidate(db, a.id)
+      expect(row?.score).toBeNull()
+      expect(row?.scoredAt?.toISOString()).toBe(at.toISOString())
+      expect(await unscoredTitleCandidates(db, record.id)).toEqual([])
+    })
+  })
 })

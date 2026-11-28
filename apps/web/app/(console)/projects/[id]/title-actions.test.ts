@@ -495,6 +495,28 @@ describeDb('the title actions', () => {
     })
   })
 
+  it('a title VidIQ gave no number is not bought again', async () => {
+    // The mock VidIQ client always returns a number, so the null score is written directly.
+    await withWorld({}, async (world) => {
+      const added = await addTitleCandidate(db, world.recordId, {
+        text: 'No number',
+        origin: 'owner',
+      })
+      if (!added.ok) throw new Error('setup failed')
+      await setTitleScores(db, [{ id: added.row.id, score: null }], new Date())
+
+      expect(await scoreAllTitles('master', world.projectId)).toEqual({
+        ok: false,
+        error: 'Every title is already scored.',
+      })
+      expect(await scoreTitle(added.row.id)).toEqual({
+        ok: false,
+        error: 'That title is already scored.',
+      })
+      expect(await credits(world)).toHaveLength(0)
+    })
+  })
+
   it("a Short's titles are not scored", async () => {
     await withWorld({}, async (world) => {
       const { short, record } = await makeShort(world)
