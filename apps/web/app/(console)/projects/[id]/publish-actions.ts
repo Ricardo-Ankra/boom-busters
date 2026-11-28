@@ -32,7 +32,6 @@ import {
   composeDescription,
   HASHTAGS_MAX,
   dropFixedParagraphs,
-  missingTitleSlots,
   normaliseHashtag,
   THUMBNAILS_MAX,
   thumbnailInFlight,
@@ -45,7 +44,6 @@ import {
   YOUTUBE_TAGS_MAX_CHARS,
   youtubeTagChars,
 } from '@boom-busters/schemas'
-import type { TitleSlot } from '@boom-busters/schemas'
 import {
   buildDescriptionRequest,
   mockDescription,
@@ -61,12 +59,10 @@ import { callForAnswer } from '@/lib/answer'
 import { completeForProject } from '@/lib/answer-call'
 import { descriptionIngredients } from '@/lib/publish-review'
 import { metadataGrounding } from '@/lib/publish-grounding'
-import { draftTitles, shortNarration, TITLES_SCORED_UP_FRONT } from '@/lib/title-drafting'
-import { scoreTitleList } from '@/lib/title-scoring'
+import { shortNarration } from '@/lib/title-drafting'
 import { pillarOf } from '@/lib/pillar'
 import { testRunningReason } from '@/lib/test-running'
 import { searchTags } from '@/lib/search-tags'
-import { unscoredDistinctTitles } from '@/lib/title-scores'
 import { deleteObject, putObject, R2_PREFIX, storageConfigured } from '@/lib/storage'
 import { THUMB_LIMIT, THUMB_MAX_BYTES, thumbnailDimensionError } from '@/lib/thumbnail-rules'
 import { inngest } from '@/inngest/client'
@@ -354,119 +350,6 @@ export async function generateDescription(
   await mergeDraft(record, patch)
   revalidatePath(`/projects/${projectId}`)
   return { ok: true }
-}
-
-/**
- * The 8 generated title options (spec section 11.3): the 'metadata' LLM task,
- * routed and budget-guarded like every other call. Mock mode answers locally
- * — deterministic, obviously mock — for free.
- */
-export async function generateTitles(targetType: string, targetId: string): Promise<ActionResult> {
-  await requireOwner()
-  const invalid = parseTarget(targetType, targetId)
-  if (invalid) return invalid
-  const type = targetType as 'master' | 'short'
-
-  const projectId = await projectIdOf(type, targetId)
-  if (!projectId) return { ok: false, error: 'Unknown target' }
-  const project = await getProject(db, projectId)
-  if (!project) return { ok: false, error: 'Unknown project' }
-
-  const record = await ensurePublishRecord(db, type, targetId)
-  const blocked = editableReason(record)
-  if (blocked) return { ok: false, error: blocked }
-
-  const drafted = await draftTitles({ type, targetId, projectId, project })
-  if (!drafted.ok) return drafted
-  const { titles, frame } = drafted
-  const bibleGate = { frozen: drafted.frozen }
-
-  // The required slots each title lacks: a warning on the Publish screen,
-  // never a reason to drop a title.
-  const titleSlotMisses: Record<string, TitleSlot[]> = {}
-  if (frame) {
-    for (const title of titles) {
-      const missing = missingTitleSlots(title, frame.slots, frame.values)
-      if (missing.length > 0) titleSlotMisses[title] = missing
-    }
-  }
-
-  // A master with a search brief and a VidIQ key has the model's first three
-  // titles that miss nothing scored (spec 7.3), in the model's order. Scoring
-  // never costs the titles: a refusal keeps them, with a note under the list
-  // saying why. A Short is not scored here.
-  const scored =
-    type === 'master' && project.searchBrief
-      ? await scoreTitleList({
-          skipWithoutKey: true,
-          channelId: bibleGate.frozen.channelId,
-          projectId,
-          titles: titles
-            .filter((title) => !(title in titleSlotMisses))
-            .slice(0, TITLES_SCORED_UP_FRONT),
-          type: 'long',
-        })
-      : { scores: {}, note: '' }
-
-  await mergeDraft(record, {
-    titleOptions: titles,
-    // New titles, new scores: the old ones belong to titles that are gone.
-    titleScores: scored.scores,
-    titleScoreNote: scored.note,
-    titleSlotMisses,
-  })
-  revalidatePath(`/projects/${projectId}`)
-  return { ok: true }
-}
-
-/**
- * Score every title option VidIQ has not scored yet (the Publish screen's
- * Score all titles). The estimate is checked against the cap and the balance
- * before any call; a failure part-way keeps what was scored and says why.
- */
-export async function scoreAllTitlesAction(
-  targetType: string,
-  targetId: string,
-): Promise<ActionResult> {
-  await requireOwner()
-  const invalid = parseTarget(targetType, targetId)
-  if (invalid) return invalid
-  const type = targetType as 'master' | 'short'
-  // Shorts are not scored (spec 7.3): Score all is the master's candidates only.
-  if (type !== 'master') return { ok: false, error: "Only the full film's titles are scored." }
-
-  const projectId = await projectIdOf(type, targetId)
-  if (!projectId) return { ok: false, error: 'Unknown target' }
-  if (!(await getProject(db, projectId))?.searchBrief) {
-    return { ok: false, error: 'This project has no search brief, so its titles are not scored.' }
-  }
-
-  const record = await ensurePublishRecord(db, type, targetId)
-  const blocked = editableReason(record)
-  if (blocked) return { ok: false, error: blocked }
-
-  const draft = PublishDraftSchema.safeParse(record.metadata)
-  if (!draft.success) return { ok: false, error: 'The saved draft could not be read.' }
-  const unscored = unscoredDistinctTitles(draft.data.titleOptions, draft.data.titleScores)
-  if (unscored.length === 0) return { ok: false, error: 'Every title option is already scored.' }
-
-  const channel = await channelForProject(db, projectId)
-  const scored = await scoreTitleList({
-    channelId: channel.channelId,
-    projectId,
-    titles: unscored,
-    type: 'long',
-  })
-  if (Object.keys(scored.scores).length > 0 || scored.note === '') {
-    await mergeDraft(record, {
-      titleScores: { ...draft.data.titleScores, ...scored.scores },
-      titleScoreNote: scored.note,
-    })
-  } else {
-    await mergeDraft(record, { titleScoreNote: scored.note })
-  }
-  revalidatePath(`/projects/${projectId}`)
-  return scored.note === '' ? { ok: true } : { ok: false, error: scored.note }
 }
 
 // ---------------------------------------------------------------------------

@@ -16,9 +16,9 @@ import { metadataGrounding, titleFrameFor } from '@/lib/publish-grounding'
 import { completeFrozenBible } from '@/lib/publish-action-guards'
 
 /**
- * The part of title drafting both `generateTitles` and `suggestTitles` share:
- * the bible gate, the working title, the title frame, the mock branch, the
- * grounding, a Short's narration and the model call with its refusal wording.
+ * The part of title drafting that `suggestTitles` runs: the bible gate, the
+ * working title, the title frame, the mock branch, the grounding, a Short's
+ * narration and the model call with its refusal wording.
  * Moved out of `publish-actions.ts`, which is `'use server'`.
  */
 

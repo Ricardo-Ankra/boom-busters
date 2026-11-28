@@ -42,7 +42,6 @@ import {
   DEFAULT_WORKSPACE_SETTINGS,
   EMPTY_BIBLE,
   FIRST_CHANNEL_ID,
-  PublishDraftSchema,
   resolveBrandKit,
   THUMBNAIL_STALE_MS,
   youtubeTagChars,
@@ -58,20 +57,17 @@ import { db } from '@/lib/db'
 import { env } from '@/lib/env'
 import {
   generateDescription,
-  generateTitles,
   publishNow,
   reschedulePublish,
   schedulePublish,
-  scoreAllTitlesAction,
   savePublishDraft,
   unlinkPublishRecord,
   uploadThumbnail,
 } from './publish-actions'
 
 /**
- * The Generate titles button (decision 293) against the test database: at
- * most two calls, so a cut-off answer is asked once more at double the
- * budget, and half a list of titles is never offered.
+ * The publish actions against the test database. The title actions have their
+ * own files (`title-actions.test.ts`, `title-actions.llm.test.ts`).
  */
 
 vi.mock('@/auth', () => ({
@@ -220,12 +216,7 @@ function masterTimeline(chapterId: string): Timeline {
   }
 }
 
-const HALF = '{"titles": ["The audit that said no to the mon'
-const WHOLE = JSON.stringify({
-  titles: ['The audit that said no to the money', 'Nine days from a record high to nothing'],
-})
-
-describeDb('generateTitles (decision 293)', () => {
+describeDb('a project frozen to an incomplete bible (decision 293)', () => {
   beforeEach(async () => {
     vi.stubEnv('MOCK_PROVIDERS', '')
     callLlm.mockReset()
@@ -238,35 +229,8 @@ describeDb('generateTitles (decision 293)', () => {
     vi.unstubAllEnvs()
   })
 
-  it('asks once more at double the budget when the titles are cut off, and offers none of the half', async () => {
-    callLlm
-      .mockResolvedValueOnce({ text: HALF, truncated: true })
-      .mockResolvedValueOnce({ text: WHOLE })
-
-    expect(await generateTitles('master', FIXTURE_PROJECT_ID)).toEqual({ ok: true })
-
-    const [first, second] = callLlm.mock.calls
-    expect(first![1]).toEqual({
-      projectId: FIXTURE_PROJECT_ID,
-      channelId: FIRST_CHANNEL_ID,
-      estimateOutputTokens: 500,
-    })
-    expect(second![0].maxTokens).toBe(first![0].maxTokens * 2)
-    expect(second![1]).toEqual({
-      projectId: FIXTURE_PROJECT_ID,
-      channelId: FIRST_CHANNEL_ID,
-      purpose: 'retry: cut off',
-    })
-    expect((await getPublishRecord(db, 'master', FIXTURE_PROJECT_ID))?.metadata).toMatchObject({
-      titleOptions: [
-        'The audit that said no to the money',
-        'Nine days from a record high to nothing',
-      ],
-    })
-  })
-
   it.each(['', '1'])(
-    'refuses a project frozen to an incomplete bible with the gate message and no call (MOCK_PROVIDERS=%j)',
+    'refuses the description with the gate message and no call (MOCK_PROVIDERS=%j)',
     async (mock) => {
       vi.stubEnv('MOCK_PROVIDERS', mock)
       const channel = await createChannel(db, {
@@ -279,10 +243,6 @@ describeDb('generateTitles (decision 293)', () => {
       const kase = await createCase(db, { channelId: channel.id, title: 'T', category: 'collapse' })
       const blank = await createProjectFromCase(db, { caseId: kase.id, title: 'T' })
 
-      expect(await generateTitles('master', blank.id)).toEqual({
-        ok: false,
-        error: FROZEN_BIBLE_INCOMPLETE_MESSAGE,
-      })
       expect(await generateDescription('master', blank.id)).toEqual({
         ok: false,
         error: FROZEN_BIBLE_INCOMPLETE_MESSAGE,
@@ -290,19 +250,6 @@ describeDb('generateTitles (decision 293)', () => {
       expect(callLlm).not.toHaveBeenCalled()
     },
   )
-
-  it('stops after a second cut-off with the reason, and offers nothing', async () => {
-    callLlm.mockResolvedValue({ text: HALF, truncated: true })
-
-    expect(await generateTitles('master', FIXTURE_PROJECT_ID)).toEqual({
-      ok: false,
-      error: 'The titles could not be generated: the answer was cut off at its length limit',
-    })
-    expect(callLlm).toHaveBeenCalledTimes(2)
-    expect((await getPublishRecord(db, 'master', FIXTURE_PROJECT_ID))?.metadata).not.toHaveProperty(
-      'titleOptions',
-    )
-  })
 })
 
 /**
@@ -345,20 +292,6 @@ describeDb('the search description (decision 303)', () => {
 
   afterEach(() => {
     vi.unstubAllEnvs()
-  })
-
-  it('grounds the titles in the claim list', async () => {
-    callLlm.mockResolvedValueOnce({ text: WHOLE })
-    expect(await generateTitles('master', FIXTURE_PROJECT_ID)).toEqual({ ok: true })
-    const request = callLlm.mock.calls[0]![0] as { system: string; messages: { content: string }[] }
-    expect(request.system).toMatch(/early pitch/)
-    expect(request.messages.map((m) => m.content).join('\n')).toContain(
-      'Wirecard AG filed for insolvency',
-    )
-    // An unverified claim is no ground for a title (decision 303, review).
-    expect(request.messages.map((m) => m.content).join('\n')).not.toContain(
-      'Jan Marsalek is alleged to have maintained contacts',
-    )
   })
 
   it('writes the opening, the chapter glosses, the hashtags and tags, stamped with the script version', async () => {
@@ -424,13 +357,13 @@ describeDb('the search description (decision 303)', () => {
     expect(sent).not.toContain('Sleep well.')
   })
 
-  it("writes a Short's titles and description from the clip, not the film's opening", async () => {
+  it("writes a Short's description from the clip, not the film's opening", async () => {
     const short = await insertShort(db, {
       projectId: FIXTURE_PROJECT_ID,
       title: 'Nine days',
       segmentRef: { chapterId, fromParagraph: 1, toParagraph: 1 },
     })
-    callLlm.mockResolvedValueOnce({ text: WHOLE }).mockResolvedValueOnce({
+    callLlm.mockResolvedValueOnce({
       text: JSON.stringify({
         body: 'Wirecard shares collapsed in nine days.',
         chapterGlosses: [],
@@ -439,7 +372,6 @@ describeDb('the search description (decision 303)', () => {
       }),
     })
 
-    expect(await generateTitles('short', short.id)).toEqual({ ok: true })
     expect(await generateDescription('short', short.id)).toEqual({ ok: true })
 
     for (const [request] of callLlm.mock.calls as [{ messages: { content: string }[] }][]) {
@@ -826,9 +758,6 @@ describeDb('the search brief in titles, description and tags', () => {
     recommendationReason: null,
     ownAngle: false,
   }
-  const TITLES = JSON.stringify({
-    titles: ['One title here', 'Two title here', 'Three title here', 'Four title here'],
-  })
   const DESCRIPTION = JSON.stringify({
     body: 'How Wirecard collapsed in June 2020.',
     chapterGlosses: ['The audit'],
@@ -868,16 +797,11 @@ describeDb('the search brief in titles, description and tags', () => {
     vi.unstubAllEnvs()
   })
 
-  it('sends the brief to the titles prompt and to the description prompt', async () => {
+  it('sends the brief to the description prompt', async () => {
     await setBrief(BRIEF)
-    callLlm.mockResolvedValueOnce({ text: TITLES }).mockResolvedValueOnce({ text: DESCRIPTION })
-    // No VidIQ key is stored, so the titles are not scored here: the prompts are under test.
-    await generateTitles('master', FIXTURE_PROJECT_ID)
+    callLlm.mockResolvedValueOnce({ text: DESCRIPTION })
     await generateDescription('master', FIXTURE_PROJECT_ID)
-    const [titles, description] = callLlm.mock.calls.map(
-      ([request]) => request as { system: string },
-    )
-    expect(titles!.system).toContain('At least half the titles contain "wirecard scandal"')
+    const [description] = callLlm.mock.calls.map(([request]) => request as { system: string })
     expect(description!.system).toContain('within the first 150 characters')
     expect(description!.system).toContain('"Where did the missing billion go?"')
     expect(await db.select().from(vidiqCredits)).toHaveLength(0)
@@ -1077,7 +1001,7 @@ describeDb('the search brief in titles, description and tags', () => {
     })
   })
 
-  it("writes titles and the description from the first paragraph after the format's fixed line", async () => {
+  it("seeds the description from the first paragraph after the format's fixed line", async () => {
     const { bible } = await channelForProject(db, FIXTURE_PROJECT_ID)
     const format = { ...bible.formats[0]!, introLine: 'Settle in.', outroLine: 'Sleep well.' }
     const channel = await createChannel(db, {
@@ -1102,264 +1026,10 @@ describeDb('the search brief in titles, description and tags', () => {
       estRuntimeSec: 12,
     })
 
-    callLlm.mockResolvedValueOnce({ text: TITLES })
-    expect(await generateTitles('master', projectId)).toEqual({ ok: true })
-    const request = JSON.stringify(callLlm.mock.calls[0]![0])
-    expect(request).toContain('A billion euros was never there.')
-    expect(request).not.toContain('Settle in.')
-
-    // The description's seed is the same hook.
     const { descriptionIngredients } = await import('@/lib/publish-review')
     expect((await descriptionIngredients(db, projectId)).hook).toBe(
       'A billion euros was never there.',
     )
-  })
-
-  describe('title scores (mock VidIQ)', () => {
-    beforeEach(() => {
-      vi.stubEnv('MOCK_PROVIDERS', '1')
-    })
-
-    it('scores the first three titles and records three ledger rows', async () => {
-      await setBrief(BRIEF)
-      expect(await generateTitles('master', FIXTURE_PROJECT_ID)).toEqual({ ok: true })
-      const stored = await draft()
-      const options = stored['titleOptions'] as string[]
-      expect(Object.keys(stored['titleScores'] as object)).toEqual(options.slice(0, 3))
-      expect(stored['titleScoreNote']).toBe('')
-      const rows = await db.select().from(vidiqCredits)
-      expect(rows).toHaveLength(3)
-      expect(rows.every((r) => r.purpose === 'title-score' && r.tool === 'vidiq_score_title')).toBe(
-        true,
-      )
-      expect(rows.every((r) => r.credits === 5 && r.projectId === FIXTURE_PROJECT_ID)).toBe(true)
-    })
-
-    describe('a format with a title template', () => {
-      /** A project on its own channel whose frozen format has a template and a lead keyword. */
-      async function templatedProject(): Promise<string> {
-        const { bible } = await channelForProject(db, FIXTURE_PROJECT_ID)
-        const format = {
-          ...bible.formats[0]!,
-          keywords: ['actually happened'],
-          titleTemplate: '{topic} | {formatKeyword}',
-          titleRequiredSlots: ['topic', 'formatKeyword'] as ('topic' | 'formatKeyword')[],
-        }
-        const channel = await createChannel(db, {
-          name: 'Templated channel',
-          handle: null,
-          slug: `templated-${Math.random().toString(36).slice(2, 8)}`,
-          settings: DEFAULT_SETTINGS,
-          bible: { ...bible, formats: [format] },
-        })
-        const kase = await createCase(db, {
-          channelId: channel.id,
-          title: 'Wirecard',
-          category: 'collapse',
-        })
-        return (await createProjectFromCase(db, { caseId: kase.id, title: 'Wirecard' })).id
-      }
-
-      it('stores the slots each title lacks and scores only titles with none', async () => {
-        const projectId = await templatedProject()
-        await setBrief({ ...BRIEF, targetKeyword: null })
-        expect(await generateTitles('master', projectId)).toEqual({ ok: true })
-        const stored = (await getPublishRecord(db, 'master', projectId))?.metadata as Record<
-          string,
-          unknown
-        >
-        const options = stored['titleOptions'] as string[]
-        const misses = stored['titleSlotMisses'] as Record<string, string[]>
-        // Only "How Wirecard actually happened" holds the lead keyword.
-        const holding = options.filter((option) => option.includes('actually happened'))
-        expect(holding).toHaveLength(1)
-        for (const option of options) {
-          expect(misses[option]).toEqual(option === holding[0] ? undefined : ['formatKeyword'])
-        }
-        // The titles ahead of it miss, yet the one that holds the keyword is scored, alone.
-        expect(Object.keys(stored['titleScores'] as object)).toEqual(holding)
-        expect(await db.select().from(vidiqCredits)).toHaveLength(1)
-      })
-    })
-
-    it('stores no misses on the default format and scores the first three as before', async () => {
-      await setBrief(BRIEF)
-      expect(await generateTitles('master', FIXTURE_PROJECT_ID)).toEqual({ ok: true })
-      const stored = await draft()
-      expect(stored['titleSlotMisses']).toEqual({})
-      expect(Object.keys(stored['titleScores'] as object)).toEqual(
-        (stored['titleOptions'] as string[]).slice(0, 3),
-      )
-    })
-
-    it('scores nothing without a brief, and nothing for a Short', async () => {
-      await generateTitles('master', FIXTURE_PROJECT_ID)
-      expect(await db.select().from(vidiqCredits)).toHaveLength(0)
-
-      await setBrief(BRIEF)
-      const script = await createScriptVersion(db, FIXTURE_PROJECT_ID)
-      const chapter = await saveChapter(db, {
-        scriptId: script.id,
-        index: 0,
-        title: 'The audit',
-        contentMd: 'EY refused to sign the accounts.',
-        estRuntimeSec: 12,
-      })
-      const short = await insertShort(db, {
-        projectId: FIXTURE_PROJECT_ID,
-        title: 'Nine days',
-        segmentRef: { chapterId: chapter.id, fromParagraph: 0, toParagraph: 0 },
-      })
-      expect(await generateTitles('short', short.id)).toEqual({ ok: true })
-      expect(await db.select().from(vidiqCredits)).toHaveLength(0)
-      expect((await getPublishRecord(db, 'short', short.id))?.metadata).toMatchObject({
-        titleScores: {},
-      })
-    })
-
-    it('keeps the titles, stores no scores and says why when the cap cannot cover three', async () => {
-      await setBrief(BRIEF)
-      await updateWorkspace(db, { ...DEFAULT_WORKSPACE_SETTINGS, vidiq: { monthlyCreditCap: 10 } })
-      expect(await generateTitles('master', FIXTURE_PROJECT_ID)).toEqual({ ok: true })
-      const stored = await draft()
-      expect((stored['titleOptions'] as string[]).length).toBeGreaterThan(3)
-      expect(stored['titleScores']).toEqual({})
-      expect(stored['titleScoreNote']).toBe(
-        "VidIQ did not score the titles: This run needs about 15 credits; 10 are left of this month's cap of 10.",
-      )
-      expect(await db.select().from(vidiqCredits)).toHaveLength(0)
-    })
-
-    it('Score all scores the unscored rest after one check, and refuses when none are left', async () => {
-      await setBrief(BRIEF)
-      await generateTitles('master', FIXTURE_PROJECT_ID)
-      const options = (await draft())['titleOptions'] as string[]
-
-      expect(await scoreAllTitlesAction('master', FIXTURE_PROJECT_ID)).toEqual({ ok: true })
-      const stored = await draft()
-      expect(Object.keys(stored['titleScores'] as object).sort()).toEqual([...options].sort())
-      expect(await db.select().from(vidiqCredits)).toHaveLength(options.length)
-
-      expect(await scoreAllTitlesAction('master', FIXTURE_PROJECT_ID)).toEqual({
-        ok: false,
-        error: 'Every title option is already scored.',
-      })
-    })
-
-    it('keeps the titles with a one-line note that fits the draft when VidIQ fails with a huge message', async () => {
-      await setBrief(BRIEF)
-      // Mock mode would short-circuit the key check: turn it off so the credential read really runs.
-      vi.stubEnv('MOCK_PROVIDERS', '')
-      credentialSeam.fail = true
-      callLlm.mockResolvedValueOnce({ text: TITLES })
-      credentialSeam.message = 'HTTP 502 ' + 'upstream\ntrace '.repeat(200)
-      expect(await generateTitles('master', FIXTURE_PROJECT_ID)).toEqual({ ok: true })
-      const record = await getPublishRecord(db, 'master', FIXTURE_PROJECT_ID)
-      const parsed = PublishDraftSchema.safeParse(record?.metadata)
-      expect(parsed.success).toBe(true)
-      if (!parsed.success) return
-      expect(parsed.data.titleOptions.length).toBeGreaterThan(3)
-      expect(parsed.data.titleScores).toEqual({})
-      expect(parsed.data.titleScoreNote).toMatch(/^VidIQ did not score the titles: HTTP 502/)
-      expect(parsed.data.titleScoreNote).not.toContain('\n')
-      expect(parsed.data.titleScoreNote.length).toBeLessThanOrEqual(480)
-    })
-
-    it('keeps the titles with a note when the credential read itself fails', async () => {
-      await setBrief(BRIEF)
-      vi.stubEnv('MOCK_PROVIDERS', '')
-      credentialSeam.fail = true
-      callLlm.mockResolvedValueOnce({ text: TITLES })
-      expect(await generateTitles('master', FIXTURE_PROJECT_ID)).toEqual({ ok: true })
-      const stored = await draft()
-      expect((stored['titleOptions'] as string[]).length).toBeGreaterThan(3)
-      expect(stored['titleScores']).toEqual({})
-      expect(stored['titleScoreNote']).toBe(
-        'VidIQ did not score the titles: the credential store is down',
-      )
-    })
-
-    it('buys one score for titles that differ only in case', async () => {
-      await setBrief(BRIEF)
-      await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)
-      const record = (await getPublishRecord(db, 'master', FIXTURE_PROJECT_ID))!
-      await updatePublishRecord(db, record.id, {
-        metadata: { titleOptions: ['Same title here', 'SAME TITLE HERE', 'Other title here'] },
-      })
-      expect(await scoreAllTitlesAction('master', FIXTURE_PROJECT_ID)).toEqual({ ok: true })
-      expect(await db.select().from(vidiqCredits)).toHaveLength(2)
-      expect(Object.keys((await draft())['titleScores'] as object).sort()).toEqual([
-        'Other title here',
-        'Same title here',
-      ])
-      // The variant counts as scored: nothing is left to buy.
-      expect(await scoreAllTitlesAction('master', FIXTURE_PROJECT_ID)).toEqual({
-        ok: false,
-        error: 'Every title option is already scored.',
-      })
-    })
-
-    it('after a failure part-way, the duplicate of a bought title is not bought again', async () => {
-      await setBrief(BRIEF)
-      await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)
-      const record = (await getPublishRecord(db, 'master', FIXTURE_PROJECT_ID))!
-      await updatePublishRecord(db, record.id, {
-        metadata: { titleOptions: ['Same title here', 'SAME TITLE HERE', 'Other title here'] },
-      })
-      // Reads: the budget check, the first purchase, then the second purchase fails.
-      creditsSeam.failOn = 3
-      const failed = await scoreAllTitlesAction('master', FIXTURE_PROJECT_ID)
-      expect(failed).toEqual({
-        ok: false,
-        error: 'VidIQ scored 1 of 2 titles, then stopped: the ledger is unreachable',
-      })
-      expect(Object.keys((await draft())['titleScores'] as object)).toEqual(['Same title here'])
-      expect(await db.select().from(vidiqCredits)).toHaveLength(1)
-
-      creditsSeam.failOn = 0
-      expect(await scoreAllTitlesAction('master', FIXTURE_PROJECT_ID)).toEqual({ ok: true })
-      // Only the title never bought: two rows in all, the duplicate never paid for.
-      expect(await db.select().from(vidiqCredits)).toHaveLength(2)
-    })
-
-    it('Score all refuses a Short, and a project with no brief, before any call', async () => {
-      const script = await createScriptVersion(db, FIXTURE_PROJECT_ID)
-      const chapter = await saveChapter(db, {
-        scriptId: script.id,
-        index: 0,
-        title: 'The audit',
-        contentMd: 'EY refused to sign the accounts.',
-        estRuntimeSec: 12,
-      })
-      const short = await insertShort(db, {
-        projectId: FIXTURE_PROJECT_ID,
-        title: 'Nine days',
-        segmentRef: { chapterId: chapter.id, fromParagraph: 0, toParagraph: 0 },
-      })
-      await setBrief(BRIEF)
-      expect(await scoreAllTitlesAction('short', short.id)).toEqual({
-        ok: false,
-        error: "Only the full film's titles are scored.",
-      })
-      await setBrief(null)
-      expect(await scoreAllTitlesAction('master', FIXTURE_PROJECT_ID)).toEqual({
-        ok: false,
-        error: 'This project has no search brief, so its titles are not scored.',
-      })
-      expect(await db.select().from(vidiqCredits)).toHaveLength(0)
-    })
-
-    it('Score all refuses before any call when the rest would pass the cap', async () => {
-      await setBrief(BRIEF)
-      await generateTitles('master', FIXTURE_PROJECT_ID)
-      const before = (await draft())['titleScores']
-      await updateWorkspace(db, { ...DEFAULT_WORKSPACE_SETTINGS, vidiq: { monthlyCreditCap: 20 } })
-      const result = await scoreAllTitlesAction('master', FIXTURE_PROJECT_ID)
-      expect(result.ok).toBe(false)
-      expect(result.error).toContain('about 25 credits; 5 are left of this month')
-      expect((await draft())['titleScores']).toEqual(before)
-      expect(await db.select().from(vidiqCredits)).toHaveLength(3)
-    })
   })
 })
 
