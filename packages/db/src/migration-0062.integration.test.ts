@@ -239,7 +239,7 @@ suite('migration 0062, the line-up backfill', () => {
 
     // 11. won results are honoured only when the record says a test ended
     for (const [tag, status, ended] of [
-      ['draftwon', 'draft', false],
+      ['draftwon', 'draft', true],
       ['schedwon', 'scheduled', true],
       ['livenoend', 'live', false],
     ] as const) {
