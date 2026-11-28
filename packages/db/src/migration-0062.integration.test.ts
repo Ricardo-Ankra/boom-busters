@@ -232,6 +232,81 @@ suite('migration 0062, the line-up backfill', () => {
       keys: [],
       metadata: { title: 7, titleOptions: 'not an array', titleScores: [1, 2] },
     })
+    await record('odd2', {
+      keys: ['k-odd2'],
+      metadata: { title: 7, titleOptions: ['A'], titleScores: [1, 2] },
+    })
+
+    // 11. won results are honoured only when the record says a test ended
+    for (const [tag, status, ended] of [
+      ['draftwon', 'draft', false],
+      ['schedwon', 'scheduled', true],
+      ['livenoend', 'live', false],
+    ] as const) {
+      const rid = await record(tag, {
+        status,
+        testEnded: ended,
+        keys: [`k-${tag}-a`, `k-${tag}-b`],
+        metadata: { title: 'A' },
+      })
+      await thumb(rid, `th-${tag}-a`, { position: 0, title: 'A', key: `k-${tag}-a` })
+      await thumb(rid, `th-${tag}-b`, {
+        position: 1,
+        title: 'B',
+        key: `k-${tag}-b`,
+        result: 'won',
+      })
+    }
+
+    // 12. an option repeated but for case or spacing
+    await record('dupopt', {
+      keys: [],
+      metadata: { titleOptions: ['Dup Title', ' dup   title', 'DUP TITLE', 'Last'] },
+    })
+
+    // 13. a repeated stored key
+    await record('repkey', { keys: ['k-rk', 'k-rk'], metadata: { title: 'R' } })
+
+    // 14. an approved and an unapproved titled row
+    const unappr = await record('unappr', { keys: ['k-ua-1'], metadata: {} })
+    await thumb(unappr, 'th-ua-1', { position: 0, title: 'Ap', key: 'k-ua-1' })
+    await thumb(unappr, 'th-ua-2', { position: 1, title: 'Un', key: 'k-ua-2', approved: false })
+
+    // 15. two approved rows with one title
+    const same = await record('sametitle', { keys: ['k-st-1', 'k-st-2'], metadata: {} })
+    await thumb(same, 'th-st-1', { position: 0, title: 'Same', key: 'k-st-1' })
+    await thumb(same, 'th-st-2', { position: 1, title: 'same', key: 'k-st-2' })
+
+    // 16. a score keyed with different case
+    await record('scorecase', {
+      keys: [],
+      metadata: { titleOptions: ['Cased Option'], titleScores: { 'cased option': 80 } },
+    })
+
+    // 17. a Short with approved thumbnail rows
+    const shortRows = await record('shortrows', {
+      type: 'short',
+      keys: ['k-sr'],
+      metadata: { title: 'Short Row' },
+    })
+    await thumb(shortRows, 'th-sr-1', { position: 0, title: 'Sr', key: 'k-sr' })
+
+    // 18. the saved title's spelling wins over an option's
+    const spell = await record('spell', {
+      status: 'live',
+      keys: ['k-sp'],
+      metadata: { title: 'foo bar', titleOptions: ['Foo Bar'], titleScores: { 'Foo Bar': 60 } },
+    })
+    await thumb(spell, 'th-sp-1', { position: 0, key: 'k-sp' })
+
+    // 19. scores that are not numbers, or absurd ones
+    await record('absurd', {
+      keys: [],
+      metadata: {
+        titleOptions: ['Big', 'Str', 'Neg', 'Fine'],
+        titleScores: { Big: 1000000000, Str: '70', Neg: -2000000000, Fine: 12 },
+      },
+    })
 
     for (const stmt of statementsOf('0062_line_up_backfill')) await q(stmt)
   }, 600_000)
@@ -378,6 +453,100 @@ suite('migration 0062, the line-up backfill', () => {
     expect(await candidates('odd')).toHaveLength(0)
     const rec = await record_('odd')
     expect(rec.metadata['title']).toBe(7)
+    expect(rec.uploaded_thumb_keys).toEqual([])
+    const c = await candidates('odd2')
+    expect(c.map((r) => [r['text'], r['score'], r['scored_at']])).toEqual([['A', null, null]])
+    expect(await variants('odd2')).toHaveLength(0)
+    const rec2 = await record_('odd2')
+    expect(rec2.metadata['title']).toBe(7)
+    expect(rec2.uploaded_thumb_keys).toEqual(['k-odd2'])
+  })
+
+  it('an absurd score is kept as scored with no number', async () => {
+    const c = await candidates('absurd')
+    expect(c.map((r) => r['text'])).toEqual(['Big', 'Str', 'Neg', 'Fine'])
+    expect(c.map((r) => r['score'])).toEqual([null, null, null, 12])
+    expect(c.every((r) => r['scored_at'] !== null)).toBe(true)
+  })
+
+  it('a won result on a draft is not what the record says is on the video', async () => {
+    const v = await variants('draftwon')
+    expect(v.map((r) => r['result'])).toEqual([null, 'won'])
+    const rec = await record_('draftwon')
+    expect(rec.metadata['title']).toBe('A')
+    expect(rec.uploaded_thumb_keys).toEqual(['k-draftwon-a'])
+  })
+
+  it('a won result on a scheduled video whose test ended is on the video', async () => {
+    const rec = await record_('schedwon')
+    expect(rec.metadata['title']).toBe('B')
+    expect(rec.uploaded_thumb_keys).toEqual(['k-schedwon-b'])
+  })
+
+  it('a live video whose test has not ended stays on variant 1', async () => {
+    const v = await variants('livenoend')
+    expect(v.map((r) => r['result'])).toEqual([null, 'won'])
+    const rec = await record_('livenoend')
+    expect(rec.metadata['title']).toBe('A')
+    expect(rec.uploaded_thumb_keys).toEqual(['k-livenoend-a'])
+  })
+
+  it('an option repeated but for case or spacing makes one candidate with the first spelling', async () => {
+    const c = await candidates('dupopt')
+    expect(c.map((r) => r['text'])).toEqual(['Dup Title', 'Last'])
+  })
+
+  it('a repeated stored key makes one thumbnail', async () => {
+    const thumbs = await q(
+      `SELECT composed_key FROM thumbnails WHERE publish_record_id = 'rec-repkey'`,
+    )
+    expect(thumbs).toEqual([{ composed_key: 'k-rk' }])
+    expect(await variants('repkey')).toHaveLength(1)
+  })
+
+  it('an unapproved row gives a paired candidate and no variant', async () => {
+    const c = await candidates('unappr')
+    expect(c.map((r) => r['text'])).toEqual(['Ap', 'Un'])
+    const paired = await q(
+      `SELECT id, paired_title_id FROM thumbnails WHERE publish_record_id = 'rec-unappr' ORDER BY position`,
+    )
+    expect(paired.map((p) => p['paired_title_id'])).toEqual([c[0]?.['id'], c[1]?.['id']])
+    const v = await variants('unappr')
+    expect(v.map((r) => r['title'])).toEqual(['Ap'])
+  })
+
+  it('two approved rows with one title share its candidate', async () => {
+    const c = await candidates('sametitle')
+    expect(c.map((r) => r['text'])).toEqual(['Same'])
+    const v = await variants('sametitle')
+    expect(v).toHaveLength(2)
+    expect(v[0]?.['title_id']).toBe(v[1]?.['title_id'])
+  })
+
+  it('a score keyed with different case is not attached', async () => {
+    const c = await candidates('scorecase')
+    expect(c).toHaveLength(1)
+    expect(c[0]?.['score']).toBeNull()
+    expect(c[0]?.['scored_at']).toBeNull()
+  })
+
+  it('a Short with thumbnail rows gets candidates and no variants', async () => {
+    const c = await candidates('shortrows')
+    expect(c.map((r) => r['text'])).toEqual(['Sr', 'Short Row'])
+    expect(await variants('shortrows')).toHaveLength(0)
+    const rec = await record_('shortrows')
+    expect(rec.metadata['title']).toBe('Short Row')
+    expect(rec.uploaded_thumb_keys).toEqual(['k-sr'])
+  })
+
+  it("a saved title's spelling wins over an option's", async () => {
+    const c = await candidates('spell')
+    expect(c.map((r) => [r['text'], r['origin'], r['score']])).toEqual([['foo bar', 'search', 60]])
+    const rec = await record_('spell')
+    expect(rec.metadata['title']).toBe('foo bar')
+    expect(rec.uploaded_thumb_keys).toEqual(['k-sp'])
+    const v = await variants('spell')
+    expect(v.map((r) => r['title'])).toEqual(['foo bar'])
   })
 
   it('every new id passes UlidSchema', async () => {

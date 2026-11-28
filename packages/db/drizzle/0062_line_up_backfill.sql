@@ -59,7 +59,10 @@ FROM (
 			1 AS stage,
 			o.ord AS ord,
 			CASE
-				WHEN jsonb_typeof(sc.v) = 'number' THEN round((sc.v #>> '{}')::numeric)::integer
+				WHEN jsonb_typeof(sc.v) = 'number' THEN
+					CASE WHEN abs((sc.v #>> '{}')::numeric) < 1000000000
+						THEN round((sc.v #>> '{}')::numeric)::integer
+						ELSE NULL END
 				ELSE NULL
 			END AS score,
 			CASE WHEN sc.v IS NULL THEN NULL ELSE now() END AS scored_at
@@ -110,6 +113,20 @@ WHERE NOT EXISTS (
 	SELECT 1 FROM "title_candidates" c
 	WHERE c."publish_record_id" = d.rid AND lower(c."text") = lower(d.txt)
 );
+--> statement-breakpoint
+
+-- Step 3a-2: the saved title's spelling wins. The candidate with the same words
+-- as metadata.title stores metadata.title's normalised spelling, whatever its
+-- origin, so a published video's title is never rewritten in another case.
+-- lower(text) does not change, so the unique index and the joins below hold.
+UPDATE "title_candidates" c
+SET "text" = btrim(regexp_replace(pr."metadata" ->> 'title', '\s+', ' ', 'g'))
+FROM "publish_records" pr
+WHERE pr."id" = c."publish_record_id"
+	AND jsonb_typeof(pr."metadata" -> 'title') = 'string'
+	AND btrim(regexp_replace(pr."metadata" ->> 'title', '\s+', ' ', 'g')) <> ''
+	AND lower(btrim(regexp_replace(pr."metadata" ->> 'title', '\s+', ' ', 'g'))) = lower(c."text")
+	AND btrim(regexp_replace(pr."metadata" ->> 'title', '\s+', ' ', 'g')) <> c."text";
 --> statement-breakpoint
 
 -- Step 3b: each thumbnail with a title of its own is paired with the candidate
