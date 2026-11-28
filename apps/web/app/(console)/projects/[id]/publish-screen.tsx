@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import { kindLabel } from '@/lib/line-up-model'
 import type { PublishItemModel, PublishModel } from '@/lib/publish-review'
 import {
   PUBLISH_STATUS_LABELS,
@@ -81,17 +82,6 @@ function upcomingDays(
 
 function keyOf(item: PublishItemModel): string {
   return `${item.targetType}:${item.targetId}`
-}
-
-/**
- * What the card's tag calls the item. The teaser and the excerpts are all
- * Shorts to YouTube, but they are different videos to schedule: the teaser
- * has its own narration, an excerpt is a slice of the full video.
- */
-function kindLabel(item: PublishItemModel): string {
-  if (item.targetType === 'master') return 'Full video'
-  if (item.shortKind === 'point') return 'Point short'
-  return item.shortKind === 'teaser' ? 'Teaser short' : 'Excerpt short'
 }
 
 /** A datetime-local field's value: the moment in the owner's own timezone. */

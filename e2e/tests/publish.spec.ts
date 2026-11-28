@@ -135,6 +135,9 @@ test.describe('the publish flow', () => {
       // the Short, whose editor keeps the radio options and the Save title button.
       await page.getByRole('button', { name: 'Edit metadata' }).first().click()
       await expect(page.getByRole('button', { name: 'Editing' })).toBeVisible()
+      await expect(
+        page.getByRole('heading', { name: `Excerpt short: ${READY_SHORT_TITLE}` }),
+      ).toBeVisible()
 
       // Mock mode: one click, no confirm, no spend. The toast says the action
       // finished; the radios then arrive with the refresh (or our reload).
@@ -191,6 +194,9 @@ test.describe('the publish flow', () => {
     // the first "Edit metadata" button belongs to the first Short card.
     await page.getByRole('button', { name: 'Edit metadata' }).first().click()
     await expect(page.getByRole('button', { name: 'Editing' })).toBeVisible()
+    await expect(
+      page.getByRole('heading', { name: `Excerpt short: ${READY_SHORT_TITLE}` }),
+    ).toBeVisible()
     await expect(page.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue(
       READY_SHORT_TITLE,
     )

@@ -18,6 +18,7 @@ import type {
   TitleSlotValues,
 } from '@boom-busters/schemas'
 import type { TitleCandidateRow, ThumbnailRow, VariantRow } from '@boom-busters/db'
+import type { PublishItemModel } from './publish-review'
 
 /**
  * The line-up as props: pure mappers over rows already read. This file is
@@ -159,4 +160,16 @@ export function toLineUpProps(input: {
     },
     thumbnailFacts,
   }
+}
+
+/**
+ * What an item is called wherever it is named: the card's tag and the editor's
+ * heading. The teaser and the excerpts are all Shorts to YouTube, but they are
+ * different videos to schedule: the teaser has its own narration, an excerpt is
+ * a slice of the full video.
+ */
+export function kindLabel(item: Pick<PublishItemModel, 'targetType' | 'shortKind'>): string {
+  if (item.targetType === 'master') return 'Full video'
+  if (item.shortKind === 'point') return 'Point short'
+  return item.shortKind === 'teaser' ? 'Teaser short' : 'Excerpt short'
 }

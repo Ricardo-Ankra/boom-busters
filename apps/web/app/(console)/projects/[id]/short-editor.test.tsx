@@ -139,6 +139,11 @@ function renderEditor(props: { item?: PublishItemModel; live?: boolean } = {}) {
 }
 
 describe('ShortEditor', () => {
+  it("the Short's editor names the Short it edits", () => {
+    renderEditor()
+    expect(screen.getByText('Excerpt short: EY refused to sign the accounts.')).toBeInTheDocument()
+  })
+
   it('the Short editor lists its candidates and saves the chosen one', async () => {
     const user = userEvent.setup()
     renderEditor()
