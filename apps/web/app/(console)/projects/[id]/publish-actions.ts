@@ -594,13 +594,11 @@ export async function removeThumbnail(
   await updatePublishRecord(db, record.id, {
     uploadedThumbKeys: record.uploadedThumbKeys.filter((stored) => stored !== key),
   })
-  for (const orphan of [key]) {
-    try {
-      await deleteObject(orphan)
-    } catch {
-      // Bytes left behind cost fractions of a cent; the record no longer
-      // points at them, which is what mattered.
-    }
+  try {
+    await deleteObject(key)
+  } catch {
+    // Bytes left behind cost fractions of a cent; the record no longer
+    // points at them, which is what mattered.
   }
 
   revalidatePath(`/projects/${projectId}`)
@@ -681,6 +679,19 @@ async function requestUpload(
       (await listVariants(db, record.id)).length === 0
     ) {
       return { ok: false, error: 'Line up a title and a thumbnail first.' }
+    }
+    // Variant 1's thumbnail is what goes up: a failed compose or a run that died
+    // leaves the old composite on the record, so only a ready one is sent.
+    const [first] = await listVariants(db, record.id)
+    const onVideo = (await listThumbnails(db, record.id)).find(
+      (row) => row.id === first?.thumbnailId,
+    )
+    if (onVideo?.state !== 'ready') {
+      return {
+        ok: false,
+        error:
+          "Variant 1's thumbnail did not finish. Compose it again or regenerate it, then schedule.",
+      }
     }
   }
   const title = saved || workingTitle.slice(0, 100)

@@ -171,6 +171,18 @@ const three = () => [
   }),
 ]
 
+/** A line-up with one variant for each package flagged as in it, as the server builds it. */
+function lineUpOf(packages: ThumbnailProp[]): PublishRecordProp['lineUp'] {
+  return {
+    phase: 'open',
+    variants: packages
+      .filter((p) => p.inLineUp)
+      .map((p, at) => ({ id: `v${at}`, thumbnailId: p.id }) as never),
+    testType: null,
+    heldResults: false,
+  }
+}
+
 describe('ThumbnailSet', () => {
   it('shows the cost on the generate button', () => {
     render(<ThumbnailSet item={item({ thumbnailSetCostUsd: 0.45 })} busy={false} />)
@@ -434,7 +446,10 @@ describe('ThumbnailSet', () => {
     render(
       <ThumbnailSet
         item={item({
-          record: record({ packages: three().map((p) => ({ ...p, inLineUp: true })) }),
+          record: (() => {
+            const packages = three().map((p) => ({ ...p, inLineUp: true }))
+            return record({ packages, lineUp: lineUpOf(packages) })
+          })(),
         })}
         busy={false}
       />,
@@ -445,6 +460,66 @@ describe('ThumbnailSet', () => {
         'All three thumbnails are held. Take one out of the line-up or remove an upload to generate more.',
       ),
     ).toBeInTheDocument()
+  })
+
+  it('Generate is enabled when a held generated thumbnail leaves the line-up', () => {
+    const held = (inLine: boolean[]) =>
+      three().map((p, at) => ({ ...p, inLineUp: inLine[at] ?? false }))
+    const shown = (inLine: boolean[]) => {
+      const packages = held(inLine)
+      return item({ record: record({ packages, lineUp: lineUpOf(packages) }) })
+    }
+    const some = render(<ThumbnailSet item={shown([true, true, false])} busy={false} />)
+    expect(screen.getByRole('button', { name: /Generate a set/ })).toBeEnabled()
+    expect(screen.queryByText(/All three thumbnails are held/)).not.toBeInTheDocument()
+    some.unmount()
+    render(<ThumbnailSet item={shown([true, true, true])} busy={false} />)
+    expect(screen.getByRole('button', { name: /Generate a set/ })).toBeDisabled()
+    expect(
+      screen.getByText(
+        'All three thumbnails are held. Take one out of the line-up or remove an upload to generate more.',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('a thumbnail already in the line-up offers no Add as a variant', () => {
+    render(
+      <ThumbnailSet
+        item={item({
+          record: record({
+            packages: [pack({ inLineUp: true })],
+            lineUp: { phase: 'open', variants: [], testType: null, heldResults: false },
+          }),
+        })}
+        busy={false}
+      />,
+    )
+    expect(screen.queryByRole('button', { name: 'Add as a variant' })).not.toBeInTheDocument()
+  })
+
+  it('a locked uploaded thumbnail still takes an idea label', async () => {
+    const user = userEvent.setup()
+    saveThumbnail.mockResolvedValue({ ok: true })
+    render(
+      <ThumbnailSet
+        item={item({
+          record: record({
+            packages: [pack({ source: 'uploaded', locked: true, inLineUp: true, idea: null })],
+            lineUp: { phase: 'published', variants: [], testType: null, heldResults: false },
+          }),
+        })}
+        busy={false}
+      />,
+    )
+    const card = screen.getByRole('article')
+    const select = within(card).getByRole('combobox', { name: 'Idea' })
+    expect(select).toBeEnabled()
+    await user.selectOptions(select, 'figure')
+    await user.click(within(card).getByRole('button', { name: /Save changes/ }))
+    expect(saveThumbnail).toHaveBeenCalledWith('01HQ00000000000000000000K1', { idea: 'figure' })
+    expect(within(card).queryByRole('button', { name: 'Regenerate picture' })).toBeNull()
+    expect(within(card).queryByRole('button', { name: 'Remove' })).toBeNull()
+    expect(within(card).queryByRole('textbox')).toBeNull()
   })
 
   it('an upload holds a place and an unused generated thumbnail does not', () => {

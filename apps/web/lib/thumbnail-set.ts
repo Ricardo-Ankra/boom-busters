@@ -349,7 +349,7 @@ export async function planThumbnailSet(input: {
         : `${cut} planned thumbnails were left out: their places were taken while the set was being planned.`
   await writeSetNote(
     publishRecordId,
-    [partial, cutNote]
+    [cutNote, partial]
       .filter((part) => part !== '')
       .join(' ')
       .slice(0, 500),

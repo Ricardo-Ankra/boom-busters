@@ -1445,8 +1445,9 @@ describeDb('the thumbnail actions', () => {
       expect(await saveThumbnail(row.id, { idea: 'figure' })).toEqual({ ok: true })
       expect((await getThumbnail(db, row.id))!.idea).toBe('figure')
       // The label is the only thing that moves: the picture is still locked.
-      expect(await saveThumbnail(row.id, { idea: 'figure', headline: 'x' })).toMatchObject({
+      expect(await saveThumbnail(row.id, { idea: 'figure', headline: 'x' })).toEqual({
         ok: false,
+        error: THUMBNAIL_LOCKED,
       })
     })
 

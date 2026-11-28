@@ -31,6 +31,7 @@ import {
   cohesionReport,
   DEFAULT_RESEARCH_THRESHOLDS,
   dropFixedParagraphs,
+  freePlaces,
   matchTermDeterministic,
   missingTitleSlots,
   nameMatches,
@@ -861,8 +862,7 @@ export async function publishModel(
       frame: frame ? { slots: frame.slots, values: frame.values } : null,
     })
     // The places free: uploads and the thumbnails a variant uses are held.
-    const free =
-      THUMBNAILS_MAX - packages.filter((pack) => pack.source === 'uploaded' || pack.inLineUp).length
+    const free = freePlaces(packages, lineUp?.variants ?? [])
     const facts = await thumbnailRouteFacts(channel.channelId, free)
     return { packages, titles, lineUp, dismissed, ...facts }
   }

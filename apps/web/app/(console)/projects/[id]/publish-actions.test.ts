@@ -44,6 +44,7 @@ import {
   FIRST_CHANNEL_ID,
   PublishDraftSchema,
   resolveBrandKit,
+  THUMBNAIL_STALE_MS,
   youtubeTagChars,
 } from '@boom-busters/schemas'
 import type { SearchBrief, Timeline } from '@boom-busters/schemas'
@@ -1364,6 +1365,7 @@ describeDb('the search brief in titles, description and tags', () => {
 
 describeDb('a Test & Compare that is running', () => {
   beforeEach(async () => {
+    inngestSeam.send.mockClear()
     await seed(db)
     await db.delete(publishRecords)
   })
@@ -1465,6 +1467,50 @@ describeDb('a Test & Compare that is running', () => {
         ok: false,
         error: 'A set is being made. Wait for it to finish.',
       })
+    } finally {
+      await db.delete(renders).where(eq(renders.id, render.id))
+    }
+  })
+
+  it("refuses to schedule while variant 1's thumbnail failed to compose", async () => {
+    const record = await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)
+    const first = await lineUp(record.id, 'On the video', 'boom-busters/thumbs/a.png')
+    await db
+      .update(thumbnails)
+      .set({ state: 'failed', error: 'The compose step failed.' })
+      .where(eq(thumbnails.id, first.thumbnailId))
+    const render = await finishedRender()
+    const later = new Date(Date.now() + 3 * 86_400_000).toISOString()
+    try {
+      expect(await schedulePublish('master', FIXTURE_PROJECT_ID, later)).toEqual({
+        ok: false,
+        error:
+          "Variant 1's thumbnail did not finish. Compose it again or regenerate it, then schedule.",
+      })
+      expect((await getPublishRecord(db, 'master', FIXTURE_PROJECT_ID))?.status).toBe('draft')
+      expect(inngestSeam.send).not.toHaveBeenCalled()
+    } finally {
+      await db.delete(renders).where(eq(renders.id, render.id))
+    }
+  })
+
+  it("refuses to schedule when variant 1's thumbnail died mid-compose", async () => {
+    const record = await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)
+    const first = await lineUp(record.id, 'On the video', 'boom-busters/thumbs/a.png')
+    await db
+      .update(thumbnails)
+      .set({ state: 'painting', updatedAt: new Date(Date.now() - THUMBNAIL_STALE_MS - 60_000) })
+      .where(eq(thumbnails.id, first.thumbnailId))
+    const render = await finishedRender()
+    const later = new Date(Date.now() + 3 * 86_400_000).toISOString()
+    try {
+      expect(await schedulePublish('master', FIXTURE_PROJECT_ID, later)).toEqual({
+        ok: false,
+        error:
+          "Variant 1's thumbnail did not finish. Compose it again or regenerate it, then schedule.",
+      })
+      expect((await getPublishRecord(db, 'master', FIXTURE_PROJECT_ID))?.status).toBe('draft')
+      expect(inngestSeam.send).not.toHaveBeenCalled()
     } finally {
       await db.delete(renders).where(eq(renders.id, render.id))
     }

@@ -6,12 +6,12 @@ import { useRouter } from 'next/navigation'
 import {
   HIGHLIGHT_MAX,
   IDEA_LABELS,
-  THUMBNAILS_MAX,
   VARIANTS_MAX,
   PICTURE_CHANGE_MAX,
   PICTURE_FRAMING_MAX,
   PICTURE_SUBJECT_MAX,
   THUMBNAIL_IDEAS,
+  freePlaces,
   headlineHighlight,
   ownerBrief,
 } from '@boom-busters/schemas'
@@ -72,6 +72,7 @@ function PackageCard({
   index,
   targetId,
   open,
+  ideaOpen,
   canAddVariant,
   locked,
   act,
@@ -87,6 +88,8 @@ function PackageCard({
   dismissed: PublishRecordProp['thumbnailDismissed']
   /** The card's controls are shown: the video is not uploading and this thumbnail is not locked. */
   open: boolean
+  /** An uploaded thumbnail's idea label can be saved whenever the video is not uploading, locked or not. */
+  ideaOpen: boolean
   /** The line-up has a free place and the video is not past the point of adding to it. */
   canAddVariant: boolean
   /** Another action or a run is working: buttons wait. */
@@ -230,7 +233,7 @@ function PackageCard({
             </p>
           ) : null}
         </>
-      ) : open ? (
+      ) : !generated && (open || ideaOpen) ? (
         <label className="flex flex-col gap-1 text-[12px] text-[var(--color-text-secondary)]">
           Idea
           <select
@@ -342,7 +345,7 @@ function PackageCard({
         </div>
       ) : null}
 
-      {open ? (
+      {open || (ideaOpen && !generated) ? (
         <div className="flex flex-wrap gap-2">
           {changed ? (
             <Button
@@ -355,7 +358,7 @@ function PackageCard({
               Save changes
             </Button>
           ) : null}
-          {canAddVariant && pack.state === 'ready' && pack.hasImage ? (
+          {open && canAddVariant && !pack.inLineUp && pack.state === 'ready' && pack.hasImage ? (
             <Button
               variant="outline"
               busy={pressed === `variant-${pack.id}`}
@@ -371,7 +374,7 @@ function PackageCard({
               Add as a variant
             </Button>
           ) : null}
-          {generated ? (
+          {open && generated ? (
             <>
               {canRecompose ? (
                 <Button
@@ -431,20 +434,22 @@ function PackageCard({
               </Button>
             </>
           ) : null}
-          <Button
-            variant="outline"
-            busy={pressed === `remove-${pack.id}`}
-            disabled={waiting}
-            onClick={() =>
-              void act(
-                () => removeThumbnailAction(pack.id),
-                'Thumbnail removed',
-                `remove-${pack.id}`,
-              )
-            }
-          >
-            Remove
-          </Button>
+          {open ? (
+            <Button
+              variant="outline"
+              busy={pressed === `remove-${pack.id}`}
+              disabled={waiting}
+              onClick={() =>
+                void act(
+                  () => removeThumbnailAction(pack.id),
+                  'Thumbnail removed',
+                  `remove-${pack.id}`,
+                )
+              }
+            >
+              Remove
+            </Button>
+          ) : null}
         </div>
       ) : null}
     </article>
@@ -472,9 +477,8 @@ export function ThumbnailSet({ item, busy }: { item: PublishItemModel; busy: boo
     return () => clearInterval(timer)
   }, [inFlight, router])
 
-  // The places held: uploads and the thumbnails a variant uses. Anything else is replaced by a new set.
-  const held = packages.filter((pack) => pack.source === 'uploaded' || pack.inLineUp).length
-  const full = held >= THUMBNAILS_MAX
+  // No place free: uploads and the thumbnails a variant uses are held; anything else is replaced by a new set.
+  const full = freePlaces(packages, record?.lineUp?.variants ?? []) === 0
 
   const generateLabel =
     item.thumbnailSetCostUsd === null
@@ -535,6 +539,7 @@ export function ThumbnailSet({ item, busy }: { item: PublishItemModel; busy: boo
               cast={record?.thumbnailCast ?? []}
               dismissed={record?.thumbnailDismissed ?? []}
               open={!uploading && !pack.locked}
+              ideaOpen={!uploading}
               canAddVariant={canAddVariant}
               locked={working || inFlight}
               act={act}
