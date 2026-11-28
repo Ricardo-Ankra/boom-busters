@@ -245,7 +245,7 @@ function recordIn(
 
 const NOT_READY = 'There is no finished master render yet.'
 
-describe('the Publish card is the master’s panel and the Short’s editor', () => {
+describe("the Publish card is the master's panel and the Short's editor", () => {
   const liveMaster = () =>
     masterItem({
       record: recordIn(
@@ -263,7 +263,7 @@ describe('the Publish card is the master’s panel and the Short’s editor', ()
       }),
     })
 
-  it('a published project opens on the master’s test kit', () => {
+  it("a published project opens on the master's test kit", () => {
     renderScreen({ items: [liveMaster(), liveShort()] })
     expect(screen.getByRole('heading', { name: 'Test kit' })).toBeInTheDocument()
     expect(screen.getByText('Full video: Wirecard: The 1.9 Billion Euro Lie')).toBeInTheDocument()
@@ -283,7 +283,7 @@ describe('the Publish card is the master’s panel and the Short’s editor', ()
     ).toBeInTheDocument()
   })
 
-  it('a draft project opens on the master’s four sections', () => {
+  it("a draft project opens on the master's four sections", () => {
     renderScreen({ items: [masterItem(), shortItem()] })
     for (const name of [
       '1 Titles',
@@ -303,7 +303,7 @@ describe('the Publish card is the master’s panel and the Short’s editor', ()
     expect(screen.getAllByText('Select an item above').length).toBeGreaterThan(0)
   })
 
-  it('the master’s button names the test kit after the upload', async () => {
+  it("the master's button names the test kit after the upload", async () => {
     const user = userEvent.setup()
     const scheduled = masterItem({
       record: recordIn(
@@ -338,7 +338,7 @@ describe('the Publish card is the master’s panel and the Short’s editor', ()
     }
   })
 
-  it('the master’s button names titles and thumbnails before the upload', async () => {
+  it("the master's button names titles and thumbnails before the upload", async () => {
     const user = userEvent.setup()
     // Not schedulable, so the Short opens and the master's card is not selected.
     renderScreen({
@@ -363,7 +363,7 @@ describe('the Publish card is the master’s panel and the Short’s editor', ()
     expect(screen.getByRole('button', { name: 'Open titles and thumbnails' })).toBeInTheDocument()
   })
 
-  it('a Short’s button keeps its labels', async () => {
+  it("a Short's button keeps its labels", async () => {
     const user = userEvent.setup()
     const second = '01HQ00000000000000000000S2'
     const scheduledShort = shortItem({
