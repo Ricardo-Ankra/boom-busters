@@ -483,7 +483,9 @@ order:
    magnitude of a billion or more), is kept as scored with no number.
 4. Variants for every master record: its approved packages that have a
    composed thumbnail, the rows made in step 2 included (the lazy backfill
-   made them approved). The row whose composed key is
+   made them approved), and the row whose composed key is
+   `uploaded_thumb_keys[0]` even when it was never approved, because it is
+   what is on the video. The row whose composed key is
    `uploaded_thumb_keys[0]` is variant 1, because that is the thumbnail that
    uploaded or would have; the rest follow in position order, three in all.
    Each takes its own title, except variant 1, which takes `metadata.title`

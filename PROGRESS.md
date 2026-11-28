@@ -13129,17 +13129,20 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      candidate with the same words as `metadata.title` stores its spelling, so
      a published video's title is not rewritten in another case. An absurd
      stored score is kept as scored with no number.
-     (i) Position 0 can move on a published video. The migration makes variant
-     1 the thumbnail whose composed key was the first stored key, so a record
-     whose first stored key belonged to a row that was unapproved or untitled
-     can show a different thumbnail at variant 1 than position 0 did.
+     (i) The migration makes variant 1 the thumbnail whose composed key was
+     the first stored key. The row holding that key is variant 1 whether or
+     not it was approved, so a published video keeps the thumbnail that is on
+     YouTube. A record whose variant 1 has no title anywhere (no
+     `metadata.title` and no title of its own) gets no variants and keeps its
+     fields.
      (j) The thumbnail planner's title-pattern rule is now the shared "at least
      half" rule, one block both prompts include. The planner is not told to rank its titles: it is shown every
      candidate with its score or "not scored", and which title leads is the
      owner's choice.
-     (k) The upload refuses a variant 1 thumbnail that is not finished ("Wait
-     for this thumbnail to finish."), as it already waits while one is being
-     recomposed or a set is being planned.
+     (k) The upload refuses a variant 1 thumbnail that is not finished
+     ("Variant 1's thumbnail did not finish. Compose it again or regenerate
+     it, then schedule."), as it already waits while one is being recomposed
+     or a set is being planned.
      (l) "Start over on YouTube" returns the record to draft and re-syncs to
      variant 1 (`resyncOnVideo`), so a retry or a new upload sends variant 1
      and not an earlier winner.
@@ -13152,8 +13155,11 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      (p) Not done before the merge: the read-only look at production's
      publish records that the design asks for, to confirm no legacy shape is
      missing from the migration test. The owner's go-ahead had not been given.
-     It is a step before the deploy, and the deploy waits for it. Deploy when
-     no thumbnail set run is in flight, then `PUT /api/inngest`. The thumbnail
+     Pushing master is the deploy, because the production build applies
+     pending migrations (`deploy-migrate.mjs`). The read-only look at
+     production's publish records therefore happens before the push. The
+     check that no thumbnail set run is in flight happens at the moment of
+     the push, followed by `PUT /api/inngest`. The thumbnail
      run's event names its thumbnail as `thumbnailId`, where it said
      `packageId`, so an event sent before the deploy would be refused. No
      Lambda or Remotion redeploy is needed: no timeline schema and no
@@ -13162,3 +13168,7 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      video, Excerpt short, Teaser short, Point short), with the kind label from
      `kindLabel` in `lib/line-up-model.ts` shared by the item cards, and the
      e2e specs assert the heading.
+     (r) A score is stored only on the words it was bought for. `setTitleScores`
+     takes the text each score was bought for and updates only a row that still
+     holds those words, so a title row edited while its score was being bought
+     keeps no score.
