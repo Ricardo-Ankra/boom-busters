@@ -7,7 +7,9 @@ import {
 import type { PlannedPackage, TestResult, ThumbnailIdea } from '@boom-busters/schemas'
 import { and, asc, eq, gte, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm'
 import type { Database } from './client'
+import { TEST_REMINDER_MAX_AGE_DAYS } from './line-up'
 import { lockRecord } from './publish-lock'
+import type { Tx } from './publish-lock'
 import { projects, publishRecords, thumbnails } from './schema'
 import type { PublishRecordRow, ThumbnailRow } from './schema'
 
@@ -24,7 +26,6 @@ import type { PublishRecordRow, ThumbnailRow } from './schema'
  *    both pass.
  */
 
-type Tx = Parameters<Parameters<Database['transaction']>[0]>[0]
 type Executor = Database | Tx
 
 export type ThumbnailPatch = Partial<
@@ -748,9 +749,6 @@ export async function finishedTests(
   }
   return totals
 }
-
-/** A video older than this is not reminded about: its first days, when a test is worth running, are gone. */
-export const TEST_REMINDER_MAX_AGE_DAYS = 14
 
 /**
  * Live masters whose test is ready to start: a video on YouTube that went out

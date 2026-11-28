@@ -10,8 +10,11 @@ import type { RecordState, TestResult, ThumbnailIdea } from '@boom-busters/schem
 import { and, asc, eq, gte, isNotNull, isNull, or, sql } from 'drizzle-orm'
 import type { Database } from './client'
 import { lockRecord } from './publish-lock'
+import type { Tx } from './publish-lock'
 import { publishRecords, publishVariants, thumbnails, titleCandidates } from './schema'
-import { TEST_REMINDER_MAX_AGE_DAYS } from './thumbnails'
+
+/** A video older than this is not reminded about: its first days, when a test is worth running, are gone. */
+export const TEST_REMINDER_MAX_AGE_DAYS = 14
 
 /**
  * A long-form video's line-up: up to three variants, each naming one thumbnail
@@ -31,7 +34,6 @@ import { TEST_REMINDER_MAX_AGE_DAYS } from './thumbnails'
  * `title-candidates.ts` imports this file.
  */
 
-type Tx = Parameters<Parameters<Database['transaction']>[0]>[0]
 type Executor = Database | Tx
 
 export type VariantRow = typeof publishVariants.$inferSelect
@@ -52,9 +54,13 @@ export async function listVariants(db: Executor, publishRecordId: string): Promi
 async function loadState(
   tx: Executor,
   publishRecordId: string,
-): Promise<{ record: RecordState; variants: VariantRow[] } | null> {
+): Promise<{
+  record: RecordState & { targetType: 'master' | 'short' }
+  variants: VariantRow[]
+} | null> {
   const [record] = await tx
     .select({
+      targetType: publishRecords.targetType,
       status: publishRecords.status,
       testStartedAt: publishRecords.testStartedAt,
       testEndedAt: publishRecords.testEndedAt,
@@ -77,6 +83,7 @@ export async function lineUpState(
 
 /**
  * Writes what is on the video from the line-up, in the caller's transaction.
+ * Master records only: for a Short it returns without writing.
  * With a variant on the video (the winner of an ended test, else the first),
  * `metadata.title` is merged in SQL with that variant's title and
  * `uploaded_thumb_keys` is its thumbnail's composed key alone (empty when it
@@ -87,7 +94,8 @@ export async function lineUpState(
  */
 export async function syncOnVideo(tx: Tx, publishRecordId: string): Promise<void> {
   const state = await loadState(tx, publishRecordId)
-  if (!state) return
+  // A Short keeps its own title and thumbnails; only a master's follow the line-up.
+  if (!state || state.record.targetType !== 'master') return
   const onVideo = onVideoVariant(state.variants, state.record)
   if (!onVideo) {
     if (phaseOf(state.record) !== 'open') return

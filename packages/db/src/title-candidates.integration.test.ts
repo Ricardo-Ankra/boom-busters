@@ -7,7 +7,8 @@ import { createDb } from './client'
 import { addVariant } from './line-up'
 import { createProjectFromCase } from './projects'
 import { ensurePublishRecord } from './publish'
-import { cases, projects, publishRecords, thumbnails } from './schema'
+import { cases, projects, publishRecords, shorts, thumbnails } from './schema'
+import { insertShort } from './shorts'
 import { requireTestDatabase } from './test-database'
 import {
   addTitleCandidate,
@@ -250,6 +251,40 @@ suite('title candidates', () => {
       expect(result.inserted.map((r) => r.text)).toEqual(['One fits'])
       expect(result.dropped).toBe(1)
       expect(await listTitleCandidates(db, record.id)).toHaveLength(TITLE_CANDIDATES_MAX)
+    })
+  })
+
+  it("editing a Short's candidate leaves the Short's saved title alone", async () => {
+    await withRecord(async (master) => {
+      const short = await insertShort(db, {
+        projectId: master.targetId,
+        title: 'A Short',
+        segmentRef: { chapterId: '01HQ00000000000000000000C1', fromParagraph: 0, toParagraph: 1 },
+      })
+      try {
+        const shortRecord = await ensurePublishRecord(db, 'short', short.id)
+        await db
+          .update(publishRecords)
+          .set({
+            metadata: { title: 'Saved Short title' },
+            uploadedThumbKeys: ['s1.jpg', 's2.jpg'],
+          })
+          .where(eq(publishRecords.id, shortRecord.id))
+        const candidate = await added(shortRecord.id, 'A candidate', 'owner')
+
+        const result = await editTitleCandidate(db, candidate.id, 'A reworded candidate')
+
+        expect(result.ok).toBe(true)
+        const [stored] = await db
+          .select()
+          .from(publishRecords)
+          .where(eq(publishRecords.id, shortRecord.id))
+        expect(stored?.metadata['title']).toBe('Saved Short title')
+        expect(stored?.uploadedThumbKeys).toEqual(['s1.jpg', 's2.jpg'])
+      } finally {
+        await db.delete(publishRecords).where(eq(publishRecords.targetId, short.id))
+        await db.delete(shorts).where(eq(shorts.id, short.id))
+      }
     })
   })
 

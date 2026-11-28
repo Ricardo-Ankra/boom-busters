@@ -4,6 +4,7 @@ import { and, asc, count, eq, inArray, ne, sql } from 'drizzle-orm'
 import type { Database } from './client'
 import { lineUpState, syncOnVideo } from './line-up'
 import { lockRecord } from './publish-lock'
+import type { Tx } from './publish-lock'
 import { publishVariants, thumbnails, titleCandidates } from './schema'
 
 /**
@@ -13,7 +14,6 @@ import { publishVariants, thumbnails, titleCandidates } from './schema'
  * index on record and `lower(text)` has it; the stored text keeps its case.
  */
 
-type Tx = Parameters<Parameters<Database['transaction']>[0]>[0]
 type Executor = Database | Tx
 
 export type TitleCandidateRow = typeof titleCandidates.$inferSelect

@@ -21,7 +21,8 @@ import {
 } from './line-up'
 import { createProjectFromCase } from './projects'
 import { ensurePublishRecord } from './publish'
-import { cases, projects, publishRecords, publishVariants, thumbnails } from './schema'
+import { cases, projects, publishRecords, publishVariants, shorts, thumbnails } from './schema'
+import { insertShort } from './shorts'
 import { requireTestDatabase } from './test-database'
 import { addTitleCandidate } from './title-candidates'
 
@@ -533,6 +534,32 @@ suite('the line-up', () => {
       await removeVariant(db, only!.id)
       stored = await recordRow(record.id)
       expect(stored.metadata).toEqual({ descriptionBody: 'The body', thumbnailSetNote: 'A note' })
+    })
+  })
+
+  it("a Short's title and keys are never touched by a sync", async () => {
+    await withRecord(async (master) => {
+      const short = await insertShort(db, {
+        projectId: master.targetId,
+        title: 'A Short',
+        segmentRef: { chapterId: '01HQ00000000000000000000C1', fromParagraph: 0, toParagraph: 1 },
+      })
+      try {
+        const shortRecord = await ensurePublishRecord(db, 'short', short.id)
+        await db
+          .update(publishRecords)
+          .set({ metadata: { title: 'Short title' }, uploadedThumbKeys: ['a.jpg', 'b.jpg'] })
+          .where(eq(publishRecords.id, shortRecord.id))
+
+        await db.transaction((tx) => syncOnVideo(tx, shortRecord.id))
+
+        const stored = await recordRow(shortRecord.id)
+        expect(stored.metadata).toEqual({ title: 'Short title' })
+        expect(stored.uploadedThumbKeys).toEqual(['a.jpg', 'b.jpg'])
+      } finally {
+        await db.delete(publishRecords).where(eq(publishRecords.targetId, short.id))
+        await db.delete(shorts).where(eq(shorts.id, short.id))
+      }
     })
   })
 
