@@ -34,6 +34,7 @@ import type {
   TechniqueProposal,
   TestResult,
   ThumbnailIdea,
+  TitleOrigin,
   SearchBrief,
   SearchReport,
   CaseResearchJob,
@@ -1647,10 +1648,59 @@ export const thumbnails = pgTable(
     approvedAt: timestamp('approved_at', { withTimezone: true }),
     result: text('result').$type<TestResult>(),
     watchTimeShare: real('watch_time_share'),
+    /** The title candidate this thumbnail was planned with, if any. */
+    pairedTitleId: text('paired_title_id').references((): AnyPgColumn => titleCandidates.id, {
+      onDelete: 'set null',
+    }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [index('thumbnails_record_idx').on(t.publishRecordId)],
+)
+
+/** A title the owner may put on a long-form video: one row per distinct wording. */
+export const titleCandidates = pgTable(
+  'title_candidates',
+  {
+    id: id(),
+    publishRecordId: text('publish_record_id')
+      .notNull()
+      .references(() => publishRecords.id, { onDelete: 'cascade' }),
+    text: text('text').notNull(),
+    origin: text('origin').$type<TitleOrigin>().notNull(),
+    score: integer('score'),
+    scoredAt: timestamp('scored_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('title_candidates_record_text_key').on(t.publishRecordId, sql`lower(${t.text})`),
+  ],
+)
+
+/** One entry of a long-form video's line-up: a thumbnail and a title. Position 0 is what uploads. */
+export const publishVariants = pgTable(
+  'publish_variants',
+  {
+    id: id(),
+    publishRecordId: text('publish_record_id')
+      .notNull()
+      .references(() => publishRecords.id, { onDelete: 'cascade' }),
+    position: integer('position').notNull(),
+    thumbnailId: text('thumbnail_id')
+      .notNull()
+      .references(() => thumbnails.id, { onDelete: 'restrict' }),
+    titleId: text('title_id')
+      .notNull()
+      .references(() => titleCandidates.id, { onDelete: 'restrict' }),
+    result: text('result').$type<TestResult>(),
+    watchTimeShare: real('watch_time_share'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('publish_variants_record_position_key').on(t.publishRecordId, t.position),
+    index('publish_variants_thumbnail_idx').on(t.thumbnailId),
+    index('publish_variants_title_idx').on(t.titleId),
+  ],
 )
 
 // ---------------------------------------------------------------------------

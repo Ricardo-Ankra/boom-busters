@@ -428,6 +428,13 @@
       "when": 1795861186777,
       "tag": "0060_thumbnails_rename",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1795878493750,
+      "tag": "0061_line_up_tables",
+      "breakpoints": true
     }
   ]
 }
