@@ -1,0 +1,299 @@
+'use client'
+
+import * as React from 'react'
+import { Save, Sparkles } from 'lucide-react'
+import {
+  CHAPTER_GLOSS_MAX,
+  composeDescription,
+  formatTimestamp,
+  splitHashtags,
+  YOUTUBE_TAGS_MAX_CHARS,
+  youtubeTagChars,
+} from '@boom-busters/schemas'
+import { ConfirmButton } from '@/components/confirm-button'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import type { PublishItemModel, PublishModel } from '@/lib/publish-review'
+import { generateDescription, savePublishDraft } from './publish-actions'
+import { useAction } from './project-controls'
+
+/**
+ * The description half of a publish card: the opening, the chapter notes
+ * (masters), the hashtags and tags, and the live preview of what the upload
+ * will write. It holds its own state and saves through `savePublishDraft`
+ * without a title, so the title saves on its own.
+ */
+
+const splitTags = (tags: string) =>
+  tags
+    .split(',')
+    .map((tag) => tag.trim())
+    .filter((tag) => tag !== '')
+
+export function DescriptionEditor({
+  item,
+  model,
+  live,
+  disabled,
+}: {
+  item: PublishItemModel
+  model: PublishModel
+  live: boolean
+  /** The record is on YouTube or uploading: every field and button is inert. */
+  disabled: boolean
+}) {
+  const { act, busy, pressed } = useAction()
+  const record = item.record
+  const isMaster = item.targetType === 'master'
+  // What is stored, as the fields hold it. When the stored draft changes
+  // underneath (a description was just written), the fields follow.
+  const storedBody = record?.descriptionBody ?? model.hook
+  const storedTags = (record?.tags ?? []).join(', ')
+  const storedHashtags = (record?.hashtags ?? []).join(' ')
+  // Glosses are stored by chapter id: one for a chapter the script no longer
+  // has is never shown (decision 303, review).
+  const storedGlosses = model.chapters.map((chapter) => record?.chapterGlosses[chapter.id] ?? '')
+  const storedGlossesKey = storedGlosses.join('\u0000')
+  const [body, setBody] = React.useState(storedBody)
+  const [tags, setTags] = React.useState(storedTags)
+  const [hashtags, setHashtags] = React.useState(storedHashtags)
+  const [glosses, setGlosses] = React.useState(storedGlosses)
+  React.useEffect(() => setBody(storedBody), [storedBody])
+  React.useEffect(() => setTags(storedTags), [storedTags])
+  React.useEffect(() => setHashtags(storedHashtags), [storedHashtags])
+  React.useEffect(() => setGlosses(storedGlossesKey.split('\u0000')), [storedGlossesKey])
+
+  const tagList = splitTags(tags)
+  const tagChars = youtubeTagChars(tagList)
+  const fromVidiq = new Set((record?.searchTags ?? []).map((tag) => tag.toLowerCase()))
+  const markedTags = tagList.filter((tag) => fromVidiq.has(tag.toLowerCase()))
+  const fromChannel = new Set((record?.channelTags ?? []).map((tag) => tag.toLowerCase()))
+  const channelMarked = tagList.filter((tag) => fromChannel.has(tag.toLowerCase()))
+
+  const preview = composeDescription({
+    body,
+    chapters: isMaster
+      ? model.chapters.map((chapter, index) => ({ ...chapter, gloss: glosses[index] }))
+      : [],
+    sources: model.sources,
+    musicAttribution: model.musicAttribution,
+    ...(isMaster ? { footer: model.footer } : {}),
+    hashtags: splitHashtags(hashtags),
+    disclaimer: model.disclaimer,
+  })
+
+  const dirty =
+    body !== storedBody ||
+    tags !== storedTags ||
+    hashtags !== storedHashtags ||
+    (isMaster && glosses.join('\u0000') !== storedGlossesKey)
+
+  // An opening saved for an earlier script (decision 303): said here, where
+  // it would be published, with the current opening one press away. Shown
+  // until the opening is the current one: a typo fixed in a stale opening does
+  // not make it current.
+  const staleNote =
+    record?.bodyStale && body.trim() !== model.hook.trim()
+      ? record.bodyScriptVersion !== null
+        ? `This opening was written for script v${record.bodyScriptVersion}; the film is now script v${model.scriptVersion}.`
+        : `This opening was written before the current script; the film is now script v${model.scriptVersion}.`
+      : null
+
+  const write = () =>
+    act(
+      () => generateDescription(item.targetType, item.targetId),
+      'Search description written',
+      'description',
+    )
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-3">
+        {/* The search description (decision 303): one call writes the opening,
+            the chapter notes, the hashtags and tags from the claim list and
+            the film; every part stays editable below. */}
+        {live ? (
+          <ConfirmButton
+            label={
+              <>
+                <Sparkles aria-hidden className="h-4 w-4" />
+                Write a search description
+              </>
+            }
+            confirmLabel="Write it"
+            consequence="One small model call, a fraction of a cent. It replaces the opening, the chapter notes and the hashtags, and adds to the tags."
+            confirmVariant="primary"
+            busy={pressed === 'description'}
+            disabled={busy || disabled}
+            onConfirm={write}
+          />
+        ) : (
+          <Button
+            variant="outline"
+            busy={pressed === 'description'}
+            disabled={busy || disabled}
+            onClick={() => void write()}
+          >
+            <Sparkles aria-hidden className="h-4 w-4" />
+            Write a search description (mock)
+          </Button>
+        )}
+
+        {staleNote ? (
+          <div className="flex flex-col gap-2 rounded-[8px] border border-[var(--color-warning)]/40 p-2">
+            <p className="text-[13px] text-[var(--color-warning)]">{staleNote}</p>
+            <Button
+              variant="outline"
+              disabled={busy || disabled}
+              onClick={() => setBody(model.hook)}
+            >
+              Use the current opening
+            </Button>
+          </div>
+        ) : null}
+
+        <label className="flex flex-col gap-1 text-[12px] text-[var(--color-text-secondary)]">
+          Description: your opening; chapters, sources and the disclaimer are appended
+          <textarea
+            value={body}
+            rows={5}
+            disabled={disabled}
+            onChange={(e) => setBody(e.target.value)}
+            className="rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-[13px] text-[var(--color-text-primary)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] disabled:opacity-60"
+          />
+        </label>
+
+        {isMaster && model.chapters.length > 0 ? (
+          <fieldset className="flex flex-col gap-1.5">
+            <legend className="text-[12px] text-[var(--color-text-secondary)]">
+              Chapter notes for search, printed after each chapter title
+            </legend>
+            {model.chapters.map((chapter, index) => (
+              <label
+                key={`${chapter.title}-${index}`}
+                className="flex flex-col gap-1 text-[12px] text-[var(--color-text-muted)]"
+              >
+                {index === 0 ? '0:00' : formatTimestamp(chapter.startMs)} {chapter.title}
+                <Input
+                  aria-label={`Search note for ${chapter.title}`}
+                  value={glosses[index] ?? ''}
+                  maxLength={CHAPTER_GLOSS_MAX}
+                  disabled={disabled}
+                  onChange={(e) =>
+                    setGlosses((current) =>
+                      model.chapters.map((_, at) =>
+                        at === index ? e.target.value : (current[at] ?? ''),
+                      ),
+                    )
+                  }
+                />
+              </label>
+            ))}
+          </fieldset>
+        ) : null}
+
+        <label className="flex flex-col gap-1 text-[12px] text-[var(--color-text-secondary)]">
+          Hashtags, three at most, shown above the title
+          <Input
+            value={hashtags}
+            disabled={disabled}
+            onChange={(e) => setHashtags(e.target.value)}
+          />
+        </label>
+
+        <label className="flex flex-col gap-1 text-[12px] text-[var(--color-text-secondary)]">
+          Tags, comma-separated (max 60) · {tagChars}/{YOUTUBE_TAGS_MAX_CHARS} characters
+          <Input value={tags} disabled={disabled} onChange={(e) => setTags(e.target.value)} />
+        </label>
+        {tagChars > YOUTUBE_TAGS_MAX_CHARS ? (
+          <p role="alert" className="text-[12px] text-[var(--color-danger)]">
+            Over YouTube&apos;s tag limit: a tag with a space counts its two quotes. Remove some
+            before you schedule.
+          </p>
+        ) : null}
+        {markedTags.length > 0 ? (
+          <ul className="flex flex-wrap gap-1.5" aria-label="Tags that came from VidIQ">
+            {markedTags.map((tag) => (
+              <li key={tag}>
+                <Badge tone="muted">
+                  {tag}
+                  <span>from VidIQ</span>
+                </Badge>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {channelMarked.length > 0 ? (
+          <ul className="flex flex-wrap gap-1.5" aria-label="Tags that came from the channel">
+            {channelMarked.map((tag) => (
+              <li key={tag}>
+                <Badge tone="muted">
+                  {tag}
+                  <span>Channel</span>
+                </Badge>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {(record?.channelTagsDropped ?? []).length > 0 ? (
+          <p className="text-[12px] text-[var(--color-text-secondary)]">
+            Left out to keep room: {(record?.channelTagsDropped ?? []).join(', ')}
+          </p>
+        ) : null}
+
+        {dirty ? (
+          <Button
+            variant="outline"
+            busy={pressed === 'save-draft'}
+            disabled={busy || disabled}
+            onClick={() =>
+              void act(
+                () =>
+                  savePublishDraft(item.targetType, item.targetId, {
+                    descriptionBody: body,
+                    tags,
+                    hashtags,
+                    ...(isMaster
+                      ? {
+                          chapterGlosses: Object.fromEntries(
+                            model.chapters.map((chapter, index) => [
+                              chapter.id,
+                              glosses[index] ?? '',
+                            ]),
+                          ),
+                        }
+                      : {}),
+                  }),
+                'Draft saved',
+                'save-draft',
+              )
+            }
+          >
+            <Save aria-hidden className="h-4 w-4" />
+            Save draft
+          </Button>
+        ) : null}
+      </div>
+
+      {/* The live preview: exactly what the schedule action will write. */}
+      <div className="flex flex-col gap-1">
+        <span className="text-[12px] text-[var(--color-text-secondary)]">
+          Description preview · {preview.description.length}/5000
+          {preview.droppedSources > 0
+            ? ` · ${preview.droppedSources} source(s) trimmed to fit`
+            : ''}
+        </span>
+        <pre className="max-h-[420px] overflow-auto rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] p-3 font-sans text-[12px] whitespace-pre-wrap text-[var(--color-text-secondary)]">
+          {preview.description}
+        </pre>
+        {isMaster && model.chapters.length > 0 ? (
+          <p className="text-[11px] text-[var(--color-text-muted)]">
+            Chapter stamps come from the master timeline: first chapter at 0:00, last at{' '}
+            {formatTimestamp(model.chapters[model.chapters.length - 1]!.startMs)}.
+          </p>
+        ) : null}
+      </div>
+    </div>
+  )
+}
