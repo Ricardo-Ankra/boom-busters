@@ -140,7 +140,8 @@ WHERE c."publish_record_id" = t."publish_record_id"
 --> statement-breakpoint
 
 -- Step 4: variants for masters. The approved thumbnails with a composed image,
--- the one holding the first stored key first, the rest in position order, three
+-- plus the one holding the first stored key even when it was never approved
+-- (it is what is on the video), the one holding the first stored key first, the rest in position order, three
 -- at most. Position 0 takes metadata.title when it has words, else its own title;
 -- the others take their own title, or position 0's when they have none. A record
 -- whose position 0 has no title at all gets no variants. Results and shares move
@@ -163,7 +164,7 @@ WITH ranked AS (
 	FROM "publish_records" pr
 	JOIN "thumbnails" t ON t."publish_record_id" = pr."id"
 	WHERE pr."target_type" = 'master'
-		AND t."approved_at" IS NOT NULL
+		AND (t."approved_at" IS NOT NULL OR t."composed_key" = pr."uploaded_thumb_keys"[1])
 		AND t."composed_key" IS NOT NULL
 ),
 top AS (

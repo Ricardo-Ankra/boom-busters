@@ -87,13 +87,21 @@ suite('the line-up migrations together', () => {
   async function legacyPackage(
     rid: string,
     id: string,
-    o: { position: number; title: string; key: string; result?: string; share?: number },
+    o: {
+      position: number
+      title: string
+      key: string
+      result?: string
+      share?: number
+      approved?: boolean
+    },
   ): Promise<void> {
     await q(
       `INSERT INTO thumbnail_packages
          (id, publish_record_id, position, source, title, composed_key, approved_at, result, watch_time_share)
-       VALUES ($1, $2, $3, 'generated', $4, $5, now(), $6, $7::real)`,
-      [id, rid, o.position, o.title, o.key, o.result ?? null, o.share ?? null],
+       VALUES ($1, $2, $3, 'generated', $4, $5,
+               CASE WHEN $8::boolean THEN now() ELSE NULL END, $6, $7::real)`,
+      [id, rid, o.position, o.title, o.key, o.result ?? null, o.share ?? null, o.approved ?? true],
     )
   }
 
@@ -185,6 +193,20 @@ suite('the line-up migrations together', () => {
         titleScores: { 'S one': 50 },
       },
     })
+
+    // 5. a live master whose thumbnail on the video was never approved.
+    const onvid = await record('onvideo', {
+      status: 'live',
+      keys: ['k-ov-1'],
+      metadata: { title: 'On video' },
+    })
+    await legacyPackage(onvid, 'th-ov-1', {
+      position: 1,
+      title: 'Ov one',
+      key: 'k-ov-1',
+      approved: false,
+    })
+    await legacyPackage(onvid, 'th-ov-2', { position: 0, title: 'Ov two', key: 'k-ov-2' })
 
     // The deploy: one migrator run over the real folder applies 0060 to 0063.
     await migrate(work.db, { migrationsFolder: DRIZZLE_DIR })
@@ -286,6 +308,12 @@ suite('the line-up migrations together', () => {
     expect(await variants('draft')).toEqual([])
     expect(await variants('short')).toEqual([])
 
+    // The thumbnail on the video is variant 1 although it was never approved.
+    expect(await variants('onvideo')).toEqual([
+      [0, 'On video', 'k-ov-1', null],
+      [1, 'Ov two', 'k-ov-2', null],
+    ])
+
     // The four columns are gone.
     const columns = await q(
       `SELECT column_name FROM information_schema.columns
@@ -311,6 +339,9 @@ suite('the line-up migrations together', () => {
     const live = await rec('live')
     expect(live.metadata['title']).toBe('Beta')
     expect(live.uploaded_thumb_keys).toEqual(['k-live-2'])
+    const onvideo = await rec('onvideo')
+    expect(onvideo.metadata['title']).toBe('On video')
+    expect(onvideo.uploaded_thumb_keys).toEqual(['k-ov-1'])
     expect((await rec('draft')).metadata['title']).toBe('Opt one')
     expect((await rec('short')).metadata).toEqual({ title: 'Short title' })
     expect((await rec('short')).uploaded_thumb_keys).toEqual(['k-short'])

@@ -308,6 +308,20 @@ suite('migration 0062, the line-up backfill', () => {
       },
     })
 
+    // 20. a live master whose thumbnail on the video was never approved
+    const onvid = await record('onvideo', {
+      status: 'live',
+      keys: ['k-ov-1'],
+      metadata: { title: 'On Video  Title' },
+    })
+    await thumb(onvid, 'th-ov-1', {
+      position: 1,
+      title: 'Ov',
+      key: 'k-ov-1',
+      approved: false,
+    })
+    await thumb(onvid, 'th-ov-2', { position: 0, title: 'Ov2', key: 'k-ov-2' })
+
     for (const stmt of statementsOf('0062_line_up_backfill')) await q(stmt)
   }, 600_000)
 
@@ -395,6 +409,15 @@ suite('migration 0062, the line-up backfill', () => {
     expect(v.map((r) => r['composed_key'])).toEqual(['k-first-1', 'k-first-0'])
     expect(v.map((r) => r['title'])).toEqual(['X1', 'X0'])
     expect(v[0]?.['thumb_id']).toBe('th-first-1')
+  })
+
+  it('the thumbnail on the video is variant 1 even when it was never approved', async () => {
+    const v = await variants('onvideo')
+    expect(v.map((r) => r['thumb_id'])).toEqual(['th-ov-1', 'th-ov-2'])
+    expect(v.map((r) => r['composed_key'])).toEqual(['k-ov-1', 'k-ov-2'])
+    const rec = await record_('onvideo')
+    expect(rec.uploaded_thumb_keys).toEqual(['k-ov-1'])
+    expect(rec.metadata['title']).toBe('On Video Title')
   })
 
   it('a recorded winner is what the record says is on the video', async () => {
