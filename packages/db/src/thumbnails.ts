@@ -10,8 +10,9 @@ import type { Database } from './client'
 import { TEST_REMINDER_MAX_AGE_DAYS } from './line-up'
 import { lockRecord } from './publish-lock'
 import type { Tx } from './publish-lock'
-import { projects, publishRecords, thumbnails } from './schema'
+import { projects, publishRecords, publishVariants, thumbnails, titleCandidates } from './schema'
 import type { PublishRecordRow, ThumbnailRow } from './schema'
+import { upsertTitleCandidate } from './title-candidates'
 
 /**
  * A master's thumbnail packages (generated thumbnails and title sets). Two
@@ -254,37 +255,92 @@ export async function replaceUnapprovedGenerated(
         pictureKey: thumbnails.pictureKey,
         previousPictureKey: thumbnails.previousPictureKey,
         composedKey: thumbnails.composedKey,
+        pairedTitleId: thumbnails.pairedTitleId,
       })
     const orphanedKeys = deleted.flatMap((row) =>
       [row.pictureKey, row.previousPictureKey, row.composedKey].filter(
         (key): key is string => key !== null,
       ),
     )
-    if (planned.length === 0) return { inserted: [], orphanedKeys }
+    const wasPaired = [
+      ...new Set(deleted.flatMap((row) => (row.pairedTitleId === null ? [] : [row.pairedTitleId]))),
+    ]
 
     const first = await nextPosition(tx, publishRecordId)
-    const inserted = await tx
-      .insert(thumbnails)
-      .values(
-        planned.map((item, index) => ({
-          publishRecordId,
-          position: first + index,
-          source: 'generated' as const,
-          state: 'planned' as const,
-          idea: item.idea,
-          angle: item.angle,
-          title: item.title,
-          headline: item.headline,
-          picture: item.picture,
-          claimIds: item.claimIds,
-          depicts: item.picture.depicts,
-          textSide: item.picture.textSide,
-        })),
-      )
-      .returning()
-    inserted.sort((a, b) => a.position - b.position)
+    const inserted =
+      planned.length === 0 ? [] : await insertPlanned(tx, publishRecordId, planned, first)
+    await removeOrphanedTitles(tx, publishRecordId, wasPaired)
     return { inserted, orphanedKeys }
   })
+}
+
+/** Inserts the planned rows, each paired with the candidate holding its title (made when none does). */
+async function insertPlanned(
+  tx: Tx,
+  publishRecordId: string,
+  planned: PlannedPackage[],
+  first: number,
+): Promise<ThumbnailRow[]> {
+  const inserted = await tx
+    .insert(thumbnails)
+    .values(
+      planned.map((item, index) => ({
+        publishRecordId,
+        position: first + index,
+        source: 'generated' as const,
+        state: 'planned' as const,
+        idea: item.idea,
+        angle: item.angle,
+        title: item.title,
+        headline: item.headline,
+        picture: item.picture,
+        claimIds: item.claimIds,
+        depicts: item.picture.depicts,
+        textSide: item.picture.textSide,
+      })),
+    )
+    .returning()
+  inserted.sort((a, b) => a.position - b.position)
+  const paired: ThumbnailRow[] = []
+  for (const row of inserted) {
+    const title = planned[row.position - first]?.title ?? ''
+    if (title.trim() === '') {
+      paired.push(row)
+      continue
+    }
+    const candidate = await upsertTitleCandidate(tx, publishRecordId, title, 'thumbnail')
+    const [updated] = await tx
+      .update(thumbnails)
+      .set({ pairedTitleId: candidate.id })
+      .where(eq(thumbnails.id, row.id))
+      .returning()
+    paired.push(updated ?? { ...row, pairedTitleId: candidate.id })
+  }
+  return paired
+}
+
+/**
+ * Deletes the `thumbnail` candidates that were paired with rows just deleted
+ * and are now paired with no row and used by no variant. Searched and owner
+ * titles are never touched.
+ */
+async function removeOrphanedTitles(
+  tx: Tx,
+  publishRecordId: string,
+  candidateIds: string[],
+): Promise<void> {
+  if (candidateIds.length === 0) return
+  await tx
+    .delete(titleCandidates)
+    .where(
+      and(
+        inArray(titleCandidates.id, candidateIds),
+        eq(titleCandidates.publishRecordId, publishRecordId),
+        eq(titleCandidates.origin, 'thumbnail'),
+        sql`not exists (select 1 from ${thumbnails} where ${thumbnails.pairedTitleId} = ${titleCandidates.id})`,
+        sql`not exists (select 1 from ${publishVariants} where ${publishVariants.titleId} = ${titleCandidates.id})`,
+      ),
+    )
 }
 
 export async function updateThumbnail(

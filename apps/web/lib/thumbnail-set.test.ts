@@ -18,6 +18,7 @@ import {
   seed,
   setCastPhotos,
   thumbnails,
+  titleCandidates,
   channels,
   publishRecords,
 } from '@boom-busters/db'
@@ -28,7 +29,7 @@ import {
   newId,
 } from '@boom-busters/schemas'
 import type { ImageGenRequest } from '@boom-busters/providers'
-import type { PlannedPackage, ThumbnailIdea } from '@boom-busters/schemas'
+import type { PlannedPackage, SearchBrief, ThumbnailIdea } from '@boom-busters/schemas'
 import { eq, sql } from 'drizzle-orm'
 import sharp from 'sharp'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -51,11 +52,17 @@ const tests = vi.hoisted(() => ({
   // A film's slots and the stored visual keys, replaced only by the tests that need them.
   slots: null as Awaited<ReturnType<typeof DbModule.listShotSlots>> | null,
   keys: null as { google: string } | null,
+  // A search brief for the fixture project, so the shared row is never written.
+  searchBrief: null as SearchBrief | null,
 }))
 vi.mock('@boom-busters/db', async (importOriginal) => {
   const actual = await importOriginal<typeof DbModule>()
   return {
     ...actual,
+    getProject: async (...args: Parameters<typeof actual.getProject>) => {
+      const project = await actual.getProject(...args)
+      return project && tests.searchBrief ? { ...project, searchBrief: tests.searchBrief } : project
+    },
     listShotSlots: (...args: Parameters<typeof actual.listShotSlots>) =>
       tests.slots ? Promise.resolve(tests.slots) : actual.listShotSlots(...args),
     visualCredentials: (...args: Parameters<typeof actual.visualCredentials>) =>
@@ -252,6 +259,8 @@ describeDb('thumbnail set (mock mode)', () => {
     tests.finished = null
     tests.slots = null
     tests.keys = null
+    tests.searchBrief = null
+    await db.delete(titleCandidates).where(eq(titleCandidates.publishRecordId, recordId))
     await db.delete(thumbnails).where(eq(thumbnails.publishRecordId, recordId))
     await setThumbnailSettings(originalThumbnails)
     await db.delete(costLedger).where(sql`${costLedger.meta}->>'kind' = 'thumbnail'`)
@@ -328,6 +337,71 @@ describeDb('thumbnail set (mock mode)', () => {
       tests.finished = { withWinner: 5, same: 3, inconclusive: 1 }
       await plan()
       expect(pastOf(1)).toBe('Past results:\nPerson: won 3 of 4 tests. Figure: won 0 of 2 tests.')
+    })
+
+    it('the planner is sent the candidates, the brief and the question', async () => {
+      const keyword = {
+        keyword: 'atlas collapse',
+        volume: 50,
+        competition: 40,
+        overall: 50,
+        estimatedMonthlySearch: 1000,
+        growthPct: 0,
+      }
+      tests.searchBrief = {
+        subject: 'Atlas',
+        measuredAt: '2026-11-02T12:00:00.000Z',
+        targetKeyword: keyword,
+        secondaryKeywords: [],
+        searchedQuestions: [],
+        outliers: [],
+        titlePatterns: [],
+        toldAlready: [],
+        angleOptions: [],
+        chosenAngle: null,
+        formatKey: null,
+        fit: null,
+        searchedTitles: [],
+        otherLanguages: [],
+        recommendedAngle: null,
+        recommendationReason: null,
+        ownAngle: false,
+      }
+      grounding.metadataGrounding.mockResolvedValue({
+        claims: CLAIMS,
+        centralQuestion: 'Who paid for the collapse?',
+        scriptVersion: 1,
+      })
+      await db.insert(titleCandidates).values([
+        {
+          publishRecordId: recordId,
+          text: 'The Atlas bet',
+          origin: 'search',
+          score: 71,
+          scoredAt: new Date(),
+        },
+        { publishRecordId: recordId, text: 'Inside the round', origin: 'owner' },
+      ])
+      answer.callForAnswer.mockResolvedValue({
+        ok: true,
+        value: [planned('object'), planned('moment'), planned('figure')],
+        calls: 1,
+      })
+
+      await planThumbnailSet({ projectId: FIXTURE_PROJECT_ID, publishRecordId: recordId })
+
+      const request = answer.callForAnswer.mock.calls[0]![0].request as {
+        system: string
+        messages: { content: string }[]
+      }
+      expect(request.system).toContain('At least half the titles contain "atlas collapse"')
+      const contents = request.messages.map((message) => message.content)
+      expect(contents).toContain("The film's question: Who paid for the collapse?")
+      const written = contents.find((content) =>
+        content.startsWith('Titles already written for this film:'),
+      )
+      expect(written).toContain('"The Atlas bet" (VidIQ 71)')
+      expect(written).toContain('"Inside the round" (not scored)')
     })
 
     it('asks once more when a package is dropped, never twice', async () => {

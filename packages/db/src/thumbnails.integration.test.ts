@@ -9,8 +9,10 @@ import { ensureFirstChannel } from './channels'
 import { createDb } from './client'
 import { createProjectFromCase } from './projects'
 import { ensurePublishRecord, getPublishRecord } from './publish'
-import { cases, projects, publishRecords, thumbnails } from './schema'
+import { addVariant } from './line-up'
+import { cases, projects, publishRecords, thumbnails, titleCandidates } from './schema'
 import { requireTestDatabase } from './test-database'
+import { listTitleCandidates } from './title-candidates'
 import {
   addUploadedThumbnail,
   approvePackages,
@@ -169,6 +171,100 @@ suite('thumbnail packages', () => {
         uploaded.id,
         ...result.inserted.map((r) => r.id),
       ])
+    })
+  })
+
+  it('a planned title becomes a candidate paired with its thumbnail', async () => {
+    await withRecord(async (record) => {
+      const result = await replaceUnapprovedGenerated(db, record.id, [
+        planned('The  Fall of Atlas'),
+        planned('   '),
+      ])
+
+      const candidates = await listTitleCandidates(db, record.id)
+      expect(candidates.map((c) => [c.text, c.origin])).toEqual([
+        ['The Fall of Atlas', 'thumbnail'],
+      ])
+      expect(result.inserted[0]?.pairedTitleId).toBe(candidates[0]?.id)
+      expect(result.inserted[0]?.title).toBe('The  Fall of Atlas')
+      expect(result.inserted[1]?.pairedTitleId).toBeNull()
+      const stored = await listThumbnails(db, record.id)
+      expect(stored.map((r) => r.pairedTitleId)).toEqual([candidates[0]?.id, null])
+    })
+  })
+
+  it('a planned title that exists reuses the candidate', async () => {
+    await withRecord(async (record) => {
+      const [found] = await db
+        .insert(titleCandidates)
+        .values({
+          publishRecordId: record.id,
+          text: 'Who paid for Atlas?',
+          origin: 'search',
+          score: 64,
+          scoredAt: new Date(),
+        })
+        .returning()
+
+      const result = await replaceUnapprovedGenerated(db, record.id, [
+        planned('who paid  for atlas?'),
+      ])
+
+      const candidates = await listTitleCandidates(db, record.id)
+      expect(candidates).toHaveLength(1)
+      expect(candidates[0]).toMatchObject({
+        id: found!.id,
+        text: 'Who paid for Atlas?',
+        origin: 'search',
+        score: 64,
+      })
+      expect(result.inserted[0]?.pairedTitleId).toBe(found!.id)
+    })
+  })
+
+  it('replacing a thumbnail removes its orphaned title', async () => {
+    await withRecord(async (record) => {
+      const first = await replaceUnapprovedGenerated(db, record.id, [
+        planned('Gone with the plan'),
+        planned('Kept by the new plan'),
+        planned('Searched title'),
+      ])
+      await db
+        .update(titleCandidates)
+        .set({ origin: 'search' })
+        .where(eq(titleCandidates.id, first.inserted[2]!.pairedTitleId!))
+      await db
+        .insert(titleCandidates)
+        .values({ publishRecordId: record.id, text: 'Typed by hand', origin: 'owner' })
+
+      const second = await replaceUnapprovedGenerated(db, record.id, [
+        planned('Kept by the new plan'),
+        planned('A fresh one'),
+      ])
+
+      const texts = (await listTitleCandidates(db, record.id)).map((c) => c.text).sort()
+      expect(texts).toEqual(
+        ['A fresh one', 'Kept by the new plan', 'Searched title', 'Typed by hand'].sort(),
+      )
+      expect(second.inserted[0]?.pairedTitleId).toBe(first.inserted[1]!.pairedTitleId)
+    })
+  })
+
+  it('a paired title in the line-up survives its thumbnail', async () => {
+    await withRecord(async (record) => {
+      const first = await replaceUnapprovedGenerated(db, record.id, [
+        planned('Used in a variant'),
+        planned('Used nowhere'),
+      ])
+      const usedTitleId = first.inserted[0]!.pairedTitleId!
+      const kept = await seedRow(record.id, 9, { approvedAt: new Date() })
+      const added = await addVariant(db, record.id, { thumbnailId: kept.id, titleId: usedTitleId })
+      expect(added).toEqual({ ok: true })
+
+      await replaceUnapprovedGenerated(db, record.id, [planned('Something else')])
+
+      const texts = (await listTitleCandidates(db, record.id)).map((c) => c.text).sort()
+      expect(texts).toEqual(['Something else', 'Used in a variant'])
     })
   })
 

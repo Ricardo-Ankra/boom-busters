@@ -19,6 +19,7 @@ import {
   listDismissedCastNames,
   listShotSlots,
   listThumbnails,
+  listTitleCandidates,
   mergePublishMetadata,
   publishRecords,
   replaceUnapprovedGenerated,
@@ -214,6 +215,15 @@ export async function planThumbnailSet(input: {
       ? [{ id: 'mock-claim', text: project.title }]
       : grounding.claims.map((claim) => ({ id: claim.id, text: claim.text }))
 
+  // Read once, before the first planning call: the replacement call sees the same list.
+  const candidates = mocked
+    ? []
+    : (await listTitleCandidates(db, publishRecordId)).map((candidate) => ({
+        text: candidate.text,
+        score: candidate.score,
+        scored: candidate.scoredAt !== null,
+      }))
+
   const planned = async (wanted: number, held: ThumbnailIdea[]): Promise<PlannedPackage[]> => {
     if (mocked) {
       return mockThumbnailSet({
@@ -253,6 +263,12 @@ export async function planThumbnailSet(input: {
         places: wanted,
         heldIdeas: held,
         ...(frame ? { titleFrame: { pattern: frame.pattern, required: frame.required } } : {}),
+        ...(project.searchBrief ? { searchBrief: project.searchBrief } : {}),
+        intent: frozen.format.intent,
+        ...(grounding.centralQuestion === undefined
+          ? {}
+          : { centralQuestion: grounding.centralQuestion }),
+        candidates,
         styleNote: settings.thumbnails.styleNote,
         referenceNotes: settings.thumbnails.references
           .filter((reference) => reference.inUse)
