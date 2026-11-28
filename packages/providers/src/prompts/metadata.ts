@@ -78,6 +78,7 @@ const quotedList = (texts: readonly string[], separator: string): string =>
 function titleSearchRules(
   brief: SearchBrief | null | undefined,
   target: 'master' | 'short',
+  ranked = false,
 ): string {
   if (!brief) return ''
   const keyword =
@@ -100,7 +101,11 @@ function titleSearchRules(
           `- Title shapes that won on this subject, for their shape only, never their words or figures: ${patterns}.`,
         ]
       : []),
-    '- List the titles best first: the strongest title, the one most likely to be searched and clicked, comes first.',
+    ...(ranked
+      ? [
+          '- List the titles best first: the strongest title, the one most likely to be searched and clicked, comes first.',
+        ]
+      : []),
     ...(keyword || subject
       ? [
           `- At least half the titles contain ${[keyword, subject].filter(Boolean).join(' or ')} as people search it; any figure still comes only from the claims.`,
@@ -188,6 +193,8 @@ interface TitleRulesInput {
   intent?: 'tension' | 'calm'
   /** True for a Short written from its own narration. */
   shortClip?: boolean
+  /** True when the titles are a ranked set, best first; only the title writer's. Default false. */
+  ranked?: boolean
 }
 
 /**
@@ -218,7 +225,7 @@ function titleRuleParts(input: TitleRulesInput): { before: string; after: string
       : input.intent === 'calm'
         ? '- These are for the full telling: they can breathe, but name the topic plainly; no cliffhanger, shock or urgency words.'
         : '- These are for the full documentary: they can breathe, but the stakes must be in the first half.'
-  }${titleSearchRules(input.searchBrief, input.target)}${input.target === 'master' ? titleFrameRules(input.titleFrame) : ''}`
+  }${titleSearchRules(input.searchBrief, input.target, input.ranked)}${input.target === 'master' ? titleFrameRules(input.titleFrame) : ''}`
   return { before, after }
 }
 
@@ -275,6 +282,7 @@ export function buildTitlesRequest(input: {
     titleFrame: input.titleFrame,
     intent: input.intent,
     shortClip: clip !== null,
+    ranked: true,
   })
 
   return {

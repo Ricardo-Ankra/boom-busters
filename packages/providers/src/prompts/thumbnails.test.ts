@@ -168,6 +168,12 @@ describe('buildThumbnailSetRequest', () => {
       }
     })
 
+    it('the planner is not told to rank its titles', () => {
+      const { system } = buildThumbnailSetRequest({ ...baseInput, searchBrief })
+      expect(system).not.toContain('List the titles best first')
+      expect(system).toContain('- At least half the titles contain')
+    })
+
     it('the planner sees the candidates with their scores', () => {
       const request = buildThumbnailSetRequest({ ...baseInput, candidates })
       expect(messages(request)).toContain(
