@@ -49,26 +49,26 @@ describe('phaseOf', () => {
     expect(phaseOf(record('scheduled', stamp, stamp2))).toBe('tested')
   })
 
-  it('treats an unknown status as locked', () => {
+  it('an unknown status is treated as locked', () => {
     expect(phaseOf(record('mystery'))).toBe('uploading')
   })
 })
 
 describe('testType', () => {
-  it('says one variant is no test', () => {
+  it('one variant is no test', () => {
     expect(testType([])).toBeNull()
     expect(testType([variant(0, 't1', 'a')])).toBeNull()
   })
 
-  it('calls variants on one thumbnail a title test', () => {
+  it('variants on one thumbnail are a title test', () => {
     expect(testType([variant(0, 't1', 'a'), variant(1, 't1', 'b')])).toBe('title')
   })
 
-  it('calls variants on one title a thumbnail test', () => {
+  it('variants on one title are a thumbnail test', () => {
     expect(testType([variant(0, 't1', 'a'), variant(1, 't2', 'a')])).toBe('thumbnail')
   })
 
-  it('calls two sharing a thumbnail and a third sharing a title both', () => {
+  it('two sharing a thumbnail and a third sharing a title are both', () => {
     expect(testType([variant(0, 't1', 'a'), variant(1, 't1', 'b'), variant(2, 't2', 'b')])).toBe(
       'both',
     )
@@ -82,14 +82,14 @@ describe('onVideoVariant', () => {
     variant(2, 't3', 'c'),
   ]
 
-  it('puts variant 1 on the video until a winner is recorded', () => {
+  it('variant 1 is on the video until a winner is recorded', () => {
     expect(onVideoVariant(three('won'), record('live', stamp))?.position).toBe(0)
     expect(onVideoVariant(three('won'), record('live', stamp, stamp2))?.position).toBe(1)
     const same = [variant(0, 't1', 'a', 'same'), variant(1, 't2', 'b', 'same')]
     expect(onVideoVariant(same, record('live', stamp, stamp2))?.position).toBe(0)
   })
 
-  it('answers variant 1 on a draft whatever results it holds', () => {
+  it('a draft answers variant 1 whatever results it holds', () => {
     const rows = [variant(0, 't1', 'a'), variant(1, 't2', 'b'), variant(2, 't3', 'c', 'won')]
     expect(onVideoVariant(rows, record('draft'))?.position).toBe(0)
   })
@@ -131,7 +131,7 @@ describe('locks', () => {
     expect(titleLocked(record('draft'), rows, 'a')).toBe(false)
   })
 
-  it('leaves a title used only by variant 2 free on a published video and locks it once the test starts', () => {
+  it('a title used only by variant 2 is free on a published video and locks it once the test starts', () => {
     expect(titleLocked(record('live'), rows, 'a')).toBe(true)
     expect(titleLocked(record('live'), rows, 'b')).toBe(false)
     expect(thumbnailLocked(record('live'), rows, 't2')).toBe(false)
@@ -179,7 +179,7 @@ describe('thumbnail places', () => {
 })
 
 describe('headlineRepeatsTitle', () => {
-  it('spots a headline that repeats the title', () => {
+  it('a headline that repeats the title', () => {
     expect(headlineRepeatsTitle('$47 Billion', 'The $47 Billion Lie')).toBe(true)
     expect(headlineRepeatsTitle('The Lie', 'The $47 Billion Lie')).toBe(true)
     expect(headlineRepeatsTitle('Gone in Nine Days', 'The $47 Billion Lie')).toBe(false)
