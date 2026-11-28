@@ -18,7 +18,6 @@ import {
   addUploadedThumbnail,
   channelForProject,
   channelYoutubeConnected,
-  channelYoutubeConnection,
   channelYoutubeToken,
   recordChannelYoutubeVerify,
   removeThumbnail as removeThumbnailRow,
@@ -26,7 +25,6 @@ import {
   syncApprovedToRecord,
   updatePublishRecord,
   updateThumbnail,
-  vidiqCredential,
 } from '@boom-busters/db'
 import type { PublishRecordRow } from '@boom-busters/db'
 import {
@@ -41,9 +39,6 @@ import {
   splitHashtags,
   PublishDraftSchema,
   PublishMetadataSchema,
-  splitParagraphs,
-  TeaserScriptSchema,
-  searchBriefLine,
   setBeingPlanned,
   tagBudgetMessage,
   UlidSchema,
@@ -53,15 +48,11 @@ import {
 import type { TitleSlot } from '@boom-busters/schemas'
 import {
   buildDescriptionRequest,
-  buildTitlesRequest,
   mockDescription,
   mockProvidersEnabled,
-  mockTitleOptions,
   parseDescriptionAnswer,
-  parseTitleOptions,
 } from '@boom-busters/providers'
 import type { DescriptionAnswer } from '@boom-busters/providers'
-import { VIDIQ_CREDIT_COST } from '@boom-busters/providers/vidiq'
 import { revalidatePath } from 'next/cache'
 import { db } from '@/lib/db'
 import { env } from '@/lib/env'
@@ -69,12 +60,13 @@ import { movePublishAt, refreshAccessToken, YoutubeAuthError } from '@/lib/youtu
 import { callForAnswer } from '@/lib/answer'
 import { completeForProject } from '@/lib/answer-call'
 import { descriptionIngredients } from '@/lib/publish-review'
-import { metadataGrounding, titleFrameFor } from '@/lib/publish-grounding'
+import { metadataGrounding } from '@/lib/publish-grounding'
+import { draftTitles, shortNarration, TITLES_SCORED_UP_FRONT } from '@/lib/title-drafting'
+import { scoreTitleList } from '@/lib/title-scoring'
 import { pillarOf } from '@/lib/pillar'
 import { testRunningReason } from '@/lib/test-running'
 import { searchTags } from '@/lib/search-tags'
 import { unscoredDistinctTitles } from '@/lib/title-scores'
-import { checkVidiqBudget, spendVidiq } from '@/lib/vidiq-spend'
 import { deleteObject, putObject, R2_PREFIX, storageConfigured } from '@/lib/storage'
 import { THUMB_LIMIT, THUMB_MAX_BYTES, thumbnailDimensionError } from '@/lib/thumbnail-rules'
 import { inngest } from '@/inngest/client'
@@ -357,110 +349,6 @@ export async function generateDescription(
   return { ok: true }
 }
 
-/** What a Short says: a teaser's own beats, an excerpt's paragraphs of the script. */
-async function shortNarration(
-  shortId: string,
-  textOf: ReadonlyMap<string, string>,
-): Promise<string | undefined> {
-  const short = await getShort(db, shortId)
-  if (!short) return undefined
-  if (short.kind === 'teaser') {
-    const script = TeaserScriptSchema.safeParse(short.teaserScript)
-    return script.success ? script.data.paragraphs.map((p) => p.text).join(' ') : undefined
-  }
-  const chapter = textOf.get(short.segmentRef.chapterId)
-  if (chapter === undefined) return undefined
-  return splitParagraphs(chapter)
-    .slice(short.segmentRef.fromParagraph, short.segmentRef.toParagraph + 1)
-    .join(' ')
-}
-
-/** How many of a fresh set of titles VidIQ scores without being asked: the model's own first three. */
-const TITLES_SCORED_UP_FRONT = 3
-
-/**
- * VidIQ's score for each title, one `spendVidiq` call apiece (ledger purpose
- * 'title-score'), after one budget check for the lot. Never throws: a refusal
- * or a failure comes back as a note saying why, and the scores already bought
- * stay, since their credits are in the ledger.
- */
-async function scoreTitleList(input: {
-  channelId: string
-  projectId: string
-  titles: readonly string[]
-  type: 'long' | 'short'
-  /** Skip silently when VidIQ has no key (the automatic scoring); Score all reports it instead. */
-  skipWithoutKey?: boolean
-}): Promise<{ scores: Record<string, number | null>; note: string }> {
-  const scores: Record<string, number | null> = {}
-  // One purchase per title, whatever its case: a duplicate shares the first one's score.
-  const first = new Map<string, string>()
-  for (const title of input.titles) {
-    if (!first.has(title.toLowerCase())) first.set(title.toLowerCase(), title)
-  }
-  const distinct = [...first.values()]
-  // A duplicate takes the score of the title it copies: bought once, never read as unscored.
-  const copyToDuplicates = (): void => {
-    for (const title of input.titles) {
-      const bought = scores[first.get(title.toLowerCase())!]
-      if (bought !== undefined) scores[title] = bought
-    }
-  }
-  if (distinct.length === 0) return { scores, note: '' }
-  const cost = VIDIQ_CREDIT_COST.scoreTitle
-  // Kept to what a draft may store, on one line: a longer note would make the whole draft unreadable.
-  const noteOf = (text: string): string => searchBriefLine(text, 480)
-  try {
-    if (input.skipWithoutKey && !(await vidiqAvailable())) return { scores, note: '' }
-    const budget = await checkVidiqBudget(cost * distinct.length)
-    if (!budget.ok) {
-      return { scores, note: noteOf(`VidIQ did not score the titles: ${budget.error}`) }
-    }
-    // The channel's own YouTube id sharpens the score; a channel not yet connected is scored without it.
-    const connection = await channelYoutubeConnection(db, input.channelId)
-    const youtubeChannelId = connection?.youtubeChannelId ?? undefined
-    for (const title of distinct) {
-      const call = await spendVidiq(
-        {
-          channelId: input.channelId,
-          projectId: input.projectId,
-          purpose: 'title-score',
-          tool: 'vidiq_score_title',
-          cost,
-        },
-        (client) =>
-          client.scoreTitle({
-            title,
-            type: input.type,
-            ...(youtubeChannelId ? { channelId: youtubeChannelId } : {}),
-          }),
-      )
-      scores[title] = call.data.score
-    }
-    copyToDuplicates()
-    return { scores, note: '' }
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error)
-    copyToDuplicates()
-    const done = distinct.filter((title) => title in scores).length
-    return {
-      scores,
-      note: noteOf(
-        done > 0
-          ? `VidIQ scored ${done} of ${distinct.length} titles, then stopped: ${reason}`
-          : `VidIQ did not score the titles: ${reason}`,
-      ),
-    }
-  }
-}
-
-/** Whether VidIQ can be called at all: a stored key, or mock mode. */
-async function vidiqAvailable(): Promise<boolean> {
-  return (
-    mockProvidersEnabled() || (await vidiqCredential(db, env.SECRETS_ENCRYPTION_KEY)) !== undefined
-  )
-}
-
 /**
  * The 8 generated title options (spec section 11.3): the 'metadata' LLM task,
  * routed and budget-guarded like every other call. Mock mode answers locally
@@ -481,70 +369,10 @@ export async function generateTitles(targetType: string, targetId: string): Prom
   const blocked = editableReason(record)
   if (blocked) return { ok: false, error: blocked }
 
-  const bibleGate = await completeFrozenBible(projectId)
-  if (!('frozen' in bibleGate)) return bibleGate
-
-  const workingTitle =
-    type === 'master' ? project.title : ((await getShort(db, targetId))?.title ?? project.title)
-  // The format's title template, for a master: the model is shown it filled,
-  // and each title is checked for the slots the format requires.
-  const frame = type === 'master' ? await titleFrameFor(projectId, project, bibleGate.frozen) : null
-
-  let titles: string[]
-  if (mockProvidersEnabled()) {
-    titles = mockTitleOptions(workingTitle)
-  } else {
-    const [{ hook }, grounding, sources] = await Promise.all([
-      descriptionIngredients(db, projectId),
-      metadataGrounding(projectId),
-      latestScriptParagraphSources(db, projectId),
-    ])
-    // A Short's titles are written from what it says, not the film's hook.
-    const shortText =
-      type === 'short'
-        ? await shortNarration(
-            targetId,
-            new Map(sources.chapters.map((chapter) => [chapter.id, chapter.contentMd])),
-          )
-        : undefined
-    try {
-      const { frozen } = bibleGate
-      // At most two calls (decision 293): a cut-off is asked once more at
-      // double the budget, a refusal once more with its reason. An unusable
-      // title is still dropped by the parser, as ordinary filtering.
-      const answer = await callForAnswer({
-        request: buildTitlesRequest({
-          bible: frozen,
-          channelName: frozen.name,
-          caseTitle: project.caseTitle,
-          hook: hook || project.title,
-          target: type,
-          workingTitle,
-          // The pitch title can carry a figure the research did not support;
-          // the claims are where a title's facts come from (decision 303).
-          claims: grounding.claims,
-          ...(grounding.centralQuestion ? { centralQuestion: grounding.centralQuestion } : {}),
-          ...(shortText ? { shortText } : {}),
-          ...(project.searchBrief ? { searchBrief: project.searchBrief } : {}),
-          ...(frame ? { titleFrame: { pattern: frame.pattern, required: frame.required } } : {}),
-          intent: frozen.format.intent,
-        }),
-        parse: (text) => parseTitleOptions(text),
-        complete: completeForProject(projectId, { estimateOutputTokens: 500 }),
-      })
-      if (!answer.ok) {
-        return { ok: false, error: `The titles could not be generated: ${answer.issue}` }
-      }
-      titles = answer.value
-    } catch (error) {
-      return {
-        ok: false,
-        error: `The titles could not be generated: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      }
-    }
-  }
+  const drafted = await draftTitles({ type, targetId, projectId, project })
+  if (!drafted.ok) return drafted
+  const { titles, frame } = drafted
+  const bibleGate = { frozen: drafted.frozen }
 
   // The required slots each title lacks: a warning on the Publish screen,
   // never a reason to drop a title.
