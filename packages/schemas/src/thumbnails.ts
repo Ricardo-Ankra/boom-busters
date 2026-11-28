@@ -232,6 +232,7 @@ function firstFailure(
   candidate: PlannedPackage,
   input: VetInput,
   taken: ReadonlySet<ThumbnailIdea>,
+  keptTitles: ReadonlySet<string>,
 ): string | null {
   if (taken.has(candidate.idea)) return `The ${candidate.idea} idea is already in the set.`
 
@@ -290,7 +291,15 @@ function firstFailure(
     return 'A person package must show someone from the cast.'
   }
 
+  // Last, so no earlier rule's reason changes: two packages never share a title.
+  if (keptTitles.has(titleKey(candidate.title))) return "repeats another package's title"
+
   return null
+}
+
+/** A title as compared between packages: trimmed, inner white space collapsed, lower-cased. */
+function titleKey(title: string): string {
+  return title.trim().replace(/\s+/g, ' ').toLowerCase()
 }
 
 /** Back in the cast, or a shorter spelling of someone who is: the cast rules own them, not the dismissed rule. */
@@ -441,14 +450,16 @@ export function vetPlannedPackages(input: VetInput): VetResult {
   const kept: PlannedPackage[] = []
   const dropped: VetResult['dropped'] = []
   const taken = new Set<ThumbnailIdea>(input.heldIdeas)
+  const keptTitles = new Set<string>()
   for (const candidate of input.packages) {
-    const reason = firstFailure(candidate, input, taken)
+    const reason = firstFailure(candidate, input, taken, keptTitles)
     if (reason !== null) {
       dropped.push({ idea: candidate.idea, reason })
       continue
     }
     kept.push(candidate)
     taken.add(candidate.idea)
+    keptTitles.add(titleKey(candidate.title))
   }
   return { kept: kept.slice(0, Math.max(0, input.places)), dropped }
 }

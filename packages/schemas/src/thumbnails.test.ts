@@ -252,6 +252,20 @@ describe('vetPlannedPackages', () => {
     expect(held.dropped[0]!.idea).toBe('figure')
   })
 
+  it("drops a package that repeats another's title", () => {
+    const out = vetPlannedPackages(
+      input({
+        packages: [
+          pkg(),
+          pkg({ idea: 'figure', title: '  the $47   BILLION lie ', picture: pkg().picture }),
+        ],
+      }),
+    )
+    expect(out.kept).toHaveLength(1)
+    expect(out.kept[0]!.idea).toBe('person')
+    expect(out.dropped).toEqual([{ idea: 'figure', reason: "repeats another package's title" }])
+  })
+
   it('drops a picture that names a cast member it does not list', () => {
     const out = vetPlannedPackages(
       input({
@@ -404,7 +418,11 @@ describe('vetPlannedPackages', () => {
   it('cuts to the free places', () => {
     const out = vetPlannedPackages(
       input({
-        packages: [pkg(), pkg({ idea: 'figure' }), pkg({ idea: 'object' })],
+        packages: [
+          pkg(),
+          pkg({ idea: 'figure', title: 'The $47 Billion Bet' }),
+          pkg({ idea: 'object', title: 'The $47 Billion Office' }),
+        ],
         places: 2,
       }),
     )
