@@ -54,11 +54,19 @@ const tests = vi.hoisted(() => ({
   keys: null as { google: string } | null,
   // A search brief for the fixture project, so the shared row is never written.
   searchBrief: null as SearchBrief | null,
+  // The format's intent the planner is told, set here so the shared channel is never written.
+  intent: null as 'tension' | 'calm' | null,
 }))
 vi.mock('@boom-busters/db', async (importOriginal) => {
   const actual = await importOriginal<typeof DbModule>()
   return {
     ...actual,
+    channelForProject: async (...args: Parameters<typeof actual.channelForProject>) => {
+      const frozen = await actual.channelForProject(...args)
+      return tests.intent
+        ? { ...frozen, format: { ...frozen.format, intent: tests.intent } }
+        : frozen
+    },
     getProject: async (...args: Parameters<typeof actual.getProject>) => {
       const project = await actual.getProject(...args)
       return project && tests.searchBrief ? { ...project, searchBrief: tests.searchBrief } : project
@@ -260,6 +268,7 @@ describeDb('thumbnail set (mock mode)', () => {
     tests.slots = null
     tests.keys = null
     tests.searchBrief = null
+    tests.intent = null
     await db.delete(titleCandidates).where(eq(titleCandidates.publishRecordId, recordId))
     await db.delete(thumbnails).where(eq(thumbnails.publishRecordId, recordId))
     await setThumbnailSettings(originalThumbnails)
@@ -348,6 +357,7 @@ describeDb('thumbnail set (mock mode)', () => {
         estimatedMonthlySearch: 1000,
         growthPct: 0,
       }
+      tests.intent = 'calm'
       tests.searchBrief = {
         subject: 'Atlas',
         measuredAt: '2026-11-02T12:00:00.000Z',
@@ -395,6 +405,8 @@ describeDb('thumbnail set (mock mode)', () => {
         messages: { content: string }[]
       }
       expect(request.system).toContain('At least half the titles contain "atlas collapse"')
+      expect(request.system).toContain('no cliffhanger, shock or urgency words')
+      expect(request.system).not.toContain('the stakes must be in the first half')
       const contents = request.messages.map((message) => message.content)
       expect(contents).toContain("The film's question: Who paid for the collapse?")
       const written = contents.find((content) =>
