@@ -77,7 +77,14 @@ test.describe('the publish flow', () => {
     await expectHitTargets(page)
   })
 
-  test('generated titles arrive as radios; picking one is saved explicitly', async ({ page }) => {
+  test('a Short title options arrive as radios; picking one is saved explicitly', async ({
+    page,
+  }) => {
+    // The master is the default selection and has its own titles section: pick
+    // the Short, whose editor keeps the radio options and the Save title button.
+    await page.getByRole('button', { name: 'Edit metadata' }).first().click()
+    await expect(page.getByRole('button', { name: 'Editing' })).toBeVisible()
+
     // Mock mode: one click, no confirm, no spend. The toast says the action
     // finished; the radios then arrive with the refresh (or our reload).
     await page.getByRole('button', { name: /generate 8 title options \(mock\)/i }).click()
@@ -86,19 +93,22 @@ test.describe('the publish flow', () => {
     const option = page.getByRole('radio', { name: /\[mock\].*the whole story/i })
     await expect(async () => {
       await page.reload()
+      await page.getByRole('button', { name: 'Edit metadata' }).first().click()
       await expect(option).toBeVisible({ timeout: 5_000 })
     }).toPass({ timeout: 30_000 })
 
     await option.check()
-    await page.getByRole('button', { name: /save draft/i }).click()
-    await expect(page.getByText(/draft saved/i).first()).toBeVisible()
+    await page.getByRole('button', { name: 'Save title' }).click()
+    await expect(page.getByText(/title saved/i).first()).toBeVisible()
 
     // Persisted, not optimistic theatre.
     await expect(async () => {
       await page.reload()
-      await expect(page.getByText(/\[mock\].*the whole story/).first()).toBeVisible({
-        timeout: 5_000,
-      })
+      await page.getByRole('button', { name: 'Edit metadata' }).first().click()
+      await expect(page.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue(
+        /\[mock\].*the whole story/,
+        { timeout: 5_000 },
+      )
     }).toPass({ timeout: 30_000 })
   })
 
@@ -114,21 +124,23 @@ test.describe('the publish flow', () => {
     await expect(preview).toContainText('not financial advice')
   })
 
-  test('a master without a thumbnail is refused at the slot, in words', async ({ page }) => {
+  test('a master without a line-up is refused at the slot, in words', async ({ page }) => {
     // The master is the default selection; every offered slot is long-form.
     await page.getByRole('button', { name: 'Schedule here' }).first().click()
-    await expect(page.getByText(/drop a thumbnail png first/i).first()).toBeVisible()
+    await expect(page.getByText('Line up a title and a thumbnail first.').first()).toBeVisible()
   })
 
   test('scheduling a Short writes the record first — the slot survives reload', async ({
     page,
   }) => {
-    // Select the schedulable Short: the master is the default selection, so
+    // Select the schedulable Short (the title test above may have saved a
+    // generated title on it, so the title is matched in part): the master is the default selection, so
     // the first "Edit metadata" button belongs to the first Short card.
     await page.getByRole('button', { name: 'Edit metadata' }).first().click()
-    await expect(
-      page.getByText('Excerpt short: The auditors said yes for eighteen years (E2E)'),
-    ).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Editing' })).toBeVisible()
+    await expect(page.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue(
+      /The auditors said yes for eighteen years \(E2E\)/,
+    )
 
     // Its slots are the Short ones; the long-form cells say why they refuse.
     await expect(page.getByText('Wrong format for this slot').first()).toBeVisible()

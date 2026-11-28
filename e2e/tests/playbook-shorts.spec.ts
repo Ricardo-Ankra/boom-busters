@@ -148,7 +148,10 @@ test.describe('the playbook Shorts flow', () => {
 
     // The rendered point Short is the first Short card; select it.
     await page.getByRole('button', { name: 'Edit metadata' }).first().click()
-    await expect(page.getByText('Point short: Eighteen clean audits')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Editing' })).toBeVisible()
+    await expect(page.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue(
+      'Eighteen clean audits',
+    )
     await page.getByRole('button', { name: 'Schedule here' }).first().click()
     await expect(page.getByText('Schedule the long-form video first.').first()).toBeVisible({
       timeout: 15_000,
