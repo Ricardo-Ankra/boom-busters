@@ -413,6 +413,50 @@ describeDb('the search description (decision 303)', () => {
   })
 })
 
+describeDb('savePublishDraft saves one piece at a time', () => {
+  beforeEach(async () => {
+    vi.clearAllMocks()
+    await seed(db)
+    await db.delete(publishRecords)
+  })
+
+  it('saving only the description leaves the title alone', async () => {
+    await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)
+    await savePublishDraft('master', FIXTURE_PROJECT_ID, {
+      title: 'Kept title',
+      descriptionBody: 'Old opening.',
+      tags: 'kept tag',
+    })
+    expect(
+      await savePublishDraft('master', FIXTURE_PROJECT_ID, {
+        descriptionBody: 'New opening.',
+      }),
+    ).toEqual({ ok: true })
+    expect((await getPublishRecord(db, 'master', FIXTURE_PROJECT_ID))?.metadata).toMatchObject({
+      title: 'Kept title',
+      descriptionBody: 'New opening.',
+      tags: ['kept tag'],
+    })
+  })
+
+  it('saving only a title leaves the description and tags alone', async () => {
+    await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)
+    await savePublishDraft('master', FIXTURE_PROJECT_ID, {
+      title: 'Old title',
+      descriptionBody: 'My opening.',
+      tags: 'kept tag',
+    })
+    expect(await savePublishDraft('master', FIXTURE_PROJECT_ID, { title: 'New title' })).toEqual({
+      ok: true,
+    })
+    expect((await getPublishRecord(db, 'master', FIXTURE_PROJECT_ID))?.metadata).toMatchObject({
+      title: 'New title',
+      descriptionBody: 'My opening.',
+      tags: ['kept tag'],
+    })
+  })
+})
+
 describeDb('reschedulePublish on an unverified connection', () => {
   beforeEach(async () => {
     vi.stubEnv('MOCK_PROVIDERS', '')

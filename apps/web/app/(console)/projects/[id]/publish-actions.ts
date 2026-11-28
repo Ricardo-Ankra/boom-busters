@@ -108,9 +108,10 @@ export async function savePublishDraft(
   targetType: string,
   targetId: string,
   draft: {
-    title: string
-    descriptionBody: string
-    tags: string
+    /** Every field is optional: one that is absent leaves what is stored untouched. */
+    title?: string
+    descriptionBody?: string
+    tags?: string
     /** A comma or a "#" starts each one; the words inside one are joined (decision 303). */
     hashtags?: string
     /** By chapter id (decision 303). Absent keeps what is stored. */
@@ -125,17 +126,20 @@ export async function savePublishDraft(
   const projectId = await projectIdOf(type, targetId)
   if (!projectId) return { ok: false, error: 'Unknown target' }
 
-  const tags = draft.tags
-    .split(',')
-    .map((tag) => tag.trim())
-    .filter((tag) => tag.length > 0)
+  const tags =
+    draft.tags === undefined
+      ? undefined
+      : draft.tags
+          .split(',')
+          .map((tag) => tag.trim())
+          .filter((tag) => tag.length > 0)
   const hashtags =
     draft.hashtags === undefined ? undefined : splitHashtags(draft.hashtags).slice(0, HASHTAGS_MAX)
 
   const parsed = PublishDraftSchema.safeParse({
-    title: draft.title.trim() || undefined,
-    descriptionBody: draft.descriptionBody,
-    tags,
+    title: draft.title?.trim() || undefined,
+    ...(draft.descriptionBody !== undefined ? { descriptionBody: draft.descriptionBody } : {}),
+    ...(tags !== undefined ? { tags } : {}),
     ...(hashtags !== undefined ? { hashtags } : {}),
     ...(draft.chapterGlosses !== undefined ? { chapterGlosses: draft.chapterGlosses } : {}),
   })
@@ -147,7 +151,7 @@ export async function savePublishDraft(
         `characters each, chapter notes of ${CHAPTER_GLOSS_MAX} characters.`,
     }
   }
-  if (youtubeTagChars(parsed.data.tags) > YOUTUBE_TAGS_MAX_CHARS) {
+  if (tags !== undefined && youtubeTagChars(parsed.data.tags) > YOUTUBE_TAGS_MAX_CHARS) {
     return { ok: false, error: tagBudgetMessage(parsed.data.tags) }
   }
 
@@ -159,16 +163,18 @@ export async function savePublishDraft(
   // (decision 303); one left as it was keeps the version it was written for.
   const stored = PublishDraftSchema.safeParse(record.metadata)
   const body = parsed.data.descriptionBody ?? ''
-  const rewritten = !stored.success || (stored.data.descriptionBody ?? '') !== body
+  const rewritten =
+    draft.descriptionBody !== undefined &&
+    (!stored.success || (stored.data.descriptionBody ?? '') !== body)
   const { scriptVersion } = rewritten
     ? await latestScriptParagraphSources(db, projectId)
     : { scriptVersion: undefined }
 
   await mergeDraft(record, {
     ...(parsed.data.title !== undefined ? { title: parsed.data.title } : {}),
-    descriptionBody: body,
+    ...(draft.descriptionBody !== undefined ? { descriptionBody: body } : {}),
     ...(rewritten ? { bodyScriptVersion: scriptVersion } : {}),
-    tags: parsed.data.tags,
+    ...(tags !== undefined ? { tags: parsed.data.tags } : {}),
     ...(hashtags !== undefined ? { hashtags: parsed.data.hashtags } : {}),
     ...(draft.chapterGlosses !== undefined ? { chapterGlosses: parsed.data.chapterGlosses } : {}),
   })
