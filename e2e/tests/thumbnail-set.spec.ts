@@ -183,8 +183,18 @@ async function restore(saved: Saved): Promise<void> {
           insert into title_candidates (id, publish_record_id, text, origin, score, scored_at, created_at)
           select ${row.id}, id, ${row.text}, ${row.origin}, ${row.score}, ${row.scored_at}, ${row.created_at}
           from publish_records where target_type = 'master' and target_id = ${saved.projectId}
-          on conflict do nothing`
+          on conflict (id) do update set
+            text = excluded.text,
+            origin = excluded.origin,
+            score = excluded.score,
+            scored_at = excluded.scored_at,
+            created_at = excluded.created_at`
       }
+      // A failure between the "Generate a set" press and the seed leaves the
+      // planning claim on the record: give it back (safe when none is set).
+      const [back] = await sql<{ id: string }[]>`
+        select id from publish_records where target_type = 'master' and target_id = ${saved.projectId}`
+      if (back) await lib.clearThumbnailSetRequest(db, back.id)
     }
     await lib.setProjectStage(db, saved.projectId, {
       stage: saved.stage as never,
@@ -263,6 +273,9 @@ test('titles, thumbnails, the line-up and the test kit', async ({ page }) => {
     const generate = page.getByRole('button', { name: /^Generate a set/ })
     await expect(generate).toBeVisible()
     await generate.click()
+    // With no Inngest here the send always fails ("fetch failed"), so the
+    // action's only possible answer is the unreachable message; the accepted
+    // toast ("Making the set") needs a live Inngest, hence both are listed.
     await expect(
       page
         .getByText(/making the set|planning the set|could not reach inngest to start the set/i)
@@ -389,7 +402,11 @@ test('titles, thumbnails, the line-up and the test kit', async ({ page }) => {
     await expect(kit.getByText('Variant 2 won.')).toBeVisible({ timeout: 30_000 })
     await expect(kitRows.nth(1).getByText('On the video')).toBeVisible()
     await expect(kitRows.nth(0).getByText('On the video')).toHaveCount(0)
-    await expect(page.locator('span.truncate').filter({ hasText: TITLES[1]! })).toBeVisible()
+    await expect(
+      page
+        .locator('xpath=//span[normalize-space()="Full video"]/parent::*')
+        .filter({ hasText: TITLES[1]! }),
+    ).toBeVisible()
   } finally {
     // 12. Put back the record, the rows the spec made and the stage.
     await restore(saved)
