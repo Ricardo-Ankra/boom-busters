@@ -1288,7 +1288,7 @@ describeDb('uploading a thumbnail', () => {
 
     const rows = await listThumbnails(db, record.id)
     expect(rows).toHaveLength(1)
-    expect(rows[0]).toMatchObject({ source: 'uploaded', state: 'ready', approvedAt: null })
+    expect(rows[0]).toMatchObject({ source: 'uploaded', state: 'ready' })
     expect(storageSeam.putObject).toHaveBeenCalledTimes(1)
     expect(await listVariants(db, record.id)).toEqual([])
     const stored = await getPublishRecord(db, 'master', FIXTURE_PROJECT_ID)

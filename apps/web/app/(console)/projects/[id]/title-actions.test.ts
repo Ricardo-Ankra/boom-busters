@@ -246,7 +246,6 @@ describeDb('the title actions', () => {
           position: 0,
           source: 'generated',
           state: 'ready',
-          title: 'Thumb',
           pictureKey: 'picture.png',
           composedKey: 'composed.jpg',
         })
@@ -396,7 +395,6 @@ describeDb('the title actions', () => {
           position: 0,
           source: 'generated',
           state: 'ready',
-          title: 'Thumb',
           pictureKey: 'picture.png',
           composedKey: 'composed.jpg',
         })
@@ -426,7 +424,6 @@ describeDb('the title actions', () => {
           position: 0,
           source: 'generated',
           state: 'ready',
-          title: 'Thumb',
           pictureKey: 'picture.png',
           composedKey: 'composed.jpg',
         })

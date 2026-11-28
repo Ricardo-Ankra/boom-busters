@@ -1597,10 +1597,11 @@ export const publishRecords = pgTable(
 )
 
 /**
- * A thumbnail and its title (generated thumbnails and title sets). A master's
- * publish record holds at most three approved packages; approving writes their
- * composed image keys into `publish_records.uploaded_thumb_keys`, which stays
- * the only thing the upload runner reads.
+ * A master's thumbnail, generated or uploaded: the picture, its composite and
+ * the title candidate it was planned with. At most three per record. Which
+ * ones go on YouTube is the line-up (`publish_variants`); variant 1's composite
+ * key reaches `publish_records.uploaded_thumb_keys`, which stays the only thing
+ * the upload runner reads, through `syncOnVideo`.
  */
 export const thumbnails = pgTable(
   'thumbnails',
@@ -1615,7 +1616,6 @@ export const thumbnails = pgTable(
     state: text('state').$type<ThumbnailState>().notNull().default('ready'),
     idea: text('idea').$type<ThumbnailIdea>(),
     angle: text('angle').notNull().default(''),
-    title: text('title').notNull().default(''),
     headline: text('headline').notNull().default(''),
     highlight: text('highlight').notNull().default(''),
     picture: jsonb('picture').$type<PictureBrief>(),
@@ -1645,9 +1645,6 @@ export const thumbnails = pgTable(
       .default(sql`'[]'::jsonb`)
       .$type<string[]>(),
     error: text('error'),
-    approvedAt: timestamp('approved_at', { withTimezone: true }),
-    result: text('result').$type<TestResult>(),
-    watchTimeShare: real('watch_time_share'),
     /** The title candidate this thumbnail was planned with, if any. */
     pairedTitleId: text('paired_title_id').references((): AnyPgColumn => titleCandidates.id, {
       onDelete: 'set null',

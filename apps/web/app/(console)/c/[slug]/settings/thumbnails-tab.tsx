@@ -80,16 +80,16 @@ export function ThumbnailsTab({
   styleNote,
   markPlacement,
   references,
-  ideaResults,
-  finishedTests,
+  ideaOutcomes,
+  testTotals,
 }: {
   slug: string
   styleNote: string
   markPlacement: ThumbMarkPlacement
   references: ThumbnailReferenceView[]
   /** Per idea, in the order of the ideas, counted on the server. */
-  ideaResults: IdeaResult[]
-  finishedTests: FinishedTests
+  ideaOutcomes: IdeaResult[]
+  testTotals: FinishedTests
 }) {
   const router = useRouter()
   const { toast } = useToast()
@@ -265,7 +265,7 @@ export function ThumbnailsTab({
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           <div className="flex flex-col divide-y divide-[var(--color-border)]">
-            {ideaResults.map((row) => (
+            {ideaOutcomes.map((row) => (
               <div
                 key={row.idea}
                 data-testid="idea-result"
@@ -279,11 +279,11 @@ export function ThumbnailsTab({
             ))}
           </div>
           <p className="text-[13px] text-[var(--color-text-secondary)]">
-            {`Ended the same: ${finishedTests.same}. Inconclusive: ${finishedTests.inconclusive}.`}
+            {`Ended the same: ${testTotals.same}. Inconclusive: ${testTotals.inconclusive}.`}
           </p>
-          {finishedTests.withWinner < WINS_MIN_TESTS ? (
+          {testTotals.withWinner < WINS_MIN_TESTS ? (
             <p className="text-[12px] text-[var(--color-text-muted)]">
-              {`${finishedTests.withWinner} of ${WINS_MIN_TESTS} tests with a winner. The planner is told nothing until there are five.`}
+              {`${testTotals.withWinner} of ${WINS_MIN_TESTS} tests with a winner. The planner is told nothing until there are five.`}
             </p>
           ) : null}
         </CardContent>

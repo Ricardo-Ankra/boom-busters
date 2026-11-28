@@ -47,8 +47,8 @@ function renderTab(
       styleNote={styleNote}
       markPlacement={markPlacement}
       references={references}
-      ideaResults={wins.results}
-      finishedTests={wins.finished}
+      ideaOutcomes={wins.results}
+      testTotals={wins.finished}
     />,
   )
 }

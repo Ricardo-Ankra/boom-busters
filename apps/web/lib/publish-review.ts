@@ -657,7 +657,7 @@ function toRecordProp(
 }
 
 /** The master's thumbnails, title candidates and line-up as props: images presigned, slot misses and in-flight decided here. */
-async function packagePropsFor(
+async function thumbnailPropsFor(
   db: Database,
   record: PublishRecordRow,
   options: {
@@ -826,14 +826,14 @@ export async function publishModel(
         ...(await thumbnailRouteFacts(channel.channelId, THUMBNAILS_MAX)),
       }
     }
-    // The format's title frame, for the slots each package's title lacks.
+    // The format's title frame, for the slots each title candidate lacks.
     const { titleFrameFor } = await import('./publish-grounding')
     const [frame, dismissed] = await Promise.all([
       titleFrameFor(projectId, project, channel),
       // Whom a picture brief the owner writes may not name.
       listDismissedCastNames(db, projectId),
     ])
-    const { thumbnails, titles, lineUp } = await packagePropsFor(db, masterRecord, {
+    const { thumbnails, titles, lineUp } = await thumbnailPropsFor(db, masterRecord, {
       presign: options.presign,
       frame: frame ? { slots: frame.slots, values: frame.values } : null,
     })

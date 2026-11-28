@@ -83,7 +83,6 @@ async function addPackage(
       position,
       source: 'generated',
       state: 'ready',
-      title: `Title ${position}`,
       pictureKey: `picture-${position}.png`,
       composedKey: `composed-${position}.jpg`,
       ...values,
@@ -996,11 +995,10 @@ describeDb('the thumbnail actions', () => {
       })
     })
 
-    it("back to previous on an approved package leaves the record's keys alone", async () => {
+    it("back to previous leaves the record's keys alone", async () => {
       const id = await recordId()
       await updatePublishRecord(db, id, { uploadedThumbKeys: ['composed-0.jpg'] })
       const row = await addPackage(id, 0, {
-        approvedAt: new Date(),
         pictureKey: 'now.png',
         previousPictureKey: 'before.png',
       })

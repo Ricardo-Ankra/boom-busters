@@ -1,5 +1,4 @@
 import { z } from 'zod'
-import { TITLE_SLOTS } from './formats'
 
 /**
  * The publish description, composed (build spec section 9): "hook paragraph
@@ -44,12 +43,6 @@ export const HASHTAG_MAX = 60
  */
 export const PublishDraftSchema = z.object({
   title: z.string().trim().max(100).optional(),
-  titleOptions: z.array(z.string()).max(12).default([]),
-  /**
-   * VidIQ's score for a title option, by the option's text; null when VidIQ
-   * answered with no score. An option with no entry has not been scored.
-   */
-  titleScores: z.record(z.string(), z.number().nullable()).default({}),
   /** Why the last scoring run kept no scores (a cap, a refused key); empty when it did not fail. */
   titleScoreNote: z.string().max(500).default(''),
   /** What the last thumbnail set run did or why it made none (dropped packages, an unusable plan); empty when every place was filled. */
@@ -60,8 +53,6 @@ export const PublishDraftSchema = z.object({
    * cannot buy the set twice. Cleared when the plan finishes or the run fails.
    */
   thumbnailSetRequestedAt: z.string().datetime().optional(),
-  /** The format's required title slots an option lacks, by the option's text; an option with none has no entry. */
-  titleSlotMisses: z.record(z.string(), z.array(z.enum(TITLE_SLOTS))).default({}),
   /** The human-owned opening — the auto-blocks are appended at compose time. */
   descriptionBody: z.string().max(DESCRIPTION_MAX_CHARS).optional(),
   /**

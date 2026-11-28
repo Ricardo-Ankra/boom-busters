@@ -108,7 +108,6 @@ async function thumb(
       position,
       source: 'generated',
       state: 'ready',
-      title: `Thumb ${position}`,
       pictureKey: `picture-${position}.png`,
       composedKey: `composed-${position}.jpg`,
       ...values,
