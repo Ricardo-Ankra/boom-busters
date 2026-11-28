@@ -29,6 +29,7 @@ import {
 import { mockTitleOptions } from '@boom-busters/providers'
 import { DEFAULT_SETTINGS, DEFAULT_WORKSPACE_SETTINGS } from '@boom-busters/schemas'
 import type { SearchBrief } from '@boom-busters/schemas'
+import type * as DbModule from '@boom-busters/db'
 import { eq, inArray } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@/lib/db'
@@ -51,6 +52,24 @@ vi.mock('@/auth', () => ({
   auth: vi.fn(async () => ({ user: { email: 'owner@example.com' } })),
 }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
+
+// The Nth read of the month's credits fails: the budget check is the first, each purchase another.
+const creditsSeam = vi.hoisted(() => ({
+  calls: 0,
+  failOn: 0,
+  message: 'the ledger is unreachable',
+}))
+vi.mock('@boom-busters/db', async (importOriginal) => {
+  const original = await importOriginal<typeof DbModule>()
+  return {
+    ...original,
+    vidiqCreditsThisMonth: (...args: Parameters<typeof original.vidiqCreditsThisMonth>) => {
+      creditsSeam.calls += 1
+      if (creditsSeam.calls === creditsSeam.failOn) throw new Error(creditsSeam.message)
+      return original.vidiqCreditsThisMonth(...args)
+    },
+  }
+})
 
 const describeDb = requireTestDatabase() ? describe : describe.skip
 
@@ -166,6 +185,9 @@ describeDb('the title actions', () => {
   })
 
   afterEach(async () => {
+    creditsSeam.calls = 0
+    creditsSeam.failOn = 0
+    creditsSeam.message = 'the ledger is unreachable'
     vi.unstubAllEnvs()
     await updateWorkspace(db, DEFAULT_WORKSPACE_SETTINGS)
   })
@@ -545,6 +567,80 @@ describeDb('the title actions', () => {
         ok: false,
         error: 'This item is already on YouTube — edit it in Studio.',
       })
+    })
+  })
+
+  it('after a failure part-way, the scores already bought are kept and not bought again', async () => {
+    await withWorld({}, async (world) => {
+      for (const text of ['First title here', 'Second title here', 'Third title here']) {
+        await addTitleCandidate(db, world.recordId, { text, origin: 'owner' })
+      }
+      // Reads: the budget check, the first purchase, then the second purchase fails.
+      creditsSeam.calls = 0
+      creditsSeam.failOn = 3
+      const note = 'VidIQ scored 1 of 3 titles, then stopped: the ledger is unreachable'
+      expect(await scoreAllTitles('master', world.projectId)).toEqual({ ok: false, error: note })
+      expect(await scored(world.recordId)).toHaveLength(1)
+      expect(await credits(world)).toHaveLength(1)
+      const stored = (await getPublishRecord(db, 'master', world.projectId))?.metadata as Record<
+        string,
+        unknown
+      >
+      expect(stored['titleScoreNote']).toBe(note)
+      const [bought] = await scored(world.recordId)
+
+      creditsSeam.failOn = 0
+      expect(await scoreAllTitles('master', world.projectId)).toEqual({ ok: true })
+      // Only the two never bought: three rows in all, the first title not paid for twice.
+      expect(await credits(world)).toHaveLength(3)
+      const rows = await listTitleCandidates(db, world.recordId)
+      expect(rows.every((row) => row.score !== null)).toBe(true)
+      expect(rows.find((row) => row.id === bought!.id)?.score).toBe(bought!.score)
+    })
+  })
+
+  it('suggesting titles for a master with no brief buys no score', async () => {
+    await withWorld({ brief: false }, async (world) => {
+      expect(await suggestTitles('master', world.projectId)).toEqual({ ok: true })
+      expect(await listTitleCandidates(db, world.recordId)).toHaveLength(8)
+      expect(await scored(world.recordId)).toHaveLength(0)
+      expect(await credits(world)).toHaveLength(0)
+    })
+  })
+
+  it('a huge VidIQ failure becomes a one-line note', async () => {
+    await withWorld({}, async (world) => {
+      // The first credits read is the budget check, inside the scoring run.
+      creditsSeam.calls = 0
+      creditsSeam.failOn = 1
+      creditsSeam.message = 'HTTP 502 ' + 'upstream\ntrace '.repeat(200)
+      expect(await suggestTitles('master', world.projectId)).toEqual({ ok: true })
+      expect(await listTitleCandidates(db, world.recordId)).toHaveLength(8)
+      expect(await scored(world.recordId)).toHaveLength(0)
+      const stored = (await getPublishRecord(db, 'master', world.projectId))?.metadata as Record<
+        string,
+        unknown
+      >
+      const note = stored['titleScoreNote'] as string
+      expect(note).toMatch(/^VidIQ did not score the titles: HTTP 502/)
+      expect(note).not.toContain('\n')
+      expect(note.length).toBeLessThanOrEqual(480)
+    })
+  })
+
+  it('score all refuses before any call when the rest would pass the cap', async () => {
+    await withWorld({}, async (world) => {
+      expect(await suggestTitles('master', world.projectId)).toEqual({ ok: true })
+      const before = await scored(world.recordId)
+      expect(before).toHaveLength(3)
+      await updateWorkspace(db, { ...DEFAULT_WORKSPACE_SETTINGS, vidiq: { monthlyCreditCap: 20 } })
+
+      const result = await scoreAllTitles('master', world.projectId)
+      expect(result).toMatchObject({ ok: false })
+      // The month's ledger is shared: only the estimate and the cap are fixed.
+      expect(result.error).toMatch(/about 25 credits; \d+ are left of this month's cap of 20\./)
+      expect(await scored(world.recordId)).toEqual(before)
+      expect(await credits(world)).toHaveLength(3)
     })
   })
 })

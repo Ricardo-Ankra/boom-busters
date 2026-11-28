@@ -1,22 +1,32 @@
 // @vitest-environment node
 
 import {
+  cases,
+  channelBibles,
+  channelForProject,
+  channels,
   createCase,
   createChannel,
   createProjectFromCase,
   createScriptVersion,
+  deleteProject,
   ensurePublishRecord,
   FIXTURE_PROJECT_ID,
+  getPublishRecord,
   insertShort,
   listTitleCandidates,
+  projects,
   publishRecords,
   requireTestDatabase,
   saveChapter,
   scripts,
   seed,
   shorts,
+  vidiqCredits,
 } from '@boom-busters/db'
+import type * as DbModule from '@boom-busters/db'
 import { DEFAULT_SETTINGS, EMPTY_BIBLE, FIRST_CHANNEL_ID } from '@boom-busters/schemas'
+import type { SearchBrief } from '@boom-busters/schemas'
 import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FROZEN_BIBLE_INCOMPLETE_MESSAGE } from '@/lib/bible-gate'
@@ -37,6 +47,17 @@ vi.mock('@/auth', () => ({
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 const callLlm = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/llm', () => ({ callLlm }))
+const credentialSeam = vi.hoisted(() => ({ fail: false }))
+vi.mock('@boom-busters/db', async (importOriginal) => {
+  const original = await importOriginal<typeof DbModule>()
+  return {
+    ...original,
+    vidiqCredential: (...args: Parameters<typeof original.vidiqCredential>) => {
+      if (credentialSeam.fail) throw new Error('the credential store is down')
+      return original.vidiqCredential(...args)
+    },
+  }
+})
 
 const describeDb = requireTestDatabase() ? describe : describe.skip
 
@@ -66,6 +87,7 @@ describeDb('suggesting titles with the model', () => {
   })
 
   afterEach(async () => {
+    credentialSeam.fail = false
     vi.unstubAllEnvs()
     await db.delete(publishRecords)
     await db.delete(scripts)
@@ -163,5 +185,130 @@ describeDb('suggesting titles with the model', () => {
     } finally {
       await db.delete(shorts).where(eq(shorts.id, short.id))
     }
+  })
+
+  const keyword = (word: string) => ({
+    keyword: word,
+    volume: 50,
+    competition: 40,
+    overall: 50,
+    estimatedMonthlySearch: 1000,
+    growthPct: 0,
+  })
+  const BRIEF: SearchBrief = {
+    subject: 'Wirecard',
+    measuredAt: '2026-11-02T12:00:00.000Z',
+    targetKeyword: keyword('wirecard scandal'),
+    secondaryKeywords: [keyword('wirecard documentary')],
+    searchedQuestions: [],
+    outliers: [],
+    titlePatterns: [],
+    toldAlready: [],
+    angleOptions: [],
+    chosenAngle: null,
+    formatKey: null,
+    fit: null,
+    searchedTitles: [],
+    otherLanguages: [],
+    recommendedAngle: null,
+    recommendationReason: null,
+    ownAngle: false,
+  }
+
+  /** A project on a channel of its own, so the shared fixture is only read; dropped in `finally`. */
+  async function withOwnProject(
+    options: { brief: boolean; fixedLines?: boolean; chapter?: string },
+    body: (projectId: string) => Promise<void>,
+  ): Promise<void> {
+    const { bible } = await channelForProject(db, FIXTURE_PROJECT_ID)
+    const format = options.fixedLines
+      ? { ...bible.formats[0]!, introLine: 'Settle in.', outroLine: 'Sleep well.' }
+      : bible.formats[0]!
+    const channel = await createChannel(db, {
+      name: 'Title drafting channel',
+      handle: null,
+      slug: `title-drafting-${Math.random().toString(36).slice(2, 10)}`,
+      settings: DEFAULT_SETTINGS,
+      bible: { ...bible, formats: [format] },
+    })
+    const kase = await createCase(db, {
+      channelId: channel.id,
+      title: 'Wirecard',
+      category: 'collapse',
+    })
+    const project = await createProjectFromCase(db, { caseId: kase.id, title: 'Wirecard' })
+    try {
+      if (options.brief) {
+        await db.update(projects).set({ searchBrief: BRIEF }).where(eq(projects.id, project.id))
+      }
+      if (options.chapter !== undefined) {
+        const script = await createScriptVersion(db, project.id)
+        await saveChapter(db, {
+          scriptId: script.id,
+          index: 0,
+          title: 'The audit',
+          contentMd: options.chapter,
+          estRuntimeSec: 12,
+        })
+      }
+      await body(project.id)
+    } finally {
+      await db.delete(vidiqCredits).where(eq(vidiqCredits.projectId, project.id))
+      await db.delete(publishRecords).where(eq(publishRecords.channelId, channel.id))
+      await deleteProject(db, project.id)
+      await db.delete(cases).where(eq(cases.id, kase.id))
+      await db.update(channels).set({ currentBibleId: null }).where(eq(channels.id, channel.id))
+      await db.delete(channelBibles).where(eq(channelBibles.channelId, channel.id))
+      await db.delete(channels).where(eq(channels.id, channel.id))
+    }
+  }
+
+  it('the search brief reaches the titles request', async () => {
+    await withOwnProject({ brief: true }, async (projectId) => {
+      callLlm.mockResolvedValueOnce({ text: WHOLE })
+      expect(await suggestTitles('master', projectId)).toEqual({ ok: true })
+      const request = callLlm.mock.calls[0]![0] as { system: string }
+      expect(request.system).toContain('At least half the titles contain "wirecard scandal"')
+    })
+  })
+
+  it("the titles request reads the first paragraph after the format's fixed line", async () => {
+    await withOwnProject(
+      {
+        brief: false,
+        fixedLines: true,
+        chapter: 'Settle in.\n\nA billion euros was never there.\n\nSleep well.',
+      },
+      async (projectId) => {
+        callLlm.mockResolvedValueOnce({ text: WHOLE })
+        expect(await suggestTitles('master', projectId)).toEqual({ ok: true })
+        const request = JSON.stringify(callLlm.mock.calls[0]![0])
+        expect(request).toContain('A billion euros was never there.')
+        expect(request).not.toContain('Settle in.')
+      },
+    )
+  })
+
+  it('a credential that cannot be read is said in a note and costs nothing', async () => {
+    await withOwnProject({ brief: true }, async (projectId) => {
+      callLlm.mockResolvedValueOnce({ text: WHOLE })
+      credentialSeam.fail = true
+      expect(await suggestTitles('master', projectId)).toEqual({ ok: true })
+      const record = await ensurePublishRecord(db, 'master', projectId)
+      expect((await listTitleCandidates(db, record.id)).map((row) => row.text).sort()).toEqual(
+        [...TITLES].sort(),
+      )
+      expect((await listTitleCandidates(db, record.id)).every((row) => row.score === null)).toBe(
+        true,
+      )
+      expect((await getPublishRecord(db, 'master', projectId))?.metadata).toMatchObject({
+        titleScoreNote: 'VidIQ did not score the titles: the credential store is down',
+      })
+      const bought = await db
+        .select()
+        .from(vidiqCredits)
+        .where(eq(vidiqCredits.projectId, projectId))
+      expect(bought).toHaveLength(0)
+    })
   })
 })
