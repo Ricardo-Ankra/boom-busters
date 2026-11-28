@@ -255,19 +255,24 @@ export async function replaceSearchCandidates(
   })
 }
 
-/** Writes the scores a scoring pass returned. A null score (VidIQ gave no number) still counts as scored. */
+/**
+ * Writes the scores a scoring pass returned. A null score (VidIQ gave no number)
+ * still counts as scored. Each entry carries the words the score was bought for
+ * and lands only on a row that still holds exactly those words, so an edit made
+ * while the scoring ran never receives the old words' score.
+ */
 export async function setTitleScores(
   db: Database,
-  scores: readonly { id: string; score: number | null }[],
+  scores: readonly { id: string; text: string; score: number | null }[],
   at: Date,
 ): Promise<void> {
   if (scores.length === 0) return
   await db.transaction(async (tx) => {
-    for (const { id, score } of scores) {
+    for (const { id, text, score } of scores) {
       await tx
         .update(titleCandidates)
         .set({ score, scoredAt: at })
-        .where(eq(titleCandidates.id, id))
+        .where(and(eq(titleCandidates.id, id), eq(titleCandidates.text, normalise(text))))
     }
   })
 }

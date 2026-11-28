@@ -123,7 +123,7 @@ async function scoreCandidates(
   })
   const rows = candidates.flatMap((candidate) =>
     candidate.text in scored.scores
-      ? [{ id: candidate.id, score: scored.scores[candidate.text] ?? null }]
+      ? [{ id: candidate.id, text: candidate.text, score: scored.scores[candidate.text] ?? null }]
       : [],
   )
   await setTitleScores(db, rows, new Date())

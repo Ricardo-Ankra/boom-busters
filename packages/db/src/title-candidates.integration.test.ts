@@ -145,7 +145,7 @@ suite('title candidates', () => {
     await withRecord(async (record) => {
       const title = await added(record.id, 'Before the edit', 'search')
       const thumb = await seedThumbnail(record.id, 0, { pairedTitleId: title.id })
-      await setTitleScores(db, [{ id: title.id, score: 71 }], new Date())
+      await setTitleScores(db, [{ id: title.id, text: title.text, score: 71 }], new Date())
       expect((await getTitleCandidate(db, title.id))?.score).toBe(71)
 
       const edited = await editTitleCandidate(db, title.id, '  After   the edit ')
@@ -293,9 +293,22 @@ suite('title candidates', () => {
       const a = await added(record.id, 'Scored one', 'search')
       const b = await added(record.id, 'Not scored yet', 'search')
       const at = new Date('2026-11-01T10:00:00Z')
-      await setTitleScores(db, [{ id: a.id, score: 64 }], at)
+      await setTitleScores(db, [{ id: a.id, text: a.text, score: 64 }], at)
       expect((await getTitleCandidate(db, a.id))?.scoredAt?.toISOString()).toBe(at.toISOString())
       expect((await unscoredTitleCandidates(db, record.id)).map((r) => r.id)).toEqual([b.id])
+    })
+  })
+
+  it('a score bought for old words is not stored on new words', async () => {
+    await withRecord(async (record) => {
+      const a = await added(record.id, 'Words bought for', 'search')
+      const edited = await editTitleCandidate(db, a.id, 'Words it became')
+      expect(edited.ok).toBe(true)
+      await setTitleScores(db, [{ id: a.id, text: a.text, score: 77 }], new Date())
+      const row = await getTitleCandidate(db, a.id)
+      expect(row?.text).toBe('Words it became')
+      expect(row?.score).toBeNull()
+      expect(row?.scoredAt).toBeNull()
     })
   })
 
@@ -303,7 +316,7 @@ suite('title candidates', () => {
     await withRecord(async (record) => {
       const a = await added(record.id, 'No number came back', 'search')
       const at = new Date('2026-11-01T10:00:00Z')
-      await setTitleScores(db, [{ id: a.id, score: null }], at)
+      await setTitleScores(db, [{ id: a.id, text: a.text, score: null }], at)
       const row = await getTitleCandidate(db, a.id)
       expect(row?.score).toBeNull()
       expect(row?.scoredAt?.toISOString()).toBe(at.toISOString())

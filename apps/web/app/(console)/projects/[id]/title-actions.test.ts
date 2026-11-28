@@ -215,7 +215,7 @@ describeDb('the title actions', () => {
         origin: 'owner',
       })
       if (!typed.ok) throw new Error('setup failed')
-      await setTitleScores(db, [{ id: typed.row.id, score: 71 }], new Date())
+      await setTitleScores(db, [{ id: typed.row.id, text: typed.row.text, score: 71 }], new Date())
 
       expect(await suggestTitles('master', world.projectId)).toEqual({ ok: true })
       const rows = await listTitleCandidates(db, world.recordId)
@@ -365,7 +365,7 @@ describeDb('the title actions', () => {
         origin: 'owner',
       })
       if (!added.ok) throw new Error('setup failed')
-      await setTitleScores(db, [{ id: added.row.id, score: 66 }], new Date())
+      await setTitleScores(db, [{ id: added.row.id, text: added.row.text, score: 66 }], new Date())
 
       expect(await editTitle(added.row.id, 'New wording')).toEqual({ ok: true })
       const [row] = await listTitleCandidates(db, world.recordId)
@@ -508,7 +508,7 @@ describeDb('the title actions', () => {
         if (!added.ok) throw new Error('setup failed')
         ids.push(added.row.id)
       }
-      await setTitleScores(db, [{ id: ids[0]!, score: 40 }], new Date())
+      await setTitleScores(db, [{ id: ids[0]!, text: 'First', score: 40 }], new Date())
 
       expect(await scoreAllTitles('master', world.projectId)).toEqual({ ok: true })
       expect(await credits(world)).toHaveLength(2)
@@ -531,7 +531,11 @@ describeDb('the title actions', () => {
         origin: 'owner',
       })
       if (!added.ok) throw new Error('setup failed')
-      await setTitleScores(db, [{ id: added.row.id, score: null }], new Date())
+      await setTitleScores(
+        db,
+        [{ id: added.row.id, text: added.row.text, score: null }],
+        new Date(),
+      )
 
       expect(await scoreAllTitles('master', world.projectId)).toEqual({
         ok: false,

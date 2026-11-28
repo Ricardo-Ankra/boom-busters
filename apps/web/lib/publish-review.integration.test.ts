@@ -418,7 +418,7 @@ describeDb('publishModel thumbnail packages', () => {
       const added = await addTitleCandidate(db, master.id, { text: 'One Title', origin: 'owner' })
       const other = await addTitleCandidate(db, master.id, { text: 'Two Title', origin: 'search' })
       if (!added.ok || !other.ok) throw new Error('the titles were not added')
-      await setTitleScores(db, [{ id: other.row.id, score: 64 }], new Date())
+      await setTitleScores(db, [{ id: other.row.id, text: other.row.text, score: 64 }], new Date())
       const lined = await addVariant(db, master.id, { thumbnailId: thumbId, titleId: added.row.id })
       expect(lined.ok).toBe(true)
 
