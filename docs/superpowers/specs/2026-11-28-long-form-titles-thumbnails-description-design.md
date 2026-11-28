@@ -198,7 +198,8 @@ name that lies. It is one mechanical commit before anything else.
 ### 7.2 The line-up and what is on the video
 
 - **Variant 1 goes up with the video.** The upload needs variant 1 to exist
-  and its thumbnail to be composed. Scheduling a master with no line-up is
+  and its thumbnail to be `ready`; an upload whose variant 1 thumbnail is not
+  finished is refused. Scheduling a master with no line-up is
   refused: "Line up a title and a thumbnail first."
 - **What is on the video** is variant 1, with one exception: a record that is
   scheduled or live, whose test has ended with a winner, answers with the
@@ -207,7 +208,8 @@ name that lies. It is one mechanical commit before anything else.
   record to draft and clears the test stamps as it does today.
 - **One helper** (`syncOnVideo`, under the record's lock) writes
   `metadata.title` and `uploaded_thumb_keys` (a single key) from the variant
-  that is on the video. It runs inside every change to the line-up, every
+  that is on the video. It touches only a master's record: for a Short it
+  returns without writing. It runs inside every change to the line-up, every
   edit of a title or landing of a composed thumbnail that the on-video
   variant uses, and when a result is recorded or changed. For a master
   nothing else writes either field: `savePublishDraft` no longer takes a
@@ -308,7 +310,9 @@ variants. It still governs the description, the tags and every Short.
   include, so they cannot disagree. The planner is also given the film's
   central question and the existing candidates with their scores, and told:
   each thumbnail takes the candidate that fits its idea best, or a new title
-  when none fits; no two thumbnails take the same title.
+  when none fits; no two thumbnails take the same title. It is not told to
+  rank its titles: the scores are shown as facts, and which title leads is the
+  owner's choice.
 - The planner's vet of figures against the claims it cites stays where it is.
   The vet gains one rule: a package whose title repeats an earlier package's
   title, whatever its case, is dropped.
@@ -471,7 +475,12 @@ order:
    `titleScores` (a stored null becomes a null score with `scored_at` set);
    one `thumbnail` candidate per package title that is not empty, set as that
    thumbnail's paired title; one `owner` candidate for `metadata.title` when
-   no candidate has those words.
+   no candidate has those words. Titles are whitespace-normalised and compared
+   without case, and the saved title's spelling wins: the candidate that has
+   the same words as `metadata.title` stores `metadata.title`'s spelling,
+   whatever its origin, so a published video's title is never rewritten in
+   another case. A stored score that is not a number, or is absurd (a
+   magnitude of a billion or more), is kept as scored with no number.
 4. Variants for every master record: its approved packages that have a
    composed thumbnail, the rows made in step 2 included (the lazy backfill
    made them approved). The row whose composed key is
@@ -519,7 +528,10 @@ in 979. They are split by responsibility:
 | `master-panel.tsx` | The master's panel: the test kit when on YouTube, then the four sections |
 | `title-candidates.tsx`, `title-actions.ts` | The candidate list; suggest, add, edit, remove, score |
 | `thumbnail-set.tsx`, `thumbnail-actions.ts` | The thumbnail cards and their paint and compose actions only |
-| `line-up.tsx`, `line-up-actions.ts` | The variants, the test kit, test start and result |
+| `line-up.tsx`, `line-up-actions.ts` | The variants, test start and result |
+| `test-kit.tsx` | `TestKit`, the panel for a video on YouTube |
+| `line-up-parts.tsx` | The parts the line-up and the test kit share |
+| `thumbnail-upload.tsx` | The uploader for the owner's own pictures |
 | `description-editor.tsx` | The opening, chapter notes, hashtags, tags and preview, for both targets |
 | `short-editor.tsx` | A Short's title, description and thumbnail strip |
 | `publish-screen.tsx` | The item cards, the calendar and which panel is open |
