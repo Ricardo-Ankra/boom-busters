@@ -47,6 +47,20 @@ vi.mock('@/auth', () => ({
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 const callLlm = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/llm', () => ({ callLlm }))
+// No test in this file may reach VidIQ, whatever credential the database holds:
+// both ways to a request (a spend and a bare client) refuse.
+vi.mock('@/lib/vidiq-spend', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/lib/vidiq-spend')>()
+  return {
+    ...original,
+    spendVidiq: vi.fn(async () => {
+      throw new Error('VidIQ is not called from this suite')
+    }),
+    withVidiqClient: vi.fn(async () => {
+      throw new Error('VidIQ is not called from this suite')
+    }),
+  }
+})
 const credentialSeam = vi.hoisted(() => ({ fail: false }))
 vi.mock('@boom-busters/db', async (importOriginal) => {
   const original = await importOriginal<typeof DbModule>()
