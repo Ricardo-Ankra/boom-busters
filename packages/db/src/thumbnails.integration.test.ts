@@ -9,32 +9,32 @@ import { ensureFirstChannel } from './channels'
 import { createDb } from './client'
 import { createProjectFromCase } from './projects'
 import { ensurePublishRecord, getPublishRecord } from './publish'
-import { cases, projects, publishRecords, thumbnailPackages } from './schema'
+import { cases, projects, publishRecords, thumbnails } from './schema'
 import { requireTestDatabase } from './test-database'
 import {
-  addUploadedPackage,
+  addUploadedThumbnail,
   approvePackages,
   claimThumbnailSetRequest,
   clearThumbnailSetRequest,
   approvedDepicts,
   ensureUploadedPackages,
   finishedTests,
-  getThumbnailPackage,
+  getThumbnail,
   ideaResults,
-  listThumbnailPackages,
+  listThumbnails,
   mergePublishMetadata,
   makeDefaultPackage,
   recordTestOutcome,
   recordsAwaitingTestReminder,
   releaseThumbnailWork,
-  removeThumbnailPackage,
+  removeThumbnail,
   replaceUnapprovedGenerated,
   landComposedThumbnail,
   landPaintedPicture,
   swapThumbnailPictures,
   syncApprovedToRecord,
-  updateThumbnailPackage,
-} from './thumbnail-packages'
+  updateThumbnail,
+} from './thumbnails'
 
 /**
  * The packages of a master's publish record against a real database. Each test
@@ -93,10 +93,10 @@ suite('thumbnail packages', () => {
   async function seedRow(
     publishRecordId: string,
     position: number,
-    values: Partial<typeof thumbnailPackages.$inferInsert> = {},
+    values: Partial<typeof thumbnails.$inferInsert> = {},
   ) {
     const [row] = await db
-      .insert(thumbnailPackages)
+      .insert(thumbnails)
       .values({
         publishRecordId,
         position,
@@ -126,7 +126,7 @@ suite('thumbnail packages', () => {
       await ensureUploadedPackages(db, row)
       await ensureUploadedPackages(db, row)
 
-      const rows = await listThumbnailPackages(db, record.id)
+      const rows = await listThumbnails(db, record.id)
       expect(rows.map((r) => r.composedKey)).toEqual(['a.png', 'b.png'])
       expect(rows.map((r) => r.position)).toEqual([0, 1])
       for (const r of rows) {
@@ -163,7 +163,7 @@ suite('thumbnail packages', () => {
       expect(result.inserted[0]?.depicts).toEqual(['Ada'])
       expect(result.inserted[0]?.textSide).toBe('left')
 
-      const rows = await listThumbnailPackages(db, record.id)
+      const rows = await listThumbnails(db, record.id)
       expect(rows.map((r) => r.id)).toEqual([
         approved.id,
         uploaded.id,
@@ -183,7 +183,7 @@ suite('thumbnail packages', () => {
       expect(await storedKeys(record.id)).toEqual(['one.jpg', 'two.jpg'])
       const stored = (await getPublishRecord(db, 'master', record.targetId))!
       expect(stored.metadata['title']).toBe('First')
-      const rows = await listThumbnailPackages(db, record.id)
+      const rows = await listThumbnails(db, record.id)
       expect(rows.every((r) => r.approvedAt !== null)).toBe(true)
     })
   })
@@ -200,7 +200,7 @@ suite('thumbnail packages', () => {
       const result = await approvePackages(db, record.id)
 
       expect(result).toEqual({ ok: true, keys: ['good.jpg'], title: 'Title 0' })
-      const after = await getThumbnailPackage(db, failed.id)
+      const after = await getThumbnail(db, failed.id)
       expect(after?.approvedAt).toBeNull()
       expect(await storedKeys(record.id)).toEqual(['good.jpg'])
     })
@@ -240,7 +240,7 @@ suite('thumbnail packages', () => {
         'composed-1.jpg',
         'composed-2.jpg',
       ])
-      expect((await getThumbnailPackage(db, extra.id))?.approvedAt).toBeNull()
+      expect((await getThumbnail(db, extra.id))?.approvedAt).toBeNull()
     })
   })
 
@@ -260,7 +260,7 @@ suite('thumbnail packages', () => {
 
       await makeDefaultPackage(db, record.id, third.id)
 
-      const rows = await listThumbnailPackages(db, record.id)
+      const rows = await listThumbnails(db, record.id)
       expect(rows.map((r) => r.title)).toEqual(['Two', 'Zero', 'One'])
       expect(rows.map((r) => r.position)).toEqual([0, 1, 2])
       expect(await storedKeys(record.id)).toEqual(['k2.jpg', 'k0.jpg', 'k1.jpg'])
@@ -280,7 +280,7 @@ suite('thumbnail packages', () => {
 
       await makeDefaultPackage(db, record.id, second.id)
 
-      const rows = await listThumbnailPackages(db, record.id)
+      const rows = await listThumbnails(db, record.id)
       expect(rows[0]?.id).toBe(second.id)
       expect(await storedKeys(record.id)).toEqual(['k0.jpg'])
       const stored = (await getPublishRecord(db, 'master', record.targetId))!
@@ -319,7 +319,7 @@ suite('thumbnail packages', () => {
 
       expect(result.ok).toBe(true)
       expect(await storedKeys(record.id)).toEqual(['new.jpg', 'legacy.png'])
-      const rows = await listThumbnailPackages(db, record.id)
+      const rows = await listThumbnails(db, record.id)
       expect(rows.find((r) => r.composedKey === 'legacy.png')?.source).toBe('uploaded')
     })
   })
@@ -338,7 +338,7 @@ suite('thumbnail packages', () => {
       await makeDefaultPackage(db, record.id, generated.id)
 
       expect(await storedKeys(record.id)).toEqual(['new.jpg', 'legacy.png'])
-      const rows = await listThumbnailPackages(db, record.id)
+      const rows = await listThumbnails(db, record.id)
       expect(rows.map((r) => r.composedKey)).toEqual(['new.jpg', 'legacy.png'])
     })
   })
@@ -360,7 +360,7 @@ suite('thumbnail packages', () => {
         .set({ uploadedThumbKeys: ['k0.jpg', 'k1.jpg'], metadata: { title: 'First' } })
         .where(eq(publishRecords.id, record.id))
 
-      await removeThumbnailPackage(db, first.id)
+      await removeThumbnail(db, first.id)
 
       expect(await storedKeys(record.id)).toEqual(['k1.jpg'])
       const stored = (await getPublishRecord(db, 'master', record.targetId))!
@@ -380,7 +380,7 @@ suite('thumbnail packages', () => {
         .set({ uploadedThumbKeys: ['k0.jpg'], metadata: { title: 'Only' } })
         .where(eq(publishRecords.id, record.id))
 
-      await removeThumbnailPackage(db, only.id)
+      await removeThumbnail(db, only.id)
 
       expect(await storedKeys(record.id)).toEqual([])
       const stored = (await getPublishRecord(db, 'master', record.targetId))!
@@ -405,12 +405,12 @@ suite('thumbnail packages', () => {
         .set({ uploadedThumbKeys: ['k0.jpg', 'k1.jpg'] })
         .where(eq(publishRecords.id, record.id))
 
-      const result = await removeThumbnailPackage(db, second.id)
+      const result = await removeThumbnail(db, second.id)
 
       expect(result?.orphanedKeys.sort()).toEqual(['k1.jpg', 'p1.png'])
       expect(await storedKeys(record.id)).toEqual(['k0.jpg'])
-      expect(await getThumbnailPackage(db, second.id)).toBeUndefined()
-      expect(await removeThumbnailPackage(db, second.id)).toBeUndefined()
+      expect(await getThumbnail(db, second.id)).toBeUndefined()
+      expect(await removeThumbnail(db, second.id)).toBeUndefined()
     })
   })
 
@@ -420,7 +420,7 @@ suite('thumbnail packages', () => {
 
       expect(await landPaintedPicture(db, row.id, 'b')).toEqual({ landed: true, deleteKeys: [] })
 
-      expect(await getThumbnailPackage(db, row.id)).toMatchObject({
+      expect(await getThumbnail(db, row.id)).toMatchObject({
         pictureKey: 'b',
         previousPictureKey: 'a',
         state: 'painting',
@@ -437,7 +437,7 @@ suite('thumbnail packages', () => {
         landed: true,
         deleteKeys: ['z'],
       })
-      expect(await getThumbnailPackage(db, row.id)).toMatchObject({
+      expect(await getThumbnail(db, row.id)).toMatchObject({
         pictureKey: 'b',
         previousPictureKey: 'a',
       })
@@ -450,7 +450,7 @@ suite('thumbnail packages', () => {
 
       expect(await landPaintedPicture(db, row.id, 'a')).toEqual({ landed: true, deleteKeys: [] })
 
-      expect(await getThumbnailPackage(db, row.id)).toMatchObject({
+      expect(await getThumbnail(db, row.id)).toMatchObject({
         pictureKey: 'a',
         previousPictureKey: 'z',
         state: 'painting',
@@ -465,7 +465,7 @@ suite('thumbnail packages', () => {
 
       expect(await landPaintedPicture(db, row.id, 'z')).toEqual({ landed: true, deleteKeys: [] })
 
-      expect(await getThumbnailPackage(db, row.id)).toMatchObject({
+      expect(await getThumbnail(db, row.id)).toMatchObject({
         pictureKey: 'z',
         previousPictureKey: 'a',
       })
@@ -478,7 +478,7 @@ suite('thumbnail packages', () => {
 
       expect(await landPaintedPicture(db, row.id, 'a')).toEqual({ landed: true, deleteKeys: [] })
 
-      expect(await getThumbnailPackage(db, row.id)).toMatchObject({
+      expect(await getThumbnail(db, row.id)).toMatchObject({
         pictureKey: 'a',
         previousPictureKey: null,
       })
@@ -495,7 +495,7 @@ suite('thumbnail packages', () => {
 
       await landPaintedPicture(db, row.id, 'b', { depicts: ['New Person'] })
 
-      expect(await getThumbnailPackage(db, row.id)).toMatchObject({
+      expect(await getThumbnail(db, row.id)).toMatchObject({
         pictureKey: 'b',
         previousPictureKey: 'a',
         depicts: ['New Person'],
@@ -509,10 +509,10 @@ suite('thumbnail packages', () => {
       const row = await seedRow(record.id, 0)
       expect(row.highlight).toBe('')
 
-      const updated = await updateThumbnailPackage(db, row.id, { highlight: 'crash' })
+      const updated = await updateThumbnail(db, row.id, { highlight: 'crash' })
 
       expect(updated).toMatchObject({ highlight: 'crash' })
-      expect(await getThumbnailPackage(db, row.id)).toMatchObject({ highlight: 'crash' })
+      expect(await getThumbnail(db, row.id)).toMatchObject({ highlight: 'crash' })
     })
   })
 
@@ -522,7 +522,7 @@ suite('thumbnail packages', () => {
 
       await landPaintedPicture(db, row.id, 'b')
 
-      expect(await getThumbnailPackage(db, row.id)).toMatchObject({
+      expect(await getThumbnail(db, row.id)).toMatchObject({
         depicts: ['Old Person'],
         previousDepicts: ['Old Person'],
       })
@@ -540,7 +540,7 @@ suite('thumbnail packages', () => {
 
       await landPaintedPicture(db, row.id, 'a', { depicts: ['New Person'] })
 
-      expect(await getThumbnailPackage(db, row.id)).toMatchObject({
+      expect(await getThumbnail(db, row.id)).toMatchObject({
         pictureKey: 'a',
         previousPictureKey: 'z',
         depicts: ['New Person'],
@@ -577,7 +577,9 @@ suite('thumbnail packages', () => {
     // show the row's `depicts`. Without the backfill, going back on such a row would
     // empty the list while the picture still shows them.
     const file = resolve(import.meta.dirname, '../drizzle/0058_thumbnail_previous_depicts.sql')
+    // 0058 predates migration 0060, which renamed the table: replay it against the new name.
     const backfill = readFileSync(file, 'utf8')
+      .replaceAll('"thumbnail_packages"', '"thumbnails"')
       .split('--> statement-breakpoint')
       .map((part) => part.trim())
       .find((part) => /^update\s/i.test(part))
@@ -597,11 +599,11 @@ suite('thumbnail packages', () => {
           await tx.execute(statement.raw(backfill!))
           const rows = await tx
             .select()
-            .from(thumbnailPackages)
-            .where(eq(thumbnailPackages.publishRecordId, record.id))
+            .from(thumbnails)
+            .where(eq(thumbnails.publishRecordId, record.id))
           throw Object.assign(new Error('roll back'), { rows })
         })
-        .catch((error: Error & { rows?: (typeof thumbnailPackages.$inferSelect)[] }) => {
+        .catch((error: Error & { rows?: (typeof thumbnails.$inferSelect)[] }) => {
           if (!error.rows) throw error
           return error.rows
         })
@@ -610,7 +612,7 @@ suite('thumbnail packages', () => {
         'Old Person',
       ])
       expect(read.find((row) => row.id === without.id)?.previousDepicts).toEqual([])
-      expect((await getThumbnailPackage(db, withPrevious.id))?.previousDepicts).toEqual([])
+      expect((await getThumbnail(db, withPrevious.id))?.previousDepicts).toEqual([])
     })
   })
 
@@ -634,7 +636,7 @@ suite('thumbnail packages', () => {
 
       const second = await swapThumbnailPictures(db, row.id)
       expect(second).toMatchObject({ pictureKey: 'b', previousPictureKey: 'a' })
-      expect(await getThumbnailPackage(db, row.id)).toMatchObject({
+      expect(await getThumbnail(db, row.id)).toMatchObject({
         pictureKey: 'b',
         previousPictureKey: 'a',
       })
@@ -648,7 +650,7 @@ suite('thumbnail packages', () => {
       expect(await swapThumbnailPictures(db, row.id, { state: 'painting' })).toBeUndefined()
       expect(await swapThumbnailPictures(db, '01HQ0000000000000000000000')).toBeUndefined()
 
-      expect(await getThumbnailPackage(db, row.id)).toMatchObject({
+      expect(await getThumbnail(db, row.id)).toMatchObject({
         pictureKey: 'a',
         previousPictureKey: null,
         state: 'ready',
@@ -664,7 +666,7 @@ suite('thumbnail packages', () => {
         composedKey: 'c.jpg',
       })
 
-      const result = await removeThumbnailPackage(db, row.id)
+      const result = await removeThumbnail(db, row.id)
 
       expect(result?.orphanedKeys.sort()).toEqual(['c.jpg', 'p.png', 'q.png'])
     })
@@ -705,7 +707,7 @@ suite('thumbnail packages', () => {
 
       expect(landed).toEqual({ landed: true, deleteKeys: ['b.jpg'] })
       expect(await storedKeys(record.id)).toEqual(['a.jpg', 'b2.jpg'])
-      expect(await getThumbnailPackage(db, row.id)).toMatchObject({
+      expect(await getThumbnail(db, row.id)).toMatchObject({
         composedKey: 'b2.jpg',
         warnings: ['W'],
         state: 'ready',
@@ -725,10 +727,7 @@ suite('thumbnail packages', () => {
         .where(eq(publishRecords.id, record.id))
 
       // Approve lands while the browser works: the old composite is approved and listed.
-      await db
-        .update(thumbnailPackages)
-        .set({ approvedAt: new Date() })
-        .where(eq(thumbnailPackages.id, row.id))
+      await db.update(thumbnails).set({ approvedAt: new Date() }).where(eq(thumbnails.id, row.id))
       await db
         .update(publishRecords)
         .set({ uploadedThumbKeys: ['old.jpg', 'other.jpg'] })
@@ -763,7 +762,7 @@ suite('thumbnail packages', () => {
 
       expect(landed).toEqual({ landed: false, deleteKeys: ['new.jpg'] })
       expect(await storedKeys(record.id)).toEqual(['old.jpg'])
-      expect(await getThumbnailPackage(db, row.id)).toMatchObject({
+      expect(await getThumbnail(db, row.id)).toMatchObject({
         composedKey: 'old.jpg',
         state: 'ready',
       })
@@ -833,7 +832,7 @@ suite('thumbnail packages', () => {
         .set({ metadata: { title: "A'" } })
         .where(eq(publishRecords.id, record.id))
       await seedRow(record.id, 1, { title: 'B', composedKey: 'k1.jpg' })
-      await addUploadedPackage(db, record.id, 'mine.png')
+      await addUploadedThumbnail(db, record.id, 'mine.png')
 
       await approvePackages(db, record.id)
       expect(await savedTitle(record)).toBe("A'")
@@ -856,7 +855,7 @@ suite('thumbnail packages', () => {
         .set({ uploadedThumbKeys: ['k0.jpg', 'k1.jpg'], metadata: { title: "A'" } })
         .where(eq(publishRecords.id, record.id))
 
-      await removeThumbnailPackage(db, second.id)
+      await removeThumbnail(db, second.id)
 
       expect(await storedKeys(record.id)).toEqual(['k0.jpg'])
       expect(await savedTitle(record)).toBe("A'")
@@ -889,7 +888,7 @@ suite('thumbnail packages', () => {
         .set({ metadata: { title: 'x'.repeat(130) } })
         .where(eq(publishRecords.id, record.id))
 
-      const added = await addUploadedPackage(db, record.id, 'mine.png')
+      const added = await addUploadedThumbnail(db, record.id, 'mine.png')
 
       expect(added.title).toBe('x'.repeat(100))
     })
@@ -905,7 +904,7 @@ suite('thumbnail packages', () => {
 
       await ensureUploadedPackages(db, row)
 
-      const rows = await listThumbnailPackages(db, record.id)
+      const rows = await listThumbnails(db, record.id)
       expect(rows.map((r) => r.title)).toEqual(['On packages'])
     })
   })
@@ -918,7 +917,7 @@ suite('thumbnail packages', () => {
         .where(eq(publishRecords.id, record.id))
       const row = (await getPublishRecord(db, 'master', record.targetId))!
       await ensureUploadedPackages(db, row)
-      const [uploaded] = await listThumbnailPackages(db, record.id)
+      const [uploaded] = await listThumbnails(db, record.id)
       const generated = await seedRow(record.id, 1, {
         title: 'Generated title',
         composedKey: 'g.jpg',
@@ -952,17 +951,17 @@ suite('thumbnail packages', () => {
     await withRecord(async (record) => {
       const first = await seedRow(record.id, 0)
 
-      const updated = await updateThumbnailPackage(db, first.id, {
+      const updated = await updateThumbnail(db, first.id, {
         headline: 'NEW',
         state: 'failed',
       })
       expect(updated?.headline).toBe('NEW')
       expect(updated?.state).toBe('failed')
-      expect(
-        await updateThumbnailPackage(db, '01HQ0000000000000000000000', { headline: 'x' }),
-      ).toBe(undefined)
+      expect(await updateThumbnail(db, '01HQ0000000000000000000000', { headline: 'x' })).toBe(
+        undefined,
+      )
 
-      const added = await addUploadedPackage(db, record.id, 'mine.png')
+      const added = await addUploadedThumbnail(db, record.id, 'mine.png')
       expect(added.source).toBe('uploaded')
       expect(added.composedKey).toBe('mine.png')
       expect(added.position).toBe(1)
@@ -987,7 +986,7 @@ suite('thumbnail packages', () => {
         })
         .where(eq(publishRecords.id, record.id))
 
-      await updateThumbnailPackage(db, first.id, { title: 'New title' })
+      await updateThumbnail(db, first.id, { title: 'New title' })
       await syncApprovedToRecord(db, record.id, { titleChanged: true })
 
       const [row] = await db.select().from(publishRecords).where(eq(publishRecords.id, record.id))
@@ -1129,12 +1128,12 @@ suite('thumbnail packages', () => {
       const metadata = (await getPublishRecord(db, 'master', record.targetId))!.metadata
       expect(metadata).toEqual({ title: 'Kept' })
       for (const id of [planned.id, painting.id]) {
-        expect(await getThumbnailPackage(db, id)).toMatchObject({
+        expect(await getThumbnail(db, id)).toMatchObject({
           state: 'failed',
           error: 'The project was stopped.',
         })
       }
-      expect(await getThumbnailPackage(db, ready.id)).toMatchObject({ state: 'ready', error: null })
+      expect(await getThumbnail(db, ready.id)).toMatchObject({ state: 'ready', error: null })
     })
   })
 
@@ -1182,7 +1181,7 @@ suite('thumbnail packages', () => {
         endedAt,
       })
 
-      const rows = await listThumbnailPackages(db, record.id)
+      const rows = await listThumbnails(db, record.id)
       expect(rows.map((r) => [r.result, r.watchTimeShare])).toEqual([
         ['lost', 40.5],
         ['won', 59.5],

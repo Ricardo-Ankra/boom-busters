@@ -3,7 +3,7 @@ import {
   approvedTalkingPointSet,
   channelForProject,
   ensureUploadedPackages,
-  listThumbnailPackages,
+  listThumbnails,
   countUploadsSince,
   dismissedTermKeys,
   getArticleSources,
@@ -34,8 +34,8 @@ import {
   missingTitleSlots,
   nameMatches,
   normaliseArticleUrl,
-  PACKAGES_MAX,
-  packageInFlight,
+  THUMBNAILS_MAX,
+  thumbnailInFlight,
   PublishDraftSchema,
   quotaDayStartUtc,
   researchKeywords,
@@ -76,7 +76,7 @@ import { shortSlotsAfter } from './schedule-slots'
  */
 
 /** One thumbnail and its title, as the Publish card shows it. Masters only. */
-export interface ThumbnailPackageProp {
+export interface ThumbnailProp {
   id: string
   position: number
   source: 'generated' | 'uploaded'
@@ -143,14 +143,14 @@ export interface PublishRecordProp {
   channelTagsDropped: string[]
   thumbs: { key: string; url: string | null }[]
   /** A master's thumbnail and title packages, in position order; empty for a Short. */
-  packages: ThumbnailPackageProp[]
+  packages: ThumbnailProp[]
   /** The film's cast, for who a picture brief the owner writes will show; empty for a Short. */
   thumbnailCast: { name: string; hasPortrait: boolean }[]
   /** The people removed from the cast, whom a brief may not name; empty for a Short. */
   thumbnailDismissed: string[]
   /** The last set run's sentence; empty when it went cleanly. */
   thumbnailSetNote: string
-  /** A set was requested and its plan has not landed: a claim younger than `PACKAGE_STALE_MS`. */
+  /** A set was requested and its plan has not landed: a claim younger than `THUMBNAIL_STALE_MS`. */
   planning: boolean
   testStartedAtIso: string | null
   testEndedAtIso: string | null
@@ -605,7 +605,7 @@ function toRecordProp(
   row: PublishRecordRow,
   thumbs: { key: string; url: string | null }[],
   current: { hook: string; scriptVersion: number },
-  packages: ThumbnailPackageProp[] = [],
+  packages: ThumbnailProp[] = [],
   people: Pick<PublishRecordProp, 'thumbnailCast' | 'thumbnailDismissed'> = {
     thumbnailCast: [],
     thumbnailDismissed: [],
@@ -658,12 +658,12 @@ async function packagePropsFor(
     presign: ((key: string) => Promise<string>) | null
     frame: { slots: readonly TitleSlot[]; values: TitleSlotValues } | null
   },
-): Promise<ThumbnailPackageProp[]> {
+): Promise<ThumbnailProp[]> {
   await ensureUploadedPackages(db, record)
-  const rows = await listThumbnailPackages(db, record.id)
+  const rows = await listThumbnails(db, record.id)
   const now = new Date()
   return Promise.all(
-    rows.map(async (row): Promise<ThumbnailPackageProp> => ({
+    rows.map(async (row): Promise<ThumbnailProp> => ({
       id: row.id,
       position: row.position,
       source: row.source,
@@ -690,7 +690,7 @@ async function packagePropsFor(
         options.frame && row.title.trim() !== ''
           ? missingTitleSlots(row.title, options.frame.slots, options.frame.values)
           : [],
-      inFlight: packageInFlight(row, now),
+      inFlight: thumbnailInFlight(row, now),
     })),
   )
 }
@@ -795,7 +795,7 @@ export async function publishModel(
       return {
         packages: [],
         dismissed: [],
-        ...(await thumbnailRouteFacts(channel.channelId, PACKAGES_MAX)),
+        ...(await thumbnailRouteFacts(channel.channelId, THUMBNAILS_MAX)),
       }
     }
     // The format's title frame, for the slots each package's title lacks.
@@ -809,7 +809,7 @@ export async function publishModel(
       presign: options.presign,
       frame: frame ? { slots: frame.slots, values: frame.values } : null,
     })
-    const free = PACKAGES_MAX - packages.filter((pack) => pack.approved).length
+    const free = THUMBNAILS_MAX - packages.filter((pack) => pack.approved).length
     const facts = await thumbnailRouteFacts(channel.channelId, free)
     return { packages, dismissed, ...facts }
   }

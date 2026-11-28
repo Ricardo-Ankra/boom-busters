@@ -12,20 +12,20 @@ import {
   hasLiveRun,
   latestRender,
   latestScriptParagraphSources,
-  listThumbnailPackages,
+  listThumbnails,
   mergePublishMetadata,
   listCastMembers,
-  addUploadedPackage,
+  addUploadedThumbnail,
   channelForProject,
   channelYoutubeConnected,
   channelYoutubeConnection,
   channelYoutubeToken,
   recordChannelYoutubeVerify,
-  removeThumbnailPackage,
+  removeThumbnail as removeThumbnailRow,
   setProjectStage,
   syncApprovedToRecord,
   updatePublishRecord,
-  updateThumbnailPackage,
+  updateThumbnail,
   vidiqCredential,
 } from '@boom-busters/db'
 import type { PublishRecordRow } from '@boom-busters/db'
@@ -37,7 +37,7 @@ import {
   dropFixedParagraphs,
   missingTitleSlots,
   normaliseHashtag,
-  packageInFlight,
+  thumbnailInFlight,
   splitHashtags,
   PublishDraftSchema,
   PublishMetadataSchema,
@@ -709,8 +709,8 @@ export async function uploadThumbnail(formData: FormData): Promise<ActionResult>
     // Keys stored before the table existed get their rows first, so the new
     // package takes its place after them.
     await ensureUploadedPackages(db, record)
-    const added = await addUploadedPackage(db, record.id, key)
-    await updateThumbnailPackage(db, added.id, { approvedAt: new Date() })
+    const added = await addUploadedThumbnail(db, record.id, key)
+    await updateThumbnail(db, added.id, { approvedAt: new Date() })
     await syncApprovedToRecord(db, record.id)
   } else {
     await updatePublishRecord(db, record.id, {
@@ -745,8 +745,8 @@ export async function removeThumbnail(
   if (type === 'master') {
     // The row holding this key goes, and with it any picture it kept.
     await ensureUploadedPackages(db, record)
-    const held = (await listThumbnailPackages(db, record.id)).find((row) => row.composedKey === key)
-    const removed = held ? await removeThumbnailPackage(db, held.id) : undefined
+    const held = (await listThumbnails(db, record.id)).find((row) => row.composedKey === key)
+    const removed = held ? await removeThumbnailRow(db, held.id) : undefined
     if (removed) orphaned = removed.orphanedKeys
   } else {
     await updatePublishRecord(db, record.id, {
@@ -798,7 +798,7 @@ async function requestUpload(
         PublishDraftSchema.safeParse(existing.metadata).data?.thumbnailSetRequestedAt,
         now,
       ) ||
-        (await listThumbnailPackages(db, existing.id)).some((row) => packageInFlight(row, now)))
+        (await listThumbnails(db, existing.id)).some((row) => thumbnailInFlight(row, now)))
     ) {
       return { ok: false, error: 'A set is being made. Wait for it to finish.' }
     }

@@ -56,7 +56,7 @@ export const PublishDraftSchema = z.object({
   thumbnailSetNote: z.string().max(500).default(''),
   /**
    * When "Generate a set" was accepted and its plan has not landed yet: a claim
-   * younger than `PACKAGE_STALE_MS` counts as a set in flight, so a second press
+   * younger than `THUMBNAIL_STALE_MS` counts as a set in flight, so a second press
    * cannot buy the set twice. Cleared when the plan finishes or the run fails.
    */
   thumbnailSetRequestedAt: z.string().datetime().optional(),

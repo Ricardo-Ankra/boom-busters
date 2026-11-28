@@ -9,8 +9,8 @@ import {
   headlineHighlight,
   headlineWords,
   ownerBrief,
-  packageInFlight,
-  PACKAGE_STALE_MS,
+  thumbnailInFlight,
+  THUMBNAIL_STALE_MS,
   upcomingDefaultId,
   vetPlannedPackages,
   whatHasWon,
@@ -471,7 +471,7 @@ describe('ThumbnailSetRequestedSchema', () => {
         projectId: ID,
         targetId: ID2,
         mode: 'compose',
-        packageId: ID,
+        thumbnailId: ID,
       }).success,
     ).toBe(true)
   })
@@ -496,7 +496,7 @@ describe('ThumbnailSetRequestedSchema requestedAt', () => {
 })
 
 describe('ThumbnailSetRequestedSchema change', () => {
-  const base = { projectId: ID, targetId: ID2, packageId: ID }
+  const base = { projectId: ID, targetId: ID2, thumbnailId: ID }
   const parses = (value: object) => ThumbnailSetRequestedSchema.safeParse(value).success
 
   it('a change event needs its note and its base key', () => {
@@ -690,29 +690,29 @@ describe('dismissedNamed', () => {
   })
 })
 
-describe('packageInFlight', () => {
+describe('thumbnailInFlight', () => {
   const now = new Date('2026-11-25T12:00:00Z')
   const ago = (ms: number) => new Date(now.getTime() - ms)
 
   it('a planned or painting package is in flight for fifteen minutes', () => {
-    expect(PACKAGE_STALE_MS).toBe(15 * 60_000)
-    expect(packageInFlight({ state: 'planned', updatedAt: ago(60_000) }, now)).toBe(true)
-    expect(packageInFlight({ state: 'painting', updatedAt: ago(PACKAGE_STALE_MS - 1) }, now)).toBe(
-      true,
-    )
+    expect(THUMBNAIL_STALE_MS).toBe(15 * 60_000)
+    expect(thumbnailInFlight({ state: 'planned', updatedAt: ago(60_000) }, now)).toBe(true)
+    expect(
+      thumbnailInFlight({ state: 'painting', updatedAt: ago(THUMBNAIL_STALE_MS - 1) }, now),
+    ).toBe(true)
   })
 
   it('a stale planned package is no longer in flight', () => {
-    expect(packageInFlight({ state: 'planned', updatedAt: ago(PACKAGE_STALE_MS + 1) }, now)).toBe(
-      false,
-    )
-    expect(packageInFlight({ state: 'painting', updatedAt: ago(PACKAGE_STALE_MS + 1) }, now)).toBe(
-      false,
-    )
+    expect(
+      thumbnailInFlight({ state: 'planned', updatedAt: ago(THUMBNAIL_STALE_MS + 1) }, now),
+    ).toBe(false)
+    expect(
+      thumbnailInFlight({ state: 'painting', updatedAt: ago(THUMBNAIL_STALE_MS + 1) }, now),
+    ).toBe(false)
   })
 
   it('a ready or failed package is never in flight', () => {
-    expect(packageInFlight({ state: 'ready', updatedAt: now }, now)).toBe(false)
-    expect(packageInFlight({ state: 'failed', updatedAt: now }, now)).toBe(false)
+    expect(thumbnailInFlight({ state: 'ready', updatedAt: now }, now)).toBe(false)
+    expect(thumbnailInFlight({ state: 'failed', updatedAt: now }, now)).toBe(false)
   })
 })

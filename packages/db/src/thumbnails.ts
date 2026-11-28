@@ -1,14 +1,15 @@
 import {
-  PACKAGES_MAX,
-  PACKAGE_STALE_MS,
+  THUMBNAILS_MAX,
+  THUMBNAIL_STALE_MS,
   THUMBNAIL_IDEAS,
-  packageInFlight,
+  thumbnailInFlight,
 } from '@boom-busters/schemas'
 import type { PlannedPackage, TestResult, ThumbnailIdea } from '@boom-busters/schemas'
 import { and, asc, eq, gte, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm'
 import type { Database } from './client'
-import { projects, publishRecords, thumbnailPackages } from './schema'
-import type { PublishRecordRow, ThumbnailPackageRow } from './schema'
+import { lockRecord } from './publish-lock'
+import { projects, publishRecords, thumbnails } from './schema'
+import type { PublishRecordRow, ThumbnailRow } from './schema'
 
 /**
  * A master's thumbnail packages (generated thumbnails and title sets). Two
@@ -26,27 +27,24 @@ import type { PublishRecordRow, ThumbnailPackageRow } from './schema'
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0]
 type Executor = Database | Tx
 
-export type ThumbnailPackagePatch = Partial<
-  Omit<typeof thumbnailPackages.$inferInsert, 'id' | 'publishRecordId' | 'createdAt'>
+export type ThumbnailPatch = Partial<
+  Omit<typeof thumbnails.$inferInsert, 'id' | 'publishRecordId' | 'createdAt'>
 >
 
 /** Every package of one record, in the order the owner arranged them. */
-export async function listThumbnailPackages(
+export async function listThumbnails(
   db: Executor,
   publishRecordId: string,
-): Promise<ThumbnailPackageRow[]> {
+): Promise<ThumbnailRow[]> {
   return db
     .select()
-    .from(thumbnailPackages)
-    .where(eq(thumbnailPackages.publishRecordId, publishRecordId))
-    .orderBy(asc(thumbnailPackages.position), asc(thumbnailPackages.createdAt))
+    .from(thumbnails)
+    .where(eq(thumbnails.publishRecordId, publishRecordId))
+    .orderBy(asc(thumbnails.position), asc(thumbnails.createdAt))
 }
 
-export async function getThumbnailPackage(
-  db: Executor,
-  id: string,
-): Promise<ThumbnailPackageRow | undefined> {
-  const [row] = await db.select().from(thumbnailPackages).where(eq(thumbnailPackages.id, id))
+export async function getThumbnail(db: Executor, id: string): Promise<ThumbnailRow | undefined> {
+  const [row] = await db.select().from(thumbnails).where(eq(thumbnails.id, id))
   return row
 }
 
@@ -74,7 +72,7 @@ const SET_REQUESTED_KEY = 'thumbnailSetRequestedAt'
 /**
  * Takes the right to plan a set, so a second "Generate a set" before the first
  * plan has written its rows cannot buy the set twice. Under the record's lock:
- * refused when a claim younger than `PACKAGE_STALE_MS` stands or any package is
+ * refused when a claim younger than `THUMBNAIL_STALE_MS` stands or any package is
  * in flight; otherwise stamps `metadata.thumbnailSetRequestedAt` (merged in
  * SQL) and returns true.
  */
@@ -93,9 +91,9 @@ export async function claimThumbnailSetRequest(
       .where(eq(publishRecords.id, publishRecordId))
     if (!record) return false
     const claimedAt = record.claimed === null ? Number.NaN : Date.parse(record.claimed)
-    if (!Number.isNaN(claimedAt) && now.getTime() - claimedAt <= PACKAGE_STALE_MS) return false
-    const rows = await listThumbnailPackages(tx, publishRecordId)
-    if (rows.some((row) => packageInFlight(row, now))) return false
+    if (!Number.isNaN(claimedAt) && now.getTime() - claimedAt <= THUMBNAIL_STALE_MS) return false
+    const rows = await listThumbnails(tx, publishRecordId)
+    if (rows.some((row) => thumbnailInFlight(row, now))) return false
     await mergePublishMetadata(tx, publishRecordId, { [SET_REQUESTED_KEY]: now.toISOString() })
     return true
   })
@@ -132,23 +130,14 @@ export async function releaseThumbnailWork(
   // which a live video's "went public" date can fall back to.
   if (record.claimed !== null) await clearThumbnailSetRequest(db, record.id)
   await db
-    .update(thumbnailPackages)
+    .update(thumbnails)
     .set({ state: 'failed', error: reason, updatedAt: new Date() })
     .where(
       and(
-        eq(thumbnailPackages.publishRecordId, record.id),
-        inArray(thumbnailPackages.state, ['planned', 'painting']),
+        eq(thumbnails.publishRecordId, record.id),
+        inArray(thumbnails.state, ['planned', 'painting']),
       ),
     )
-}
-
-/** Serialise writers of one record's packages: the lock is held to the end of the transaction. */
-async function lockRecord(tx: Tx, publishRecordId: string): Promise<void> {
-  await tx
-    .select({ id: publishRecords.id })
-    .from(publishRecords)
-    .where(eq(publishRecords.id, publishRecordId))
-    .for('update')
 }
 
 const UPLOADED_TITLE_MAX = 100
@@ -182,9 +171,9 @@ async function titleForUploaded(tx: Tx, publishRecordId: string): Promise<string
 
 async function nextPosition(tx: Tx, publishRecordId: string): Promise<number> {
   const [row] = await tx
-    .select({ highest: sql<number | null>`max(${thumbnailPackages.position})` })
-    .from(thumbnailPackages)
-    .where(eq(thumbnailPackages.publishRecordId, publishRecordId))
+    .select({ highest: sql<number | null>`max(${thumbnails.position})` })
+    .from(thumbnails)
+    .where(eq(thumbnails.publishRecordId, publishRecordId))
   return row?.highest === null || row?.highest === undefined ? 0 : row.highest + 1
 }
 
@@ -217,7 +206,7 @@ async function backfillStoredKeys(tx: Tx, publishRecordId: string): Promise<void
     .where(eq(publishRecords.id, publishRecordId))
   if (!record || record.keys.length === 0) return
   const held = new Set(
-    (await listThumbnailPackages(tx, publishRecordId)).flatMap((row) =>
+    (await listThumbnails(tx, publishRecordId)).flatMap((row) =>
       row.composedKey === null ? [] : [row.composedKey],
     ),
   )
@@ -226,7 +215,7 @@ async function backfillStoredKeys(tx: Tx, publishRecordId: string): Promise<void
   const first = await nextPosition(tx, publishRecordId)
   const approvedAt = new Date()
   const title = await titleForUploaded(tx, publishRecordId)
-  await tx.insert(thumbnailPackages).values(
+  await tx.insert(thumbnails).values(
     missing.map((key, index) => ({
       publishRecordId,
       position: first + index,
@@ -248,22 +237,22 @@ export async function replaceUnapprovedGenerated(
   db: Database,
   publishRecordId: string,
   planned: PlannedPackage[],
-): Promise<{ inserted: ThumbnailPackageRow[]; orphanedKeys: string[] }> {
+): Promise<{ inserted: ThumbnailRow[]; orphanedKeys: string[] }> {
   return db.transaction(async (tx) => {
     await lockRecord(tx, publishRecordId)
     const deleted = await tx
-      .delete(thumbnailPackages)
+      .delete(thumbnails)
       .where(
         and(
-          eq(thumbnailPackages.publishRecordId, publishRecordId),
-          eq(thumbnailPackages.source, 'generated'),
-          isNull(thumbnailPackages.approvedAt),
+          eq(thumbnails.publishRecordId, publishRecordId),
+          eq(thumbnails.source, 'generated'),
+          isNull(thumbnails.approvedAt),
         ),
       )
       .returning({
-        pictureKey: thumbnailPackages.pictureKey,
-        previousPictureKey: thumbnailPackages.previousPictureKey,
-        composedKey: thumbnailPackages.composedKey,
+        pictureKey: thumbnails.pictureKey,
+        previousPictureKey: thumbnails.previousPictureKey,
+        composedKey: thumbnails.composedKey,
       })
     const orphanedKeys = deleted.flatMap((row) =>
       [row.pictureKey, row.previousPictureKey, row.composedKey].filter(
@@ -274,7 +263,7 @@ export async function replaceUnapprovedGenerated(
 
     const first = await nextPosition(tx, publishRecordId)
     const inserted = await tx
-      .insert(thumbnailPackages)
+      .insert(thumbnails)
       .values(
         planned.map((item, index) => ({
           publishRecordId,
@@ -297,29 +286,25 @@ export async function replaceUnapprovedGenerated(
   })
 }
 
-export async function updateThumbnailPackage(
+export async function updateThumbnail(
   db: Executor,
   id: string,
-  patch: ThumbnailPackagePatch,
-): Promise<ThumbnailPackageRow | undefined> {
-  const [row] = await db
-    .update(thumbnailPackages)
-    .set(patch)
-    .where(eq(thumbnailPackages.id, id))
-    .returning()
+  patch: ThumbnailPatch,
+): Promise<ThumbnailRow | undefined> {
+  const [row] = await db.update(thumbnails).set(patch).where(eq(thumbnails.id, id)).returning()
   return row
 }
 
 /** The owner's own picture, as a ready package after the last one. Not approved yet. */
-export async function addUploadedPackage(
+export async function addUploadedThumbnail(
   db: Database,
   publishRecordId: string,
   key: string,
-): Promise<ThumbnailPackageRow> {
+): Promise<ThumbnailRow> {
   return db.transaction(async (tx) => {
     await lockRecord(tx, publishRecordId)
     const [row] = await tx
-      .insert(thumbnailPackages)
+      .insert(thumbnails)
       .values({
         publishRecordId,
         position: await nextPosition(tx, publishRecordId),
@@ -335,8 +320,8 @@ export async function addUploadedPackage(
 }
 
 /** The package whose image is `keys[0]`: the first approved one with an image, in position order. */
-async function firstGoingUp(tx: Tx, publishRecordId: string): Promise<ThumbnailPackageRow | null> {
-  const rows = await listThumbnailPackages(tx, publishRecordId)
+async function firstGoingUp(tx: Tx, publishRecordId: string): Promise<ThumbnailRow | null> {
+  const rows = await listThumbnails(tx, publishRecordId)
   return rows.find((row) => row.approvedAt !== null && row.composedKey !== null) ?? null
 }
 
@@ -356,7 +341,7 @@ async function writeApprovedToRecord(
   beforeId: string | null,
   forceTitle = false,
 ): Promise<{ keys: string[]; title: string | null }> {
-  const approved = (await listThumbnailPackages(tx, publishRecordId)).filter(
+  const approved = (await listThumbnails(tx, publishRecordId)).filter(
     (row) => row.approvedAt !== null && row.composedKey !== null,
   )
   const keys = approved.flatMap((row) => (row.composedKey === null ? [] : [row.composedKey]))
@@ -403,19 +388,19 @@ export async function syncApprovedToRecord(
 export async function makeDefaultPackage(
   db: Database,
   publishRecordId: string,
-  packageId: string,
+  thumbnailId: string,
 ): Promise<void> {
   await db.transaction(async (tx) => {
     await lockRecord(tx, publishRecordId)
     await backfillStoredKeys(tx, publishRecordId)
-    const rows = await listThumbnailPackages(tx, publishRecordId)
-    const chosen = rows.find((row) => row.id === packageId)
+    const rows = await listThumbnails(tx, publishRecordId)
+    const chosen = rows.find((row) => row.id === thumbnailId)
     if (!chosen) return
     const before = await firstGoingUp(tx, publishRecordId)
-    const ordered = [chosen, ...rows.filter((row) => row.id !== packageId)]
+    const ordered = [chosen, ...rows.filter((row) => row.id !== thumbnailId)]
     for (const [position, row] of ordered.entries()) {
       if (row.position !== position) {
-        await tx.update(thumbnailPackages).set({ position }).where(eq(thumbnailPackages.id, row.id))
+        await tx.update(thumbnails).set({ position }).where(eq(thumbnails.id, row.id))
       }
     }
     if (chosen.approvedAt !== null) {
@@ -437,21 +422,21 @@ export async function approvePackages(
     await lockRecord(tx, publishRecordId)
     await backfillStoredKeys(tx, publishRecordId)
     const before = await firstGoingUp(tx, publishRecordId)
-    const rows = await listThumbnailPackages(tx, publishRecordId)
+    const rows = await listThumbnails(tx, publishRecordId)
     const approvedCount = rows.filter((row) => row.approvedAt !== null).length
     const candidates = rows.filter(
       (row) => row.approvedAt === null && row.composedKey !== null && row.state === 'ready',
     )
-    const over = approvedCount + candidates.length - PACKAGES_MAX
+    const over = approvedCount + candidates.length - THUMBNAILS_MAX
     if (over > 0) return { ok: false as const, over }
 
     if (candidates.length > 0) {
       await tx
-        .update(thumbnailPackages)
+        .update(thumbnails)
         .set({ approvedAt: new Date() })
         .where(
           inArray(
-            thumbnailPackages.id,
+            thumbnails.id,
             candidates.map((row) => row.id),
           ),
         )
@@ -467,20 +452,17 @@ export async function approvePackages(
  * package (none left: the title stays). `orphanedKeys` are its images, for the caller to
  * remove from storage.
  */
-export async function removeThumbnailPackage(
+export async function removeThumbnail(
   db: Database,
   id: string,
 ): Promise<{ orphanedKeys: string[] } | undefined> {
   return db.transaction(async (tx) => {
-    const found = await getThumbnailPackage(tx, id)
+    const found = await getThumbnail(tx, id)
     if (!found) return undefined
     await lockRecord(tx, found.publishRecordId)
     await backfillStoredKeys(tx, found.publishRecordId)
     const before = await firstGoingUp(tx, found.publishRecordId)
-    const [removed] = await tx
-      .delete(thumbnailPackages)
-      .where(eq(thumbnailPackages.id, id))
-      .returning()
+    const [removed] = await tx.delete(thumbnails).where(eq(thumbnails.id, id)).returning()
     if (!removed) return undefined
     if (removed.approvedAt !== null && removed.composedKey !== null) {
       await writeApprovedToRecord(tx, removed.publishRecordId, before?.id ?? null)
@@ -509,14 +491,14 @@ export async function removeThumbnailPackage(
  */
 export async function landComposedThumbnail(
   db: Database,
-  packageId: string,
+  thumbnailId: string,
   input: { composedKey: string; warnings: string[] },
 ): Promise<{ landed: boolean; deleteKeys: string[] }> {
   return db.transaction(async (tx) => {
-    const found = await getThumbnailPackage(tx, packageId)
+    const found = await getThumbnail(tx, thumbnailId)
     if (!found) return { landed: false, deleteKeys: [input.composedKey] }
     await lockRecord(tx, found.publishRecordId)
-    const row = await getThumbnailPackage(tx, packageId)
+    const row = await getThumbnail(tx, thumbnailId)
     if (!row) return { landed: false, deleteKeys: [input.composedKey] }
     const [record] = await tx
       .select({ status: publishRecords.status, keys: publishRecords.uploadedThumbKeys })
@@ -529,22 +511,22 @@ export async function landComposedThumbnail(
     if (row.approvedAt !== null && record.status !== 'draft' && record.status !== 'failed') {
       if (row.state === 'painting' && old !== null) {
         await tx
-          .update(thumbnailPackages)
+          .update(thumbnails)
           .set({ state: 'ready', error: null })
-          .where(eq(thumbnailPackages.id, packageId))
+          .where(eq(thumbnails.id, thumbnailId))
       }
       return { landed: false, deleteKeys: sameObject ? [] : [input.composedKey] }
     }
 
     await tx
-      .update(thumbnailPackages)
+      .update(thumbnails)
       .set({
         composedKey: input.composedKey,
         warnings: input.warnings,
         state: 'ready',
         error: null,
       })
-      .where(eq(thumbnailPackages.id, packageId))
+      .where(eq(thumbnails.id, thumbnailId))
     let keys = record.keys
     if (row.approvedAt !== null && old !== null && !sameObject) {
       const index = keys.indexOf(old)
@@ -578,29 +560,29 @@ export async function landComposedThumbnail(
  */
 export async function landPaintedPicture(
   db: Database,
-  packageId: string,
+  thumbnailId: string,
   pictureKey: string,
   options: { depicts?: string[] } = {},
 ): Promise<{ landed: boolean; deleteKeys: string[] }> {
   return db.transaction(async (tx) => {
     const [row] = await tx
       .select()
-      .from(thumbnailPackages)
-      .where(eq(thumbnailPackages.id, packageId))
+      .from(thumbnails)
+      .where(eq(thumbnails.id, thumbnailId))
       .for('update')
     if (!row) return { landed: false, deleteKeys: [pictureKey] }
     const depicts = options.depicts ?? row.depicts
 
     if (row.pictureKey === pictureKey) {
       await tx
-        .update(thumbnailPackages)
+        .update(thumbnails)
         .set({ state: 'painting', error: null, depicts })
-        .where(eq(thumbnailPackages.id, packageId))
+        .where(eq(thumbnails.id, thumbnailId))
       return { landed: true, deleteKeys: [] }
     }
 
     await tx
-      .update(thumbnailPackages)
+      .update(thumbnails)
       .set({
         pictureKey,
         previousPictureKey: row.pictureKey,
@@ -610,7 +592,7 @@ export async function landPaintedPicture(
         state: 'painting',
         error: null,
       })
-      .where(eq(thumbnailPackages.id, packageId))
+      .where(eq(thumbnails.id, thumbnailId))
     const older = row.previousPictureKey
     const stillNamed = older === pictureKey || older === row.pictureKey
     return { landed: true, deleteKeys: older !== null && !stillNamed ? [older] : [] }
@@ -624,21 +606,19 @@ export async function landPaintedPicture(
  */
 export async function swapThumbnailPictures(
   db: Executor,
-  packageId: string,
-  patch: Pick<ThumbnailPackagePatch, 'state' | 'error'> = {},
-): Promise<ThumbnailPackageRow | undefined> {
+  thumbnailId: string,
+  patch: Pick<ThumbnailPatch, 'state' | 'error'> = {},
+): Promise<ThumbnailRow | undefined> {
   const [row] = await db
-    .update(thumbnailPackages)
+    .update(thumbnails)
     .set({
-      pictureKey: thumbnailPackages.previousPictureKey,
-      previousPictureKey: thumbnailPackages.pictureKey,
-      depicts: thumbnailPackages.previousDepicts,
-      previousDepicts: thumbnailPackages.depicts,
+      pictureKey: thumbnails.previousPictureKey,
+      previousPictureKey: thumbnails.pictureKey,
+      depicts: thumbnails.previousDepicts,
+      previousDepicts: thumbnails.depicts,
       ...patch,
     })
-    .where(
-      and(eq(thumbnailPackages.id, packageId), isNotNull(thumbnailPackages.previousPictureKey)),
-    )
+    .where(and(eq(thumbnails.id, thumbnailId), isNotNull(thumbnails.previousPictureKey)))
     .returning()
   return row
 }
@@ -646,13 +626,13 @@ export async function swapThumbnailPictures(
 /** The names the approved generated pictures show, so a new plan can avoid repeating them. */
 export async function approvedDepicts(db: Executor, publishRecordId: string): Promise<string[]> {
   const rows = await db
-    .select({ depicts: thumbnailPackages.depicts })
-    .from(thumbnailPackages)
+    .select({ depicts: thumbnails.depicts })
+    .from(thumbnails)
     .where(
       and(
-        eq(thumbnailPackages.publishRecordId, publishRecordId),
-        eq(thumbnailPackages.source, 'generated'),
-        isNotNull(thumbnailPackages.approvedAt),
+        eq(thumbnails.publishRecordId, publishRecordId),
+        eq(thumbnails.source, 'generated'),
+        isNotNull(thumbnails.approvedAt),
       ),
     )
   return [...new Set(rows.flatMap((row) => row.depicts))]
@@ -676,11 +656,9 @@ export async function recordTestOutcome(
     await lockRecord(tx, publishRecordId)
     for (const [id, result] of Object.entries(input.results)) {
       await tx
-        .update(thumbnailPackages)
+        .update(thumbnails)
         .set({ result, watchTimeShare: input.shares[id] ?? null })
-        .where(
-          and(eq(thumbnailPackages.id, id), eq(thumbnailPackages.publishRecordId, publishRecordId)),
-        )
+        .where(and(eq(thumbnails.id, id), eq(thumbnails.publishRecordId, publishRecordId)))
     }
     await tx
       .update(publishRecords)
@@ -700,18 +678,18 @@ async function recordedResults(
 ): Promise<{ recordId: string; idea: ThumbnailIdea | null; result: TestResult }[]> {
   const rows = await db
     .select({
-      recordId: thumbnailPackages.publishRecordId,
-      idea: thumbnailPackages.idea,
-      result: thumbnailPackages.result,
+      recordId: thumbnails.publishRecordId,
+      idea: thumbnails.idea,
+      result: thumbnails.result,
     })
-    .from(thumbnailPackages)
-    .innerJoin(publishRecords, eq(publishRecords.id, thumbnailPackages.publishRecordId))
+    .from(thumbnails)
+    .innerJoin(publishRecords, eq(publishRecords.id, thumbnails.publishRecordId))
     .where(
       and(
         eq(publishRecords.channelId, channelId),
         eq(publishRecords.targetType, 'master'),
-        isNotNull(thumbnailPackages.approvedAt),
-        isNotNull(thumbnailPackages.result),
+        isNotNull(thumbnails.approvedAt),
+        isNotNull(thumbnails.result),
       ),
     )
   return rows.flatMap((row) =>
@@ -807,7 +785,7 @@ export async function recordsAwaitingTestReminder(
             cutoff.toISOString(),
           ),
         ),
-        sql`(select count(*) from ${thumbnailPackages} where ${thumbnailPackages.publishRecordId} = ${publishRecords.id} and ${thumbnailPackages.approvedAt} is not null) >= 2`,
+        sql`(select count(*) from ${thumbnails} where ${thumbnails.publishRecordId} = ${publishRecords.id} and ${thumbnails.approvedAt} is not null) >= 2`,
       ),
     )
   return rows.flatMap((row) =>

@@ -105,7 +105,7 @@ async function seedReadyPackages(projectId: string): Promise<void> {
       })),
     )
     for (const row of inserted) {
-      await lib.updateThumbnailPackage(db, row.id, {
+      await lib.updateThumbnail(db, row.id, {
         state: 'ready',
         composedKey: `boom-busters/thumbs/${projectId}/mock-${row.id}.jpg`,
       })
@@ -136,7 +136,7 @@ async function restore(saved: Saved): Promise<void> {
           test_ended_at = ${r.test_ended_at}
         where target_type = 'master' and target_id = ${saved.projectId}`
       await sql`
-        delete from thumbnail_packages
+        delete from thumbnails
         where publish_record_id in (
           select id from publish_records where target_type = 'master' and target_id = ${saved.projectId})`
     }
@@ -228,12 +228,12 @@ test('a set is generated, edited, approved and handed over for a Studio test', a
     // above (a save on a package with a picture asks for a new compose).
     const keys = await withDb(async ({ sql }) => {
       const rows = await sql<{ id: string }[]>`
-        select tp.id from thumbnail_packages tp
+        select tp.id from thumbnails tp
         join publish_records pr on pr.id = tp.publish_record_id
         where pr.target_type = 'master' and pr.target_id = ${saved.projectId}
         order by tp.position asc limit 1`
       const id = rows[0]!.id
-      await sql`update thumbnail_packages
+      await sql`update thumbnails
         set picture_key = ${`boom-busters/thumbs/${saved.projectId}/mock-picture-${id}.png`}
         where id = ${id}`
       return id
@@ -259,7 +259,7 @@ test('a set is generated, edited, approved and handed over for a Studio test', a
     // way back shows, and pressing it fails the same plain way and leaves the
     // card, and the button, as they were.
     await withDb(async ({ sql }) => {
-      await sql`update thumbnail_packages
+      await sql`update thumbnails
         set previous_picture_key = ${`boom-busters/thumbs/${saved.projectId}/mock-before-${keys}.png`}
         where id = ${keys}`
     })

@@ -26,7 +26,7 @@ import {
   scripts,
   shorts,
   seed,
-  thumbnailPackages,
+  thumbnails,
   timelines,
   updateWorkspace,
   vidiqCredits,
@@ -1297,7 +1297,7 @@ describeDb('a Test & Compare that is running', () => {
       testStartedAt: new Date(Date.now() - 86_400_000),
       testReminderSentAt: new Date(),
     })
-    await db.insert(thumbnailPackages).values({
+    await db.insert(thumbnails).values({
       publishRecordId: record.id,
       position: 1,
       source: 'generated',
@@ -1318,8 +1318,8 @@ describeDb('a Test & Compare that is running', () => {
     expect(after?.testReminderSentAt).toBeNull()
     const [pack] = await db
       .select()
-      .from(thumbnailPackages)
-      .where(eq(thumbnailPackages.publishRecordId, record.id))
+      .from(thumbnails)
+      .where(eq(thumbnails.publishRecordId, record.id))
     expect(pack?.result).toBe('won')
     expect(pack?.watchTimeShare).toBe(60)
     const later = new Date(Date.now() + 3 * 86_400_000).toISOString()

@@ -55,8 +55,8 @@ vi.mock('./thumbnail-actions', () => ({
   generateThumbnailSet: vi.fn(),
   makeDefaultThumbnail: vi.fn(),
   regenerateThumbnailPicture: vi.fn(),
-  removeThumbnailPackageAction: vi.fn(),
-  saveThumbnailPackage: vi.fn(),
+  removeThumbnailAction: vi.fn(),
+  saveThumbnail: vi.fn(),
 }))
 
 // The related-link reminder on scheduled Short cards records the Studio act

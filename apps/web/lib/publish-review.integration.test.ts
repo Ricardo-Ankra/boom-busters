@@ -27,7 +27,7 @@ import {
   seed,
   shorts,
   talkingPointSets,
-  thumbnailPackages,
+  thumbnails,
   updatePublishRecord,
   updateChannelSettings,
 } from '@boom-busters/db'
@@ -36,7 +36,7 @@ import {
   defaultFormat,
   EMPTY_BIBLE,
   FIRST_CHANNEL_ID,
-  PACKAGES_MAX,
+  THUMBNAILS_MAX,
   PUBLISH_DISCLAIMER,
 } from '@boom-busters/schemas'
 import type { TalkingPoint } from '@boom-busters/schemas'
@@ -269,7 +269,7 @@ describeDb('publishModel altered-content list', () => {
     await seed(db)
     await db.delete(publishRecords)
     const master = await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)
-    await db.insert(thumbnailPackages).values([
+    await db.insert(thumbnails).values([
       {
         publishRecordId: master.id,
         position: 0,
@@ -387,7 +387,7 @@ describeDb('publishModel thumbnail packages', () => {
     await seed(db)
     await db.delete(publishRecords)
     const master = await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)
-    await db.insert(thumbnailPackages).values([
+    await db.insert(thumbnails).values([
       {
         publishRecordId: master.id,
         position: 0,
@@ -449,7 +449,7 @@ describeDb('publishModel thumbnail packages', () => {
     await seed(db)
     await db.delete(publishRecords)
     const master = await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)
-    await db.insert(thumbnailPackages).values([
+    await db.insert(thumbnails).values([
       {
         publishRecordId: master.id,
         position: 0,
@@ -480,7 +480,7 @@ describeDb('publishModel thumbnail packages', () => {
     await seed(db)
     await db.delete(publishRecords)
     const master = await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)
-    await db.insert(thumbnailPackages).values({
+    await db.insert(thumbnails).values({
       publishRecordId: master.id,
       position: 0,
       source: 'generated',
@@ -505,7 +505,7 @@ describeDb('publishModel thumbnail packages', () => {
     const masterItem = model.items.find((item) => item.targetType === 'master')!
     expect(masterItem.record).toBeNull()
     expect(masterItem.thumbnailSetCostUsd).toBe(
-      await thumbnailSetEstimateUsd(channel.channelId, PACKAGES_MAX),
+      await thumbnailSetEstimateUsd(channel.channelId, THUMBNAILS_MAX),
     )
     expect(masterItem.thumbnailSetCostUsd).toBeGreaterThan(0)
   })

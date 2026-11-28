@@ -25,7 +25,7 @@ import type {
   ExemplarPlan,
   GraphicCode,
   MotionMetrics,
-  PackageState,
+  ThumbnailState,
   PairwiseOutcome,
   PictureBrief,
   ReferenceFrames,
@@ -1601,8 +1601,8 @@ export const publishRecords = pgTable(
  * composed image keys into `publish_records.uploaded_thumb_keys`, which stays
  * the only thing the upload runner reads.
  */
-export const thumbnailPackages = pgTable(
-  'thumbnail_packages',
+export const thumbnails = pgTable(
+  'thumbnails',
   {
     id: id(),
     publishRecordId: text('publish_record_id')
@@ -1611,7 +1611,7 @@ export const thumbnailPackages = pgTable(
     position: integer('position').notNull(),
     /** `generated` or `uploaded`. */
     source: text('source').$type<'generated' | 'uploaded'>().notNull(),
-    state: text('state').$type<PackageState>().notNull().default('ready'),
+    state: text('state').$type<ThumbnailState>().notNull().default('ready'),
     idea: text('idea').$type<ThumbnailIdea>(),
     angle: text('angle').notNull().default(''),
     title: text('title').notNull().default(''),
@@ -1650,7 +1650,7 @@ export const thumbnailPackages = pgTable(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [index('thumbnail_packages_record_idx').on(t.publishRecordId)],
+  (t) => [index('thumbnails_record_idx').on(t.publishRecordId)],
 )
 
 // ---------------------------------------------------------------------------
@@ -2070,7 +2070,7 @@ export type RenderRow = typeof renders.$inferSelect
 export type ShortRow = typeof shorts.$inferSelect
 export type TalkingPointSetRow = typeof talkingPointSets.$inferSelect
 export type PublishRecordRow = typeof publishRecords.$inferSelect
-export type ThumbnailPackageRow = typeof thumbnailPackages.$inferSelect
+export type ThumbnailRow = typeof thumbnails.$inferSelect
 export type ProviderCredentialRow = typeof providerCredentials.$inferSelect
 export type CostLedgerRow = typeof costLedger.$inferSelect
 export type RunRow = typeof runs.$inferSelect

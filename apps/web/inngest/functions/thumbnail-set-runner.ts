@@ -2,18 +2,14 @@ import {
   clearThumbnailSetRequest,
   ensurePublishRecord,
   getPublishRecord,
-  getThumbnailPackage,
-  listThumbnailPackages,
+  getThumbnail,
+  listThumbnails,
   mergePublishMetadata,
-  updateThumbnailPackage,
+  updateThumbnail,
 } from '@boom-busters/db'
 import { parseEventData } from '@boom-busters/schemas'
 import { db } from '@/lib/db'
-import {
-  composeThumbnailPackage,
-  paintThumbnailPicture,
-  planThumbnailSet,
-} from '@/lib/thumbnail-set'
+import { composeThumbnail, paintThumbnailPicture, planThumbnailSet } from '@/lib/thumbnail-set'
 import { inngest } from '../client'
 import { events } from '../events'
 
@@ -64,9 +60,9 @@ export const thumbnailSetRunner = inngest.createFunction(
         }
       }
       let marked = 0
-      for (const row of await listThumbnailPackages(db, record.id)) {
+      for (const row of await listThumbnails(db, record.id)) {
         if (row.state === 'planned' || row.state === 'painting') {
-          await updateThumbnailPackage(db, row.id, { state: 'failed', error: message })
+          await updateThumbnail(db, row.id, { state: 'failed', error: message })
           marked += 1
         }
       }
@@ -87,7 +83,7 @@ export const thumbnailSetRunner = inngest.createFunction(
 
     /** Paint (when asked) then compose one package; no compose after a failed paint. */
     const finish = async (
-      packageId: string,
+      thumbnailId: string,
       paint: boolean,
       keepPicture = false,
       options?: { baseKey?: string | null; note?: string },
@@ -96,20 +92,20 @@ export const thumbnailSetRunner = inngest.createFunction(
         // A painted package stays `painting` until composed; compose only what
         // the paint left with a picture. A step retried after its picture was
         // stored (`keepPicture`, a set run) goes straight on: it never buys it twice.
-        const composable = await step.run(`paint-${packageId}`, async () => {
+        const composable = await step.run(`paint-${thumbnailId}`, async () => {
           if (keepPicture) {
-            const stored = await getThumbnailPackage(db, packageId)
+            const stored = await getThumbnail(db, thumbnailId)
             if (stored?.pictureKey) return true
           }
           await (options
-            ? paintThumbnailPicture(packageId, options)
-            : paintThumbnailPicture(packageId))
-          const row = await getThumbnailPackage(db, packageId)
+            ? paintThumbnailPicture(thumbnailId, options)
+            : paintThumbnailPicture(thumbnailId))
+          const row = await getThumbnail(db, thumbnailId)
           return row !== undefined && row.state !== 'failed' && row.pictureKey !== null
         })
         if (!composable) return
       }
-      await step.run(`compose-${packageId}`, () => composeThumbnailPackage(packageId))
+      await step.run(`compose-${thumbnailId}`, () => composeThumbnail(thumbnailId))
     }
 
     if (request.mode === 'set') {
@@ -126,7 +122,7 @@ export const thumbnailSetRunner = inngest.createFunction(
           // plan landed (the plan's last write clears the claim): then the packages
           // it wrote are still waiting, and are painted, not planned again.
           const since = Date.parse(request.requestedAt) - CLOCK_SLACK_MS
-          const waiting = (await listThumbnailPackages(db, record.id)).filter(
+          const waiting = (await listThumbnails(db, record.id)).filter(
             (row) =>
               row.source === 'generated' &&
               row.state === 'planned' &&
@@ -136,7 +132,7 @@ export const thumbnailSetRunner = inngest.createFunction(
         }
         return planThumbnailSet({ projectId: request.projectId, publishRecordId: record.id })
       })
-      for (const packageId of planned.inserted) await finish(packageId, true, true)
+      for (const thumbnailId of planned.inserted) await finish(thumbnailId, true, true)
       return {
         mode: request.mode,
         packages: planned.inserted.length,
@@ -145,12 +141,12 @@ export const thumbnailSetRunner = inngest.createFunction(
     }
 
     // The schema holds that a request for one package carries its id.
-    const packageId = request.packageId!
+    const thumbnailId = request.thumbnailId!
     const paints = request.mode === 'paint' || request.mode === 'change'
     // `baseKey` and `note` are absent on a plain repaint sent before the field existed;
     // the paint then behaves as it always did.
     await finish(
-      packageId,
+      thumbnailId,
       paints,
       false,
       paints ? { baseKey: request.baseKey, note: request.note } : undefined,

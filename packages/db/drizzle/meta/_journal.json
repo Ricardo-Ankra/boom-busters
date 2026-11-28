@@ -421,6 +421,13 @@
       "when": 1795860186777,
       "tag": "0059_thumbnail_highlight",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1795861186777,
+      "tag": "0060_thumbnails_rename",
+      "breakpoints": true
     }
   ]
 }

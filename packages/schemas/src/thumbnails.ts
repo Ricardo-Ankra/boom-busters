@@ -9,7 +9,7 @@ import { UlidSchema } from './ids'
 export const THUMB_WIDTH = 1920
 export const THUMB_HEIGHT = 1080
 export const THUMB_JPEG_QUALITY = 90
-export const PACKAGES_MAX = 3
+export const THUMBNAILS_MAX = 3
 export const HEADLINE_WORDS_MAX = 4
 export const HEADLINE_MIN_PX = 120
 export const HEADLINE_CONTRAST_MIN = 4.5
@@ -41,28 +41,28 @@ export const IDEA_LABELS: Record<ThumbnailIdea, string> = {
 export const THUMB_MARK_PLACEMENTS = ['none', 'tl', 'tr', 'bl'] as const
 export type ThumbMarkPlacement = (typeof THUMB_MARK_PLACEMENTS)[number]
 
-export const PACKAGE_STATES = ['planned', 'painting', 'ready', 'failed'] as const
-export type PackageState = (typeof PACKAGE_STATES)[number]
+export const THUMBNAIL_STATES = ['planned', 'painting', 'ready', 'failed'] as const
+export type ThumbnailState = (typeof THUMBNAIL_STATES)[number]
 
 /** A planned or painting package untouched for this long is a lost run, not work in progress. */
-export const PACKAGE_STALE_MS = 15 * 60_000
+export const THUMBNAIL_STALE_MS = 15 * 60_000
 
 /** True while a run may still be working on the package: planned or painting, and touched recently. */
-export function packageInFlight(row: { state: string; updatedAt: Date }, now: Date): boolean {
+export function thumbnailInFlight(row: { state: string; updatedAt: Date }, now: Date): boolean {
   return (
     (row.state === 'planned' || row.state === 'painting') &&
-    now.getTime() - row.updatedAt.getTime() <= PACKAGE_STALE_MS
+    now.getTime() - row.updatedAt.getTime() <= THUMBNAIL_STALE_MS
   )
 }
 
 /**
  * True while a Generate claim is fresh: a set was requested and its plan has
  * not landed, so no package row exists yet. A claim older than
- * `PACKAGE_STALE_MS` is a run that died.
+ * `THUMBNAIL_STALE_MS` is a run that died.
  */
 export function setBeingPlanned(requestedAtIso: string | undefined, now: Date): boolean {
   return (
-    requestedAtIso !== undefined && now.getTime() - Date.parse(requestedAtIso) <= PACKAGE_STALE_MS
+    requestedAtIso !== undefined && now.getTime() - Date.parse(requestedAtIso) <= THUMBNAIL_STALE_MS
   )
 }
 
@@ -129,7 +129,7 @@ export const ThumbnailSetRequestedSchema = z
     projectId: UlidSchema,
     targetId: UlidSchema,
     mode: z.enum(['set', 'paint', 'compose', 'change']),
-    packageId: UlidSchema.optional(),
+    thumbnailId: UlidSchema.optional(),
     /** A change: what the owner asked for. Present exactly when the mode is `change`. */
     note: z.string().trim().min(1).max(PICTURE_CHANGE_MAX).optional(),
     /** The picture a change starts from, or a paint's pick of one (null: none). Never on set or compose. */
@@ -137,9 +137,9 @@ export const ThumbnailSetRequestedSchema = z
     /** A set run: the stamp of the claim it was sent under. Absent on events sent before it existed. */
     requestedAt: z.string().datetime().optional(),
   })
-  .refine((value) => value.mode === 'set' || value.packageId !== undefined, {
+  .refine((value) => value.mode === 'set' || value.thumbnailId !== undefined, {
     message: 'A request for one package needs its id.',
-    path: ['packageId'],
+    path: ['thumbnailId'],
   })
   .refine((value) => (value.mode === 'change') === (value.note !== undefined), {
     message: 'A note goes with a change, and only a change.',

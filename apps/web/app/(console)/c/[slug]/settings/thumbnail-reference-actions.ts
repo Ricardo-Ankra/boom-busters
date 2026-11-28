@@ -16,7 +16,7 @@ import { createHash } from 'node:crypto'
 import {
   getChannelBySlug,
   getChannelSettings,
-  getThumbnailPackage,
+  getThumbnail,
   publishRecords,
   updateChannelSettings,
 } from '@boom-busters/db'
@@ -156,9 +156,9 @@ const WINNER_REFUSAL = 'Only a thumbnail that won its test can be added.'
  * Keeps a thumbnail that won its Test & Compare as a style reference. The
  * channel is the one the package's record belongs to, never the client's.
  */
-export async function addWinnerToReferences(packageId: string): Promise<ActionResult> {
+export async function addWinnerToReferences(thumbnailId: string): Promise<ActionResult> {
   await requireOwner()
-  const pack = typeof packageId === 'string' ? await getThumbnailPackage(db, packageId) : undefined
+  const pack = typeof thumbnailId === 'string' ? await getThumbnail(db, thumbnailId) : undefined
   const [record] = pack
     ? await db.select().from(publishRecords).where(eq(publishRecords.id, pack.publishRecordId))
     : []

@@ -7,30 +7,30 @@ import {
   ensurePublishRecord,
   ensureUploadedPackages,
   getPublishRecord,
-  getThumbnailPackage,
+  getThumbnail,
   listCastMembers,
   listDismissedCastNames,
-  listThumbnailPackages,
+  listThumbnails,
   makeDefaultPackage,
   publishRecords,
   recordTestOutcome,
-  removeThumbnailPackage,
+  removeThumbnail,
   swapThumbnailPictures,
   syncApprovedToRecord,
   updatePublishRecord,
-  updateThumbnailPackage,
+  updateThumbnail,
   visualCredentials,
 } from '@boom-busters/db'
-import type { PublishRecordRow, ThumbnailPackageRow } from '@boom-busters/db'
+import type { PublishRecordRow, ThumbnailRow } from '@boom-busters/db'
 import {
   HIGHLIGHT_MAX,
-  PACKAGES_MAX,
+  THUMBNAILS_MAX,
   THUMBNAIL_IDEAS,
   UlidSchema,
   changeNoteIssue,
   headlineHighlight,
   ownerBrief,
-  packageInFlight,
+  thumbnailInFlight,
   setBeingPlanned,
 } from '@boom-busters/schemas'
 import type { PictureBrief, TestResult, ThumbnailIdea } from '@boom-busters/schemas'
@@ -80,11 +80,11 @@ function planning(record: PublishRecordRow, now: Date): boolean {
 const unknownThumbnail = (): ActionResult => ({ ok: false, error: UNKNOWN_THUMBNAIL })
 
 /** A package with the master record it belongs to, once the editable rule has passed. */
-type Loaded = { row: ThumbnailPackageRow; record: PublishRecordRow; projectId: string }
+type Loaded = { row: ThumbnailRow; record: PublishRecordRow; projectId: string }
 
-async function loadPackage(packageId: string): Promise<Loaded | ActionResult> {
-  if (!UlidSchema.safeParse(packageId).success) return unknownThumbnail()
-  const row = await getThumbnailPackage(db, packageId)
+async function loadPackage(thumbnailId: string): Promise<Loaded | ActionResult> {
+  if (!UlidSchema.safeParse(thumbnailId).success) return unknownThumbnail()
+  const row = await getThumbnail(db, thumbnailId)
   if (!row) return unknownThumbnail()
   const [record] = await db
     .select()
@@ -112,7 +112,7 @@ async function sendPackageEvent(
         projectId: loaded.projectId,
         targetId: loaded.record.targetId,
         mode,
-        packageId: loaded.row.id,
+        thumbnailId: loaded.row.id,
         // Only what was given: a compose carries neither key.
         ...(extra.note === undefined ? {} : { note: extra.note }),
         ...(extra.baseKey === undefined ? {} : { baseKey: extra.baseKey }),
@@ -152,15 +152,15 @@ export async function generateThumbnailSet(
 
   // Stored keys from before the table existed count towards the three.
   await ensureUploadedPackages(db, record)
-  const rows = await listThumbnailPackages(db, record.id)
-  if (rows.filter((row) => row.approvedAt !== null).length >= PACKAGES_MAX) {
+  const rows = await listThumbnails(db, record.id)
+  if (rows.filter((row) => row.approvedAt !== null).length >= THUMBNAILS_MAX) {
     return {
       ok: false,
       error: 'Three thumbnails are already approved. Remove one to generate more.',
     }
   }
   const now = new Date()
-  if (rows.some((row) => packageInFlight(row, now))) {
+  if (rows.some((row) => thumbnailInFlight(row, now))) {
     return { ok: false, error: IN_FLIGHT_REFUSAL }
   }
 
@@ -215,7 +215,7 @@ export async function generateThumbnailSet(
  * chosen for its own scene, no longer travel.
  */
 export async function regenerateThumbnailPicture(
-  packageId: string,
+  thumbnailId: string,
   brief?: { subject: string; framing: string },
 ): Promise<ActionResult> {
   await requireOwner()
@@ -229,14 +229,14 @@ export async function regenerateThumbnailPicture(
   ) {
     return { ok: false, error: 'Write what the picture shows.' }
   }
-  const loaded = await loadPackage(packageId)
+  const loaded = await loadPackage(thumbnailId)
   if (!isLoaded(loaded)) return loaded
   const { row } = loaded
   if (row.source !== 'generated') {
     return { ok: false, error: 'Only a generated thumbnail has a picture to paint again.' }
   }
   const now = new Date()
-  if (packageInFlight(row, now) || planning(loaded.record, now)) {
+  if (thumbnailInFlight(row, now) || planning(loaded.record, now)) {
     return { ok: false, error: IN_FLIGHT_REFUSAL }
   }
   // A picture the owner has not seen composed must not become the previous one.
@@ -278,7 +278,7 @@ export async function regenerateThumbnailPicture(
 
   // Marked at once, so a second click before the run starts is refused. The brief
   // goes in with the mark: the card never holds one no paint was asked for.
-  await updateThumbnailPackage(db, packageId, {
+  await updateThumbnail(db, thumbnailId, {
     state: 'painting',
     error: null,
     ...(rewritten ? { picture } : {}),
@@ -286,7 +286,7 @@ export async function regenerateThumbnailPicture(
   // The run paints only while the row still holds the picture it was asked to replace.
   const failed = await sendPackageEvent(loaded, 'paint', { baseKey: row.pictureKey })
   if (failed) {
-    await updateThumbnailPackage(db, packageId, {
+    await updateThumbnail(db, thumbnailId, {
       state: row.state,
       error: row.error,
       ...(rewritten ? { picture: row.picture } : {}),
@@ -300,20 +300,20 @@ export async function regenerateThumbnailPicture(
 
 /** Asks for a change to a generated package's stored picture, in the owner's words. */
 export async function changeThumbnailPicture(
-  packageId: string,
+  thumbnailId: string,
   note: string,
 ): Promise<ActionResult> {
   await requireOwner()
   // A server action takes whatever the client sends.
   if (typeof note !== 'string') return { ok: false, error: 'Write what to change.' }
-  const loaded = await loadPackage(packageId)
+  const loaded = await loadPackage(thumbnailId)
   if (!isLoaded(loaded)) return loaded
   const { row } = loaded
   if (row.source !== 'generated' || row.pictureKey === null) {
     return { ok: false, error: 'There is no picture to change. Regenerate the picture.' }
   }
   const now = new Date()
-  if (packageInFlight(row, now) || planning(loaded.record, now)) {
+  if (thumbnailInFlight(row, now) || planning(loaded.record, now)) {
     return { ok: false, error: IN_FLIGHT_REFUSAL }
   }
   if (row.state !== 'ready') return { ok: false, error: NOT_COMPOSED_REFUSAL }
@@ -331,13 +331,13 @@ export async function changeThumbnailPicture(
   })
   if (issue) return { ok: false, error: issue }
 
-  await updateThumbnailPackage(db, packageId, { state: 'painting', error: null })
+  await updateThumbnail(db, thumbnailId, { state: 'painting', error: null })
   const failed = await sendPackageEvent(loaded, 'change', {
     note: note.trim(),
     baseKey: row.pictureKey,
   })
   if (failed) {
-    await updateThumbnailPackage(db, packageId, { state: row.state, error: row.error })
+    await updateThumbnail(db, thumbnailId, { state: row.state, error: row.error })
     return failed
   }
 
@@ -350,24 +350,24 @@ export async function changeThumbnailPicture(
  * now in place. The in-flight check before the swap and the compose after it are
  * what keep the swap safe without a lock.
  */
-export async function switchThumbnailPicture(packageId: string): Promise<ActionResult> {
+export async function switchThumbnailPicture(thumbnailId: string): Promise<ActionResult> {
   await requireOwner()
-  const loaded = await loadPackage(packageId)
+  const loaded = await loadPackage(thumbnailId)
   if (!isLoaded(loaded)) return loaded
   const { row } = loaded
   if (row.source !== 'generated' || row.previousPictureKey === null) {
     return { ok: false, error: 'There is no previous picture.' }
   }
   const now = new Date()
-  if (packageInFlight(row, now) || planning(loaded.record, now)) {
+  if (thumbnailInFlight(row, now) || planning(loaded.record, now)) {
     return { ok: false, error: IN_FLIGHT_REFUSAL }
   }
 
-  const swapped = await swapThumbnailPictures(db, packageId, { state: 'painting', error: null })
+  const swapped = await swapThumbnailPictures(db, thumbnailId, { state: 'painting', error: null })
   if (!swapped) return { ok: false, error: 'There is no previous picture.' }
   const failed = await sendPackageEvent(loaded, 'compose')
   if (failed) {
-    await swapThumbnailPictures(db, packageId, { state: row.state, error: row.error })
+    await swapThumbnailPictures(db, thumbnailId, { state: row.state, error: row.error })
     return failed
   }
 
@@ -379,22 +379,22 @@ export async function switchThumbnailPicture(packageId: string): Promise<ActionR
  * Sets the type on a package's stored picture again, for free: the way out of a
  * failed compose, or of a run that died after the picture was stored.
  */
-export async function recomposeThumbnail(packageId: string): Promise<ActionResult> {
+export async function recomposeThumbnail(thumbnailId: string): Promise<ActionResult> {
   await requireOwner()
-  const loaded = await loadPackage(packageId)
+  const loaded = await loadPackage(thumbnailId)
   if (!isLoaded(loaded)) return loaded
   if (loaded.row.source !== 'generated' || loaded.row.pictureKey === null) {
     return { ok: false, error: 'There is no picture to compose. Regenerate the picture.' }
   }
   const now = new Date()
-  if (packageInFlight(loaded.row, now) || planning(loaded.record, now)) {
+  if (thumbnailInFlight(loaded.row, now) || planning(loaded.record, now)) {
     return { ok: false, error: IN_FLIGHT_REFUSAL }
   }
 
-  await updateThumbnailPackage(db, packageId, { state: 'painting', error: null })
+  await updateThumbnail(db, thumbnailId, { state: 'painting', error: null })
   const failed = await sendPackageEvent(loaded, 'compose')
   if (failed) {
-    await updateThumbnailPackage(db, packageId, {
+    await updateThumbnail(db, thumbnailId, {
       state: loaded.row.state,
       error: loaded.row.error,
     })
@@ -405,8 +405,8 @@ export async function recomposeThumbnail(packageId: string): Promise<ActionResul
   return { ok: true }
 }
 
-export async function saveThumbnailPackage(
-  packageId: string,
+export async function saveThumbnail(
+  thumbnailId: string,
   patch: {
     title?: string
     headline?: string
@@ -416,12 +416,12 @@ export async function saveThumbnailPackage(
   },
 ): Promise<ActionResult> {
   await requireOwner()
-  const loaded = await loadPackage(packageId)
+  const loaded = await loadPackage(thumbnailId)
   if (!isLoaded(loaded)) return loaded
   const { row, record, projectId } = loaded
   const uploaded = row.source === 'uploaded'
 
-  const changes: Parameters<typeof updateThumbnailPackage>[2] = {}
+  const changes: Parameters<typeof updateThumbnail>[2] = {}
 
   if (patch.title !== undefined) {
     const title = patch.title.trim()
@@ -493,7 +493,7 @@ export async function saveThumbnailPackage(
     if (patch.idea !== row.idea) changes.idea = patch.idea
   }
 
-  if (retype && packageInFlight(row, new Date())) {
+  if (retype && thumbnailInFlight(row, new Date())) {
     return { ok: false, error: IN_FLIGHT_REFUSAL }
   }
   if (Object.keys(changes).length === 0) return { ok: true }
@@ -501,17 +501,17 @@ export async function saveThumbnailPackage(
   // A retype of a painted package sends a compose. The row is marked at once, so
   // Approve and Schedule cannot take the old composite while the new one is made.
   const recomposing = retype && row.source === 'generated' && row.pictureKey !== null
-  await updateThumbnailPackage(
+  await updateThumbnail(
     db,
-    packageId,
+    thumbnailId,
     recomposing ? { ...changes, state: 'painting', error: null } : changes,
   )
 
   if (changes.title !== undefined && changes.title !== '' && row.approvedAt !== null) {
-    const approved = (await listThumbnailPackages(db, record.id)).filter(
+    const approved = (await listThumbnails(db, record.id)).filter(
       (item) => item.approvedAt !== null && item.composedKey !== null,
     )
-    if (approved[0]?.id === packageId) {
+    if (approved[0]?.id === thumbnailId) {
       await syncApprovedToRecord(db, record.id, { titleChanged: true })
     }
   }
@@ -521,7 +521,7 @@ export async function saveThumbnailPackage(
     if (failed) {
       // The type goes back with the state: a ready row would otherwise keep the new
       // headline over the old composite.
-      await updateThumbnailPackage(db, packageId, {
+      await updateThumbnail(db, thumbnailId, {
         state: row.state,
         error: row.error,
         headline: row.headline,
@@ -536,25 +536,25 @@ export async function saveThumbnailPackage(
   return { ok: true }
 }
 
-export async function makeDefaultThumbnail(packageId: string): Promise<ActionResult> {
+export async function makeDefaultThumbnail(thumbnailId: string): Promise<ActionResult> {
   await requireOwner()
-  const loaded = await loadPackage(packageId)
+  const loaded = await loadPackage(thumbnailId)
   if (!isLoaded(loaded)) return loaded
-  if (packageInFlight(loaded.row, new Date())) return { ok: false, error: IN_FLIGHT_REFUSAL }
+  if (thumbnailInFlight(loaded.row, new Date())) return { ok: false, error: IN_FLIGHT_REFUSAL }
 
-  await makeDefaultPackage(db, loaded.record.id, packageId)
+  await makeDefaultPackage(db, loaded.record.id, thumbnailId)
 
   revalidatePath(`/projects/${loaded.projectId}`)
   return { ok: true }
 }
 
-export async function removeThumbnailPackageAction(packageId: string): Promise<ActionResult> {
+export async function removeThumbnailAction(thumbnailId: string): Promise<ActionResult> {
   await requireOwner()
-  const loaded = await loadPackage(packageId)
+  const loaded = await loadPackage(thumbnailId)
   if (!isLoaded(loaded)) return loaded
-  if (packageInFlight(loaded.row, new Date())) return { ok: false, error: IN_FLIGHT_REFUSAL }
+  if (thumbnailInFlight(loaded.row, new Date())) return { ok: false, error: IN_FLIGHT_REFUSAL }
 
-  const removed = await removeThumbnailPackage(db, packageId)
+  const removed = await removeThumbnail(db, thumbnailId)
   if (!removed) return unknownThumbnail()
   await deleteOrphans(removed.orphanedKeys)
 
@@ -594,7 +594,7 @@ export async function markTestStarted(targetType: string, targetId: string): Pro
   const onYoutube =
     record?.status === 'uploaded' || record?.status === 'scheduled' || record?.status === 'live'
   const approved = record
-    ? (await listThumbnailPackages(db, record.id)).filter((row) => row.approvedAt !== null)
+    ? (await listThumbnails(db, record.id)).filter((row) => row.approvedAt !== null)
     : []
   if (!record || !onYoutube || approved.length < 2) {
     return { ok: false, error: TEST_NEEDS_VIDEO }
@@ -622,7 +622,7 @@ export async function recordTestResult(
   const { record, projectId } = loaded
   if (!record || !record.testStartedAt) return { ok: false, error: TEST_NOT_STARTED }
 
-  const approvedIds = (await listThumbnailPackages(db, record.id))
+  const approvedIds = (await listThumbnails(db, record.id))
     .filter((row) => row.approvedAt !== null)
     .map((row) => row.id)
 
@@ -667,9 +667,9 @@ export async function approveThumbnailSet(
   const blocked = editableReason(record)
   if (blocked) return { ok: false, error: blocked }
 
-  const rows = await listThumbnailPackages(db, record.id)
+  const rows = await listThumbnails(db, record.id)
   const now = new Date()
-  if (rows.some((row) => packageInFlight(row, now)) || planning(record, now)) {
+  if (rows.some((row) => thumbnailInFlight(row, now)) || planning(record, now)) {
     return { ok: false, error: IN_FLIGHT_REFUSAL }
   }
   const fresh = rows.filter(

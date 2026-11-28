@@ -18,7 +18,7 @@ import {
   searchReportsForVideo,
   seed,
   snapshotsSince,
-  thumbnailPackages,
+  thumbnails,
   truncateAnalytics,
   truncateRunMirror,
   truncateSearchReports,
@@ -278,7 +278,7 @@ describeDb('analytics-runner (mock mode)', () => {
     async function approvedPackages(recordId: string, count: number): Promise<void> {
       // The reminder skips a video older than fourteen days, so this one went out two days ago.
       await updatePublishRecord(db, recordId, { publishAt: new Date(Date.now() - 2 * 86_400_000) })
-      await db.insert(thumbnailPackages).values(
+      await db.insert(thumbnails).values(
         Array.from({ length: count }, (_, position) => ({
           publishRecordId: recordId,
           position,

@@ -6,18 +6,18 @@ import {
   ensurePublishRecord,
   FIXTURE_PROJECT_ID,
   getPublishRecord,
-  getThumbnailPackage,
+  getThumbnail,
   insertCastMember,
-  listThumbnailPackages,
+  listThumbnails,
   mergePublishMetadata,
   publishRecords,
   requireTestDatabase,
   seed,
   setCastPhotos,
-  thumbnailPackages,
+  thumbnails,
   updatePublishRecord,
 } from '@boom-busters/db'
-import { packageInFlight } from '@boom-busters/schemas'
+import { thumbnailInFlight } from '@boom-busters/schemas'
 import { eq } from 'drizzle-orm'
 import type * as StorageLib from '@/lib/storage'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -32,8 +32,8 @@ import {
   recomposeThumbnail,
   recordTestResult,
   regenerateThumbnailPicture,
-  removeThumbnailPackageAction,
-  saveThumbnailPackage,
+  removeThumbnailAction,
+  saveThumbnail,
   switchThumbnailPicture,
 } from './thumbnail-actions'
 
@@ -75,10 +75,10 @@ async function recordId(): Promise<string> {
 async function addPackage(
   publishRecordId: string,
   position: number,
-  values: Partial<typeof thumbnailPackages.$inferInsert> = {},
+  values: Partial<typeof thumbnails.$inferInsert> = {},
 ) {
   const [row] = await db
-    .insert(thumbnailPackages)
+    .insert(thumbnails)
     .values({
       publishRecordId,
       position,
@@ -233,7 +233,7 @@ describeDb('the thumbnail actions', () => {
           },
         }),
       )
-      const rows = await listThumbnailPackages(db, id)
+      const rows = await listThumbnails(db, id)
       expect(rows).toHaveLength(1)
       expect(rows[0]).toMatchObject({
         source: 'uploaded',
@@ -250,12 +250,12 @@ describeDb('the thumbnail actions', () => {
           ok: false,
           error: 'Unknown thumbnail',
         })
-        expect(await saveThumbnailPackage(bad, { title: 'x' })).toEqual({
+        expect(await saveThumbnail(bad, { title: 'x' })).toEqual({
           ok: false,
           error: 'Unknown thumbnail',
         })
         expect(await makeDefaultThumbnail(bad)).toEqual({ ok: false, error: 'Unknown thumbnail' })
-        expect(await removeThumbnailPackageAction(bad)).toEqual({
+        expect(await removeThumbnailAction(bad)).toEqual({
           ok: false,
           error: 'Unknown thumbnail',
         })
@@ -289,12 +289,12 @@ describeDb('the thumbnail actions', () => {
             projectId: FIXTURE_PROJECT_ID,
             targetId: FIXTURE_PROJECT_ID,
             mode: 'paint',
-            packageId: row.id,
+            thumbnailId: row.id,
             baseKey: row.pictureKey,
           },
         }),
       )
-      expect((await listThumbnailPackages(db, id))[0]!.state).toBe('painting')
+      expect((await listThumbnails(db, id))[0]!.state).toBe('painting')
       // The second click, before the run starts, is refused.
       expect(await regenerateThumbnailPicture(row.id)).toEqual({ ok: false, error: IN_FLIGHT })
       expect(inngestSeam.send).toHaveBeenCalledTimes(1)
@@ -310,7 +310,7 @@ describeDb('the thumbnail actions', () => {
         ok: false,
         error: 'Could not reach Inngest to start the work.',
       })
-      expect((await listThumbnailPackages(db, id))[0]!.state).toBe('ready')
+      expect((await listThumbnails(db, id))[0]!.state).toBe('ready')
     })
 
     it('refuses an uploaded package', async () => {
@@ -335,7 +335,7 @@ describeDb('the thumbnail actions', () => {
         error: 'Compose this thumbnail again first. It is free.',
       })
       expect(inngestSeam.send).not.toHaveBeenCalled()
-      expect((await listThumbnailPackages(db, id))[0]).toEqual(row)
+      expect((await listThumbnails(db, id))[0]).toEqual(row)
     })
 
     it('regenerate still paints a failed package that has no picture', async () => {
@@ -374,8 +374,8 @@ describeDb('the thumbnail actions', () => {
       view: 'front' as const,
     }
 
-    async function stored(id: string, packageId: string) {
-      return (await listThumbnailPackages(db, id)).find((row) => row.id === packageId)!
+    async function stored(id: string, thumbnailId: string) {
+      return (await listThumbnails(db, id)).find((row) => row.id === thumbnailId)!
     }
 
     /** A ready, painted package holding the planner's brief. */
@@ -429,7 +429,7 @@ describeDb('the thumbnail actions', () => {
         projectId: FIXTURE_PROJECT_ID,
         targetId: FIXTURE_PROJECT_ID,
         mode: 'paint',
-        packageId: row.id,
+        thumbnailId: row.id,
         baseKey: 'boom-busters/thumbs/p/a.png',
       })
     })
@@ -463,7 +463,7 @@ describeDb('the thumbnail actions', () => {
           projectId: FIXTURE_PROJECT_ID,
           targetId: FIXTURE_PROJECT_ID,
           mode: 'paint',
-          packageId: row.id,
+          thumbnailId: row.id,
           baseKey: 'boom-busters/thumbs/p/a.png',
         })
       })
@@ -574,7 +574,7 @@ describeDb('the thumbnail actions', () => {
         error: IN_FLIGHT,
       })
       expect((await stored(id, inFlight.id)).picture).toEqual(PLANNED)
-      await db.delete(thumbnailPackages).where(eq(thumbnailPackages.id, inFlight.id))
+      await db.delete(thumbnails).where(eq(thumbnails.id, inFlight.id))
 
       const failed = await planned(id, { state: 'failed', error: 'Compose failed.' })
       expect(await regenerateThumbnailPicture(failed.id, brief)).toEqual({
@@ -636,8 +636,8 @@ describeDb('the thumbnail actions', () => {
     const NOT_COMPOSED = 'Compose this thumbnail again first. It is free.'
 
     /** The row exactly as stored, for "left as it was". */
-    async function stored(id: string, packageId: string) {
-      return (await listThumbnailPackages(db, id)).find((row) => row.id === packageId)!
+    async function stored(id: string, thumbnailId: string) {
+      return (await listThumbnails(db, id)).find((row) => row.id === thumbnailId)!
     }
 
     /** Runs a body with cast members of the fixture project, removing them after. */
@@ -677,7 +677,7 @@ describeDb('the thumbnail actions', () => {
             projectId: FIXTURE_PROJECT_ID,
             targetId: FIXTURE_PROJECT_ID,
             mode: 'change',
-            packageId: row.id,
+            thumbnailId: row.id,
             note: 'darker sky',
             baseKey: row.pictureKey,
           },
@@ -847,7 +847,7 @@ describeDb('the thumbnail actions', () => {
 
       expect(await switchThumbnailPicture(row.id)).toEqual({ ok: true })
 
-      const after = (await listThumbnailPackages(db, id))[0]!
+      const after = (await listThumbnails(db, id))[0]!
       expect(after).toMatchObject({
         pictureKey: 'before.png',
         previousPictureKey: 'now.png',
@@ -859,7 +859,7 @@ describeDb('the thumbnail actions', () => {
         projectId: FIXTURE_PROJECT_ID,
         targetId: FIXTURE_PROJECT_ID,
         mode: 'compose',
-        packageId: row.id,
+        thumbnailId: row.id,
       })
       expect('note' in data).toBe(false)
       expect('baseKey' in data).toBe(false)
@@ -888,25 +888,19 @@ describeDb('the thumbnail actions', () => {
 
         expect(await switchThumbnailPicture(row.id)).toEqual({ ok: true })
 
-        expect((await listThumbnailPackages(db, id))[0]).toMatchObject({
+        expect((await listThumbnails(db, id))[0]).toMatchObject({
           pictureKey: 'before.png',
           depicts: ['Masayoshi Son'],
           previousDepicts: ['Adam Neumann'],
         })
 
         // Composed again, the picture of Masayoshi Son is what a change edits.
-        await db
-          .update(thumbnailPackages)
-          .set({ state: 'ready' })
-          .where(eq(thumbnailPackages.id, row.id))
+        await db.update(thumbnails).set({ state: 'ready' }).where(eq(thumbnails.id, row.id))
         expect(await changeThumbnailPicture(row.id, 'make Masayoshi Son smile')).toEqual({
           ok: true,
         })
         expect(await changeThumbnailPicture(row.id, 'x')).toEqual({ ok: false, error: IN_FLIGHT })
-        await db
-          .update(thumbnailPackages)
-          .set({ state: 'ready' })
-          .where(eq(thumbnailPackages.id, row.id))
+        await db.update(thumbnails).set({ state: 'ready' }).where(eq(thumbnails.id, row.id))
         expect(await changeThumbnailPicture(row.id, 'put Adam Neumann beside him')).toEqual({
           ok: false,
           error: 'Adam Neumann is not shown in this picture. A change cannot add a person.',
@@ -924,7 +918,7 @@ describeDb('the thumbnail actions', () => {
         error: 'There is no previous picture.',
       })
       expect(inngestSeam.send).not.toHaveBeenCalled()
-      expect((await listThumbnailPackages(db, id))[0]).toEqual(row)
+      expect((await listThumbnails(db, id))[0]).toEqual(row)
     })
 
     it('back to previous is refused while the package is being made', async () => {
@@ -932,7 +926,7 @@ describeDb('the thumbnail actions', () => {
       const row = await addPackage(id, 0, { state: 'painting', previousPictureKey: 'before.png' })
       expect(await switchThumbnailPicture(row.id)).toEqual({ ok: false, error: IN_FLIGHT })
       expect(inngestSeam.send).not.toHaveBeenCalled()
-      expect((await listThumbnailPackages(db, id))[0]).toEqual(row)
+      expect((await listThumbnails(db, id))[0]).toEqual(row)
     })
 
     it('back to previous that cannot be requested swaps back', async () => {
@@ -953,7 +947,7 @@ describeDb('the thumbnail actions', () => {
       } finally {
         logged.mockRestore()
       }
-      expect((await listThumbnailPackages(db, id))[0]).toMatchObject({
+      expect((await listThumbnails(db, id))[0]).toMatchObject({
         pictureKey: 'now.png',
         previousPictureKey: 'before.png',
         state: 'failed',
@@ -974,12 +968,12 @@ describeDb('the thumbnail actions', () => {
     })
   })
 
-  describe('saveThumbnailPackage', () => {
+  describe('saveThumbnail', () => {
     it('a headline edit recomposes and buys nothing', async () => {
       const id = await recordId()
       const row = await addPackage(id, 0, { headline: 'OLD' })
 
-      expect(await saveThumbnailPackage(row.id, { headline: '  THE FALL  ' })).toEqual({
+      expect(await saveThumbnail(row.id, { headline: '  THE FALL  ' })).toEqual({
         ok: true,
       })
 
@@ -990,28 +984,28 @@ describeDb('the thumbnail actions', () => {
             projectId: FIXTURE_PROJECT_ID,
             targetId: FIXTURE_PROJECT_ID,
             mode: 'compose',
-            packageId: row.id,
+            thumbnailId: row.id,
           },
         }),
       )
-      expect((await listThumbnailPackages(db, id))[0]!.headline).toBe('THE FALL')
+      expect((await listThumbnails(db, id))[0]!.headline).toBe('THE FALL')
     })
 
     it('a headline edit puts the package in flight', async () => {
       const id = await recordId()
       const row = await addPackage(id, 0, { headline: 'OLD', error: 'a stale warning' })
 
-      expect(await saveThumbnailPackage(row.id, { headline: 'NEW' })).toEqual({ ok: true })
+      expect(await saveThumbnail(row.id, { headline: 'NEW' })).toEqual({ ok: true })
 
-      const stored = await getThumbnailPackage(db, row.id)
+      const stored = await getThumbnail(db, row.id)
       expect(stored).toMatchObject({ state: 'painting', error: null })
-      expect(packageInFlight(stored!, new Date())).toBe(true)
+      expect(thumbnailInFlight(stored!, new Date())).toBe(true)
       // Nothing can approve it, or change it again, until the compose lands.
       expect(await approveThumbnailSet('master', FIXTURE_PROJECT_ID)).toEqual({
         ok: false,
         error: IN_FLIGHT,
       })
-      expect(await saveThumbnailPackage(row.id, { headline: 'NEWER' })).toEqual({
+      expect(await saveThumbnail(row.id, { headline: 'NEWER' })).toEqual({
         ok: false,
         error: IN_FLIGHT,
       })
@@ -1023,14 +1017,14 @@ describeDb('the thumbnail actions', () => {
       const id = await recordId()
       const row = await addPackage(id, 0, { headline: 'OLD', error: 'kept words' })
       try {
-        expect(await saveThumbnailPackage(row.id, { headline: 'NEW' })).toEqual({
+        expect(await saveThumbnail(row.id, { headline: 'NEW' })).toEqual({
           ok: false,
           error: 'Could not reach Inngest to start the work.',
         })
       } finally {
         logged.mockRestore()
       }
-      expect(await getThumbnailPackage(db, row.id)).toMatchObject({
+      expect(await getThumbnail(db, row.id)).toMatchObject({
         state: 'ready',
         error: 'kept words',
       })
@@ -1048,7 +1042,7 @@ describeDb('the thumbnail actions', () => {
       })
       try {
         expect(
-          await saveThumbnailPackage(row.id, {
+          await saveThumbnail(row.id, {
             headline: 'NEW',
             textSide: 'right',
             title: 'New title',
@@ -1057,7 +1051,7 @@ describeDb('the thumbnail actions', () => {
       } finally {
         logged.mockRestore()
       }
-      expect(await getThumbnailPackage(db, row.id)).toMatchObject({
+      expect(await getThumbnail(db, row.id)).toMatchObject({
         state: 'ready',
         error: 'kept words',
         headline: 'OLD',
@@ -1074,9 +1068,9 @@ describeDb('the thumbnail actions', () => {
         const id = await recordId()
         const row = await addPackage(id, 0, { headline: 'They lost $2 billion' })
 
-        expect(await saveThumbnailPackage(row.id, { highlight: ' Billion ' })).toEqual({ ok: true })
+        expect(await saveThumbnail(row.id, { highlight: ' Billion ' })).toEqual({ ok: true })
 
-        expect(await getThumbnailPackage(db, row.id)).toMatchObject({
+        expect(await getThumbnail(db, row.id)).toMatchObject({
           highlight: 'Billion',
           state: 'painting',
           error: null,
@@ -1088,7 +1082,7 @@ describeDb('the thumbnail actions', () => {
               projectId: FIXTURE_PROJECT_ID,
               targetId: FIXTURE_PROJECT_ID,
               mode: 'compose',
-              packageId: row.id,
+              thumbnailId: row.id,
             },
           }),
         )
@@ -1100,9 +1094,9 @@ describeDb('the thumbnail actions', () => {
           headline: 'They lost $2 billion',
           highlight: 'billion',
         })
-        expect(await saveThumbnailPackage(row.id, { highlight: 'billion' })).toEqual({ ok: true })
+        expect(await saveThumbnail(row.id, { highlight: 'billion' })).toEqual({ ok: true })
         expect(inngestSeam.send).not.toHaveBeenCalled()
-        expect((await listThumbnailPackages(db, id))[0]).toEqual(row)
+        expect((await listThumbnails(db, id))[0]).toEqual(row)
       })
 
       it('cleared recomposes', async () => {
@@ -1111,8 +1105,8 @@ describeDb('the thumbnail actions', () => {
           headline: 'They lost $2 billion',
           highlight: 'billion',
         })
-        expect(await saveThumbnailPackage(row.id, { highlight: '' })).toEqual({ ok: true })
-        expect(await getThumbnailPackage(db, row.id)).toMatchObject({ highlight: '' })
+        expect(await saveThumbnail(row.id, { highlight: '' })).toEqual({ ok: true })
+        expect(await getThumbnail(db, row.id)).toMatchObject({ highlight: '' })
         expect(inngestSeam.send).toHaveBeenCalledTimes(1)
       })
 
@@ -1125,20 +1119,20 @@ describeDb('the thumbnail actions', () => {
           composedKey: null,
           headline: 'They lost $2 billion',
         })
-        expect(await saveThumbnailPackage(row.id, { highlight: 'billion' })).toEqual({ ok: true })
-        expect(await getThumbnailPackage(db, row.id)).toMatchObject({ highlight: 'billion' })
+        expect(await saveThumbnail(row.id, { highlight: 'billion' })).toEqual({ ok: true })
+        expect(await getThumbnail(db, row.id)).toMatchObject({ highlight: 'billion' })
         expect(inngestSeam.send).not.toHaveBeenCalled()
       })
 
       it('that is not in the headline is refused', async () => {
         const id = await recordId()
         const row = await addPackage(id, 0, { headline: 'They lost $2 billion' })
-        expect(await saveThumbnailPackage(row.id, { highlight: 'bankrupt' })).toEqual({
+        expect(await saveThumbnail(row.id, { highlight: 'bankrupt' })).toEqual({
           ok: false,
           error: WORDS,
         })
         expect(inngestSeam.send).not.toHaveBeenCalled()
-        expect((await listThumbnailPackages(db, id))[0]).toEqual(row)
+        expect((await listThumbnails(db, id))[0]).toEqual(row)
       })
 
       it('is orphaned by a headline edit, which is refused', async () => {
@@ -1147,12 +1141,12 @@ describeDb('the thumbnail actions', () => {
           headline: 'They lost $2 billion',
           highlight: 'billion',
         })
-        expect(await saveThumbnailPackage(row.id, { headline: 'They lost it all' })).toEqual({
+        expect(await saveThumbnail(row.id, { headline: 'They lost it all' })).toEqual({
           ok: false,
           error: WORDS,
         })
         expect(inngestSeam.send).not.toHaveBeenCalled()
-        expect((await listThumbnailPackages(db, id))[0]).toEqual(row)
+        expect((await listThumbnails(db, id))[0]).toEqual(row)
       })
 
       it('and a headline are checked as a pair', async () => {
@@ -1162,9 +1156,9 @@ describeDb('the thumbnail actions', () => {
           highlight: 'billion',
         })
         expect(
-          await saveThumbnailPackage(row.id, { headline: 'Nobody checked', highlight: 'checked' }),
+          await saveThumbnail(row.id, { headline: 'Nobody checked', highlight: 'checked' }),
         ).toEqual({ ok: true })
-        expect(await getThumbnailPackage(db, row.id)).toMatchObject({
+        expect(await getThumbnail(db, row.id)).toMatchObject({
           headline: 'Nobody checked',
           highlight: 'checked',
         })
@@ -1174,8 +1168,8 @@ describeDb('the thumbnail actions', () => {
       it('does not hold up a title save', async () => {
         const id = await recordId()
         const row = await addPackage(id, 0, { headline: 'Gone', highlight: 'billion' })
-        expect(await saveThumbnailPackage(row.id, { title: 'A new title' })).toEqual({ ok: true })
-        expect(await getThumbnailPackage(db, row.id)).toMatchObject({ title: 'A new title' })
+        expect(await saveThumbnail(row.id, { title: 'A new title' })).toEqual({ ok: true })
+        expect(await getThumbnail(db, row.id)).toMatchObject({ title: 'A new title' })
         expect(inngestSeam.send).not.toHaveBeenCalled()
       })
 
@@ -1202,9 +1196,9 @@ describeDb('the thumbnail actions', () => {
       ])('%s is refused', async (_name, patch, error, values) => {
         const id = await recordId()
         const row = await addPackage(id, 0, { headline: 'They lost $2 billion', ...values })
-        expect(await saveThumbnailPackage(row.id, patch)).toEqual({ ok: false, error })
+        expect(await saveThumbnail(row.id, patch)).toEqual({ ok: false, error })
         expect(inngestSeam.send).not.toHaveBeenCalled()
-        expect((await listThumbnailPackages(db, id))[0]).toEqual(row)
+        expect((await listThumbnails(db, id))[0]).toEqual(row)
       })
 
       it('goes back when a compose cannot be requested', async () => {
@@ -1217,14 +1211,14 @@ describeDb('the thumbnail actions', () => {
           error: 'kept words',
         })
         try {
-          expect(await saveThumbnailPackage(row.id, { highlight: 'billion' })).toEqual({
+          expect(await saveThumbnail(row.id, { highlight: 'billion' })).toEqual({
             ok: false,
             error: 'Could not reach Inngest to start the work.',
           })
         } finally {
           logged.mockRestore()
         }
-        expect(await getThumbnailPackage(db, row.id)).toMatchObject({
+        expect(await getThumbnail(db, row.id)).toMatchObject({
           highlight: 'lost',
           state: 'ready',
           error: 'kept words',
@@ -1235,9 +1229,9 @@ describeDb('the thumbnail actions', () => {
     it('a text-side change recomposes too, and a long headline only warns on the card', async () => {
       const id = await recordId()
       const row = await addPackage(id, 0, { textSide: 'left' })
-      await saveThumbnailPackage(row.id, { textSide: 'right', headline: 'ONE TWO THREE FOUR FIVE' })
+      await saveThumbnail(row.id, { textSide: 'right', headline: 'ONE TWO THREE FOUR FIVE' })
       expect(inngestSeam.send).toHaveBeenCalledTimes(1)
-      expect((await listThumbnailPackages(db, id))[0]).toMatchObject({
+      expect((await listThumbnails(db, id))[0]).toMatchObject({
         textSide: 'right',
         headline: 'ONE TWO THREE FOUR FIVE',
       })
@@ -1246,15 +1240,15 @@ describeDb('the thumbnail actions', () => {
     it('saves the words and sends nothing when there is no picture yet', async () => {
       const id = await recordId()
       const row = await addPackage(id, 0, { state: 'failed', pictureKey: null, composedKey: null })
-      expect(await saveThumbnailPackage(row.id, { headline: 'NEW' })).toEqual({ ok: true })
+      expect(await saveThumbnail(row.id, { headline: 'NEW' })).toEqual({ ok: true })
       expect(inngestSeam.send).not.toHaveBeenCalled()
-      expect((await listThumbnailPackages(db, id))[0]!.headline).toBe('NEW')
+      expect((await listThumbnails(db, id))[0]!.headline).toBe('NEW')
     })
 
     it('refuses a headline change while the package is being painted', async () => {
       const id = await recordId()
       const row = await addPackage(id, 0, { state: 'painting' })
-      expect(await saveThumbnailPackage(row.id, { headline: 'NEW' })).toEqual({
+      expect(await saveThumbnail(row.id, { headline: 'NEW' })).toEqual({
         ok: false,
         error: IN_FLIGHT,
       })
@@ -1263,16 +1257,16 @@ describeDb('the thumbnail actions', () => {
     it('refuses a title over 100 characters', async () => {
       const id = await recordId()
       const row = await addPackage(id, 0)
-      expect((await saveThumbnailPackage(row.id, { title: 'x'.repeat(101) })).ok).toBe(false)
+      expect((await saveThumbnail(row.id, { title: 'x'.repeat(101) })).ok).toBe(false)
     })
 
     it('takes an idea on an uploaded package only', async () => {
       const id = await recordId()
       const uploaded = await addPackage(id, 0, { source: 'uploaded', pictureKey: null })
       const generated = await addPackage(id, 1)
-      expect(await saveThumbnailPackage(uploaded.id, { idea: 'figure' })).toEqual({ ok: true })
-      expect((await saveThumbnailPackage(generated.id, { idea: 'figure' })).ok).toBe(false)
-      expect((await listThumbnailPackages(db, id))[0]!.idea).toBe('figure')
+      expect(await saveThumbnail(uploaded.id, { idea: 'figure' })).toEqual({ ok: true })
+      expect((await saveThumbnail(generated.id, { idea: 'figure' })).ok).toBe(false)
+      expect((await listThumbnails(db, id))[0]!.idea).toBe('figure')
     })
 
     it('a title edit on the approved default updates the upload title', async () => {
@@ -1284,7 +1278,7 @@ describeDb('the thumbnail actions', () => {
         metadata: { title: 'Old', tags: ['keep'] },
       })
 
-      expect(await saveThumbnailPackage(first.id, { title: 'A better title' })).toEqual({
+      expect(await saveThumbnail(first.id, { title: 'A better title' })).toEqual({
         ok: true,
       })
 
@@ -1303,7 +1297,7 @@ describeDb('the thumbnail actions', () => {
         uploadedThumbKeys: ['composed-0.jpg', 'composed-1.jpg'],
         metadata: { title: 'Default' },
       })
-      await saveThumbnailPackage(second.id, { title: 'Changed' })
+      await saveThumbnail(second.id, { title: 'Changed' })
       expect((await storedRecord()).metadata).toMatchObject({ title: 'Default' })
     })
   })
@@ -1324,11 +1318,11 @@ describeDb('the thumbnail actions', () => {
             projectId: FIXTURE_PROJECT_ID,
             targetId: FIXTURE_PROJECT_ID,
             mode: 'compose',
-            packageId: row.id,
+            thumbnailId: row.id,
           },
         }),
       )
-      expect(await getThumbnailPackage(db, row.id)).toMatchObject({
+      expect(await getThumbnail(db, row.id)).toMatchObject({
         state: 'painting',
         error: null,
       })
@@ -1361,7 +1355,7 @@ describeDb('the thumbnail actions', () => {
       } finally {
         logged.mockRestore()
       }
-      expect(await getThumbnailPackage(db, failed.id)).toMatchObject({
+      expect(await getThumbnail(db, failed.id)).toMatchObject({
         state: 'failed',
         error: 'kept words',
       })
@@ -1427,7 +1421,7 @@ describeDb('the thumbnail actions', () => {
     })
   })
 
-  describe('makeDefaultThumbnail and removeThumbnailPackageAction', () => {
+  describe('makeDefaultThumbnail and removeThumbnailAction', () => {
     it('makes an approved package the default, with its image and title', async () => {
       const id = await recordId()
       await addPackage(id, 0, { title: 'First', approvedAt: new Date() })
@@ -1447,9 +1441,9 @@ describeDb('the thumbnail actions', () => {
       const id = await recordId()
       const row = await addPackage(id, 0)
 
-      expect(await removeThumbnailPackageAction(row.id)).toEqual({ ok: true })
+      expect(await removeThumbnailAction(row.id)).toEqual({ ok: true })
 
-      expect(await listThumbnailPackages(db, id)).toEqual([])
+      expect(await listThumbnails(db, id)).toEqual([])
       expect(storageSeam.deleteObject.mock.calls.map((call) => call[0]).sort()).toEqual([
         'composed-0.jpg',
         'picture-0.png',
@@ -1459,8 +1453,8 @@ describeDb('the thumbnail actions', () => {
     it('refuses to remove a package that is being painted', async () => {
       const id = await recordId()
       const row = await addPackage(id, 0, { state: 'painting' })
-      expect(await removeThumbnailPackageAction(row.id)).toEqual({ ok: false, error: IN_FLIGHT })
-      expect(await listThumbnailPackages(db, id)).toHaveLength(1)
+      expect(await removeThumbnailAction(row.id)).toEqual({ ok: false, error: IN_FLIGHT })
+      expect(await listThumbnails(db, id)).toHaveLength(1)
     })
   })
 
@@ -1556,7 +1550,7 @@ describeDb('the thumbnail actions', () => {
       expect(await uploadThumbnail(form)).toEqual({ ok: true })
 
       const record = await storedRecord()
-      const rows = await listThumbnailPackages(db, record.id)
+      const rows = await listThumbnails(db, record.id)
       expect(rows).toHaveLength(1)
       expect(rows[0]).toMatchObject({ source: 'uploaded', state: 'ready' })
       expect(rows[0]!.approvedAt).not.toBeNull()
@@ -1565,7 +1559,7 @@ describeDb('the thumbnail actions', () => {
 
       expect(await removeThumbnail('master', FIXTURE_PROJECT_ID, key)).toEqual({ ok: true })
 
-      expect(await listThumbnailPackages(db, record.id)).toEqual([])
+      expect(await listThumbnails(db, record.id)).toEqual([])
       expect((await storedRecord()).uploadedThumbKeys).toEqual([])
       expect(storageSeam.deleteObject).toHaveBeenCalledWith(key)
     })
@@ -1597,10 +1591,7 @@ describeDb('the thumbnail actions', () => {
       expect(await removeThumbnail('master', FIXTURE_PROJECT_ID, 'old-a.png')).toEqual({ ok: true })
 
       expect((await storedRecord()).uploadedThumbKeys).toEqual(['old-b.png'])
-      const rows = await db
-        .select()
-        .from(thumbnailPackages)
-        .where(eq(thumbnailPackages.publishRecordId, id))
+      const rows = await db.select().from(thumbnails).where(eq(thumbnails.publishRecordId, id))
       expect(rows.map((row) => row.composedKey)).toEqual(['old-b.png'])
     })
   })
@@ -1632,7 +1623,7 @@ describeDb('the Test & Compare actions', () => {
   }
 
   const outcomes = async (id: string) =>
-    (await listThumbnailPackages(db, id)).map((row) => [row.result, row.watchTimeShare])
+    (await listThumbnails(db, id)).map((row) => [row.result, row.watchTimeShare])
 
   describe('markTestStarted', () => {
     it('marks a test started only with two approved packages on an uploaded video', async () => {
@@ -1689,7 +1680,7 @@ describeDb('the Test & Compare actions', () => {
         ['lost', null],
         [null, null],
       ])
-      expect((await getThumbnailPackage(db, extra.id))!.result).toBeNull()
+      expect((await getThumbnail(db, extra.id))!.result).toBeNull()
       expect((await storedRecord()).testEndedAt).not.toBeNull()
     })
 
@@ -1704,7 +1695,7 @@ describeDb('the Test & Compare actions', () => {
       ])
       // A correction overwrites the earlier answer.
       await recordTestResult('master', FIXTURE_PROJECT_ID, { outcome: 'inconclusive' })
-      expect((await listThumbnailPackages(db, id)).map((row) => row.result)).toEqual([
+      expect((await listThumbnails(db, id)).map((row) => row.result)).toEqual([
         'inconclusive',
         'inconclusive',
         'inconclusive',

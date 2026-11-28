@@ -9,15 +9,15 @@ import {
   getChannelSettings,
   getProject,
   getPublishRecord,
-  getThumbnailPackage,
+  getThumbnail,
   insertCastMember,
-  listThumbnailPackages,
+  listThumbnails,
   mergePublishMetadata,
   replaceUnapprovedGenerated,
   requireTestDatabase,
   seed,
   setCastPhotos,
-  thumbnailPackages,
+  thumbnails,
   channels,
   publishRecords,
 } from '@boom-busters/db'
@@ -157,7 +157,7 @@ vi.mock('@boom-busters/cost', async (importOriginal) => {
 
 import {
   CHANGE_IMAGES_MAX_BYTES,
-  composeThumbnailPackage,
+  composeThumbnail,
   paintThumbnailPicture,
   planThumbnailSet,
   thumbnailSetEstimateUsd,
@@ -238,7 +238,7 @@ describeDb('thumbnail set (mock mode)', () => {
     originalThumbnails = (await getChannelSettings(db, FIRST_CHANNEL_ID)).thumbnails
     const record = await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)
     recordId = record.id
-    await db.delete(thumbnailPackages).where(eq(thumbnailPackages.publishRecordId, recordId))
+    await db.delete(thumbnails).where(eq(thumbnails.publishRecordId, recordId))
     await db
       .update(publishRecords)
       .set({ uploadedThumbKeys: [] })
@@ -252,7 +252,7 @@ describeDb('thumbnail set (mock mode)', () => {
     tests.finished = null
     tests.slots = null
     tests.keys = null
-    await db.delete(thumbnailPackages).where(eq(thumbnailPackages.publishRecordId, recordId))
+    await db.delete(thumbnails).where(eq(thumbnails.publishRecordId, recordId))
     await setThumbnailSettings(originalThumbnails)
     await db.delete(costLedger).where(sql`${costLedger.meta}->>'kind' = 'thumbnail'`)
     await setNote(undefined)
@@ -268,7 +268,7 @@ describeDb('thumbnail set (mock mode)', () => {
     })
 
     it('plans only the free places and tells the planner the held ideas', async () => {
-      await db.insert(thumbnailPackages).values({
+      await db.insert(thumbnails).values({
         publishRecordId: recordId,
         position: 0,
         source: 'generated',
@@ -293,7 +293,7 @@ describeDb('thumbnail set (mock mode)', () => {
       const system = answer.callForAnswer.mock.calls[0]![0].request.system as string
       expect(system).toContain('Return exactly 2 packages.')
       expect(system).toContain('never plan these again: figure.')
-      const rows = await listThumbnailPackages(db, recordId)
+      const rows = await listThumbnails(db, recordId)
       expect(rows.map((row) => row.idea)).toEqual(['figure', 'object', 'moment'])
       expect(rows.map((row) => row.id).slice(1)).toEqual(result.inserted)
       expect(rows.slice(1).every((row) => row.state === 'planned')).toBe(true)
@@ -374,7 +374,7 @@ describeDb('thumbnail set (mock mode)', () => {
 
       expect(answer.callForAnswer).not.toHaveBeenCalled()
       expect(result.inserted).toHaveLength(3)
-      const rows = await listThumbnailPackages(db, recordId)
+      const rows = await listThumbnails(db, recordId)
       expect(rows.every((row) => row.claimIds.join() === 'mock-claim')).toBe(true)
     })
 
@@ -414,9 +414,9 @@ describeDb('thumbnail set (mock mode)', () => {
     it('a vet that keeps nothing leaves the old packages and says why', async () => {
       const { inserted } = await replaceUnapprovedGenerated(db, recordId, [planned('figure')])
       await db
-        .update(thumbnailPackages)
+        .update(thumbnails)
         .set({ pictureKey: 'boom-busters/thumbs/x/art-old.png', state: 'ready' })
-        .where(eq(thumbnailPackages.id, inserted[0]!.id))
+        .where(eq(thumbnails.id, inserted[0]!.id))
       const bad = planned('object', { claimIds: ['zzz'] })
       answer.callForAnswer.mockResolvedValue({ ok: true, value: [bad], calls: 1 })
       const sentence =
@@ -427,7 +427,7 @@ describeDb('thumbnail set (mock mode)', () => {
         planThumbnailSet({ projectId: FIXTURE_PROJECT_ID, publishRecordId: recordId }),
       ).rejects.toThrow(sentence)
 
-      const rows = await listThumbnailPackages(db, recordId)
+      const rows = await listThumbnails(db, recordId)
       expect(rows.map((row) => row.id)).toEqual([inserted[0]!.id])
       expect(rows[0]!.pictureKey).toBe('boom-busters/thumbs/x/art-old.png')
       expect(await noteOf()).toBe(sentence)
@@ -486,7 +486,7 @@ describeDb('thumbnail set (mock mode)', () => {
         planThumbnailSet({ projectId: FIXTURE_PROJECT_ID, publishRecordId: recordId }),
       ).rejects.toThrow('The set could not be planned: The answer was not a list of packages.')
 
-      expect(await listThumbnailPackages(db, recordId)).toEqual([])
+      expect(await listThumbnails(db, recordId)).toEqual([])
       expect(await noteOf()).toBe(
         'The set could not be planned: The answer was not a list of packages.',
       )
@@ -557,14 +557,14 @@ describeDb('thumbnail set (mock mode)', () => {
           },
         ])
         await db
-          .update(thumbnailPackages)
+          .update(thumbnails)
           .set({
             picture: {
               ...planned('figure').picture,
               depicts: ['Test Person One', 'Test Person Two'],
             },
           })
-          .where(eq(thumbnailPackages.id, ids[0]!))
+          .where(eq(thumbnails.id, ids[0]!))
 
         await paintThumbnailPicture(ids[0]!)
 
@@ -589,7 +589,7 @@ describeDb('thumbnail set (mock mode)', () => {
 
       for (const id of ids) await paintThumbnailPicture(id)
 
-      const rows = await listThumbnailPackages(db, recordId)
+      const rows = await listThumbnails(db, recordId)
       expect(rows.map((row) => row.state)).toEqual(['painting', 'failed', 'painting'])
       expect(rows[1]!.error).toBe('google: the picture was refused')
       expect(rows[0]!.pictureKey).toContain(`/thumbs/${FIXTURE_PROJECT_ID}/art-`)
@@ -603,14 +603,14 @@ describeDb('thumbnail set (mock mode)', () => {
     it('a painted package stays painting until it is composed', async () => {
       await paintThumbnailPicture(ids[0]!)
 
-      const painted = await getThumbnailPackage(db, ids[0]!)
+      const painted = await getThumbnail(db, ids[0]!)
       expect(painted?.state).toBe('painting')
       expect(painted?.pictureKey).toContain(`/thumbs/${FIXTURE_PROJECT_ID}/art-`)
       expect(painted?.composedKey).toBeNull()
 
-      await composeThumbnailPackage(ids[0]!)
+      await composeThumbnail(ids[0]!)
 
-      const composed = await getThumbnailPackage(db, ids[0]!)
+      const composed = await getThumbnail(db, ids[0]!)
       expect(composed?.state).toBe('ready')
       expect(composed?.composedKey).toBe(
         `boom-busters/thumbs/${FIXTURE_PROJECT_ID}/mock-${ids[0]}.jpg`,
@@ -620,24 +620,24 @@ describeDb('thumbnail set (mock mode)', () => {
     it('a repaint is not ready until its new compose lands', async () => {
       const oldComposite = 'boom-busters/thumbs/x/old.jpg'
       await db
-        .update(thumbnailPackages)
+        .update(thumbnails)
         .set({
           pictureKey: 'boom-busters/thumbs/x/art-old.png',
           composedKey: oldComposite,
           state: 'ready',
         })
-        .where(eq(thumbnailPackages.id, ids[0]!))
+        .where(eq(thumbnails.id, ids[0]!))
 
       await paintThumbnailPicture(ids[0]!)
 
-      const repainted = await getThumbnailPackage(db, ids[0]!)
+      const repainted = await getThumbnail(db, ids[0]!)
       expect(repainted?.state).toBe('painting')
       expect(repainted?.pictureKey).not.toBe('boom-busters/thumbs/x/art-old.png')
       expect(repainted?.composedKey).toBe(oldComposite)
 
-      await composeThumbnailPackage(ids[0]!)
+      await composeThumbnail(ids[0]!)
 
-      expect((await getThumbnailPackage(db, ids[0]!))?.state).toBe('ready')
+      expect((await getThumbnail(db, ids[0]!))?.state).toBe('ready')
     })
 
     describe("an owner's brief", () => {
@@ -709,7 +709,7 @@ describeDb('thumbnail set (mock mode)', () => {
             },
           ] as unknown as typeof tests.slots
           await db
-            .update(thumbnailPackages)
+            .update(thumbnails)
             .set({
               picture: {
                 subject: 'Test Person One barefoot on a glass office floor',
@@ -719,7 +719,7 @@ describeDb('thumbnail set (mock mode)', () => {
                 depicts: ['Test Person One'],
               },
             })
-            .where(eq(thumbnailPackages.id, ids[0]!))
+            .where(eq(thumbnails.id, ids[0]!))
 
           await paintThumbnailPicture(ids[0]!)
 
@@ -739,7 +739,7 @@ describeDb('thumbnail set (mock mode)', () => {
         const remove = await removedPerson('Zelda Quillfeather')
         try {
           await db
-            .update(thumbnailPackages)
+            .update(thumbnails)
             .set({
               pictureKey: 'boom-busters/thumbs/x/art-old.png',
               composedKey: 'boom-busters/thumbs/x/old.jpg',
@@ -750,13 +750,13 @@ describeDb('thumbnail set (mock mode)', () => {
                 framing: 'zelda  quillfeather in the doorway',
               },
             })
-            .where(eq(thumbnailPackages.id, ids[0]!))
+            .where(eq(thumbnails.id, ids[0]!))
 
           await paintThumbnailPicture(ids[0]!)
 
           expect(adapter.generate).not.toHaveBeenCalled()
           expect(await thumbnailLedger()).toHaveLength(0)
-          expect(await getThumbnailPackage(db, ids[0]!)).toMatchObject({
+          expect(await getThumbnail(db, ids[0]!)).toMatchObject({
             state: 'failed',
             error: 'Zelda Quillfeather was removed from the cast.',
             pictureKey: 'boom-busters/thumbs/x/art-old.png',
@@ -790,7 +790,7 @@ describeDb('thumbnail set (mock mode)', () => {
        */
       const rewritten = async () =>
         db
-          .update(thumbnailPackages)
+          .update(thumbnails)
           .set({
             pictureKey: 'boom-busters/thumbs/x/art-old.png',
             composedKey: 'boom-busters/thumbs/x/old.jpg',
@@ -804,7 +804,7 @@ describeDb('thumbnail set (mock mode)', () => {
               depicts: ['Test Person One'],
             },
           })
-          .where(eq(thumbnailPackages.id, ids[0]!))
+          .where(eq(thumbnails.id, ids[0]!))
 
       it('a paint from the brief lands its people and keeps the old ones', async () => {
         const remove = await twoPeople()
@@ -813,7 +813,7 @@ describeDb('thumbnail set (mock mode)', () => {
 
           await paintThumbnailPicture(ids[0]!)
 
-          expect(await getThumbnailPackage(db, ids[0]!)).toMatchObject({
+          expect(await getThumbnail(db, ids[0]!)).toMatchObject({
             previousPictureKey: 'boom-busters/thumbs/x/art-old.png',
             depicts: ['Test Person One'],
             previousDepicts: ['Test Person Two'],
@@ -833,7 +833,7 @@ describeDb('thumbnail set (mock mode)', () => {
 
           await paintThumbnailPicture(ids[0]!)
 
-          expect(await getThumbnailPackage(db, ids[0]!)).toMatchObject({
+          expect(await getThumbnail(db, ids[0]!)).toMatchObject({
             state: 'failed',
             pictureKey: 'boom-busters/thumbs/x/art-old.png',
             depicts: ['Test Person Two'],
@@ -865,7 +865,7 @@ describeDb('thumbnail set (mock mode)', () => {
             'No recognisable real person appears other than Test Person Two.',
           )
           expect(request.prompt).not.toContain('Test Person One')
-          expect(await getThumbnailPackage(db, ids[0]!)).toMatchObject({
+          expect(await getThumbnail(db, ids[0]!)).toMatchObject({
             depicts: ['Test Person Two'],
             previousDepicts: ['Test Person Two'],
           })
@@ -879,19 +879,19 @@ describeDb('thumbnail set (mock mode)', () => {
         try {
           const old = 'boom-busters/thumbs/x/art-old.png'
           await db
-            .update(thumbnailPackages)
+            .update(thumbnails)
             .set({
               pictureKey: old,
               composedKey: 'boom-busters/thumbs/x/old.jpg',
               state: 'ready',
               picture: { ...planned('figure').picture, subject: 'Zelda Quillfeather at a desk' },
             })
-            .where(eq(thumbnailPackages.id, ids[0]!))
+            .where(eq(thumbnails.id, ids[0]!))
 
           await paintThumbnailPicture(ids[0]!, { baseKey: old, note: 'darker sky' })
 
           expect(adapter.generate).toHaveBeenCalledTimes(1)
-          expect((await getThumbnailPackage(db, ids[0]!))?.state).toBe('painting')
+          expect((await getThumbnail(db, ids[0]!))?.state).toBe('painting')
         } finally {
           await remove()
         }
@@ -903,11 +903,11 @@ describeDb('thumbnail set (mock mode)', () => {
       const OLD_COMPOSITE = 'boom-busters/thumbs/x/old.jpg'
 
       /** A package holding a picture and a composite, ready to be changed. */
-      const withPicture = async (over: Partial<typeof thumbnailPackages.$inferInsert> = {}) =>
+      const withPicture = async (over: Partial<typeof thumbnails.$inferInsert> = {}) =>
         db
-          .update(thumbnailPackages)
+          .update(thumbnails)
           .set({ pictureKey: OLD, composedKey: OLD_COMPOSITE, state: 'ready', ...over })
-          .where(eq(thumbnailPackages.id, ids[0]!))
+          .where(eq(thumbnails.id, ids[0]!))
 
       const portrait = (key: string) => ({
         r2Key: key,
@@ -934,7 +934,7 @@ describeDb('thumbnail set (mock mode)', () => {
         await setCastPhotos(db, two.id, [portrait(portraits[1])])
         // As a planned row holds them: the brief's people and the picture's are the same.
         await db
-          .update(thumbnailPackages)
+          .update(thumbnails)
           .set({
             depicts: ['Test Person One', 'Test Person Two'],
             picture: {
@@ -942,7 +942,7 @@ describeDb('thumbnail set (mock mode)', () => {
               depicts: ['Test Person One', 'Test Person Two'],
             },
           })
-          .where(eq(thumbnailPackages.id, ids[0]!))
+          .where(eq(thumbnails.id, ids[0]!))
         return async () => {
           await deleteCastMember(db, one.id)
           await deleteCastMember(db, two.id)
@@ -994,7 +994,7 @@ describeDb('thumbnail set (mock mode)', () => {
             },
           ] as unknown as typeof tests.slots
           await db
-            .update(thumbnailPackages)
+            .update(thumbnails)
             .set({
               picture: {
                 ...planned('figure').picture,
@@ -1002,7 +1002,7 @@ describeDb('thumbnail set (mock mode)', () => {
                 stillSlotIds: ['slot-1'],
               },
             })
-            .where(eq(thumbnailPackages.id, ids[0]!))
+            .where(eq(thumbnails.id, ids[0]!))
 
           // The plain paint is the control: it carries the still and the style as well.
           await paintThumbnailPicture(ids[0]!)
@@ -1012,7 +1012,7 @@ describeDb('thumbnail set (mock mode)', () => {
             'style',
           ])
 
-          const base = (await getThumbnailPackage(db, ids[0]!))!.pictureKey
+          const base = (await getThumbnail(db, ids[0]!))!.pictureKey
           await paintThumbnailPicture(ids[0]!, { baseKey: base, note: 'fewer people' })
 
           const request = requestOf(1)
@@ -1038,7 +1038,7 @@ describeDb('thumbnail set (mock mode)', () => {
 
         await paintThumbnailPicture(ids[0]!, { baseKey: OLD, note: 'darker sky' })
 
-        const row = await getThumbnailPackage(db, ids[0]!)
+        const row = await getThumbnail(db, ids[0]!)
         expect(row?.pictureKey).not.toBe(OLD)
         expect(row?.previousPictureKey).toBe(OLD)
         expect(row?.state).toBe('painting')
@@ -1049,7 +1049,7 @@ describeDb('thumbnail set (mock mode)', () => {
 
         await paintThumbnailPicture(ids[0]!)
 
-        const row = await getThumbnailPackage(db, ids[0]!)
+        const row = await getThumbnail(db, ids[0]!)
         expect(row?.pictureKey).not.toBe(OLD)
         expect(row?.previousPictureKey).toBe(OLD)
       })
@@ -1061,7 +1061,7 @@ describeDb('thumbnail set (mock mode)', () => {
 
         expect(adapter.generate).not.toHaveBeenCalled()
         expect(await thumbnailLedger()).toHaveLength(0)
-        expect(await getThumbnailPackage(db, ids[0]!)).toMatchObject({
+        expect(await getThumbnail(db, ids[0]!)).toMatchObject({
           pictureKey: 'b',
           previousPictureKey: 'z',
           state: 'ready',
@@ -1071,7 +1071,7 @@ describeDb('thumbnail set (mock mode)', () => {
       it('a change on a package with no picture fails in words', async () => {
         await paintThumbnailPicture(ids[0]!, { baseKey: null, note: 'darker sky' })
 
-        const row = await getThumbnailPackage(db, ids[0]!)
+        const row = await getThumbnail(db, ids[0]!)
         expect(row).toMatchObject({
           state: 'failed',
           error: 'There is no picture to change. Regenerate the picture.',
@@ -1099,7 +1099,7 @@ describeDb('thumbnail set (mock mode)', () => {
 
           expect(adapter.generate).not.toHaveBeenCalled()
           expect(await thumbnailLedger()).toHaveLength(0)
-          expect(await getThumbnailPackage(db, ids[0]!)).toMatchObject({
+          expect(await getThumbnail(db, ids[0]!)).toMatchObject({
             state: 'failed',
             error: 'Zelda Quillfeather is not shown in this picture. A change cannot add a person.',
             pictureKey: OLD,
@@ -1118,7 +1118,7 @@ describeDb('thumbnail set (mock mode)', () => {
 
         await paintThumbnailPicture(ids[0]!, { baseKey: OLD, note: 'darker sky' })
 
-        expect(await getThumbnailPackage(db, ids[0]!)).toMatchObject({
+        expect(await getThumbnail(db, ids[0]!)).toMatchObject({
           state: 'failed',
           error: 'google: the picture was refused',
           pictureKey: OLD,
@@ -1175,7 +1175,7 @@ describeDb('thumbnail set (mock mode)', () => {
 
         await paintThumbnailPicture(ids[0]!, { baseKey: OLD, note: 'darker sky' })
 
-        const row = await getThumbnailPackage(db, ids[0]!)
+        const row = await getThumbnail(db, ids[0]!)
         expect(row?.pictureKey).toMatch(new RegExp(`/art-mock-${ids[0]}-[0-9a-f]{8}\\.png$`))
         expect(row?.previousPictureKey).toBe(OLD)
       })
@@ -1191,7 +1191,7 @@ describeDb('thumbnail set (mock mode)', () => {
 
       await paintThumbnailPicture(ids[0]!)
 
-      const row = await getThumbnailPackage(db, ids[0]!)
+      const row = await getThumbnail(db, ids[0]!)
       expect(row?.state).toBe('failed')
       expect(row?.error).toBe(
         'The monthly spend ceiling would be crossed by this picture, so it was not painted. ' +
@@ -1210,13 +1210,13 @@ describeDb('thumbnail set (mock mode)', () => {
       const id = inserted[0]!.id
       const pictureKey = `boom-busters/thumbs/${FIXTURE_PROJECT_ID}/art-bbb.png`
       await db
-        .update(thumbnailPackages)
+        .update(thumbnails)
         .set({ pictureKey, state: 'painting' })
-        .where(eq(thumbnailPackages.id, id))
+        .where(eq(thumbnails.id, id))
 
-      await composeThumbnailPackage(id)
+      await composeThumbnail(id)
 
-      const row = await getThumbnailPackage(db, id)
+      const row = await getThumbnail(db, id)
       expect(compose.composeThumbnail).toHaveBeenCalledTimes(1)
       expect(row?.state).toBe('failed')
       expect(row?.error).toBe('The browser would not start.')
@@ -1231,16 +1231,16 @@ describeDb('thumbnail set (mock mode)', () => {
       const { inserted } = await replaceUnapprovedGenerated(db, recordId, [planned('figure')])
       const id = inserted[0]!.id
       await db
-        .update(thumbnailPackages)
+        .update(thumbnails)
         .set({
           pictureKey: `boom-busters/thumbs/${FIXTURE_PROJECT_ID}/art-ddd.png`,
           state: 'painting',
           headline: 'They lost $2 billion',
           highlight: 'billion',
         })
-        .where(eq(thumbnailPackages.id, id))
+        .where(eq(thumbnails.id, id))
 
-      await composeThumbnailPackage(id)
+      await composeThumbnail(id)
 
       expect(compose.composeThumbnail).toHaveBeenCalledWith(
         expect.objectContaining({ headline: 'They lost $2 billion', highlight: 'billion' }),
@@ -1274,12 +1274,12 @@ describeDb('thumbnail set (mock mode)', () => {
         const { inserted } = await replaceUnapprovedGenerated(db, recordId, [planned('figure')])
         const id = inserted[0]!.id
         await db
-          .update(thumbnailPackages)
+          .update(thumbnails)
           .set({
             pictureKey: `boom-busters/thumbs/${FIXTURE_PROJECT_ID}/art-mark.png`,
             state: 'painting',
           })
-          .where(eq(thumbnailPackages.id, id))
+          .where(eq(thumbnails.id, id))
         return id
       }
 
@@ -1311,7 +1311,7 @@ describeDb('thumbnail set (mock mode)', () => {
           storage.contents.set(LOGO, padded)
           const id = await packageWithPicture()
 
-          await composeThumbnailPackage(id)
+          await composeThumbnail(id)
 
           const { mark } = compose.composeThumbnail.mock.calls[0]![0] as { mark: { src: string } }
           expect(mark.src.startsWith('data:image/png;base64,')).toBe(true)
@@ -1329,7 +1329,7 @@ describeDb('thumbnail set (mock mode)', () => {
           storage.contents.set(LOGO, await block(50, 40))
           const id = await packageWithPicture()
 
-          await composeThumbnailPackage(id)
+          await composeThumbnail(id)
 
           expect(compose.composeThumbnail).toHaveBeenCalledWith(
             expect.objectContaining({ mark: { src: `https://signed.test/${LOGO}` } }),
@@ -1345,12 +1345,12 @@ describeDb('thumbnail set (mock mode)', () => {
           storage.unreadable.add(LOGO)
           const id = await packageWithPicture()
 
-          await composeThumbnailPackage(id)
+          await composeThumbnail(id)
 
           expect(compose.composeThumbnail).toHaveBeenCalledWith(
             expect.objectContaining({ mark: { src: `https://signed.test/${LOGO}` } }),
           )
-          const row = await getThumbnailPackage(db, id)
+          const row = await getThumbnail(db, id)
           expect(row?.state).toBe('ready')
         } finally {
           await setLogo(originalLogo)
@@ -1366,14 +1366,14 @@ describeDb('thumbnail set (mock mode)', () => {
       const id = inserted[0]!.id
       const old = `boom-busters/thumbs/${FIXTURE_PROJECT_ID}/old-composite.jpg`
       await db
-        .update(thumbnailPackages)
+        .update(thumbnails)
         .set({
           pictureKey: `boom-busters/thumbs/${FIXTURE_PROJECT_ID}/art-ccc.png`,
           composedKey: old,
           state: 'painting',
           approvedAt: new Date(),
         })
-        .where(eq(thumbnailPackages.id, id))
+        .where(eq(thumbnails.id, id))
       await db
         .update(publishRecords)
         .set({ uploadedThumbKeys: [old, 'boom-busters/thumbs/x/other.jpg'] })
@@ -1388,9 +1388,9 @@ describeDb('thumbnail set (mock mode)', () => {
         return undefined
       })
 
-      await composeThumbnailPackage(id)
+      await composeThumbnail(id)
 
-      const row = await getThumbnailPackage(db, id)
+      const row = await getThumbnail(db, id)
       const fresh = row!.composedKey!
       expect(fresh).not.toBe(old)
       expect(storage.put).toHaveBeenCalledWith(fresh)
@@ -1403,14 +1403,14 @@ describeDb('thumbnail set (mock mode)', () => {
       const { inserted } = await replaceUnapprovedGenerated(db, recordId, [planned('figure')])
       const id = inserted[0]!.id
       await db
-        .update(thumbnailPackages)
+        .update(thumbnails)
         .set({
           pictureKey: `boom-busters/thumbs/${FIXTURE_PROJECT_ID}/art-aaa.png`,
           composedKey: 'boom-busters/thumbs/x/old.jpg',
           state: 'ready',
           approvedAt: new Date(),
         })
-        .where(eq(thumbnailPackages.id, id))
+        .where(eq(thumbnails.id, id))
       await db
         .update(publishRecords)
         .set({
@@ -1418,10 +1418,10 @@ describeDb('thumbnail set (mock mode)', () => {
         })
         .where(eq(publishRecords.id, recordId))
 
-      await composeThumbnailPackage(id)
+      await composeThumbnail(id)
 
       const mockKey = `boom-busters/thumbs/${FIXTURE_PROJECT_ID}/mock-${id}.jpg`
-      const row = await getThumbnailPackage(db, id)
+      const row = await getThumbnail(db, id)
       expect(row?.composedKey).toBe(mockKey)
       expect(row?.warnings).toEqual([])
       expect(row?.state).toBe('ready')

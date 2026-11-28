@@ -16,7 +16,7 @@ import {
   recordChannelYoutubeVerify,
   saveChannelYoutubeConnection,
   shorts,
-  thumbnailPackages,
+  thumbnails,
   truncateRunMirror,
   updateRender,
   updateChannelSettings,
@@ -481,7 +481,7 @@ describeDb('publish-runner', () => {
           uploadedThumbKeys: ['boom-busters/thumbs/a.png'],
         })
         // The film's slots hold no generated likeness; only the thumbnail does.
-        await db.insert(thumbnailPackages).values({
+        await db.insert(thumbnails).values({
           publishRecordId: record.id,
           position: 0,
           source: 'generated',
@@ -505,7 +505,7 @@ describeDb('publish-runner', () => {
       const record = await draftRecord('master', FIXTURE_PROJECT_ID, {
         uploadedThumbKeys: ['boom-busters/thumbs/a.png'],
       })
-      await db.insert(thumbnailPackages).values({
+      await db.insert(thumbnails).values({
         publishRecordId: record.id,
         position: 0,
         source: 'generated',

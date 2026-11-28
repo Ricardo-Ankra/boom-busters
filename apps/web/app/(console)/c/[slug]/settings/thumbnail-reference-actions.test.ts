@@ -7,7 +7,7 @@ import {
   listChannels,
   requireTestDatabase,
   seed,
-  thumbnailPackages,
+  thumbnails,
   updateChannelSettings,
 } from '@boom-busters/db'
 import type * as DbModule from '@boom-busters/db'
@@ -272,10 +272,10 @@ describeDb('thumbnail reference actions', () => {
     const made: string[] = []
 
     /** A package of the fixture's master record, in the state a test left it. */
-    const winner = async (over: Partial<typeof thumbnailPackages.$inferInsert> = {}) => {
+    const winner = async (over: Partial<typeof thumbnails.$inferInsert> = {}) => {
       const record = await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)
       const [row] = await db
-        .insert(thumbnailPackages)
+        .insert(thumbnails)
         .values({
           publishRecordId: record.id,
           position: made.length,
@@ -295,7 +295,7 @@ describeDb('thumbnail reference actions', () => {
 
     afterEach(async () => {
       for (const id of made.splice(0)) {
-        await db.delete(thumbnailPackages).where(eq(thumbnailPackages.id, id))
+        await db.delete(thumbnails).where(eq(thumbnails.id, id))
       }
     })
 

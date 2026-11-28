@@ -10,7 +10,7 @@ import {
   finishedTests,
   getChannelSettings,
   getProject,
-  getThumbnailPackage,
+  getThumbnail,
   getWorkspace,
   ideaResults,
   landComposedThumbnail,
@@ -18,11 +18,11 @@ import {
   listCastMembers,
   listDismissedCastNames,
   listShotSlots,
-  listThumbnailPackages,
+  listThumbnails,
   mergePublishMetadata,
   publishRecords,
   replaceUnapprovedGenerated,
-  updateThumbnailPackage,
+  updateThumbnail,
   visualCredentials,
 } from '@boom-busters/db'
 import {
@@ -42,7 +42,7 @@ import {
   depictedMembers,
   IDEA_LABELS,
   MAX_CHARACTER_REFERENCES,
-  PACKAGES_MAX,
+  THUMBNAILS_MAX,
   resolveBrandKit,
   ShotBriefSchema,
   SlotCandidateSchema,
@@ -68,7 +68,7 @@ import {
   thumbnailComposedKey,
   thumbnailPictureKey,
 } from '@/lib/storage'
-import { composeThumbnail } from '@/lib/thumbnail-compose'
+import { composeThumbnail as composeThumbnailJpeg } from '@/lib/thumbnail-compose'
 import { trimmedMark } from '@/lib/thumbnail-mark'
 import { requireCompleteBible } from '@/inngest/lib/channel'
 
@@ -187,9 +187,9 @@ export async function planThumbnailSet(input: {
   publishRecordId: string
 }): Promise<{ inserted: string[]; dropped: { idea: ThumbnailIdea; reason: string }[] }> {
   const { projectId, publishRecordId } = input
-  const rows = await listThumbnailPackages(db, publishRecordId)
+  const rows = await listThumbnails(db, publishRecordId)
   const approved = rows.filter((row) => row.approvedAt !== null)
-  const places = PACKAGES_MAX - approved.length
+  const places = THUMBNAILS_MAX - approved.length
   if (places <= 0) {
     await clearThumbnailSetRequest(db, publishRecordId)
     return { inserted: [], dropped: [] }
@@ -381,15 +381,15 @@ async function referenceBytes(key: string, mocked: boolean): Promise<string> {
  * made against: when the row's picture has moved on (a retried run), nothing is painted.
  */
 export async function paintThumbnailPicture(
-  packageId: string,
+  thumbnailId: string,
   options: { baseKey?: string | null; note?: string } = {},
 ): Promise<void> {
   try {
-    const row = await getThumbnailPackage(db, packageId)
+    const row = await getThumbnail(db, thumbnailId)
     if (!row) return
     if (options.baseKey !== undefined && options.baseKey !== row.pictureKey) return
     const note = options.note
-    await updateThumbnailPackage(db, packageId, { state: 'painting', error: null })
+    await updateThumbnail(db, thumbnailId, { state: 'painting', error: null })
     if (!row.picture) throw new ValidationError('This package has no picture brief to paint.')
     if (note !== undefined && row.pictureKey === null) {
       throw new ValidationError('There is no picture to change. Regenerate the picture.')
@@ -537,7 +537,7 @@ export async function paintThumbnailPicture(
           meta: {
             model: billed ? billed.id : route.model,
             kind: 'thumbnail',
-            package: packageId,
+            package: thumbnailId,
             prompt: prompt.slice(0, 200),
             ...(note !== undefined ? { change: note.slice(0, 200) } : {}),
           },
@@ -572,8 +572,8 @@ export async function paintThumbnailPicture(
         targetId,
         contentHash:
           note === undefined
-            ? `${MOCK_PREFIX}${packageId}`
-            : `${MOCK_PREFIX}${packageId}-${createHash('sha256').update(note).digest('hex').slice(0, 8)}`,
+            ? `${MOCK_PREFIX}${thumbnailId}`
+            : `${MOCK_PREFIX}${thumbnailId}-${createHash('sha256').update(note).digest('hex').slice(0, 8)}`,
         ext: 'png',
       })
     } else {
@@ -585,7 +585,7 @@ export async function paintThumbnailPicture(
     // The package is ready only once composed; until then it stays painting. The helper
     // keeps the picture it replaced and says which objects no row names any more.
     // Who the new picture shows lands with it: the row's people describe the stored picture.
-    const { deleteKeys } = await landPaintedPicture(db, packageId, pictureKey, { depicts: shows })
+    const { deleteKeys } = await landPaintedPicture(db, thumbnailId, pictureKey, { depicts: shows })
     if (!mocked && storageConfigured()) {
       for (const key of deleteKeys) {
         if (!key.includes(`/${MOCK_PREFIX}`)) await deleteObject(key).catch(() => undefined)
@@ -593,7 +593,7 @@ export async function paintThumbnailPicture(
     }
   } catch (error) {
     // Even the failure write must not rethrow: the run's onFailure marks what is left.
-    await updateThumbnailPackage(db, packageId, {
+    await updateThumbnail(db, thumbnailId, {
       state: 'failed',
       error: errorMessage(error),
     }).catch(() => undefined)
@@ -623,8 +623,8 @@ async function markSource(logoKey: string): Promise<string> {
 }
 
 /** Sets the headline and the mark on a package's picture. Never throws: a failure becomes a failed row, the picture kept. */
-export async function composeThumbnailPackage(packageId: string): Promise<void> {
-  const row = await getThumbnailPackage(db, packageId)
+export async function composeThumbnail(thumbnailId: string): Promise<void> {
+  const row = await getThumbnail(db, thumbnailId)
   if (!row) return
   try {
     if (row.pictureKey === null)
@@ -636,16 +636,16 @@ export async function composeThumbnailPackage(packageId: string): Promise<void> 
       // No browser and no object in mock mode.
       const composedKey = thumbnailComposedKey({
         targetId,
-        contentHash: `${MOCK_PREFIX}${packageId}`,
+        contentHash: `${MOCK_PREFIX}${thumbnailId}`,
       })
-      await landComposedThumbnail(db, packageId, { composedKey, warnings: [] })
+      await landComposedThumbnail(db, thumbnailId, { composedKey, warnings: [] })
       return
     }
 
     const channel = await channelForProject(db, projectId)
     const kit = resolveBrandKit(channel.settings, { name: channel.name, handle: channel.handle })
     const logoKey = kit.look.logoR2Key
-    const { jpeg, warnings } = await composeThumbnail({
+    const { jpeg, warnings } = await composeThumbnailJpeg({
       pictureSrc: await loadable(row.pictureKey),
       headline: row.headline,
       textSide: row.textSide === 'right' ? 'right' : 'left',
@@ -659,11 +659,11 @@ export async function composeThumbnailPackage(packageId: string): Promise<void> 
     await putObject(composedKey, jpeg, 'image/jpeg')
     // The new object is stored first; the helper decides under the record's lock
     // whether it lands, and says which objects are now unreferenced.
-    const { deleteKeys } = await landComposedThumbnail(db, packageId, { composedKey, warnings })
+    const { deleteKeys } = await landComposedThumbnail(db, thumbnailId, { composedKey, warnings })
     for (const key of deleteKeys) {
       if (!key.includes(`/${MOCK_PREFIX}`)) await deleteObject(key).catch(() => undefined)
     }
   } catch (error) {
-    await updateThumbnailPackage(db, packageId, { state: 'failed', error: errorMessage(error) })
+    await updateThumbnail(db, thumbnailId, { state: 'failed', error: errorMessage(error) })
   }
 }

@@ -1,11 +1,7 @@
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type {
-  PublishItemModel,
-  PublishRecordProp,
-  ThumbnailPackageProp,
-} from '@/lib/publish-review'
+import type { PublishItemModel, PublishRecordProp, ThumbnailProp } from '@/lib/publish-review'
 import { ThumbnailSet } from './thumbnail-set'
 
 /**
@@ -20,9 +16,9 @@ vi.mock('../actions', () => ({ approveGate: vi.fn(), stopProject: vi.fn() }))
 const generateThumbnailSet = vi.fn()
 const regenerateThumbnailPicture = vi.fn()
 const recomposeThumbnail = vi.fn()
-const saveThumbnailPackage = vi.fn()
+const saveThumbnail = vi.fn()
 const makeDefaultThumbnail = vi.fn()
-const removeThumbnailPackageAction = vi.fn()
+const removeThumbnailAction = vi.fn()
 const approveThumbnailSet = vi.fn()
 const changeThumbnailPicture = vi.fn()
 const switchThumbnailPicture = vi.fn()
@@ -34,9 +30,9 @@ vi.mock('./thumbnail-actions', () => ({
   generateThumbnailSet: (...args: unknown[]) => generateThumbnailSet(...args),
   regenerateThumbnailPicture: (...args: unknown[]) => regenerateThumbnailPicture(...args),
   recomposeThumbnail: (...args: unknown[]) => recomposeThumbnail(...args),
-  saveThumbnailPackage: (...args: unknown[]) => saveThumbnailPackage(...args),
+  saveThumbnail: (...args: unknown[]) => saveThumbnail(...args),
   makeDefaultThumbnail: (...args: unknown[]) => makeDefaultThumbnail(...args),
-  removeThumbnailPackageAction: (...args: unknown[]) => removeThumbnailPackageAction(...args),
+  removeThumbnailAction: (...args: unknown[]) => removeThumbnailAction(...args),
   approveThumbnailSet: (...args: unknown[]) => approveThumbnailSet(...args),
   changeThumbnailPicture: (...args: unknown[]) => changeThumbnailPicture(...args),
   switchThumbnailPicture: (...args: unknown[]) => switchThumbnailPicture(...args),
@@ -61,9 +57,9 @@ beforeEach(() => {
     generateThumbnailSet,
     regenerateThumbnailPicture,
     recomposeThumbnail,
-    saveThumbnailPackage,
+    saveThumbnail,
     makeDefaultThumbnail,
-    removeThumbnailPackageAction,
+    removeThumbnailAction,
     approveThumbnailSet,
     changeThumbnailPicture,
     switchThumbnailPicture,
@@ -79,7 +75,7 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-function pack(over: Partial<ThumbnailPackageProp> = {}): ThumbnailPackageProp {
+function pack(over: Partial<ThumbnailProp> = {}): ThumbnailProp {
   return {
     id: '01HQ00000000000000000000K1',
     position: 0,
@@ -599,11 +595,11 @@ describe('ThumbnailSet', () => {
       />,
     )
     await user.click(screen.getByRole('button', { name: 'Text right' }))
-    expect(saveThumbnailPackage).toHaveBeenCalledWith('01HQ00000000000000000000K1', {
+    expect(saveThumbnail).toHaveBeenCalledWith('01HQ00000000000000000000K1', {
       textSide: 'right',
     })
     await user.click(screen.getByRole('button', { name: 'Text left' }))
-    expect(saveThumbnailPackage).toHaveBeenLastCalledWith('01HQ00000000000000000000K2', {
+    expect(saveThumbnail).toHaveBeenLastCalledWith('01HQ00000000000000000000K2', {
       textSide: 'left',
     })
   })
@@ -644,7 +640,7 @@ describe('ThumbnailSet', () => {
   })
 
   describe('a change of picture', () => {
-    const one = (over: Partial<ThumbnailPackageProp> = {}, rec: Partial<PublishRecordProp> = {}) =>
+    const one = (over: Partial<ThumbnailProp> = {}, rec: Partial<PublishRecordProp> = {}) =>
       item({ record: record({ packages: [pack(over)], ...rec }) })
     const ID = '01HQ00000000000000000000K1'
     const HINT = 'Change picture buys a new image. Back to previous picture is free.'
@@ -786,7 +782,7 @@ describe('ThumbnailSet', () => {
   })
 
   describe('the picture brief', () => {
-    const one = (over: Partial<ThumbnailPackageProp> = {}, rec: Partial<PublishRecordProp> = {}) =>
+    const one = (over: Partial<ThumbnailProp> = {}, rec: Partial<PublishRecordProp> = {}) =>
       item({ record: record({ packages: [pack(over)], ...rec }) })
     const ID = '01HQ00000000000000000000K1'
     const HINT = 'Regenerate picture paints what this says and buys a new image.'
@@ -858,7 +854,7 @@ describe('ThumbnailSet', () => {
       await user.clear(title)
       await user.type(title, 'A New Title')
       await user.click(screen.getByRole('button', { name: 'Save changes' }))
-      expect(saveThumbnailPackage).toHaveBeenCalledWith(ID, { title: 'A New Title' })
+      expect(saveThumbnail).toHaveBeenCalledWith(ID, { title: 'A New Title' })
       expect(regenerateThumbnailPicture).not.toHaveBeenCalled()
     })
 
@@ -953,10 +949,10 @@ describe('ThumbnailSet', () => {
       await user.clear(headline)
       await user.type(headline, 'HE KNEW')
       await user.tab()
-      expect(saveThumbnailPackage).not.toHaveBeenCalled()
+      expect(saveThumbnail).not.toHaveBeenCalled()
 
       await user.click(screen.getByRole('button', { name: 'Save changes' }))
-      expect(saveThumbnailPackage).toHaveBeenCalledWith('01HQ00000000000000000000K1', {
+      expect(saveThumbnail).toHaveBeenCalledWith('01HQ00000000000000000000K1', {
         headline: 'HE KNEW',
       })
     })
@@ -998,7 +994,7 @@ describe('ThumbnailSet', () => {
       const { rerender } = render(<ThumbnailSet item={item()} busy={false} />)
       await user.type(screen.getByRole('textbox', { name: 'Title' }), ' and more ')
       await user.click(screen.getByRole('button', { name: 'Save changes' }))
-      expect(saveThumbnailPackage).toHaveBeenCalledWith('01HQ00000000000000000000K1', {
+      expect(saveThumbnail).toHaveBeenCalledWith('01HQ00000000000000000000K1', {
         title: 'Wirecard: The Man Who Signed Off and more',
       })
 
@@ -1033,7 +1029,7 @@ describe('ThumbnailSet', () => {
 
   describe('the highlight', () => {
     const MISMATCH = 'The highlight must be words from the headline.'
-    const lost = (over: Partial<ThumbnailPackageProp> = {}, status = 'draft') =>
+    const lost = (over: Partial<ThumbnailProp> = {}, status = 'draft') =>
       item({
         record: record({
           status: status as PublishRecordProp['status'],
@@ -1068,7 +1064,7 @@ describe('ThumbnailSet', () => {
       render(<ThumbnailSet item={lost()} busy={false} />)
       await user.type(screen.getByRole('textbox', { name: 'Highlight' }), 'billion')
       await user.click(screen.getByRole('button', { name: 'Save changes' }))
-      expect(saveThumbnailPackage).toHaveBeenCalledWith('01HQ00000000000000000000K1', {
+      expect(saveThumbnail).toHaveBeenCalledWith('01HQ00000000000000000000K1', {
         highlight: 'billion',
       })
     })
@@ -1131,7 +1127,7 @@ describe('ThumbnailSet', () => {
       await user.selectOptions(idea, 'contrast')
       await user.type(screen.getByRole('textbox', { name: 'Title' }), 'A test title')
       await user.click(screen.getByRole('button', { name: 'Save changes' }))
-      expect(saveThumbnailPackage).toHaveBeenCalledWith('01HQ00000000000000000000K1', {
+      expect(saveThumbnail).toHaveBeenCalledWith('01HQ00000000000000000000K1', {
         title: 'A test title',
         idea: 'contrast',
       })

@@ -15,7 +15,7 @@ import { useRouter } from 'next/navigation'
 import {
   HIGHLIGHT_MAX,
   IDEA_LABELS,
-  PACKAGES_MAX,
+  THUMBNAILS_MAX,
   PICTURE_CHANGE_MAX,
   PICTURE_FRAMING_MAX,
   PICTURE_SUBJECT_MAX,
@@ -29,11 +29,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useToast } from '@/components/ui/toast'
-import type {
-  PublishItemModel,
-  PublishRecordProp,
-  ThumbnailPackageProp,
-} from '@/lib/publish-review'
+import type { PublishItemModel, PublishRecordProp, ThumbnailProp } from '@/lib/publish-review'
 import { testRunningReason } from '@/lib/test-running'
 import { addWinnerToReferences } from '@/app/(console)/c/[slug]/settings/thumbnail-reference-actions'
 import { useAction } from './project-controls'
@@ -46,8 +42,8 @@ import {
   recordTestResult,
   recomposeThumbnail,
   regenerateThumbnailPicture,
-  removeThumbnailPackageAction,
-  saveThumbnailPackage,
+  removeThumbnailAction,
+  saveThumbnail,
   switchThumbnailPicture,
 } from './thumbnail-actions'
 
@@ -103,7 +99,7 @@ function editable(status: string | undefined): boolean {
 const YT_DARK = '#0f0f0f'
 const YT_LIGHT = '#ffffff'
 
-function PreviewGround({ pack, tone }: { pack: ThumbnailPackageProp; tone: 'dark' | 'light' }) {
+function PreviewGround({ pack, tone }: { pack: ThumbnailProp; tone: 'dark' | 'light' }) {
   const ground =
     tone === 'dark'
       ? { backgroundColor: YT_DARK, color: YT_LIGHT }
@@ -141,7 +137,7 @@ function PackageCard({
   cast,
   dismissed,
 }: {
-  pack: ThumbnailPackageProp
+  pack: ThumbnailProp
   index: number
   isDefault: boolean
   /** The film's cast and the people removed from it: who a rewritten picture brief will show. */
@@ -193,7 +189,7 @@ function PackageCard({
   const save = () =>
     act(
       () =>
-        saveThumbnailPackage(pack.id, {
+        saveThumbnail(pack.id, {
           ...(titleChanged ? { title: title.trim() } : {}),
           ...(headlineChanged ? { headline: headline.trim() } : {}),
           ...(highlightChanged ? { highlight: highlight.trim() } : {}),
@@ -500,7 +496,7 @@ function PackageCard({
                 disabled={waiting}
                 onClick={() =>
                   void act(
-                    () => saveThumbnailPackage(pack.id, { textSide: otherSide }),
+                    () => saveThumbnail(pack.id, { textSide: otherSide }),
                     'Headline moved',
                     `side-${pack.id}`,
                   )
@@ -516,7 +512,7 @@ function PackageCard({
             disabled={waiting}
             onClick={() =>
               void act(
-                () => removeThumbnailPackageAction(pack.id),
+                () => removeThumbnailAction(pack.id),
                 'Thumbnail removed',
                 `remove-${pack.id}`,
               )
@@ -531,7 +527,7 @@ function PackageCard({
 }
 
 /** The recorded result in words (design 7.8); the variant number is the one the panel shows. */
-function resultSentence(approved: ThumbnailPackageProp[]): string | null {
+function resultSentence(approved: ThumbnailProp[]): string | null {
   const won = approved.findIndex((pack) => pack.result === 'won')
   if (won >= 0) return `Variant ${won + 1} won.`
   if (approved[0]?.result === 'same') return 'The variants performed the same.'
@@ -552,7 +548,7 @@ function TestPanel({
 }: {
   /** The video is public, so a Studio test can start. */
   isPublic: boolean
-  approved: ThumbnailPackageProp[]
+  approved: ThumbnailProp[]
   targetId: string
   startedAtIso: string | null
   endedAtIso: string | null
@@ -742,7 +738,7 @@ function HandOff({
   locked,
 }: {
   isPublic: boolean
-  approved: ThumbnailPackageProp[]
+  approved: ThumbnailProp[]
   studioUrl: string | null
   targetId: string
   startedAtIso: string | null
@@ -844,7 +840,7 @@ export function ThumbnailSet({ item, busy }: { item: PublishItemModel; busy: boo
   }, [inFlight, router])
 
   const approvedCount = packages.filter((pack) => pack.approved).length
-  const full = approvedCount >= PACKAGES_MAX
+  const full = approvedCount >= THUMBNAILS_MAX
   const approvable = packages.some((pack) => pack.state === 'ready' && !pack.approved)
   const saved = record?.title?.trim() ?? ''
   // Approve can still take a ready package only while the record is editable;
