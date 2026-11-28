@@ -43,7 +43,8 @@ import {
   uploadThumbnail,
 } from './publish-actions'
 import { setShortRelatedLink } from './shorts-actions'
-import { SLOT_LABEL, ThumbnailSet } from './thumbnail-set'
+import { SLOT_LABEL } from '@/lib/line-up-model'
+import { ThumbnailSet } from './thumbnail-set'
 import { useAction } from './project-controls'
 
 /**

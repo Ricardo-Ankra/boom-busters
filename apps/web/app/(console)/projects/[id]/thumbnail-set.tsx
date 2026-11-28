@@ -29,6 +29,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useToast } from '@/components/ui/toast'
+import { SLOT_LABEL } from '@/lib/line-up-model'
 import type { PublishItemModel, PublishRecordProp, ThumbnailProp } from '@/lib/publish-review'
 import { testRunningReason } from '@/lib/test-running'
 import { addWinnerToReferences } from '@/app/(console)/c/[slug]/settings/thumbnail-reference-actions'
@@ -53,14 +54,6 @@ import {
  * upload the hand-off for the Studio test. Masters only; a Short keeps the
  * plain upload strip.
  */
-
-/** What the screen calls each title slot a title can lack. */
-export const SLOT_LABEL = {
-  topic: 'topic',
-  formatKeyword: 'format keyword',
-  pillar: 'pillar',
-  runtime: 'runtime',
-} as const
 
 /** How often the route is re-read while a run is working. */
 const POLL_MS = 3000

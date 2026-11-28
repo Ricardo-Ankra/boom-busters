@@ -101,6 +101,10 @@ function pack(over: Partial<ThumbnailProp> = {}): ThumbnailProp {
     watchTimeShare: null,
     slotMisses: [],
     inFlight: false,
+    pairedTitleId: null,
+    pairedTitle: null,
+    inLineUp: false,
+    locked: false,
     ...over,
   }
 }
@@ -128,6 +132,8 @@ function record(over: Partial<PublishRecordProp> = {}): PublishRecordProp {
     channelTagsDropped: [],
     thumbs: [],
     packages: [pack()],
+    titles: [],
+    lineUp: null,
     thumbnailCast: [{ name: 'Adam Neumann', hasPortrait: true }],
     thumbnailDismissed: [],
     thumbnailSetNote: '',

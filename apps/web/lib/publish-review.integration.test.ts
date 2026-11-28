@@ -1,6 +1,9 @@
 // @vitest-environment node
 
 import {
+  addTitleCandidate,
+  addVariant,
+  setTitleScores,
   channelForProject,
   createCase,
   createChannel,
@@ -378,6 +381,81 @@ describeDb('publishModel thumbnail packages', () => {
         expect(item.studioUrl).toBeNull()
         expect(item.styleReferencesLeftOut).toBeNull()
       }
+    } finally {
+      await db.delete(publishRecords)
+    }
+  })
+
+  it('the model carries a master’s titles and line-up', async () => {
+    await seed(db)
+    await db.delete(publishRecords)
+    const master = await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)
+    await updatePublishRecord(db, master.id, {
+      uploadedThumbKeys: ['boom-busters/thumbs/p/legacy.png'],
+    })
+    try {
+      const first = await publishModel(db, FIXTURE_PROJECT_ID, {
+        presign: async (key) => `https://signed.example/${key}`,
+      })
+      const thumbId = first.items.find((i) => i.targetType === 'master')!.record!.packages[0]!.id
+      const added = await addTitleCandidate(db, master.id, { text: 'One Title', origin: 'owner' })
+      const other = await addTitleCandidate(db, master.id, { text: 'Two Title', origin: 'search' })
+      if (!added.ok || !other.ok) throw new Error('the titles were not added')
+      await setTitleScores(db, [{ id: other.row.id, score: 64 }], new Date())
+      const lined = await addVariant(db, master.id, { thumbnailId: thumbId, titleId: added.row.id })
+      expect(lined.ok).toBe(true)
+
+      const model = await publishModel(db, FIXTURE_PROJECT_ID, {
+        presign: async (key) => `https://signed.example/${key}`,
+      })
+      const record = model.items.find((i) => i.targetType === 'master')!.record!
+      expect(record.titles.find((t) => t.text === 'One Title')).toMatchObject({
+        origin: 'owner',
+        scored: false,
+        inLineUp: true,
+        locked: false,
+      })
+      expect(record.titles.find((t) => t.text === 'Two Title')).toMatchObject({
+        score: 64,
+        scored: true,
+        inLineUp: false,
+      })
+      expect(record.lineUp).toMatchObject({ phase: 'open', testType: null })
+      expect(record.lineUp?.variants).toMatchObject([
+        {
+          title: 'One Title',
+          thumbnailId: thumbId,
+          thumbnailNumber: 1,
+          onVideo: true,
+          thumbnailUrl: 'https://signed.example/boom-busters/thumbs/p/legacy.png',
+        },
+      ])
+      expect(record.packages[0]).toMatchObject({ inLineUp: true, locked: false })
+    } finally {
+      await db.delete(publishRecords)
+    }
+  })
+
+  it('a Short’s record carries its titles and no line-up', async () => {
+    await seed(db)
+    await db.delete(publishRecords)
+    const shortRow = (await publishModel(db, FIXTURE_PROJECT_ID, { presign: null })).items.find(
+      (item) => item.targetType === 'short',
+    )
+    if (!shortRow) throw new Error('the fixture has no Short')
+    const record = await ensurePublishRecord(db, 'short', shortRow.targetId)
+    try {
+      const added = await addTitleCandidate(db, record.id, {
+        text: 'A Short Title',
+        origin: 'owner',
+      })
+      if (!added.ok) throw new Error('the title was not added')
+      const model = await publishModel(db, FIXTURE_PROJECT_ID, { presign: null })
+      const item = model.items.find((i) => i.targetId === shortRow.targetId)!
+      expect(item.record?.lineUp).toBeNull()
+      expect(item.record?.titles).toMatchObject([
+        { text: 'A Short Title', score: null, scored: false, pairedWith: null, inLineUp: false },
+      ])
     } finally {
       await db.delete(publishRecords)
     }

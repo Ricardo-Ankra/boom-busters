@@ -4,6 +4,8 @@ import {
   channelForProject,
   ensureUploadedPackages,
   listThumbnails,
+  listTitleCandidates,
+  listVariants,
   countUploadsSince,
   dismissedTermKeys,
   getArticleSources,
@@ -62,6 +64,8 @@ import type {
 } from '@boom-busters/schemas'
 import { VIDIQ_CREDIT_COST } from '@boom-busters/providers/vidiq'
 import { z } from 'zod'
+import { toLineUpProps } from './line-up-model'
+import type { LineUpProp, TitleCandidateProp } from './line-up-model'
 import { SEARCH_SOURCE_KEY } from './youtube-analytics'
 import { pillarOf } from './pillar'
 import { shortSlotsAfter } from './schedule-slots'
@@ -109,6 +113,13 @@ export interface ThumbnailProp {
   slotMisses: TitleSlot[]
   /** Decided on the server: a run may still be working on it (planned or painting, touched recently). */
   inFlight: boolean
+  /** The title candidate this thumbnail is paired with, if any. */
+  pairedTitleId: string | null
+  pairedTitle: string | null
+  /** Some variant of the line-up uses this thumbnail. */
+  inLineUp: boolean
+  /** The record's phase no longer lets this thumbnail change or go. */
+  locked: boolean
 }
 
 export interface PublishRecordProp {
@@ -144,6 +155,10 @@ export interface PublishRecordProp {
   thumbs: { key: string; url: string | null }[]
   /** A master's thumbnail and title packages, in position order; empty for a Short. */
   packages: ThumbnailProp[]
+  /** The title candidates, in the order they were made; a Short's are never scored. */
+  titles: TitleCandidateProp[]
+  /** A master's line-up; null for a Short. */
+  lineUp: LineUpProp | null
   /** The film's cast, for who a picture brief the owner writes will show; empty for a Short. */
   thumbnailCast: { name: string; hasPortrait: boolean }[]
   /** The people removed from the cast, whom a brief may not name; empty for a Short. */
@@ -610,6 +625,10 @@ function toRecordProp(
     thumbnailCast: [],
     thumbnailDismissed: [],
   },
+  lineUpProps: { titles: TitleCandidateProp[]; lineUp: LineUpProp | null } = {
+    titles: [],
+    lineUp: null,
+  },
 ): PublishRecordProp {
   const draft = PublishDraftSchema.safeParse(row.metadata)
   const error = row.error as { message?: string } | null
@@ -642,6 +661,8 @@ function toRecordProp(
     channelTagsDropped: draft.success ? draft.data.channelTagsDropped : [],
     thumbs,
     packages,
+    titles: lineUpProps.titles,
+    lineUp: lineUpProps.lineUp,
     ...people,
     thumbnailSetNote: draft.success ? draft.data.thumbnailSetNote : '',
     planning: draft.success && setBeingPlanned(draft.data.thumbnailSetRequestedAt, new Date()),
@@ -650,7 +671,7 @@ function toRecordProp(
   }
 }
 
-/** The master's packages as props: images presigned, slot misses and in-flight decided here. */
+/** The master's packages, title candidates and line-up as props: images presigned, slot misses and in-flight decided here. */
 async function packagePropsFor(
   db: Database,
   record: PublishRecordRow,
@@ -658,12 +679,36 @@ async function packagePropsFor(
     presign: ((key: string) => Promise<string>) | null
     frame: { slots: readonly TitleSlot[]; values: TitleSlotValues } | null
   },
-): Promise<ThumbnailProp[]> {
+): Promise<{
+  packages: ThumbnailProp[]
+  titles: TitleCandidateProp[]
+  lineUp: LineUpProp
+}> {
   await ensureUploadedPackages(db, record)
-  const rows = await listThumbnails(db, record.id)
+  const [rows, candidates, variants] = await Promise.all([
+    listThumbnails(db, record.id),
+    listTitleCandidates(db, record.id),
+    listVariants(db, record.id),
+  ])
+  const urls = new Map<string, string>()
+  await Promise.all(
+    rows.map(async (row) => {
+      if (row.composedKey && options.presign)
+        urls.set(row.id, await options.presign(row.composedKey))
+    }),
+  )
+  const { titles, lineUp, thumbnailFacts } = toLineUpProps({
+    record,
+    candidates,
+    thumbnails: rows,
+    variants,
+    frame: options.frame,
+    urls,
+  })
   const now = new Date()
-  return Promise.all(
-    rows.map(async (row): Promise<ThumbnailProp> => ({
+  const packages = rows.map((row): ThumbnailProp => {
+    const facts = thumbnailFacts.get(row.id)
+    return {
       id: row.id,
       position: row.position,
       source: row.source,
@@ -678,7 +723,7 @@ async function packagePropsFor(
       warnings: row.warnings,
       error: row.error,
       approved: row.approvedAt !== null,
-      url: row.composedKey && options.presign ? await options.presign(row.composedKey) : null,
+      url: urls.get(row.id) ?? null,
       hasImage: row.composedKey !== null,
       hasPicture: row.pictureKey !== null,
       hasPrevious: row.previousPictureKey !== null,
@@ -691,8 +736,13 @@ async function packagePropsFor(
           ? missingTitleSlots(row.title, options.frame.slots, options.frame.values)
           : [],
       inFlight: thumbnailInFlight(row, now),
-    })),
-  )
+      pairedTitleId: row.pairedTitleId,
+      pairedTitle: facts?.pairedTitle ?? null,
+      inLineUp: facts?.inLineUp ?? false,
+      locked: facts?.locked ?? false,
+    }
+  })
+  return { packages, titles, lineUp }
 }
 
 /**
@@ -794,6 +844,8 @@ export async function publishModel(
     if (!masterRecord) {
       return {
         packages: [],
+        titles: [],
+        lineUp: null,
         dismissed: [],
         ...(await thumbnailRouteFacts(channel.channelId, THUMBNAILS_MAX)),
       }
@@ -805,13 +857,13 @@ export async function publishModel(
       // Whom a picture brief the owner writes may not name.
       listDismissedCastNames(db, projectId),
     ])
-    const packages = await packagePropsFor(db, masterRecord, {
+    const { packages, titles, lineUp } = await packagePropsFor(db, masterRecord, {
       presign: options.presign,
       frame: frame ? { slots: frame.slots, values: frame.values } : null,
     })
     const free = THUMBNAILS_MAX - packages.filter((pack) => pack.approved).length
     const facts = await thumbnailRouteFacts(channel.channelId, free)
-    return { packages, dismissed, ...facts }
+    return { packages, titles, lineUp, dismissed, ...facts }
   }
 
   const [rendersById, musicAttribution, snapshot, firstSnapshotDate, masterThumbs, masterSet] =
@@ -860,6 +912,23 @@ export async function publishModel(
     })
   }
 
+  // A Short's title candidates are never scored; it has no line-up.
+  const shortRecordProp = async (row: PublishRecordRow) => {
+    const [thumbs, candidates] = await Promise.all([
+      thumbsFor(row),
+      listTitleCandidates(db, row.id),
+    ])
+    const { titles } = toLineUpProps({
+      record: row,
+      candidates,
+      thumbnails: [],
+      variants: [],
+      frame: null,
+      urls: new Map(),
+    })
+    return toRecordProp(row, thumbs, current, [], undefined, { titles, lineUp: null })
+  }
+
   const items: PublishItemModel[] = [
     {
       targetType: 'master',
@@ -873,13 +942,20 @@ export async function publishModel(
           : 'There is no finished master render yet.',
       relatedLinkChecked: null,
       record: masterRecord
-        ? toRecordProp(masterRecord, masterThumbs, current, masterSet.packages, {
-            thumbnailCast: cast.map((member) => ({
-              name: member.name,
-              hasPortrait: member.photos.length > 0,
-            })),
-            thumbnailDismissed: masterSet.dismissed,
-          })
+        ? toRecordProp(
+            masterRecord,
+            masterThumbs,
+            current,
+            masterSet.packages,
+            {
+              thumbnailCast: cast.map((member) => ({
+                name: member.name,
+                hasPortrait: member.photos.length > 0,
+              })),
+              thumbnailDismissed: masterSet.dismissed,
+            },
+            { titles: masterSet.titles, lineUp: masterSet.lineUp },
+          )
         : null,
       syntheticLikenesses: masterLikenesses,
       cohesion: masterCohesion(),
@@ -917,7 +993,7 @@ export async function publishModel(
       durationMs: null,
       notReadyReason,
       relatedLinkChecked: short.relatedLinkChecked,
-      record: record ? toRecordProp(record, await thumbsFor(record), current) : null,
+      record: record ? await shortRecordProp(record) : null,
       syntheticLikenesses: likenesses,
       cohesion: null,
       thumbnailSetCostUsd: null,
