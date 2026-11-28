@@ -21,6 +21,8 @@ type ShortTitleState = {
   shortId: string
   /** The Short's publish record before the test, or null when there was none. */
   record: { metadata: Record<string, unknown> } | null
+  /** The ids of the record's title candidates before the test. */
+  candidateIds: string[]
 }
 
 async function withDb<T>(
@@ -46,7 +48,15 @@ async function readShortTitleState(): Promise<ShortTitleState> {
     const [record] = await sql<{ metadata: Record<string, unknown> }[]>`
       select metadata from publish_records
       where target_type = 'short' and target_id = ${short.id}`
-    return { shortId: short.id, record: record ?? null }
+    const candidates = await sql<{ id: string }[]>`
+      select id from title_candidates
+      where publish_record_id in (
+        select id from publish_records where target_type = 'short' and target_id = ${short.id})`
+    return {
+      shortId: short.id,
+      record: record ?? null,
+      candidateIds: candidates.map((row) => row.id),
+    }
   })
 }
 
@@ -59,6 +69,14 @@ async function restoreShortTitleState(saved: ShortTitleState): Promise<void> {
       await sql`
         update publish_records set metadata = ${JSON.stringify(saved.record.metadata)}::text::jsonb
         where target_type = 'short' and target_id = ${saved.shortId}`
+      // "Generate 8 title options" adds candidate rows; take away the new ones.
+      // (A record that did not exist is deleted above and its candidates go
+      // with it: title_candidates.publish_record_id cascades.)
+      await sql`
+        delete from title_candidates
+        where publish_record_id in (
+          select id from publish_records where target_type = 'short' and target_id = ${saved.shortId})
+          and id <> all(${saved.candidateIds}::text[])`
     }
   })
 }

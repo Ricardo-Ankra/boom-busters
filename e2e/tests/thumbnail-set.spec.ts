@@ -148,6 +148,13 @@ async function seedReadyThumbnails(projectId: string): Promise<void> {
 /** Put back everything the spec changed. */
 async function restore(saved: Saved): Promise<void> {
   await withDb(async ({ db, sql }, lib) => {
+    // First, so no later statement that throws can skip it: a failure between
+    // the "Generate a set" press and the seed leaves the planning claim on the
+    // record, and it is given back whatever state the record was in (safe when
+    // none is set; a record that did not exist is deleted below).
+    const [claimed] = await sql<{ id: string }[]>`
+      select id from publish_records where target_type = 'master' and target_id = ${saved.projectId}`
+    if (claimed) await lib.clearThumbnailSetRequest(db, claimed.id)
     if (saved.record === null) {
       // The record did not exist: everything under it goes with it (cascade).
       await sql`delete from publish_records where target_type = 'master' and target_id = ${saved.projectId}`
@@ -190,11 +197,6 @@ async function restore(saved: Saved): Promise<void> {
             scored_at = excluded.scored_at,
             created_at = excluded.created_at`
       }
-      // A failure between the "Generate a set" press and the seed leaves the
-      // planning claim on the record: give it back (safe when none is set).
-      const [back] = await sql<{ id: string }[]>`
-        select id from publish_records where target_type = 'master' and target_id = ${saved.projectId}`
-      if (back) await lib.clearThumbnailSetRequest(db, back.id)
     }
     await lib.setProjectStage(db, saved.projectId, {
       stage: saved.stage as never,
