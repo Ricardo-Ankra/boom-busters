@@ -88,6 +88,7 @@ function model(over: Partial<PublishModel> = {}): PublishModel {
     chapters: [
       { id: '01HQ0000000000000000000CH1', title: 'The rise', startMs: 0 },
       { id: '01HQ0000000000000000000CH2', title: 'The hole', startMs: 312_000 },
+      { id: '01HQ0000000000000000000CH3', title: 'The fall', startMs: 771_000 },
     ],
     sources: [],
     hook: 'The current opening.',
@@ -108,11 +109,18 @@ function model(over: Partial<PublishModel> = {}): PublishModel {
   }
 }
 
-function renderEditor(props: { item?: PublishItemModel; live?: boolean; disabled?: boolean } = {}) {
+function renderEditor(
+  props: {
+    item?: PublishItemModel
+    live?: boolean
+    disabled?: boolean
+    model?: Partial<PublishModel>
+  } = {},
+) {
   return render(
     <DescriptionEditor
       item={props.item ?? item()}
-      model={model()}
+      model={model(props.model)}
       live={props.live ?? false}
       disabled={props.disabled ?? false}
     />,
@@ -135,6 +143,7 @@ describe('DescriptionEditor', () => {
     expect(draft.chapterGlosses).toEqual({
       '01HQ0000000000000000000CH1': '',
       '01HQ0000000000000000000CH2': '',
+      '01HQ0000000000000000000CH3': '',
     })
   })
 
@@ -205,6 +214,124 @@ describe('DescriptionEditor', () => {
   it('shows the description preview with the disclaimer', () => {
     renderEditor()
     expect(screen.getByText(new RegExp(PUBLISH_DISCLAIMER.slice(0, 40)))).toBeInTheDocument()
+  })
+
+  it('previews exactly what will be written: opening, chapters, sources, disclaimer', () => {
+    renderEditor({
+      item: item({ record: record({ descriptionBody: 'Euros stopped existing.' }) }),
+      model: { sources: [{ url: 'https://example.com/ft-report', label: null }] },
+    })
+    const preview = screen.getByText(new RegExp(PUBLISH_DISCLAIMER.slice(0, 40)))
+    expect(preview.textContent).toContain('Euros stopped existing.')
+    expect(preview.textContent).toContain('Chapters:')
+    expect(preview.textContent).toContain('0:00 The rise')
+    expect(preview.textContent).toContain('5:12 The hole')
+    expect(preview.textContent).toContain('Sources:')
+    expect(preview.textContent).toContain('https://example.com/ft-report')
+  })
+
+  it("previews the channel's own disclaimer, not Boom & Busters'", () => {
+    renderEditor({ model: { disclaimer: 'This is education, not advice.' } })
+    const preview = screen.getByText(/This is education, not advice\./)
+    expect(preview.textContent).not.toContain(PUBLISH_DISCLAIMER.slice(0, 40))
+  })
+
+  it("previews the channel's footer on a master and leaves it out of a Short's", () => {
+    const { unmount } = renderEditor({ model: { footer: 'About this channel.' } })
+    expect(screen.getByText(/About this channel./).textContent).toContain('0:00 The rise')
+    unmount()
+    renderEditor({
+      item: item({ targetType: 'short', targetId: SHORT, shortKind: 'excerpt' }),
+      model: { footer: 'About this channel.' },
+    })
+    expect(screen.queryByText(/About this channel./)).toBeNull()
+  })
+
+  it('a Short composes without chapter stamps and keeps only the hashtags', () => {
+    renderEditor({ item: item({ targetType: 'short', targetId: SHORT, shortKind: 'excerpt' }) })
+    const preview = screen.getByText(new RegExp(PUBLISH_DISCLAIMER.slice(0, 40)))
+    expect(preview.textContent).not.toContain('Chapters:')
+    expect(screen.getByRole('textbox', { name: /Hashtags/ })).toBeInTheDocument()
+  })
+
+  it('keeps the stale note after an edit, and names an opening saved before versions were kept', async () => {
+    const user = userEvent.setup()
+    const { unmount } = renderEditor({ item: item({ record: record({ bodyStale: true }) }) })
+    // Editing does not hide it: a typo fixed in a stale opening is still stale.
+    await user.type(screen.getByRole('textbox', { name: /^Description/ }), ' Edited.')
+    expect(screen.getByText(/written for script v4; the film is now script v5/)).toBeInTheDocument()
+    unmount()
+
+    renderEditor({
+      item: item({ record: record({ bodyStale: true, bodyScriptVersion: null }) }),
+    })
+    expect(
+      screen.getByText(/written before the current script; the film is now script v5/),
+    ).toBeInTheDocument()
+  })
+
+  it('previews the chapter notes and hashtags as they are typed, and saves what was edited', async () => {
+    const user = userEvent.setup()
+    renderEditor({
+      item: item({
+        record: record({
+          chapterGlosses: {
+            '01HQ0000000000000000000CH1': 'Founded as a payments processor',
+            // A chapter the rewritten script no longer has: never shown.
+            '01HQ0000000000000000000OLD': 'A chapter that was cut',
+          },
+          hashtags: ['#Wirecard'],
+        }),
+      }),
+    })
+    const preview = () => screen.getByText(new RegExp(PUBLISH_DISCLAIMER.slice(0, 40))).textContent
+    expect(preview()).toContain('0:00 The rise: Founded as a payments processor')
+    expect(preview()).not.toContain('A chapter that was cut')
+    expect(preview()).toContain('#Wirecard')
+
+    await user.type(
+      screen.getByRole('textbox', { name: 'Search note for The hole' }),
+      'The missing billions',
+    )
+    const hashtags = screen.getByRole('textbox', { name: /Hashtags/ })
+    await user.clear(hashtags)
+    // The preview reads the field as the save does: "Payments Fraud" is one tag.
+    await user.type(hashtags, 'Payments Fraud')
+    expect(preview()).toContain('#PaymentsFraud')
+    await user.clear(hashtags)
+    await user.type(hashtags, '#Wirecard #Fraud')
+    expect(preview()).toContain('5:12 The hole: The missing billions')
+    await user.click(screen.getByRole('button', { name: 'Save draft' }))
+    expect(savePublishDraft).toHaveBeenCalledWith(
+      'master',
+      PROJECT,
+      expect.objectContaining({
+        chapterGlosses: {
+          '01HQ0000000000000000000CH1': 'Founded as a payments processor',
+          '01HQ0000000000000000000CH2': 'The missing billions',
+          '01HQ0000000000000000000CH3': '',
+        },
+        hashtags: '#Wirecard #Fraud',
+      }),
+    )
+  })
+
+  it('marks tags from VidIQ whatever their case, and no others; shows no channel marks when there are none', () => {
+    renderEditor({
+      item: item({
+        record: record({
+          tags: ['Owner tag', 'wirecard scandal', 'Markus Braun'],
+          searchTags: ['Wirecard Scandal', 'markus braun'],
+        }),
+      }),
+    })
+    const marked = screen.getByRole('list', { name: 'Tags that came from VidIQ' })
+    expect(marked).toHaveTextContent('wirecard scandal')
+    expect(marked).toHaveTextContent('Markus Braun')
+    expect(marked).not.toHaveTextContent('Owner tag')
+    expect(screen.getAllByText('from VidIQ')).toHaveLength(2)
+    expect(screen.queryByRole('list', { name: 'Tags that came from the channel' })).toBeNull()
+    expect(screen.queryByText(/Left out to keep room/)).toBeNull()
   })
 
   it('makes every field and button inert when disabled', () => {

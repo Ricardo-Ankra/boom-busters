@@ -202,6 +202,67 @@ describe('ShortEditor', () => {
     expect(removeThumbnail).toHaveBeenCalledWith('short', SHORT, 'k/one.png')
   })
 
+  it('a Short gets the dropzone, marked optional, with the vertical size in its hint (decision 232)', async () => {
+    const user = userEvent.setup()
+    const { container } = renderEditor()
+    const hint = screen.getByText(/optional for a Short/i)
+    // A Short's thumbnail is vertical. Quoting the master's 16:9 floor at it
+    // refused the correct Canva export (decision 251).
+    expect(hint.textContent).toMatch(/9:16/)
+    expect(hint.textContent).toMatch(/1080×1920/)
+    expect(hint.textContent).not.toMatch(/1280×720/)
+
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement
+    await user.upload(input, new File(['png bytes'], 'thumb.png', { type: 'image/png' }))
+    const formData = uploadThumbnail.mock.calls[0]![0] as FormData
+    expect(formData.get('targetType')).toBe('short')
+    expect(formData.get('targetId')).toBe(SHORT)
+  })
+
+  it('refuses a file that is not a PNG, or is over 2 MB, in words', async () => {
+    // applyAccept off: a real browser filters on the accept attribute; the
+    // handler's own refusal, which shows the reason, is what is under test.
+    const user = userEvent.setup({ applyAccept: false })
+    const { container } = renderEditor()
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement
+    await user.upload(input, new File(['x'], 'thumb.jpg', { type: 'image/jpeg' }))
+    expect(uploadThumbnail).not.toHaveBeenCalled()
+    expect(screen.getByText(/only pngs/i)).toBeInTheDocument()
+
+    const big = new File([new Uint8Array(2 * 1024 * 1024 + 1)], 'big.png', { type: 'image/png' })
+    await user.upload(input, big)
+    expect(uploadThumbnail).not.toHaveBeenCalled()
+    expect(screen.getByText(/2 MB thumbnail limit/i)).toBeInTheDocument()
+  })
+
+  it('reserves the strip’s space: an empty dropzone says so, and the API note is always there', () => {
+    renderEditor()
+    // The placeholder and the API note are ALWAYS on screen, so an upload
+    // swaps pixels inside a fixed-height strip instead of lurching the
+    // Schedule card below (decision 232).
+    expect(screen.getByText('No thumbnails stored yet.')).toBeInTheDocument()
+    expect(screen.getByText(/set up test & compare with the others/i)).toBeInTheDocument()
+  })
+
+  it('marks the first thumbnail as the API one and the rest Test & Compare', async () => {
+    const user = userEvent.setup()
+    renderEditor({
+      item: item({
+        record: record({
+          thumbs: [
+            { key: 'boom-busters/thumbs/p/a.png', url: null },
+            { key: 'boom-busters/thumbs/p/b.png', url: null },
+          ],
+        }),
+      }),
+    })
+    expect(screen.getByText('Set via the API')).toBeInTheDocument()
+    expect(screen.getByText('Test & Compare')).toBeInTheDocument()
+    expect(screen.queryByText('No thumbnails stored yet.')).not.toBeInTheDocument()
+    await user.click(screen.getAllByRole('button', { name: 'Remove' })[0]!)
+    expect(removeThumbnail).toHaveBeenCalledWith('short', SHORT, 'boom-busters/thumbs/p/a.png')
+  })
+
   it('disables the fields when the record is no longer a draft', () => {
     renderEditor({ item: item({ record: record({ status: 'scheduled' }) }) })
     expect(screen.getByRole('textbox', { name: 'Title' })).toBeDisabled()

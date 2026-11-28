@@ -20,7 +20,6 @@ vi.mock('../actions', () => ({
 }))
 
 const generateDescription = vi.fn()
-const generateTitles = vi.fn()
 const markProjectDone = vi.fn()
 const publishNow = vi.fn()
 const refreshAnalytics = vi.fn()
@@ -29,12 +28,10 @@ const reschedulePublish = vi.fn()
 const retryPublish = vi.fn()
 const savePublishDraft = vi.fn()
 const schedulePublish = vi.fn()
-const scoreAllTitlesAction = vi.fn()
 const unlinkPublishRecord = vi.fn()
 const uploadThumbnail = vi.fn()
 vi.mock('./publish-actions', () => ({
   generateDescription: (...args: unknown[]) => generateDescription(...args),
-  generateTitles: (...args: unknown[]) => generateTitles(...args),
   markProjectDone: (...args: unknown[]) => markProjectDone(...args),
   publishNow: (...args: unknown[]) => publishNow(...args),
   refreshAnalytics: (...args: unknown[]) => refreshAnalytics(...args),
@@ -43,7 +40,6 @@ vi.mock('./publish-actions', () => ({
   retryPublish: (...args: unknown[]) => retryPublish(...args),
   savePublishDraft: (...args: unknown[]) => savePublishDraft(...args),
   schedulePublish: (...args: unknown[]) => schedulePublish(...args),
-  scoreAllTitlesAction: (...args: unknown[]) => scoreAllTitlesAction(...args),
   unlinkPublishRecord: (...args: unknown[]) => unlinkPublishRecord(...args),
   uploadThumbnail: (...args: unknown[]) => uploadThumbnail(...args),
 }))
@@ -51,7 +47,24 @@ vi.mock('./publish-actions', () => ({
 // The master's thumbnail set (its own component) calls these; the screen
 // tests never press them (thumbnail-set.test.tsx does).
 // The thumbnail cards call the line-up's actions (Add as a variant); the screen tests never press them.
-vi.mock('./line-up-actions', () => ({ addAsVariant: vi.fn() }))
+vi.mock('./line-up-actions', () => ({
+  addAsVariant: vi.fn(),
+  lineUpThePairs: vi.fn(),
+  saveVariantAction: vi.fn(),
+  moveVariantFirstAction: vi.fn(),
+  removeVariantAction: vi.fn(),
+  markLineUpTestStarted: vi.fn(),
+  recordLineUpResult: vi.fn(),
+}))
+// The master's title list and the Short's generate button call these.
+vi.mock('./title-actions', () => ({
+  addTitle: vi.fn(),
+  editTitle: vi.fn(),
+  removeTitle: vi.fn(),
+  scoreAllTitles: vi.fn(),
+  scoreTitle: vi.fn(),
+  suggestTitles: vi.fn(),
+}))
 vi.mock('./thumbnail-actions', () => ({
   generateThumbnailSet: vi.fn(),
   regenerateThumbnailPicture: vi.fn(),
@@ -86,7 +99,6 @@ beforeEach(() => {
   vi.clearAllMocks()
   for (const action of [
     generateDescription,
-    generateTitles,
     markProjectDone,
     publishNow,
     refreshAnalytics,
@@ -95,7 +107,6 @@ beforeEach(() => {
     retryPublish,
     savePublishDraft,
     schedulePublish,
-    scoreAllTitlesAction,
     setShortRelatedLink,
     unlinkPublishRecord,
     uploadThumbnail,
@@ -193,6 +204,227 @@ function renderScreen(
   )
 }
 
+type RecordProp = NonNullable<PublishItemModel['record']>
+
+/** A record in the given status; a master's carries a line-up in the phase that status implies. */
+function recordIn(
+  status: RecordProp['status'],
+  over: Partial<RecordProp> = {},
+  phase: 'open' | 'uploading' | 'published' = 'open',
+): RecordProp {
+  return {
+    id: '01HQ00000000000000000000P1',
+    status,
+    publishAtIso: null,
+    youtubeVideoId: null,
+    errorMessage: null,
+    title: null,
+    titleScoreNote: '',
+    descriptionBody: null,
+    bodyScriptVersion: null,
+    bodyStale: false,
+    chapterGlosses: {},
+    hashtags: [],
+    tags: [],
+    searchTags: [],
+    channelTags: [],
+    channelTagsDropped: [],
+    thumbs: [],
+    thumbnails: [],
+    titles: [],
+    lineUp: { phase, variants: [], testType: null, heldResults: false },
+    thumbnailCast: [],
+    thumbnailDismissed: [],
+    thumbnailSetNote: '',
+    planning: false,
+    testStartedAtIso: null,
+    testEndedAtIso: null,
+    ...over,
+  }
+}
+
+const NOT_READY = 'There is no finished master render yet.'
+
+describe('the Publish card is the master’s panel and the Short’s editor', () => {
+  const liveMaster = () =>
+    masterItem({
+      record: recordIn(
+        'live',
+        { publishAtIso: '2026-08-28T15:00:00.000Z', youtubeVideoId: 'dQw4w9WgXcQ' },
+        'published',
+      ),
+    })
+  const liveShort = () =>
+    shortItem({
+      record: recordIn('live', {
+        publishAtIso: '2026-08-28T15:00:00.000Z',
+        youtubeVideoId: 'mock-short-1',
+        lineUp: null,
+      }),
+    })
+
+  it('a published project opens on the master’s test kit', () => {
+    renderScreen({ items: [liveMaster(), liveShort()] })
+    expect(screen.getByRole('heading', { name: 'Test kit' })).toBeInTheDocument()
+    expect(screen.getByText('Full video: Wirecard: The 1.9 Billion Euro Lie')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Test kit open' })).toBeInTheDocument()
+  })
+
+  it('a project with a schedulable Short opens on it', () => {
+    renderScreen({
+      items: [liveMaster(), shortItem({ record: recordIn('draft', { lineUp: null }) })],
+    })
+    // The Short's editor, not the master's panel.
+    expect(screen.queryByRole('heading', { name: '1 Titles' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Test kit' })).not.toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Title' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: /Generate 8 title options \(mock\)/ }),
+    ).toBeInTheDocument()
+  })
+
+  it('a draft project opens on the master’s four sections', () => {
+    renderScreen({ items: [masterItem(), shortItem()] })
+    for (const name of [
+      '1 Titles',
+      '2 Thumbnails',
+      '3 Line-up for YouTube',
+      '4 Description and tags',
+    ]) {
+      expect(screen.getByRole('heading', { name })).toBeInTheDocument()
+    }
+    expect(screen.queryByRole('heading', { name: 'Test kit' })).not.toBeInTheDocument()
+  })
+
+  it('opens on nothing when there is no master and nothing can be scheduled', () => {
+    renderScreen({ items: [liveShort()] })
+    expect(screen.queryByRole('heading', { name: '1 Titles' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('textbox', { name: 'Title' })).not.toBeInTheDocument()
+    expect(screen.getAllByText('Select an item above').length).toBeGreaterThan(0)
+  })
+
+  it('the master’s button names the test kit after the upload', async () => {
+    const user = userEvent.setup()
+    const scheduled = masterItem({
+      record: recordIn(
+        'scheduled',
+        { publishAtIso: '2035-08-28T15:00:00.000Z', youtubeVideoId: 'dQw4w9WgXcQ' },
+        'published',
+      ),
+    })
+    renderScreen({
+      items: [scheduled, shortItem({ record: recordIn('draft', { lineUp: null }) })],
+    })
+    // The Short is selected first, so the master's card is not.
+    expect(screen.queryByText('Pick a new slot below to move it.')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Open the test kit' }))
+    expect(screen.getByRole('button', { name: 'Test kit open' })).toBeInTheDocument()
+    expect(screen.getByText('Pick a new slot below to move it.')).toBeInTheDocument()
+    // Selecting it arms the calendar's Move here buttons, as the old button did.
+    expect(screen.getAllByRole('button', { name: 'Move here' }).length).toBeGreaterThan(0)
+    expect(screen.getByRole('heading', { name: 'Test kit' })).toBeInTheDocument()
+  })
+
+  it('names the test kit for an uploading, uploaded or live master too', () => {
+    for (const status of ['uploading', 'uploaded', 'live'] as const) {
+      const { unmount } = renderScreen({
+        items: [
+          masterItem({ record: recordIn(status, { youtubeVideoId: 'dQw4w9WgXcQ' }, 'published') }),
+          shortItem({ record: recordIn('draft', { lineUp: null }) }),
+        ],
+      })
+      expect(screen.getByRole('button', { name: 'Open the test kit' })).toBeInTheDocument()
+      unmount()
+    }
+  })
+
+  it('the master’s button names titles and thumbnails before the upload', async () => {
+    const user = userEvent.setup()
+    // Not schedulable, so the Short opens and the master's card is not selected.
+    renderScreen({
+      items: [
+        masterItem({ notReadyReason: NOT_READY }),
+        shortItem({ record: recordIn('draft', { lineUp: null }) }),
+      ],
+    })
+    expect(screen.queryByRole('button', { name: 'Open the test kit' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Open titles and thumbnails' }))
+    expect(screen.getByRole('button', { name: 'Titles and thumbnails open' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '2 Thumbnails' })).toBeInTheDocument()
+  })
+
+  it('a failed master still says titles and thumbnails', () => {
+    renderScreen({
+      items: [
+        masterItem({ notReadyReason: NOT_READY, record: recordIn('failed') }),
+        shortItem({ record: recordIn('draft', { lineUp: null }) }),
+      ],
+    })
+    expect(screen.getByRole('button', { name: 'Open titles and thumbnails' })).toBeInTheDocument()
+  })
+
+  it('a Short’s button keeps its labels', async () => {
+    const user = userEvent.setup()
+    const second = '01HQ00000000000000000000S2'
+    const scheduledShort = shortItem({
+      targetId: second,
+      label: 'A second excerpt',
+      record: recordIn('scheduled', {
+        publishAtIso: '2035-08-28T16:00:00.000Z',
+        youtubeVideoId: 'mock-short-2',
+        lineUp: null,
+      }),
+    })
+    renderScreen({
+      items: [
+        masterItem({ notReadyReason: NOT_READY }),
+        shortItem({ record: recordIn('draft', { lineUp: null }) }),
+        scheduledShort,
+      ],
+    })
+    expect(screen.getByRole('button', { name: 'Editing' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Move the slot' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Move the slot' }))
+    expect(screen.getByRole('button', { name: 'Pick a new slot below' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Edit metadata' })).toBeInTheDocument()
+  })
+
+  it('a master has no title field of its own on the card', () => {
+    renderScreen({ items: [masterItem()] })
+    // The line-up's choosers are selects and the title list adds through its own labelled field.
+    expect(screen.queryByRole('textbox', { name: 'Title' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument()
+  })
+
+  it('the card’s title line still reads the record’s title, else the label', () => {
+    renderScreen({
+      items: [
+        masterItem({ record: recordIn('draft', { title: 'The line-up put this on the video' }) }),
+        shortItem(),
+      ],
+    })
+    expect(screen.getByText('The line-up put this on the video')).toBeInTheDocument()
+    expect(screen.getByText('EY refused to sign the accounts.')).toBeInTheDocument()
+  })
+
+  it('switching items resets the editor: the Short’s typed title does not leak', async () => {
+    const user = userEvent.setup()
+    renderScreen({
+      items: [masterItem({ notReadyReason: NOT_READY }), shortItem()],
+    })
+    const title = screen.getByRole('textbox', { name: 'Title' })
+    await user.type(title, ' edited')
+    expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue(
+      'EY refused to sign the accounts. edited',
+    )
+    await user.click(screen.getByRole('button', { name: 'Open titles and thumbnails' }))
+    await user.click(screen.getByRole('button', { name: 'Edit metadata' }))
+    expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue(
+      'EY refused to sign the accounts.',
+    )
+  })
+})
+
 describe('PublishScreen when the format has Shorts off', () => {
   it('leaves the Short slots out of the calendar when the project has no Shorts', () => {
     renderScreen({}, false, false, true)
@@ -288,44 +520,6 @@ describe('PublishScreen', () => {
     expect(screen.queryByRole('button', { name: 'Schedule here' })).not.toBeInTheDocument()
   })
 
-  it('previews exactly what will be written: hook, chapters, sources, disclaimer', () => {
-    renderScreen()
-    const preview = screen.getByText(new RegExp(PUBLISH_DISCLAIMER.slice(0, 40)))
-    expect(preview.textContent).toContain('1.9 billion euros stopped existing')
-    expect(preview.textContent).toContain('Chapters:')
-    expect(preview.textContent).toContain('0:00 The rise')
-    expect(preview.textContent).toContain('5:12 The hole')
-    expect(preview.textContent).toContain('Sources:')
-    expect(preview.textContent).toContain('https://example.com/ft-report')
-  })
-
-  it("previews the channel's own disclaimer, not Boom & Busters'", () => {
-    renderScreen({ disclaimer: 'This is education, not advice.' })
-    const preview = screen.getByText(/This is education, not advice\./)
-    expect(preview.textContent).not.toContain(PUBLISH_DISCLAIMER.slice(0, 40))
-  })
-
-  it('a Short composes without chapter stamps — they mean nothing there', () => {
-    renderScreen({ items: [shortItem()] })
-    const preview = screen.getByText(new RegExp(PUBLISH_DISCLAIMER.slice(0, 40)))
-    expect(preview.textContent).not.toContain('Chapters:')
-  })
-
-  it('generating titles is one click in mock mode, two when it spends', async () => {
-    const user = userEvent.setup()
-    const { unmount } = renderScreen()
-    await user.click(screen.getByRole('button', { name: /generate 8 title options \(mock\)/i }))
-    expect(generateTitles).toHaveBeenCalledWith('master', PROJECT)
-    unmount()
-
-    generateTitles.mockClear()
-    renderScreen({}, true)
-    await user.click(screen.getByRole('button', { name: /generate 8 title options/i }))
-    expect(generateTitles).not.toHaveBeenCalled()
-    await user.click(screen.getByRole('button', { name: 'Generate' }))
-    expect(generateTitles).toHaveBeenCalledWith('master', PROJECT)
-  })
-
   it('a failed upload shows the mapped error and a retry button', async () => {
     const user = userEvent.setup()
     renderScreen({
@@ -366,128 +560,6 @@ describe('PublishScreen', () => {
     expect(screen.getByText('YouTube had a transient problem — retrying.')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /retry upload/i }))
     expect(retryPublish).toHaveBeenCalledWith('master', PROJECT)
-  })
-
-  it('the thumbnail dropzone refuses the wrong file client-side', async () => {
-    // applyAccept off: the accept attribute filters in real browsers, but the
-    // handler's own validation is what shows the reason — that is under test.
-    const user = userEvent.setup({ applyAccept: false })
-    const { container } = renderScreen()
-
-    const input = container.querySelector('input[type="file"]') as HTMLInputElement
-    await user.upload(input, new File(['x'], 'thumb.jpg', { type: 'image/jpeg' }))
-    expect(uploadThumbnail).not.toHaveBeenCalled()
-    expect(screen.getByText(/only pngs/i)).toBeInTheDocument()
-
-    const big = new File([new Uint8Array(2 * 1024 * 1024 + 1)], 'big.png', { type: 'image/png' })
-    await user.upload(input, big)
-    expect(uploadThumbnail).not.toHaveBeenCalled()
-    expect(screen.getByText(/2 MB thumbnail limit/i)).toBeInTheDocument()
-  })
-
-  it('a valid PNG goes to the action as FormData, naming its target', async () => {
-    const user = userEvent.setup()
-    const { container } = renderScreen()
-
-    const input = container.querySelector('input[type="file"]') as HTMLInputElement
-    await user.upload(input, new File(['png bytes'], 'thumb.png', { type: 'image/png' }))
-
-    expect(uploadThumbnail).toHaveBeenCalledTimes(1)
-    const formData = uploadThumbnail.mock.calls[0]![0] as FormData
-    expect(formData.get('targetType')).toBe('master')
-    expect(formData.get('targetId')).toBe(PROJECT)
-    expect((formData.get('file') as File).name).toBe('thumb.png')
-  })
-
-  it('a master shows the thumbnail set in place of the strip; a Short keeps the plain strip', () => {
-    const { unmount } = renderScreen()
-    expect(screen.queryByText('Thumbnails and titles')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Generate a set/ })).toBeInTheDocument()
-    expect(screen.queryByText('Set via the API')).not.toBeInTheDocument()
-    unmount()
-
-    renderScreen({ items: [shortItem()] })
-    expect(screen.queryByText('Thumbnails and titles')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Generate a set/ })).not.toBeInTheDocument()
-    expect(screen.getByText('No thumbnails stored yet.')).toBeInTheDocument()
-  })
-
-  it('a Short gets the dropzone too, marked optional (decision 232)', async () => {
-    const user = userEvent.setup()
-    const { container } = renderScreen({ items: [shortItem()] })
-
-    expect(screen.getByTestId('thumb-dropzone')).toBeInTheDocument()
-    const hint = screen.getByText(/optional for a Short/i)
-    expect(hint).toBeInTheDocument()
-    // A Short's thumbnail is vertical. Quoting the master's 16:9 floor at it
-    // refused the correct Canva export (decision 251).
-    expect(hint.textContent).toMatch(/9:16/)
-    expect(hint.textContent).toMatch(/1080×1920/)
-    expect(hint.textContent).not.toMatch(/1280×720/)
-
-    const input = container.querySelector('input[type="file"]') as HTMLInputElement
-    await user.upload(input, new File(['png bytes'], 'thumb.png', { type: 'image/png' }))
-    const formData = uploadThumbnail.mock.calls[0]![0] as FormData
-    expect(formData.get('targetType')).toBe('short')
-    expect(formData.get('targetId')).toBe(SHORT)
-  })
-
-  it('a Short’s strip reserves its space — an empty dropzone says so instead of shrinking', () => {
-    renderScreen({ items: [shortItem()] })
-    // The placeholder and the API note are ALWAYS on screen, so an upload
-    // swaps pixels inside a fixed-height strip instead of lurching the
-    // Schedule card below (the reported drastic shift, decision 232).
-    expect(screen.getByText('No thumbnails stored yet.')).toBeInTheDocument()
-    expect(screen.getByText(/set up test & compare with the others/i)).toBeInTheDocument()
-  })
-
-  it('a Short marks the first thumbnail as the API one; removing names the target', async () => {
-    const user = userEvent.setup()
-    renderScreen({
-      items: [
-        shortItem({
-          record: {
-            id: '01HQ00000000000000000000P1',
-            status: 'draft',
-            publishAtIso: null,
-            youtubeVideoId: null,
-            errorMessage: null,
-            title: null,
-            descriptionBody: null,
-            bodyScriptVersion: null,
-            bodyStale: false,
-            chapterGlosses: {},
-            hashtags: [],
-            tags: [],
-            titleScoreNote: '',
-            searchTags: [],
-            channelTags: [],
-            channelTagsDropped: [],
-            thumbs: [
-              { key: 'boom-busters/thumbs/p/a.png', url: null },
-              { key: 'boom-busters/thumbs/p/b.png', url: null },
-            ],
-            thumbnails: [],
-            titles: [],
-            lineUp: null,
-            thumbnailCast: [],
-            thumbnailDismissed: [],
-            thumbnailSetNote: '',
-            planning: false,
-            testStartedAtIso: null,
-            testEndedAtIso: null,
-          },
-        }),
-      ],
-    })
-
-    expect(screen.getByText('Set via the API')).toBeInTheDocument()
-    expect(screen.getByText('Test & Compare')).toBeInTheDocument()
-    expect(screen.getByText(/set up test & compare with the others/i)).toBeInTheDocument()
-    expect(screen.queryByText('No thumbnails stored yet.')).not.toBeInTheDocument()
-
-    await user.click(screen.getAllByRole('button', { name: /remove/i })[0]!)
-    expect(removeThumbnail).toHaveBeenCalledWith('short', SHORT, 'boom-busters/thumbs/p/a.png')
   })
 
   it('a scheduled item wears its chip and its public moment', () => {
@@ -538,6 +610,7 @@ describe('PublishScreen', () => {
     const user = userEvent.setup()
     renderScreen({
       items: [
+        shortItem({ record: recordIn('draft', { lineUp: null }) }),
         masterItem({
           record: {
             id: '01HQ00000000000000000000P1',
@@ -574,7 +647,7 @@ describe('PublishScreen', () => {
     // Nothing is armed yet, so no slot offers a move.
     expect(screen.queryByRole('button', { name: 'Move here' })).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: 'Move the slot' }))
+    await user.click(screen.getByRole('button', { name: 'Open the test kit' }))
     const slots = screen.getAllByRole('button', { name: 'Move here' })
     expect(slots.length).toBeGreaterThan(0)
     await user.click(slots[0]!)
@@ -832,231 +905,5 @@ describe('PublishScreen', () => {
       ],
     })
     expect(screen.queryByRole('button', { name: 'Move the slot' })).not.toBeInTheDocument()
-  })
-})
-
-/**
- * Decision 303: the description is written for search. An opening saved for
- * an earlier script says so; one button writes the opening, chapter notes,
- * hashtags and tags; every part stays editable and shows in the preview.
- */
-describe('the search description (decision 303)', () => {
-  const draft = (over: Partial<NonNullable<PublishItemModel['record']>> = {}) => ({
-    id: '01HQ00000000000000000000P1',
-    status: 'draft' as const,
-    publishAtIso: null,
-    youtubeVideoId: null,
-    errorMessage: null,
-    title: null,
-    descriptionBody: null,
-    bodyScriptVersion: null,
-    bodyStale: false,
-    chapterGlosses: {},
-    hashtags: [],
-    tags: [],
-    titleScoreNote: '',
-    searchTags: [],
-    channelTags: [],
-    channelTagsDropped: [],
-    thumbs: [],
-    thumbnails: [],
-    titles: [],
-    lineUp: null,
-    thumbnailCast: [],
-    thumbnailDismissed: [],
-    thumbnailSetNote: '',
-    planning: false,
-    testStartedAtIso: null,
-    testEndedAtIso: null,
-    ...over,
-  })
-
-  it('says when the opening was written for an earlier script, and swaps in the current one', async () => {
-    const user = userEvent.setup()
-    renderScreen({
-      items: [
-        masterItem({
-          record: draft({
-            descriptionBody: 'March 2024. An opening from the September script.',
-            bodyScriptVersion: 2,
-            bodyStale: true,
-          }),
-        }),
-      ],
-    })
-
-    expect(screen.getByText(/written for script v2; the film is now script v4/)).toBeInTheDocument()
-    // Editing does not hide it: a typo fixed in a stale opening is still stale.
-    await user.type(screen.getByRole('textbox', { name: /Description/ }), ' Edited.')
-    expect(screen.getByText(/written for script v2; the film is now script v4/)).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Use the current opening' }))
-    expect(screen.getByRole('textbox', { name: /Description/ })).toHaveValue(
-      'On a June morning in 2020, 1.9 billion euros stopped existing.',
-    )
-    expect(screen.getByRole('button', { name: /save draft/i })).toBeInTheDocument()
-  })
-
-  it('names an opening saved before versions were kept without inventing a version', () => {
-    renderScreen({
-      items: [masterItem({ record: draft({ descriptionBody: 'Old.', bodyStale: true }) })],
-    })
-    expect(
-      screen.getByText(/written before the current script; the film is now script v4/),
-    ).toBeInTheDocument()
-  })
-
-  it('writes a search description in one click in mock mode, two when it spends', async () => {
-    const user = userEvent.setup()
-    const { unmount } = renderScreen()
-    await user.click(screen.getByRole('button', { name: /Write a search description \(mock\)/ }))
-    expect(generateDescription).toHaveBeenCalledWith('master', PROJECT)
-    unmount()
-
-    vi.clearAllMocks()
-    generateDescription.mockResolvedValue({ ok: true })
-    renderScreen({}, true)
-    await user.click(screen.getByRole('button', { name: /Write a search description/ }))
-    expect(generateDescription).not.toHaveBeenCalled()
-    await user.click(screen.getByRole('button', { name: 'Write it' }))
-    expect(generateDescription).toHaveBeenCalledWith('master', PROJECT)
-  })
-
-  it('previews the chapter notes and hashtags, and saves what was edited', async () => {
-    const user = userEvent.setup()
-    renderScreen({
-      items: [
-        masterItem({
-          record: draft({
-            descriptionBody: 'How Wirecard collapsed.',
-            bodyScriptVersion: 4,
-            chapterGlosses: {
-              '01HQ0000000000000000000CH1': 'Founded as a payments processor',
-              // A chapter the rewritten script no longer has: never shown.
-              '01HQ0000000000000000000OLD': 'A chapter that was cut',
-            },
-            hashtags: ['#Wirecard'],
-          }),
-        }),
-      ],
-    })
-    const preview = screen.getByText(new RegExp(PUBLISH_DISCLAIMER.slice(0, 40)))
-    expect(preview.textContent).toContain('0:00 The rise: Founded as a payments processor')
-    expect(preview.textContent).not.toContain('A chapter that was cut')
-    expect(preview.textContent).toContain('#Wirecard')
-
-    await user.type(
-      screen.getByRole('textbox', { name: 'Search note for The hole' }),
-      'The missing billions',
-    )
-    const hashtags = screen.getByRole('textbox', { name: /Hashtags/ })
-    await user.clear(hashtags)
-    // The preview reads the field as the save does: "Payments Fraud" is one tag.
-    await user.type(hashtags, 'Payments Fraud')
-    expect(screen.getByText(new RegExp(PUBLISH_DISCLAIMER.slice(0, 40))).textContent).toContain(
-      '#PaymentsFraud',
-    )
-    await user.clear(hashtags)
-    await user.type(hashtags, '#Wirecard #Fraud')
-    expect(screen.getByText(new RegExp(PUBLISH_DISCLAIMER.slice(0, 40))).textContent).toContain(
-      '5:12 The hole: The missing billions',
-    )
-    await user.click(screen.getByRole('button', { name: /save draft/i }))
-    expect(savePublishDraft).toHaveBeenCalledWith(
-      'master',
-      PROJECT,
-      expect.objectContaining({
-        chapterGlosses: {
-          '01HQ0000000000000000000CH1': 'Founded as a payments processor',
-          '01HQ0000000000000000000CH2': 'The missing billions',
-          '01HQ0000000000000000000CH3': '',
-        },
-        hashtags: '#Wirecard #Fraud',
-      }),
-    )
-  })
-
-  it('a Short gets no chapter notes, only the hashtags', () => {
-    renderScreen({ items: [shortItem()] })
-    expect(screen.queryByRole('textbox', { name: /Search note for/ })).not.toBeInTheDocument()
-    expect(screen.getByRole('textbox', { name: /Hashtags/ })).toBeInTheDocument()
-  })
-})
-
-/** VidIQ's title scores and the tags it supplied, on a master with a frozen search brief. */
-describe('the search brief on the Publish screen', () => {
-  const record = (over: Partial<NonNullable<PublishItemModel['record']>> = {}) => ({
-    id: '01HQ00000000000000000000P1',
-    status: 'draft' as const,
-    publishAtIso: null,
-    youtubeVideoId: null,
-    errorMessage: null,
-    title: null,
-    titleScoreNote: '',
-    descriptionBody: null,
-    bodyScriptVersion: null,
-    bodyStale: false,
-    chapterGlosses: {},
-    hashtags: [],
-    tags: ['Owner tag', 'wirecard scandal', 'Markus Braun'],
-    searchTags: ['Wirecard Scandal', 'markus braun'],
-    channelTags: [],
-    channelTagsDropped: [],
-    thumbs: [],
-    thumbnails: [],
-    titles: [],
-    lineUp: null,
-    thumbnailCast: [],
-    thumbnailDismissed: [],
-    thumbnailSetNote: '',
-    planning: false,
-    testStartedAtIso: null,
-    testEndedAtIso: null,
-    ...over,
-  })
-
-  it('marks the tags that came from VidIQ, whatever their case, and no others', () => {
-    renderScreen({ hasSearchBrief: true, items: [masterItem({ record: record() })] })
-    const marked = screen.getByRole('list', { name: 'Tags that came from VidIQ' })
-    expect(marked).toHaveTextContent('wirecard scandal')
-    expect(marked).toHaveTextContent('Markus Braun')
-    expect(marked).not.toHaveTextContent('Owner tag')
-    expect(screen.getAllByText('from VidIQ')).toHaveLength(2)
-  })
-
-  it('marks the channel, format and pillar tags, and says which were left out', () => {
-    renderScreen({
-      items: [
-        masterItem({
-          record: record({
-            tags: ['Owner tag', 'history', 'History for Sleep', 'wirecard scandal'],
-            searchTags: ['wirecard scandal'],
-            channelTags: ['history', 'History for Sleep'],
-            channelTagsDropped: ['sleep', 'calm'],
-          }),
-        }),
-      ],
-    })
-    const marked = screen.getByRole('list', { name: 'Tags that came from the channel' })
-    expect(marked).toHaveTextContent('history')
-    expect(marked).toHaveTextContent('History for Sleep')
-    expect(marked).not.toHaveTextContent('Owner tag')
-    expect(screen.getAllByText('Channel')).toHaveLength(2)
-    expect(screen.getByText('Left out to keep room: sleep, calm')).toBeVisible()
-  })
-
-  it('shows no channel marks or left-out line when there are none', () => {
-    renderScreen({ items: [masterItem({ record: record() })] })
-    expect(screen.queryByRole('list', { name: 'Tags that came from the channel' })).toBeNull()
-    expect(screen.queryByText(/Left out to keep room/)).toBeNull()
-  })
-
-  it("previews the channel's footer on a master and not on a Short", () => {
-    renderScreen({ footer: 'About this channel.' })
-    expect(screen.getByText(/About this channel./).textContent).toContain('0:00 The rise')
-  })
-
-  it("leaves the footer out of a Short's preview", () => {
-    renderScreen({ footer: 'About this channel.', items: [shortItem()] })
-    expect(screen.queryByText(/About this channel./)).toBeNull()
   })
 })

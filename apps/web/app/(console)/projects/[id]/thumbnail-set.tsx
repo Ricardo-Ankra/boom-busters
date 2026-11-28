@@ -22,6 +22,7 @@ import { Input } from '@/components/ui/input'
 import type { PublishItemModel, PublishRecordProp, ThumbnailProp } from '@/lib/publish-review'
 import { addAsVariant } from './line-up-actions'
 import { useAction } from './project-controls'
+import { ThumbnailUploader } from './thumbnail-upload'
 import {
   changeThumbnailPicture,
   generateThumbnailSet,
@@ -514,6 +515,9 @@ export function ThumbnailSet({ item }: { item: PublishItemModel }) {
               Reference thumbnails were left out: {item.styleReferencesLeftOut} takes none.
             </p>
           ) : null}
+          {/* Your own PNG takes a place like a generated one; with none free the
+              sentence above says why this waits. */}
+          <ThumbnailUploader item={item} act={act} disabled={working || full} />
         </div>
       )}
 

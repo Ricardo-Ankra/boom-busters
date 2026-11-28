@@ -20,6 +20,10 @@ const saveThumbnail = vi.fn()
 const removeThumbnailAction = vi.fn()
 const changeThumbnailPicture = vi.fn()
 const switchThumbnailPicture = vi.fn()
+const uploadThumbnail = vi.fn()
+vi.mock('./publish-actions', () => ({
+  uploadThumbnail: (...args: unknown[]) => uploadThumbnail(...args),
+}))
 vi.mock('./thumbnail-actions', () => ({
   generateThumbnailSet: (...args: unknown[]) => generateThumbnailSet(...args),
   regenerateThumbnailPicture: (...args: unknown[]) => regenerateThumbnailPicture(...args),
@@ -54,6 +58,7 @@ beforeEach(() => {
     changeThumbnailPicture,
     switchThumbnailPicture,
     addAsVariant,
+    uploadThumbnail,
   ]) {
     action.mockResolvedValue({ ok: true })
   }
@@ -1070,5 +1075,80 @@ describe('ThumbnailSet', () => {
         idea: 'contrast',
       })
     })
+  })
+})
+
+describe('the master’s uploader', () => {
+  const fileInput = (container: HTMLElement) =>
+    container.querySelector('input[type="file"]') as HTMLInputElement
+
+  it('Choose a PNG stores a thumbnail for a master', async () => {
+    const user = userEvent.setup()
+    const { container } = render(<ThumbnailSet item={item()} />)
+    expect(screen.getByText('Choose a PNG…')).toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: 'Open the Canva thumbnail templates' }),
+    ).toHaveAttribute('href', 'https://www.canva.com/youtube-thumbnails/templates/')
+    await user.upload(
+      fileInput(container),
+      new File(['png bytes'], 'thumb.png', { type: 'image/png' }),
+    )
+    expect(uploadThumbnail).toHaveBeenCalledTimes(1)
+    const formData = uploadThumbnail.mock.calls[0]![0] as FormData
+    expect(formData.get('targetType')).toBe('master')
+    expect(formData.get('targetId')).toBe(PROJECT)
+    expect((formData.get('file') as File).name).toBe('thumb.png')
+  })
+
+  it('refuses a file that is not a PNG in words', async () => {
+    // applyAccept off: a real browser filters on the accept attribute; the
+    // handler's own refusal, which shows the reason, is what is under test.
+    const user = userEvent.setup({ applyAccept: false })
+    const { container } = render(<ThumbnailSet item={item()} />)
+    await user.upload(fileInput(container), new File(['x'], 'thumb.jpg', { type: 'image/jpeg' }))
+    expect(uploadThumbnail).not.toHaveBeenCalled()
+    expect(screen.getByText(/only pngs/i)).toBeInTheDocument()
+
+    const big = new File([new Uint8Array(2 * 1024 * 1024 + 1)], 'big.png', { type: 'image/png' })
+    await user.upload(fileInput(container), big)
+    expect(uploadThumbnail).not.toHaveBeenCalled()
+    expect(screen.getByText(/2 MB thumbnail limit/i)).toBeInTheDocument()
+  })
+
+  it('the uploader is disabled with its reason when three thumbnails are held', () => {
+    const held = three().map((p) => ({ ...p, inLineUp: true }))
+    const { container } = render(
+      <ThumbnailSet
+        item={item({ record: record({ thumbnails: held, lineUp: lineUpOf(held) }) })}
+      />,
+    )
+    expect(fileInput(container)).toBeDisabled()
+    expect(
+      screen.getByText(
+        'All three thumbnails are held. Take one out of the line-up or remove an upload to generate more.',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('the uploader is hidden while uploading', () => {
+    const { container } = render(
+      <ThumbnailSet
+        item={item({
+          record: record({
+            lineUp: {
+              phase: 'uploading',
+              variants: [],
+              testType: null,
+              heldResults: false,
+            },
+          }),
+        })}
+      />,
+    )
+    expect(screen.queryByText('Choose a PNG…')).not.toBeInTheDocument()
+    expect(container.querySelector('input[type="file"]')).toBeNull()
+    expect(
+      screen.queryByRole('link', { name: 'Open the Canva thumbnail templates' }),
+    ).not.toBeInTheDocument()
   })
 })
