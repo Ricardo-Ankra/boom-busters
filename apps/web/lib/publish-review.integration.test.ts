@@ -247,8 +247,6 @@ describeDb('publishModel search brief fields', () => {
     const record = await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)
     await updatePublishRecord(db, record.id, {
       metadata: {
-        titleOptions: ['A title', 'B title'],
-        titleScores: { 'A title': 71, 'B title': null },
         titleScoreNote: 'VidIQ scored 2 of 3 titles, then stopped: the cap is reached.',
         searchTags: ['wirecard scandal'],
       },
@@ -257,7 +255,6 @@ describeDb('publishModel search brief fields', () => {
       const model = await publishModel(db, FIXTURE_PROJECT_ID, { presign: null })
       expect(model.hasSearchBrief).toBe(true)
       expect(model.items[0]!.record).toMatchObject({
-        titleScores: { 'A title': 71, 'B title': null },
         titleScoreNote: 'VidIQ scored 2 of 3 titles, then stopped: the cap is reached.',
         searchTags: ['wirecard scandal'],
       })
@@ -378,23 +375,21 @@ describeDb('publishModel thumbnail packages', () => {
         presign: async (key) => `https://signed.example/${key}`,
       })
       const masterItem = model.items.find((item) => item.targetType === 'master')!
-      expect(masterItem.record?.packages).toMatchObject([
+      expect(masterItem.record?.thumbnails).toMatchObject([
         {
           source: 'uploaded',
           state: 'ready',
-          approved: false,
           inFlight: false,
           hasImage: true,
           hasPicture: false,
           hasPrevious: false,
-          slotMisses: [],
           url: 'https://signed.example/boom-busters/thumbs/p/legacy.png',
         },
       ])
       expect(masterItem.record?.thumbnailSetNote).toBe('Planned 1 of 3. Figure: no claim.')
       expect(masterItem.studioUrl).toBe('https://studio.youtube.com/video/abc123/edit')
       for (const item of model.items.filter((i) => i.targetType === 'short')) {
-        expect(item.record?.packages ?? []).toEqual([])
+        expect(item.record?.thumbnails ?? []).toEqual([])
         expect(item.thumbnailSetCostUsd).toBeNull()
         expect(item.studioUrl).toBeNull()
         expect(item.styleReferencesLeftOut).toBeNull()
@@ -452,7 +447,7 @@ describeDb('publishModel thumbnail packages', () => {
           thumbnailUrl: 'https://signed.example/boom-busters/thumbs/p/legacy.png',
         },
       ])
-      expect(record.packages[0]).toMatchObject({ inLineUp: true, locked: false })
+      expect(record.thumbnails[0]).toMatchObject({ inLineUp: true, locked: false })
     } finally {
       await db.delete(publishRecords)
     }
@@ -523,7 +518,7 @@ describeDb('publishModel thumbnail packages', () => {
 
       const model = await publishModel(db, FIXTURE_PROJECT_ID, { presign: null })
       const record = model.items.find((item) => item.targetType === 'master')!.record!
-      expect(record.packages).toMatchObject([
+      expect(record.thumbnails).toMatchObject([
         { position: 0, subject: 'A tired auditor over a ledger', framing: 'Close, eye level' },
         { position: 1, subject: '', framing: '' },
       ])
@@ -567,7 +562,7 @@ describeDb('publishModel thumbnail packages', () => {
     try {
       const model = await publishModel(db, FIXTURE_PROJECT_ID, { presign: null })
       const masterItem = model.items.find((item) => item.targetType === 'master')!
-      expect(masterItem.record?.packages).toMatchObject([
+      expect(masterItem.record?.thumbnails).toMatchObject([
         { position: 0, hasPicture: true, hasPrevious: true },
         { position: 1, hasPicture: true, hasPrevious: false },
       ])
@@ -590,7 +585,7 @@ describeDb('publishModel thumbnail packages', () => {
     try {
       const model = await publishModel(db, FIXTURE_PROJECT_ID, { presign: null })
       const masterItem = model.items.find((item) => item.targetType === 'master')!
-      expect(masterItem.record?.packages).toMatchObject([{ highlight: 'crash' }])
+      expect(masterItem.record?.thumbnails).toMatchObject([{ highlight: 'crash' }])
     } finally {
       await db.delete(publishRecords)
     }
@@ -646,7 +641,7 @@ describeDb('publishModel cohesion', () => {
     })
     const project = await createProjectFromCase(db, { caseId: kase.id, title: 'Cleopatra' })
     const record = await ensurePublishRecord(db, 'master', project.id)
-    await updatePublishRecord(db, record.id, { metadata: { title, titleOptions: [title] } })
+    await updatePublishRecord(db, record.id, { metadata: { title } })
     return project
   }
 
@@ -664,6 +659,39 @@ describeDb('publishModel cohesion', () => {
     const { cohesion } = (await publishModel(db, project.id, { presign: null })).items[0]!
     expect(cohesion?.cells.title.format).toBe('none')
     expect(cohesion?.gaps).toContain('No format keywords set')
+  })
+
+  it('the keyword panel reads the title the line-up put on the record', async () => {
+    await seed(db)
+    const project = await projectOn(['documentary'], 'Placeholder')
+    const record = await ensurePublishRecord(db, 'master', project.id)
+    // The line-up owns the title: take the stand-in off, as a master with no variant reads.
+    await updatePublishRecord(db, record.id, { metadata: {} })
+    const bare = (await publishModel(db, project.id, { presign: null })).items[0]!
+    expect(bare.cohesion?.cells.title.format).toBe('miss')
+    expect(bare.cohesion?.cells.title.topic).toBe('miss')
+
+    const [thumb] = await db
+      .insert(thumbnails)
+      .values({
+        publishRecordId: record.id,
+        position: 0,
+        source: 'uploaded',
+        state: 'ready',
+        composedKey: 'boom-busters/thumbs/p/cohesion.png',
+      })
+      .returning()
+    const added = await addTitleCandidate(db, record.id, {
+      text: 'Cleopatra, a documentary',
+      origin: 'owner',
+    })
+    if (!added.ok) throw new Error('the title was not added')
+    const lined = await addVariant(db, record.id, { thumbnailId: thumb!.id, titleId: added.row.id })
+    expect(lined.ok).toBe(true)
+    const item = (await publishModel(db, project.id, { presign: null })).items[0]!
+    expect(item.record?.title).toBe('Cleopatra, a documentary')
+    expect(item.cohesion?.cells.title.format).toBe('hit')
+    expect(item.cohesion?.cells.title.topic).toBe('hit')
   })
 
   it('does not credit an unwritten description with the generated hook', async () => {

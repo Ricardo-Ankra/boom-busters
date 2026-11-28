@@ -311,56 +311,6 @@ describe('PublishScreen', () => {
     expect(preview.textContent).not.toContain('Chapters:')
   })
 
-  it('picking a generated title fills the field; saving is explicit', async () => {
-    const user = userEvent.setup()
-    renderScreen({
-      items: [
-        masterItem({
-          record: {
-            id: '01HQ00000000000000000000P1',
-            status: 'draft',
-            publishAtIso: null,
-            youtubeVideoId: null,
-            errorMessage: null,
-            title: null,
-            titleOptions: ['[mock] How Wirecard actually happened', '[mock] Nine days to zero'],
-            descriptionBody: null,
-            bodyScriptVersion: null,
-            bodyStale: false,
-            chapterGlosses: {},
-            hashtags: [],
-            tags: [],
-            titleScores: {},
-            titleScoreNote: '',
-            titleSlotMisses: {},
-            searchTags: [],
-            channelTags: [],
-            channelTagsDropped: [],
-            thumbs: [],
-            packages: [],
-            titles: [],
-            lineUp: null,
-            thumbnailCast: [],
-            thumbnailDismissed: [],
-            thumbnailSetNote: '',
-            planning: false,
-            testStartedAtIso: null,
-            testEndedAtIso: null,
-          },
-        }),
-      ],
-    })
-
-    await user.click(screen.getByRole('radio', { name: /nine days to zero/i }))
-    await user.click(screen.getByRole('button', { name: /save draft/i }))
-
-    expect(savePublishDraft).toHaveBeenCalledWith(
-      'master',
-      PROJECT,
-      expect.objectContaining({ title: '[mock] Nine days to zero' }),
-    )
-  })
-
   it('generating titles is one click in mock mode, two when it spends', async () => {
     const user = userEvent.setup()
     const { unmount } = renderScreen()
@@ -388,21 +338,18 @@ describe('PublishScreen', () => {
             youtubeVideoId: null,
             errorMessage: 'YouTube had a transient problem — retrying.',
             title: 'How Wirecard Fell',
-            titleOptions: [],
             descriptionBody: null,
             bodyScriptVersion: null,
             bodyStale: false,
             chapterGlosses: {},
             hashtags: [],
             tags: [],
-            titleScores: {},
             titleScoreNote: '',
-            titleSlotMisses: {},
             searchTags: [],
             channelTags: [],
             channelTagsDropped: [],
             thumbs: [],
-            packages: [],
+            thumbnails: [],
             titles: [],
             lineUp: null,
             thumbnailCast: [],
@@ -506,16 +453,13 @@ describe('PublishScreen', () => {
             youtubeVideoId: null,
             errorMessage: null,
             title: null,
-            titleOptions: [],
             descriptionBody: null,
             bodyScriptVersion: null,
             bodyStale: false,
             chapterGlosses: {},
             hashtags: [],
             tags: [],
-            titleScores: {},
             titleScoreNote: '',
-            titleSlotMisses: {},
             searchTags: [],
             channelTags: [],
             channelTagsDropped: [],
@@ -523,7 +467,7 @@ describe('PublishScreen', () => {
               { key: 'boom-busters/thumbs/p/a.png', url: null },
               { key: 'boom-busters/thumbs/p/b.png', url: null },
             ],
-            packages: [],
+            thumbnails: [],
             titles: [],
             lineUp: null,
             thumbnailCast: [],
@@ -558,21 +502,18 @@ describe('PublishScreen', () => {
             youtubeVideoId: 'dQw4w9WgXcQ',
             errorMessage: null,
             title: 'How Wirecard Fell',
-            titleOptions: [],
             descriptionBody: null,
             bodyScriptVersion: null,
             bodyStale: false,
             chapterGlosses: {},
             hashtags: [],
             tags: [],
-            titleScores: {},
             titleScoreNote: '',
-            titleSlotMisses: {},
             searchTags: [],
             channelTags: [],
             channelTagsDropped: [],
             thumbs: [],
-            packages: [],
+            thumbnails: [],
             titles: [],
             lineUp: null,
             thumbnailCast: [],
@@ -605,21 +546,18 @@ describe('PublishScreen', () => {
             youtubeVideoId: 'dQw4w9WgXcQ',
             errorMessage: null,
             title: 'How Wirecard Fell',
-            titleOptions: [],
             descriptionBody: null,
             bodyScriptVersion: null,
             bodyStale: false,
             chapterGlosses: {},
             hashtags: [],
             tags: [],
-            titleScores: {},
             titleScoreNote: '',
-            titleSlotMisses: {},
             searchTags: [],
             channelTags: [],
             channelTagsDropped: [],
             thumbs: [],
-            packages: [],
+            thumbnails: [],
             titles: [],
             lineUp: null,
             thumbnailCast: [],
@@ -754,21 +692,18 @@ describe('PublishScreen', () => {
             youtubeVideoId: 'mock-short-1',
             errorMessage: null,
             title: 'EY refused to sign.',
-            titleOptions: [],
             descriptionBody: null,
             bodyScriptVersion: null,
             bodyStale: false,
             chapterGlosses: {},
             hashtags: [],
             tags: [],
-            titleScores: {},
             titleScoreNote: '',
-            titleSlotMisses: {},
             searchTags: [],
             channelTags: [],
             channelTagsDropped: [],
             thumbs: [],
-            packages: [],
+            thumbnails: [],
             titles: [],
             lineUp: null,
             thumbnailCast: [],
@@ -823,21 +758,18 @@ describe('PublishScreen', () => {
             youtubeVideoId: 'qCI4-WbhKB4',
             errorMessage: null,
             title: 'How Wirecard Fell',
-            titleOptions: [],
             descriptionBody: null,
             bodyScriptVersion: null,
             bodyStale: false,
             chapterGlosses: {},
             hashtags: [],
             tags: [],
-            titleScores: {},
             titleScoreNote: '',
-            titleSlotMisses: {},
             searchTags: [],
             channelTags: [],
             channelTagsDropped: [],
             thumbs: [],
-            packages: [],
+            thumbnails: [],
             titles: [],
             lineUp: null,
             thumbnailCast: [],
@@ -875,21 +807,18 @@ describe('PublishScreen', () => {
             youtubeVideoId: 'dQw4w9WgXcQ',
             errorMessage: null,
             title: 'How Wirecard Fell',
-            titleOptions: [],
             descriptionBody: null,
             bodyScriptVersion: null,
             bodyStale: false,
             chapterGlosses: {},
             hashtags: [],
             tags: [],
-            titleScores: {},
             titleScoreNote: '',
-            titleSlotMisses: {},
             searchTags: [],
             channelTags: [],
             channelTagsDropped: [],
             thumbs: [],
-            packages: [],
+            thumbnails: [],
             titles: [],
             lineUp: null,
             thumbnailCast: [],
@@ -919,21 +848,18 @@ describe('the search description (decision 303)', () => {
     youtubeVideoId: null,
     errorMessage: null,
     title: null,
-    titleOptions: [],
     descriptionBody: null,
     bodyScriptVersion: null,
     bodyStale: false,
     chapterGlosses: {},
     hashtags: [],
     tags: [],
-    titleScores: {},
     titleScoreNote: '',
-    titleSlotMisses: {},
     searchTags: [],
     channelTags: [],
     channelTagsDropped: [],
     thumbs: [],
-    packages: [],
+    thumbnails: [],
     titles: [],
     lineUp: null,
     thumbnailCast: [],
@@ -1065,18 +991,7 @@ describe('the search brief on the Publish screen', () => {
     youtubeVideoId: null,
     errorMessage: null,
     title: null,
-    titleOptions: [
-      'First title here',
-      'Second title here',
-      'Third title here',
-      'Fourth title here',
-    ],
-    titleScores: { 'First title here': 72, 'Second title here': null } as Record<
-      string,
-      number | null
-    >,
     titleScoreNote: '',
-    titleSlotMisses: {},
     descriptionBody: null,
     bodyScriptVersion: null,
     bodyStale: false,
@@ -1087,7 +1002,7 @@ describe('the search brief on the Publish screen', () => {
     channelTags: [],
     channelTagsDropped: [],
     thumbs: [],
-    packages: [],
+    thumbnails: [],
     titles: [],
     lineUp: null,
     thumbnailCast: [],
@@ -1097,112 +1012,6 @@ describe('the search brief on the Publish screen', () => {
     testStartedAtIso: null,
     testEndedAtIso: null,
     ...over,
-  })
-
-  it('shows each title its VidIQ score, or says VidIQ gave none', () => {
-    renderScreen({ hasSearchBrief: true, items: [masterItem({ record: record() })] })
-    expect(screen.getByText('VidIQ score 72')).toBeInTheDocument()
-    expect(screen.getByText('VidIQ gave no score')).toBeInTheDocument()
-    expect(screen.getAllByText(/VidIQ score/)).toHaveLength(1)
-  })
-
-  it('offers Score all for the unscored titles, with the credits, and runs it on a second click', async () => {
-    const user = userEvent.setup()
-    renderScreen({ hasSearchBrief: true, items: [masterItem({ record: record() })] })
-    await user.click(screen.getByRole('button', { name: 'Score all titles (about 10 credits)' }))
-    await user.click(screen.getByRole('button', { name: 'Score them' }))
-    expect(scoreAllTitlesAction).toHaveBeenCalledWith('master', PROJECT)
-  })
-
-  it('counts titles that differ only in case once, in the estimate and the consequence', async () => {
-    const user = userEvent.setup()
-    renderScreen({
-      hasSearchBrief: true,
-      items: [
-        masterItem({
-          record: record({
-            titleOptions: ['Same title here', 'SAME TITLE HERE', 'Other title here'],
-            titleScores: {},
-          }),
-        }),
-      ],
-    })
-    await user.click(screen.getByRole('button', { name: 'Score all titles (about 10 credits)' }))
-    expect(screen.getByText(/VidIQ scores 2 titles at 5 credits each/)).toBeInTheDocument()
-  })
-
-  it('has no Score all when a case-variant of every title is already scored', () => {
-    renderScreen({
-      hasSearchBrief: true,
-      items: [
-        masterItem({
-          record: record({
-            titleOptions: ['Same title here', 'SAME TITLE HERE'],
-            titleScores: { 'Same title here': 40 },
-          }),
-        }),
-      ],
-    })
-    expect(screen.queryByRole('button', { name: /Score all titles/ })).not.toBeInTheDocument()
-  })
-
-  it('has no Score all on a Short, which is not scored', () => {
-    renderScreen({ hasSearchBrief: true, items: [shortItem({ record: record() })] })
-    expect(screen.queryByRole('button', { name: /Score all titles/ })).not.toBeInTheDocument()
-  })
-
-  it('has no Score all without a brief, or when every title is scored', () => {
-    const { unmount } = renderScreen({ items: [masterItem({ record: record() })] })
-    expect(screen.queryByRole('button', { name: /Score all titles/ })).not.toBeInTheDocument()
-    unmount()
-    renderScreen({
-      hasSearchBrief: true,
-      items: [
-        masterItem({
-          record: record({
-            titleScores: {
-              'First title here': 72,
-              'Second title here': 60,
-              'Third title here': 55,
-              'Fourth title here': null,
-            },
-          }),
-        }),
-      ],
-    })
-    expect(screen.queryByRole('button', { name: /Score all titles/ })).not.toBeInTheDocument()
-  })
-
-  it('notes the format keyword a candidate lacks, and only on that candidate', () => {
-    renderScreen({
-      items: [
-        masterItem({
-          record: record({
-            titleOptions: ['[mock] How Wirecard actually happened', '[mock] Nine days to zero'],
-            titleSlotMisses: { '[mock] Nine days to zero': ['formatKeyword'] },
-          }),
-        }),
-      ],
-    })
-    expect(screen.getAllByText('Missing: format keyword')).toHaveLength(1)
-    expect(screen.getByText('[mock] Nine days to zero').closest('label')).toHaveTextContent(
-      'Missing: format keyword',
-    )
-  })
-
-  it('says under the list why no scores were kept', () => {
-    renderScreen({
-      hasSearchBrief: true,
-      items: [
-        masterItem({
-          record: record({
-            titleScores: {},
-            titleScoreNote: 'VidIQ did not score the titles: the cap is reached.',
-          }),
-        }),
-      ],
-    })
-    expect(screen.getByText('VidIQ did not score the titles: the cap is reached.')).toBeVisible()
   })
 
   it('marks the tags that came from VidIQ, whatever their case, and no others', () => {

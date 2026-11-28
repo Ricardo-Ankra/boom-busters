@@ -37,7 +37,7 @@ function item(phase: 'open' | 'published'): PublishItemModel {
       status: phase === 'open' ? 'draft' : 'live',
       testStartedAtIso: null,
       testEndedAtIso: null,
-      packages: [],
+      thumbnails: [],
       titles: [],
       lineUp: { phase, variants: [], testType: null, heldResults: false },
     } as unknown as PublishRecordProp,

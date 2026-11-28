@@ -72,7 +72,7 @@ function item(lu: LineUpProp): PublishItemModel {
     studioUrl: null,
     record: {
       status: 'draft',
-      packages: [thumb(1), thumb(2), thumb(3), thumb(4, { hasImage: false })],
+      thumbnails: [thumb(1), thumb(2), thumb(3), thumb(4, { hasImage: false })],
       titles: [candidate('c1', 'Title 1'), candidate('c2', 'Title 2'), candidate('c3', 'Title 3')],
       lineUp: lu,
     } as unknown as PublishRecordProp,

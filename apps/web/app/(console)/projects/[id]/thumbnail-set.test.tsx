@@ -71,23 +71,18 @@ function pack(over: Partial<ThumbnailProp> = {}): ThumbnailProp {
     state: 'ready',
     idea: 'person',
     angle: 'The man who signed the accounts',
-    title: 'Wirecard: The Man Who Signed Off',
     headline: 'HE SIGNED',
     highlight: '',
     textSide: 'left',
     depicts: [],
     warnings: [],
     error: null,
-    approved: false,
     url: 'https://r2.example/a.jpg',
     hasImage: true,
     hasPicture: true,
     hasPrevious: false,
     subject: 'A tired auditor over a ledger',
     framing: 'Close, eye level',
-    result: null,
-    watchTimeShare: null,
-    slotMisses: [],
     inFlight: false,
     pairedTitleId: null,
     pairedTitle: null,
@@ -105,10 +100,7 @@ function record(over: Partial<PublishRecordProp> = {}): PublishRecordProp {
     youtubeVideoId: null,
     errorMessage: null,
     title: null,
-    titleOptions: [],
-    titleScores: {},
     titleScoreNote: '',
-    titleSlotMisses: {},
     descriptionBody: null,
     bodyScriptVersion: null,
     bodyStale: false,
@@ -119,7 +111,7 @@ function record(over: Partial<PublishRecordProp> = {}): PublishRecordProp {
     channelTags: [],
     channelTagsDropped: [],
     thumbs: [],
-    packages: [pack()],
+    thumbnails: [pack()],
     titles: [],
     lineUp: null,
     thumbnailCast: [{ name: 'Adam Neumann', hasPortrait: true }],
@@ -157,7 +149,6 @@ const three = () => [
     id: '01HQ00000000000000000000K2',
     position: 1,
     idea: 'figure',
-    title: 'The 1.9 Billion Euro Hole',
     headline: 'NO CASH',
     url: 'https://r2.example/b.jpg',
   }),
@@ -165,7 +156,6 @@ const three = () => [
     id: '01HQ00000000000000000000K3',
     position: 2,
     idea: 'moment',
-    title: 'The Day Wirecard Died',
     headline: 'IT ENDED',
     url: 'https://r2.example/c.jpg',
   }),
@@ -185,25 +175,25 @@ function lineUpOf(packages: ThumbnailProp[]): PublishRecordProp['lineUp'] {
 
 describe('ThumbnailSet', () => {
   it('shows the cost on the generate button', () => {
-    render(<ThumbnailSet item={item({ thumbnailSetCostUsd: 0.45 })} busy={false} />)
+    render(<ThumbnailSet item={item({ thumbnailSetCostUsd: 0.45 })} />)
     expect(screen.getByRole('button', { name: 'Generate a set · about $0.45' })).toBeEnabled()
   })
 
   it('says only "Generate a set" when no cost is known', () => {
-    render(<ThumbnailSet item={item({ thumbnailSetCostUsd: null })} busy={false} />)
+    render(<ThumbnailSet item={item({ thumbnailSetCostUsd: null })} />)
     expect(screen.getByRole('button', { name: 'Generate a set' })).toBeInTheDocument()
   })
 
   it('asks for a set when Generate is pressed', async () => {
     const user = userEvent.setup()
-    render(<ThumbnailSet item={item()} busy={false} />)
+    render(<ThumbnailSet item={item()} />)
     await user.click(screen.getByRole('button', { name: /Generate a set/ }))
     expect(generateThumbnailSet).toHaveBeenCalledWith('master', PROJECT)
   })
 
   it('offers Generate on a master that has no record yet', async () => {
     const user = userEvent.setup()
-    render(<ThumbnailSet item={item({ record: null, thumbnailSetCostUsd: 0.45 })} busy={false} />)
+    render(<ThumbnailSet item={item({ record: null, thumbnailSetCostUsd: 0.45 })} />)
     const generate = screen.getByRole('button', { name: 'Generate a set · about $0.45' })
     expect(generate).toBeEnabled()
     await user.click(generate)
@@ -212,7 +202,7 @@ describe('ThumbnailSet', () => {
 
   it('shows each package with its idea, promise, paired title and headline', () => {
     const paired = three().map((p, at) => ({ ...p, pairedTitle: `Paired title ${at + 1}` }))
-    render(<ThumbnailSet item={item({ record: record({ packages: paired }) })} busy={false} />)
+    render(<ThumbnailSet item={item({ record: record({ thumbnails: paired }) })} />)
     expect(screen.getByText('Idea: Person')).toBeInTheDocument()
     expect(screen.getByText('Idea: Figure')).toBeInTheDocument()
     expect(screen.getAllByText('Promises: The man who signed the accounts')).toHaveLength(3)
@@ -227,12 +217,7 @@ describe('ThumbnailSet', () => {
   })
 
   it('shows a placeholder tile and no previews when a package has no image URL', () => {
-    render(
-      <ThumbnailSet
-        item={item({ record: record({ packages: [pack({ url: null })] }) })}
-        busy={false}
-      />,
-    )
+    render(<ThumbnailSet item={item({ record: record({ thumbnails: [pack({ url: null })] }) })} />)
     expect(screen.getByText('PNG')).toBeInTheDocument()
     expect(screen.queryByTestId('preview-dark')).not.toBeInTheDocument()
     expect(screen.queryByRole('img')).not.toBeInTheDocument()
@@ -241,31 +226,27 @@ describe('ThumbnailSet', () => {
   it('shows who a package depicts', () => {
     render(
       <ThumbnailSet
-        item={item({ record: record({ packages: [pack({ depicts: ['Adam Neumann'] })] }) })}
-        busy={false}
+        item={item({ record: record({ thumbnails: [pack({ depicts: ['Adam Neumann'] })] }) })}
       />,
     )
     expect(screen.getByText('Shows: Adam Neumann')).toBeInTheDocument()
   })
 
-  it('shows a warning and a missing title slot', () => {
+  it('shows a warning', () => {
     render(
       <ThumbnailSet
         item={item({
           record: record({
-            packages: [
+            thumbnails: [
               pack({
                 warnings: ['The headline is 5 words.'],
-                slotMisses: ['formatKeyword'],
               }),
             ],
           }),
         })}
-        busy={false}
       />,
     )
     expect(screen.getByText('The headline is 5 words.')).toBeInTheDocument()
-    expect(screen.getByText('Missing: format keyword')).toBeInTheDocument()
   })
 
   it('shows a failed package’s reason and a regenerate button', async () => {
@@ -274,7 +255,7 @@ describe('ThumbnailSet', () => {
       <ThumbnailSet
         item={item({
           record: record({
-            packages: [
+            thumbnails: [
               pack({
                 state: 'failed',
                 error: 'The image model returned no picture.',
@@ -283,7 +264,6 @@ describe('ThumbnailSet', () => {
             ],
           }),
         })}
-        busy={false}
       />,
     )
     expect(screen.getByText('The image model returned no picture.')).toBeInTheDocument()
@@ -293,12 +273,7 @@ describe('ThumbnailSet', () => {
 
   it('shows that the set is being planned and keeps Generate disabled', () => {
     vi.useFakeTimers()
-    render(
-      <ThumbnailSet
-        item={item({ record: record({ planning: true, packages: [] }) })}
-        busy={false}
-      />,
-    )
+    render(<ThumbnailSet item={item({ record: record({ planning: true, thumbnails: [] }) })} />)
     expect(screen.getByText('Planning the set.')).toBeInTheDocument()
     expect(screen.queryByText('No thumbnails stored yet.')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Generate a set/ })).toBeDisabled()
@@ -314,10 +289,9 @@ describe('ThumbnailSet', () => {
       <ThumbnailSet
         item={item({
           record: record({
-            packages: [pack({ state: 'failed', error: 'Compose failed.', hasPicture: true })],
+            thumbnails: [pack({ state: 'failed', error: 'Compose failed.', hasPicture: true })],
           }),
         })}
-        busy={false}
       />,
     )
     expect(
@@ -333,10 +307,9 @@ describe('ThumbnailSet', () => {
       <ThumbnailSet
         item={item({
           record: record({
-            packages: [pack({ state: 'painting', inFlight: false, url: null, hasPicture: true })],
+            thumbnails: [pack({ state: 'painting', inFlight: false, url: null, hasPicture: true })],
           }),
         })}
-        busy={false}
       />,
     )
     expect(screen.getByRole('button', { name: 'Compose again' })).toBeEnabled()
@@ -347,10 +320,9 @@ describe('ThumbnailSet', () => {
       <ThumbnailSet
         item={item({
           record: record({
-            packages: [pack({ state: 'failed', error: 'No picture.', hasPicture: false })],
+            thumbnails: [pack({ state: 'failed', error: 'No picture.', hasPicture: false })],
           }),
         })}
-        busy={false}
       />,
     )
     expect(screen.getByRole('button', { name: 'Regenerate picture' })).toBeInTheDocument()
@@ -359,7 +331,7 @@ describe('ThumbnailSet', () => {
   })
 
   it('does not offer Compose again on a ready package', () => {
-    render(<ThumbnailSet item={item()} busy={false} />)
+    render(<ThumbnailSet item={item()} />)
     expect(screen.queryByRole('button', { name: 'Compose again' })).toBeNull()
   })
 
@@ -369,10 +341,11 @@ describe('ThumbnailSet', () => {
       <ThumbnailSet
         item={item({
           record: record({
-            packages: [pack({ state: 'painting', inFlight: false, url: null, hasPicture: false })],
+            thumbnails: [
+              pack({ state: 'painting', inFlight: false, url: null, hasPicture: false }),
+            ],
           }),
         })}
-        busy={false}
       />,
     )
     expect(screen.getByText('This did not finish.')).toBeInTheDocument()
@@ -390,7 +363,7 @@ describe('ThumbnailSet', () => {
       <ThumbnailSet
         item={item({
           record: record({
-            packages: [
+            thumbnails: [
               pack({ id: '01HQ00000000000000000000K1' }),
               pack({
                 id: '01HQ00000000000000000000K2',
@@ -402,7 +375,6 @@ describe('ThumbnailSet', () => {
             ],
           }),
         })}
-        busy={false}
       />,
     )
     expect(screen.getByRole('button', { name: /Generate a set/ })).toBeDisabled()
@@ -423,13 +395,12 @@ describe('ThumbnailSet', () => {
       <ThumbnailSet
         item={item({
           record: record({
-            packages: [
+            thumbnails: [
               pack({ id: '01HQ00000000000000000000K1', textSide: 'left' }),
               pack({ id: '01HQ00000000000000000000K2', position: 1, textSide: 'right' }),
             ],
           }),
         })}
-        busy={false}
       />,
     )
     await user.click(screen.getByRole('button', { name: 'Text right' }))
@@ -448,10 +419,9 @@ describe('ThumbnailSet', () => {
         item={item({
           record: (() => {
             const packages = three().map((p) => ({ ...p, inLineUp: true }))
-            return record({ packages, lineUp: lineUpOf(packages) })
+            return record({ thumbnails: packages, lineUp: lineUpOf(packages) })
           })(),
         })}
-        busy={false}
       />,
     )
     expect(screen.getByRole('button', { name: /Generate a set/ })).toBeDisabled()
@@ -467,13 +437,13 @@ describe('ThumbnailSet', () => {
       three().map((p, at) => ({ ...p, inLineUp: inLine[at] ?? false }))
     const shown = (inLine: boolean[]) => {
       const packages = held(inLine)
-      return item({ record: record({ packages, lineUp: lineUpOf(packages) }) })
+      return item({ record: record({ thumbnails: packages, lineUp: lineUpOf(packages) }) })
     }
-    const some = render(<ThumbnailSet item={shown([true, true, false])} busy={false} />)
+    const some = render(<ThumbnailSet item={shown([true, true, false])} />)
     expect(screen.getByRole('button', { name: /Generate a set/ })).toBeEnabled()
     expect(screen.queryByText(/All three thumbnails are held/)).not.toBeInTheDocument()
     some.unmount()
-    render(<ThumbnailSet item={shown([true, true, true])} busy={false} />)
+    render(<ThumbnailSet item={shown([true, true, true])} />)
     expect(screen.getByRole('button', { name: /Generate a set/ })).toBeDisabled()
     expect(
       screen.getByText(
@@ -487,11 +457,10 @@ describe('ThumbnailSet', () => {
       <ThumbnailSet
         item={item({
           record: record({
-            packages: [pack({ inLineUp: true })],
+            thumbnails: [pack({ inLineUp: true })],
             lineUp: { phase: 'open', variants: [], testType: null, heldResults: false },
           }),
         })}
-        busy={false}
       />,
     )
     expect(screen.queryByRole('button', { name: 'Add as a variant' })).not.toBeInTheDocument()
@@ -504,11 +473,10 @@ describe('ThumbnailSet', () => {
       <ThumbnailSet
         item={item({
           record: record({
-            packages: [pack({ source: 'uploaded', locked: true, inLineUp: true, idea: null })],
+            thumbnails: [pack({ source: 'uploaded', locked: true, inLineUp: true, idea: null })],
             lineUp: { phase: 'published', variants: [], testType: null, heldResults: false },
           }),
         })}
-        busy={false}
       />,
     )
     const card = screen.getByRole('article')
@@ -528,14 +496,13 @@ describe('ThumbnailSet', () => {
       <ThumbnailSet
         item={item({
           record: record({
-            packages: [
+            thumbnails: [
               { ...first!, source: 'uploaded' as const },
               { ...second!, inLineUp: true },
               third!,
             ],
           }),
         })}
-        busy={false}
       />,
     )
     expect(screen.getByRole('button', { name: /Generate a set/ })).toBeEnabled()
@@ -546,10 +513,9 @@ describe('ThumbnailSet', () => {
       <ThumbnailSet
         item={item({
           record: record({
-            packages: [pack({ pairedTitle: 'Wirecard: The Man Who Signed Off' })],
+            thumbnails: [pack({ pairedTitle: 'Wirecard: The Man Who Signed Off' })],
           }),
         })}
-        busy={false}
       />,
     )
     expect(screen.getByText('Paired title: Wirecard: The Man Who Signed Off')).toBeInTheDocument()
@@ -558,13 +524,13 @@ describe('ThumbnailSet', () => {
   })
 
   it('a card with no paired title says nothing about one', () => {
-    render(<ThumbnailSet item={item()} busy={false} />)
+    render(<ThumbnailSet item={item()} />)
     expect(screen.queryByText(/^Paired title:/)).not.toBeInTheDocument()
   })
 
   it("Add as a variant calls its action with the thumbnail's id", async () => {
     const user = userEvent.setup()
-    render(<ThumbnailSet item={item()} busy={false} />)
+    render(<ThumbnailSet item={item()} />)
     await user.click(screen.getByRole('button', { name: 'Add as a variant' }))
     expect(addAsVariant).toHaveBeenCalledWith(PROJECT, {
       thumbnailId: '01HQ00000000000000000000K1',
@@ -580,10 +546,7 @@ describe('ThumbnailSet', () => {
     })
     const show = (over: Partial<ThumbnailProp>, up: ReturnType<typeof lineUp>) =>
       render(
-        <ThumbnailSet
-          item={item({ record: record({ packages: [pack(over)], lineUp: up }) })}
-          busy={false}
-        />,
+        <ThumbnailSet item={item({ record: record({ thumbnails: [pack(over)], lineUp: up }) })} />,
       )
     const button = () => screen.queryByRole('button', { name: 'Add as a variant' })
 
@@ -608,11 +571,10 @@ describe('ThumbnailSet', () => {
       <ThumbnailSet
         item={item({
           record: record({
-            packages: [pack({ locked: true, inLineUp: true })],
+            thumbnails: [pack({ locked: true, inLineUp: true })],
             lineUp: { phase: 'published', variants: [], testType: null, heldResults: false },
           }),
         })}
-        busy={false}
       />,
     )
     expect(screen.getByRole('img', { name: 'Thumbnail 1' })).toBeInTheDocument()
@@ -624,7 +586,7 @@ describe('ThumbnailSet', () => {
   })
 
   it('the card has no approve, default or hand-off controls', () => {
-    render(<ThumbnailSet item={item({ record: record({ packages: three() }) })} busy={false} />)
+    render(<ThumbnailSet item={item({ record: record({ thumbnails: three() }) })} />)
     for (const name of [/Approve/, /Make default/, /started the test/i, /Copy title/]) {
       expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
     }
@@ -643,7 +605,6 @@ describe('ThumbnailSet', () => {
             lineUp: { phase: 'uploading', variants: [], testType: null, heldResults: false },
           }),
         })}
-        busy={false}
       />,
     )
     expect(screen.queryByRole('button', { name: /Generate a set/ })).not.toBeInTheDocument()
@@ -653,16 +614,13 @@ describe('ThumbnailSet', () => {
     render(
       <ThumbnailSet
         item={item({ record: record({ thumbnailSetNote: 'Planned 2 of 3. Figure: no claim.' }) })}
-        busy={false}
       />,
     )
     expect(screen.getByText('Planned 2 of 3. Figure: no claim.')).toBeInTheDocument()
   })
 
   it('says when style references were left out', () => {
-    render(
-      <ThumbnailSet item={item({ styleReferencesLeftOut: 'Gemini 3 Pro Image' })} busy={false} />,
-    )
+    render(<ThumbnailSet item={item({ styleReferencesLeftOut: 'Gemini 3 Pro Image' })} />)
     expect(
       screen.getByText('Reference thumbnails were left out: Gemini 3 Pro Image takes none.'),
     ).toBeInTheDocument()
@@ -670,13 +628,13 @@ describe('ThumbnailSet', () => {
 
   describe('a change of picture', () => {
     const one = (over: Partial<ThumbnailProp> = {}, rec: Partial<PublishRecordProp> = {}) =>
-      item({ record: record({ packages: [pack(over)], ...rec }) })
+      item({ record: record({ thumbnails: [pack(over)], ...rec }) })
     const ID = '01HQ00000000000000000000K1'
     const HINT = 'Change picture buys a new image. Back to previous picture is free.'
 
     it('a generated package with a picture offers a change', async () => {
       const user = userEvent.setup()
-      render(<ThumbnailSet item={one()} busy={false} />)
+      render(<ThumbnailSet item={one()} />)
       const field = screen.getByRole('textbox', { name: 'Change the picture' })
       expect(field).toHaveAttribute('maxlength', '300')
       expect(screen.getByText(HINT)).toBeInTheDocument()
@@ -690,14 +648,14 @@ describe('ThumbnailSet', () => {
 
     it('a note of spaces alone does not enable the change', async () => {
       const user = userEvent.setup()
-      render(<ThumbnailSet item={one()} busy={false} />)
+      render(<ThumbnailSet item={one()} />)
       await user.type(screen.getByRole('textbox', { name: 'Change the picture' }), '   ')
       expect(screen.getByRole('button', { name: 'Change picture' })).toBeDisabled()
     })
 
     it('the note empties when the change is requested', async () => {
       const user = userEvent.setup()
-      render(<ThumbnailSet item={one()} busy={false} />)
+      render(<ThumbnailSet item={one()} />)
       const field = screen.getByRole('textbox', { name: 'Change the picture' })
       await user.type(field, 'darker sky')
       await user.click(screen.getByRole('button', { name: 'Change picture' }))
@@ -708,7 +666,7 @@ describe('ThumbnailSet', () => {
     it('the note stays when the change is refused', async () => {
       const user = userEvent.setup()
       changeThumbnailPicture.mockResolvedValue({ ok: false, error: 'No budget left.' })
-      render(<ThumbnailSet item={one()} busy={false} />)
+      render(<ThumbnailSet item={one()} />)
       const field = screen.getByRole('textbox', { name: 'Change the picture' })
       await user.type(field, 'darker sky')
       await user.click(screen.getByRole('button', { name: 'Change picture' }))
@@ -721,7 +679,7 @@ describe('ThumbnailSet', () => {
     })
 
     it('has no change field without a stored picture', () => {
-      render(<ThumbnailSet item={one({ hasPicture: false })} busy={false} />)
+      render(<ThumbnailSet item={one({ hasPicture: false })} />)
       expect(screen.queryByRole('textbox', { name: 'Change the picture' })).toBeNull()
       expect(screen.queryByRole('button', { name: 'Change picture' })).toBeNull()
       expect(screen.queryByText(HINT)).toBeNull()
@@ -729,9 +687,9 @@ describe('ThumbnailSet', () => {
 
     it('back to previous shows only with a previous picture', async () => {
       const user = userEvent.setup()
-      const { rerender } = render(<ThumbnailSet item={one()} busy={false} />)
+      const { rerender } = render(<ThumbnailSet item={one()} />)
       expect(screen.queryByRole('button', { name: 'Back to previous picture' })).toBeNull()
-      rerender(<ThumbnailSet item={one({ hasPrevious: true })} busy={false} />)
+      rerender(<ThumbnailSet item={one({ hasPrevious: true })} />)
       await user.click(screen.getByRole('button', { name: 'Back to previous picture' }))
       expect(switchThumbnailPicture).toHaveBeenCalledWith(ID)
       expect(toast).toHaveBeenCalledWith({ title: 'Putting the previous picture back' })
@@ -746,7 +704,6 @@ describe('ThumbnailSet', () => {
             hasPicture: true,
             hasPrevious: true,
           })}
-          busy={false}
         />,
       )
       expect(screen.getByRole('button', { name: 'Compose again' })).toBeInTheDocument()
@@ -763,7 +720,6 @@ describe('ThumbnailSet', () => {
             hasPicture: true,
             hasPrevious: true,
           })}
-          busy={false}
         />,
       )
       await user.type(screen.getByRole('textbox', { name: 'Change the picture' }), 'darker sky')
@@ -779,26 +735,21 @@ describe('ThumbnailSet', () => {
     })
 
     it('an uploaded thumbnail has no change field', () => {
-      render(
-        <ThumbnailSet
-          item={one({ source: 'uploaded', idea: null, hasPrevious: true })}
-          busy={false}
-        />,
-      )
+      render(<ThumbnailSet item={one({ source: 'uploaded', idea: null, hasPrevious: true })} />)
       expect(screen.queryByRole('textbox', { name: 'Change the picture' })).toBeNull()
       expect(screen.queryByRole('button', { name: 'Change picture' })).toBeNull()
       expect(screen.queryByRole('button', { name: 'Back to previous picture' })).toBeNull()
     })
 
     it('a locked thumbnail has no change field', () => {
-      render(<ThumbnailSet item={one({ locked: true, hasPrevious: true })} busy={false} />)
+      render(<ThumbnailSet item={one({ locked: true, hasPrevious: true })} />)
       expect(screen.queryByRole('textbox', { name: 'Change the picture' })).toBeNull()
       expect(screen.queryByRole('button', { name: 'Change picture' })).toBeNull()
       expect(screen.queryByRole('button', { name: 'Back to previous picture' })).toBeNull()
     })
 
     it('the change waits while the package is being made', () => {
-      render(<ThumbnailSet item={one({ inFlight: true, hasPrevious: true })} busy={false} />)
+      render(<ThumbnailSet item={one({ inFlight: true, hasPrevious: true })} />)
       expect(screen.getByRole('textbox', { name: 'Change the picture' })).toBeDisabled()
       expect(screen.getByRole('button', { name: 'Change picture' })).toBeDisabled()
       expect(screen.getByRole('button', { name: 'Back to previous picture' })).toBeDisabled()
@@ -807,7 +758,7 @@ describe('ThumbnailSet', () => {
 
   describe('the picture brief', () => {
     const one = (over: Partial<ThumbnailProp> = {}, rec: Partial<PublishRecordProp> = {}) =>
-      item({ record: record({ packages: [pack(over)], ...rec }) })
+      item({ record: record({ thumbnails: [pack(over)], ...rec }) })
     const ID = '01HQ00000000000000000000K1'
     const HINT = 'Regenerate picture paints what this says and buys a new image.'
     const picture = () => screen.getByRole('textbox', { name: 'Picture' })
@@ -815,7 +766,7 @@ describe('ThumbnailSet', () => {
     const regenerate = () => screen.getByRole('button', { name: 'Regenerate picture' })
 
     it('the fields open filled', () => {
-      render(<ThumbnailSet item={one()} busy={false} />)
+      render(<ThumbnailSet item={one()} />)
       expect(picture()).toHaveValue('A tired auditor over a ledger')
       expect(picture()).toHaveAttribute('maxlength', '400')
       expect(framing()).toHaveValue('Close, eye level')
@@ -826,7 +777,7 @@ describe('ThumbnailSet', () => {
 
     it('Will show follows the text', async () => {
       const user = userEvent.setup()
-      render(<ThumbnailSet item={one()} busy={false} />)
+      render(<ThumbnailSet item={one()} />)
       await user.clear(picture())
       await user.type(picture(), 'Adam Neumann at a desk')
       expect(screen.getByText('Will show: Adam Neumann')).toBeInTheDocument()
@@ -837,7 +788,7 @@ describe('ThumbnailSet', () => {
 
     it('Regenerate sends the brief only when a field changed', async () => {
       const user = userEvent.setup()
-      render(<ThumbnailSet item={one()} busy={false} />)
+      render(<ThumbnailSet item={one()} />)
       await user.click(regenerate())
       expect(regenerateThumbnailPicture).toHaveBeenLastCalledWith(ID)
 
@@ -853,7 +804,7 @@ describe('ThumbnailSet', () => {
 
     it('spaces around the saved brief are not a change', async () => {
       const user = userEvent.setup()
-      render(<ThumbnailSet item={one()} busy={false} />)
+      render(<ThumbnailSet item={one()} />)
       await user.type(framing(), '  ')
       expect(screen.queryByText(/^Will show:/)).toBeNull()
       await user.click(regenerate())
@@ -862,14 +813,14 @@ describe('ThumbnailSet', () => {
 
     it('an empty picture holds Regenerate back', async () => {
       const user = userEvent.setup()
-      render(<ThumbnailSet item={one()} busy={false} />)
+      render(<ThumbnailSet item={one()} />)
       await user.clear(picture())
       expect(regenerate()).toBeDisabled()
     })
 
     it('Save changes does not send the brief', async () => {
       const user = userEvent.setup()
-      render(<ThumbnailSet item={one()} busy={false} />)
+      render(<ThumbnailSet item={one()} />)
       await user.clear(picture())
       await user.type(picture(), 'A vault door left open')
       expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull()
@@ -884,17 +835,17 @@ describe('ThumbnailSet', () => {
 
     it('a refresh does not overwrite typing', async () => {
       const user = userEvent.setup()
-      const { rerender } = render(<ThumbnailSet item={one()} busy={false} />)
+      const { rerender } = render(<ThumbnailSet item={one()} />)
       await user.clear(picture())
       await user.type(picture(), 'A vault door left open')
 
       // The poll re-reads the route: same saved brief, new props.
-      rerender(<ThumbnailSet item={one({ headline: 'ANOTHER' })} busy={false} />)
+      rerender(<ThumbnailSet item={one({ headline: 'ANOTHER' })} />)
       expect(picture()).toHaveValue('A vault door left open')
       expect(screen.getByText(/^Will show:/)).toBeInTheDocument()
 
       // The request went through: the saved brief is what was typed.
-      rerender(<ThumbnailSet item={one({ subject: 'A vault door left open' })} busy={false} />)
+      rerender(<ThumbnailSet item={one({ subject: 'A vault door left open' })} />)
       expect(picture()).toHaveValue('A vault door left open')
       expect(screen.queryByText(/^Will show:/)).toBeNull()
     })
@@ -903,7 +854,6 @@ describe('ThumbnailSet', () => {
       render(
         <ThumbnailSet
           item={one({ state: 'failed', error: 'The picture was refused.', hasPicture: false })}
-          busy={false}
         />,
       )
       expect(picture()).toBeEnabled()
@@ -914,7 +864,7 @@ describe('ThumbnailSet', () => {
     it('a failed repaint of a painted package keeps its brief and waits for Compose again', async () => {
       const user = userEvent.setup()
       const failed = { state: 'failed' as const, error: 'The picture was refused.' }
-      const { rerender } = render(<ThumbnailSet item={one(failed)} busy={false} />)
+      const { rerender } = render(<ThumbnailSet item={one(failed)} />)
       expect(screen.getByText('The picture was refused.')).toBeInTheDocument()
       expect(picture()).toBeEnabled()
       expect(framing()).toBeEnabled()
@@ -925,7 +875,7 @@ describe('ThumbnailSet', () => {
       await user.type(picture(), 'A vault door left open')
 
       // Composed again: the old picture is ready, and what was typed is still there to paint.
-      rerender(<ThumbnailSet item={one()} busy={false} />)
+      rerender(<ThumbnailSet item={one()} />)
       expect(picture()).toHaveValue('A vault door left open')
       expect(regenerate()).toBeEnabled()
     })
@@ -935,7 +885,6 @@ describe('ThumbnailSet', () => {
       render(
         <ThumbnailSet
           item={one({}, { thumbnailCast: [], thumbnailDismissed: ['Rebekah Neumann'] })}
-          busy={false}
         />,
       )
       await user.clear(picture())
@@ -944,20 +893,20 @@ describe('ThumbnailSet', () => {
     })
 
     it('an uploaded thumbnail has no brief', () => {
-      render(<ThumbnailSet item={one({ source: 'uploaded', idea: null })} busy={false} />)
+      render(<ThumbnailSet item={one({ source: 'uploaded', idea: null })} />)
       expect(screen.queryByRole('textbox', { name: 'Picture' })).toBeNull()
       expect(screen.queryByRole('textbox', { name: 'Framing' })).toBeNull()
       expect(screen.queryByText(HINT)).toBeNull()
     })
 
     it('a locked thumbnail has no brief', () => {
-      render(<ThumbnailSet item={one({ locked: true })} busy={false} />)
+      render(<ThumbnailSet item={one({ locked: true })} />)
       expect(screen.queryByRole('textbox', { name: 'Picture' })).toBeNull()
       expect(screen.queryByText(HINT)).toBeNull()
     })
 
     it('the brief waits while the package is being made', () => {
-      render(<ThumbnailSet item={one({ inFlight: true })} busy={false} />)
+      render(<ThumbnailSet item={one({ inFlight: true })} />)
       expect(picture()).toBeDisabled()
       expect(framing()).toBeDisabled()
     })
@@ -966,7 +915,7 @@ describe('ThumbnailSet', () => {
   describe('editing', () => {
     it('saves only the changed fields, by a button, never on blur', async () => {
       const user = userEvent.setup()
-      render(<ThumbnailSet item={item()} busy={false} />)
+      render(<ThumbnailSet item={item()} />)
       expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument()
 
       const headline = screen.getByRole('textbox', { name: 'Headline' })
@@ -983,7 +932,7 @@ describe('ThumbnailSet', () => {
 
     it('a trailing space alone does not make a field dirty', async () => {
       const user = userEvent.setup()
-      render(<ThumbnailSet item={item()} busy={false} />)
+      render(<ThumbnailSet item={item()} />)
       await user.type(screen.getByRole('textbox', { name: 'Highlight' }), ' ')
       await user.type(screen.getByRole('textbox', { name: 'Headline' }), ' ')
       expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument()
@@ -991,7 +940,7 @@ describe('ThumbnailSet', () => {
 
     it('after a save the field shows the trimmed text and Save changes is gone', async () => {
       const user = userEvent.setup()
-      const { rerender } = render(<ThumbnailSet item={item()} busy={false} />)
+      const { rerender } = render(<ThumbnailSet item={item()} />)
       await user.type(screen.getByRole('textbox', { name: 'Headline' }), ' AND MORE ')
       await user.click(screen.getByRole('button', { name: 'Save changes' }))
       expect(saveThumbnail).toHaveBeenCalledWith('01HQ00000000000000000000K1', {
@@ -1003,10 +952,9 @@ describe('ThumbnailSet', () => {
         <ThumbnailSet
           item={item({
             record: record({
-              packages: [pack({ headline: 'HE SIGNED AND MORE' })],
+              thumbnails: [pack({ headline: 'HE SIGNED AND MORE' })],
             }),
           })}
-          busy={false}
         />,
       )
       expect(screen.getByRole('textbox', { name: 'Headline' })).toHaveValue('HE SIGNED AND MORE')
@@ -1020,12 +968,12 @@ describe('ThumbnailSet', () => {
       item({
         record: record({
           status: status as PublishRecordProp['status'],
-          packages: [pack({ headline: 'They lost $2 billion', ...over })],
+          thumbnails: [pack({ headline: 'They lost $2 billion', ...over })],
         }),
       })
 
     it('a generated package has a highlight field under its headline', () => {
-      render(<ThumbnailSet item={lost({ highlight: 'billion' })} busy={false} />)
+      render(<ThumbnailSet item={lost({ highlight: 'billion' })} />)
       const field = screen.getByRole('textbox', { name: 'Highlight' })
       expect(field).toHaveValue('billion')
       expect(field).toHaveAttribute('placeholder', 'A word from the headline')
@@ -1037,10 +985,9 @@ describe('ThumbnailSet', () => {
         <ThumbnailSet
           item={item({
             record: record({
-              packages: [pack({ source: 'uploaded', idea: null, headline: '', approved: true })],
+              thumbnails: [pack({ source: 'uploaded', idea: null, headline: '' })],
             }),
           })}
-          busy={false}
         />,
       )
       expect(screen.queryByRole('textbox', { name: 'Highlight' })).not.toBeInTheDocument()
@@ -1048,7 +995,7 @@ describe('ThumbnailSet', () => {
 
     it('saving sends only the highlight when only it changed', async () => {
       const user = userEvent.setup()
-      render(<ThumbnailSet item={lost()} busy={false} />)
+      render(<ThumbnailSet item={lost()} />)
       await user.type(screen.getByRole('textbox', { name: 'Highlight' }), 'billion')
       await user.click(screen.getByRole('button', { name: 'Save changes' }))
       expect(saveThumbnail).toHaveBeenCalledWith('01HQ00000000000000000000K1', {
@@ -1058,7 +1005,7 @@ describe('ThumbnailSet', () => {
 
     it('a highlight that is not in the headline holds the save back', async () => {
       const user = userEvent.setup()
-      render(<ThumbnailSet item={lost()} busy={false} />)
+      render(<ThumbnailSet item={lost()} />)
       const field = screen.getByRole('textbox', { name: 'Highlight' })
       await user.type(field, 'bankrupt')
       expect(screen.getByText(MISMATCH)).toBeInTheDocument()
@@ -1069,7 +1016,7 @@ describe('ThumbnailSet', () => {
 
     it('editing the headline away from its highlight says so', async () => {
       const user = userEvent.setup()
-      render(<ThumbnailSet item={lost({ highlight: 'billion' })} busy={false} />)
+      render(<ThumbnailSet item={lost({ highlight: 'billion' })} />)
       expect(screen.queryByText(MISMATCH)).not.toBeInTheDocument()
       const headline = screen.getByRole('textbox', { name: 'Headline' })
       await user.clear(headline)
@@ -1084,10 +1031,9 @@ describe('ThumbnailSet', () => {
           item={item({
             record: record({
               lineUp: { phase: 'uploading', variants: [], testType: null, heldResults: false },
-              packages: [pack({ headline: 'They lost $2 billion' })],
+              thumbnails: [pack({ headline: 'They lost $2 billion' })],
             }),
           })}
-          busy={false}
         />,
       )
       expect(screen.queryByRole('textbox', { name: 'Headline' })).not.toBeInTheDocument()
@@ -1101,16 +1047,12 @@ describe('ThumbnailSet', () => {
         source: 'uploaded',
         idea: null,
         angle: '',
-        title: '',
         headline: '',
-        approved: true,
       })
 
     it('has an idea choice, no title, headline, regenerate or text button', async () => {
       const user = userEvent.setup()
-      render(
-        <ThumbnailSet item={item({ record: record({ packages: [uploaded()] }) })} busy={false} />,
-      )
+      render(<ThumbnailSet item={item({ record: record({ thumbnails: [uploaded()] }) })} />)
       expect(screen.queryByRole('textbox', { name: 'Title' })).not.toBeInTheDocument()
       expect(screen.queryByRole('textbox', { name: 'Headline' })).not.toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Regenerate picture' })).not.toBeInTheDocument()

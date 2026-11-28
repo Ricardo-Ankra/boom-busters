@@ -19,7 +19,6 @@ import type { ThumbnailIdea } from '@boom-busters/schemas'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { SLOT_LABEL } from '@/lib/line-up-model'
 import type { PublishItemModel, PublishRecordProp, ThumbnailProp } from '@/lib/publish-review'
 import { addAsVariant } from './line-up-actions'
 import { useAction } from './project-controls'
@@ -154,7 +153,6 @@ function PackageCard({
     })
 
   const otherSide = pack.textSide === 'left' ? 'right' : 'left'
-  const misses = pack.slotMisses.map((slot) => SLOT_LABEL[slot])
 
   return (
     <article
@@ -256,12 +254,11 @@ function PackageCard({
       ) : null}
       {died ? <p className="text-[12px] text-[var(--color-danger)]">This did not finish.</p> : null}
 
-      {pack.warnings.length > 0 || misses.length > 0 ? (
+      {pack.warnings.length > 0 ? (
         <ul className="flex flex-col gap-0.5 text-[12px] text-[var(--color-warning)]">
           {pack.warnings.map((warning) => (
             <li key={warning}>{warning}</li>
           ))}
-          {misses.length > 0 ? <li>Missing: {misses.join(', ')}</li> : null}
         </ul>
       ) : null}
 
@@ -456,15 +453,15 @@ function PackageCard({
   )
 }
 
-export function ThumbnailSet({ item, busy }: { item: PublishItemModel; busy: boolean }) {
+export function ThumbnailSet({ item }: { item: PublishItemModel }) {
   const router = useRouter()
   const { act, busy: acting, pressed } = useAction()
   const record = item.record
-  const packages = record?.packages ?? []
+  const packages = record?.thumbnails ?? []
   const phase = record?.lineUp?.phase ?? 'open'
   const variantCount = record?.lineUp?.variants.length ?? 0
   const uploading = phase === 'uploading'
-  const working = busy || acting
+  const working = acting
   const planning = record?.planning ?? false
   const inFlight = planning || packages.some((pack) => pack.inFlight)
   const canAddVariant = (phase === 'open' || phase === 'published') && variantCount < VARIANTS_MAX

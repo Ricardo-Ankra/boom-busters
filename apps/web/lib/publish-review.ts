@@ -33,7 +33,6 @@ import {
   dropFixedParagraphs,
   freePlaces,
   matchTermDeterministic,
-  missingTitleSlots,
   nameMatches,
   normaliseArticleUrl,
   THUMBNAILS_MAX,
@@ -87,7 +86,6 @@ export interface ThumbnailProp {
   state: 'planned' | 'painting' | 'ready' | 'failed'
   idea: ThumbnailIdea | null
   angle: string
-  title: string
   headline: string
   /** The words of the headline set on the accent; empty for none. */
   highlight: string
@@ -95,7 +93,6 @@ export interface ThumbnailProp {
   depicts: string[]
   warnings: string[]
   error: string | null
-  approved: boolean
   /** The composed picture, presigned; null when storage is not configured or there is none yet. */
   url: string | null
   /** A composed picture is stored, whether or not storage can presign it. */
@@ -107,10 +104,6 @@ export interface ThumbnailProp {
   /** The brief the picture is painted from: what it shows, and how it is framed. Empty for an upload. */
   subject: string
   framing: string
-  result: 'won' | 'lost' | 'same' | 'inconclusive' | null
-  watchTimeShare: number | null
-  /** The format's required title slots this package's title lacks. */
-  slotMisses: TitleSlot[]
   /** Decided on the server: a run may still be working on it (planned or painting, touched recently). */
   inFlight: boolean
   /** The title candidate this thumbnail is paired with, if any. */
@@ -129,13 +122,8 @@ export interface PublishRecordProp {
   youtubeVideoId: string | null
   errorMessage: string | null
   title: string | null
-  titleOptions: string[]
-  /** VidIQ's score by option text; null is scored with no number, a missing key is unscored. */
-  titleScores: Record<string, number | null>
   /** Why the last scoring run kept no scores, or kept only some; empty when it did not fail. */
   titleScoreNote: string
-  /** The format's required title slots each option lacks, by option text. */
-  titleSlotMisses: Record<string, TitleSlot[]>
   descriptionBody: string | null
   /** The script version the saved opening was written for; null before 303 kept it. */
   bodyScriptVersion: number | null
@@ -153,8 +141,8 @@ export interface PublishRecordProp {
   /** The channel tags left out to keep the list inside YouTube's limit. */
   channelTagsDropped: string[]
   thumbs: { key: string; url: string | null }[]
-  /** A master's thumbnail and title packages, in position order; empty for a Short. */
-  packages: ThumbnailProp[]
+  /** A master's thumbnails, in position order; empty for a Short. */
+  thumbnails: ThumbnailProp[]
   /** The title candidates, in the order they were made; a Short's are never scored. */
   titles: TitleCandidateProp[]
   /** A master's line-up; null for a Short. */
@@ -620,7 +608,7 @@ function toRecordProp(
   row: PublishRecordRow,
   thumbs: { key: string; url: string | null }[],
   current: { hook: string; scriptVersion: number },
-  packages: ThumbnailProp[] = [],
+  thumbnails: ThumbnailProp[] = [],
   people: Pick<PublishRecordProp, 'thumbnailCast' | 'thumbnailDismissed'> = {
     thumbnailCast: [],
     thumbnailDismissed: [],
@@ -639,10 +627,7 @@ function toRecordProp(
     youtubeVideoId: row.youtubeVideoId,
     errorMessage: typeof error?.message === 'string' ? error.message : null,
     title: draft.success ? (draft.data.title ?? null) : null,
-    titleOptions: draft.success ? draft.data.titleOptions : [],
-    titleScores: draft.success ? draft.data.titleScores : {},
     titleScoreNote: draft.success ? draft.data.titleScoreNote : '',
-    titleSlotMisses: draft.success ? draft.data.titleSlotMisses : {},
     descriptionBody: draft.success ? (draft.data.descriptionBody ?? null) : null,
     bodyScriptVersion: draft.success ? (draft.data.bodyScriptVersion ?? null) : null,
     bodyStale:
@@ -660,7 +645,7 @@ function toRecordProp(
     channelTags: draft.success ? draft.data.channelTags : [],
     channelTagsDropped: draft.success ? draft.data.channelTagsDropped : [],
     thumbs,
-    packages,
+    thumbnails,
     titles: lineUpProps.titles,
     lineUp: lineUpProps.lineUp,
     ...people,
@@ -671,7 +656,7 @@ function toRecordProp(
   }
 }
 
-/** The master's packages, title candidates and line-up as props: images presigned, slot misses and in-flight decided here. */
+/** The master's thumbnails, title candidates and line-up as props: images presigned, slot misses and in-flight decided here. */
 async function packagePropsFor(
   db: Database,
   record: PublishRecordRow,
@@ -680,7 +665,7 @@ async function packagePropsFor(
     frame: { slots: readonly TitleSlot[]; values: TitleSlotValues } | null
   },
 ): Promise<{
-  packages: ThumbnailProp[]
+  thumbnails: ThumbnailProp[]
   titles: TitleCandidateProp[]
   lineUp: LineUpProp
 }> {
@@ -705,7 +690,7 @@ async function packagePropsFor(
     urls,
   })
   const now = new Date()
-  const packages = rows.map((row): ThumbnailProp => {
+  const thumbnails = rows.map((row): ThumbnailProp => {
     const facts = thumbnailFacts.get(row.id)
     return {
       id: row.id,
@@ -714,27 +699,18 @@ async function packagePropsFor(
       state: row.state,
       idea: row.idea,
       angle: row.angle,
-      title: row.title,
       headline: row.headline,
       highlight: row.highlight,
       textSide: row.textSide === 'right' ? 'right' : 'left',
       depicts: row.depicts,
       warnings: row.warnings,
       error: row.error,
-      // Approval is gone; the nearest true fact is that a variant uses this thumbnail.
-      approved: facts?.inLineUp ?? false,
       url: urls.get(row.id) ?? null,
       hasImage: row.composedKey !== null,
       hasPicture: row.pictureKey !== null,
       hasPrevious: row.previousPictureKey !== null,
       subject: row.picture?.subject ?? '',
       framing: row.picture?.framing ?? '',
-      result: null,
-      watchTimeShare: null,
-      slotMisses:
-        options.frame && row.title.trim() !== ''
-          ? missingTitleSlots(row.title, options.frame.slots, options.frame.values)
-          : [],
       inFlight: thumbnailInFlight(row, now),
       pairedTitleId: row.pairedTitleId,
       pairedTitle: facts?.pairedTitle ?? null,
@@ -742,7 +718,7 @@ async function packagePropsFor(
       locked: facts?.locked ?? false,
     }
   })
-  return { packages, titles, lineUp }
+  return { thumbnails, titles, lineUp }
 }
 
 /**
@@ -843,7 +819,7 @@ export async function publishModel(
     // No record yet: Generate creates it, so the card still prices three places.
     if (!masterRecord) {
       return {
-        packages: [],
+        thumbnails: [],
         titles: [],
         lineUp: null,
         dismissed: [],
@@ -857,14 +833,14 @@ export async function publishModel(
       // Whom a picture brief the owner writes may not name.
       listDismissedCastNames(db, projectId),
     ])
-    const { packages, titles, lineUp } = await packagePropsFor(db, masterRecord, {
+    const { thumbnails, titles, lineUp } = await packagePropsFor(db, masterRecord, {
       presign: options.presign,
       frame: frame ? { slots: frame.slots, values: frame.values } : null,
     })
     // The places free: uploads and the thumbnails a variant uses are held.
-    const free = freePlaces(packages, lineUp?.variants ?? [])
+    const free = freePlaces(thumbnails, lineUp?.variants ?? [])
     const facts = await thumbnailRouteFacts(channel.channelId, free)
-    return { packages, titles, lineUp, dismissed, ...facts }
+    return { thumbnails, titles, lineUp, dismissed, ...facts }
   }
 
   const [rendersById, musicAttribution, snapshot, firstSnapshotDate, masterThumbs, masterSet] =
@@ -895,7 +871,7 @@ export async function publishModel(
     const target = brief?.targetKeyword?.keyword
     const pillar = pillarOf(channel.bible, project.caseCategory)
     return cohesionReport({
-      title: draft?.title ?? draft?.titleOptions[0] ?? '',
+      title: draft?.title ?? '',
       description: draft?.descriptionBody?.trim() ? draft.descriptionBody : '',
       tags: draft?.tags ?? [],
       hashtags: draft?.hashtags ?? [],
@@ -947,7 +923,7 @@ export async function publishModel(
             masterRecord,
             masterThumbs,
             current,
-            masterSet.packages,
+            masterSet.thumbnails,
             {
               thumbnailCast: cast.map((member) => ({
                 name: member.name,

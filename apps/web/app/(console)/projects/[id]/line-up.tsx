@@ -181,7 +181,7 @@ export function LineUp({ item }: { item: PublishItemModel }) {
   const lineUp = record?.lineUp ?? null
   const phase = lineUp?.phase ?? 'open'
   const variants = lineUp?.variants ?? []
-  const thumbnails: Option[] = (record?.packages ?? []).flatMap((pack, index) =>
+  const thumbnails: Option[] = (record?.thumbnails ?? []).flatMap((pack, index) =>
     pack.hasImage ? [{ value: pack.id, label: `Thumbnail ${index + 1}`, url: pack.url }] : [],
   )
   const titles: Option[] = (record?.titles ?? []).map((t) => ({ value: t.id, label: t.text }))

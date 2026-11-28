@@ -239,7 +239,7 @@ export function TestKit({ item }: { item: PublishItemModel }) {
   const onVideo = variants.find((v) => v.onVideo) ?? variants[0]
   const canAdd = phase === 'published' && variants.length < VARIANTS_MAX
   const spareTitles = (record?.titles ?? []).filter((t) => !t.inLineUp)
-  const spareThumbnails = (record?.packages ?? []).filter((p) => !p.inLineUp && p.hasImage)
+  const spareThumbnails = (record?.thumbnails ?? []).filter((p) => !p.inLineUp && p.hasImage)
 
   return (
     <section className="flex flex-col gap-3" aria-labelledby={`test-kit-${item.targetId}`}>

@@ -74,7 +74,7 @@ function build(
       status: 'live',
       testStartedAtIso: null,
       testEndedAtIso: null,
-      packages: [],
+      thumbnails: [],
       titles: [],
       lineUp: lu,
       ...over,
@@ -237,7 +237,11 @@ describe('TestKit', () => {
       { id: 't9', url: 'https://img/9.png', hasImage: true, idea: 'Contrast', inLineUp: false },
       { id: 't8', url: null, hasImage: false, idea: null, inLineUp: false },
     ] as unknown as ThumbnailProp[]
-    render(<TestKit item={build(lineUp({ variants: [variantOf(1)] }), { titles, packages })} />)
+    render(
+      <TestKit
+        item={build(lineUp({ variants: [variantOf(1)] }), { titles, thumbnails: packages })}
+      />,
+    )
     expect(screen.getByText('Also made, not in the line-up')).toBeInTheDocument()
     const spare = screen.getByText('Spare title').closest('li') as HTMLElement
     expect(within(spare).getByText('VidIQ 64')).toBeInTheDocument()

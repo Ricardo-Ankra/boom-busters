@@ -41,7 +41,7 @@ export function MasterPanel({
         </section>
         <section className="flex flex-col gap-3">
           {heading(2, 'Thumbnails')}
-          <ThumbnailSet item={item} busy={false} />
+          <ThumbnailSet item={item} />
         </section>
         <section className="flex flex-col gap-3">
           {heading(3, 'Line-up for YouTube')}

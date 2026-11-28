@@ -15,7 +15,6 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
-import { unscoredDistinctTitles } from '@/lib/title-scores'
 import type { PublishItemModel, PublishModel } from '@/lib/publish-review'
 import { THUMB_MAX_BYTES, thumbnailDimensionError, thumbnailHint } from '@/lib/thumbnail-rules'
 import {
@@ -38,12 +37,10 @@ import {
   retryPublish,
   savePublishDraft,
   schedulePublish,
-  scoreAllTitlesAction,
   unlinkPublishRecord,
   uploadThumbnail,
 } from './publish-actions'
 import { setShortRelatedLink } from './shorts-actions'
-import { SLOT_LABEL } from '@/lib/line-up-model'
 import { ThumbnailSet } from './thumbnail-set'
 import { useAction } from './project-controls'
 
@@ -716,8 +713,6 @@ function ItemEditor({
   React.useEffect(() => setTags(storedTags), [storedTags])
   React.useEffect(() => setHashtags(storedHashtags), [storedHashtags])
   React.useEffect(() => setGlosses(storedGlossesKey.split('\u0000')), [storedGlossesKey])
-  const titleScores = record?.titleScores ?? {}
-  const unscoredTitles = unscoredDistinctTitles(record?.titleOptions ?? [], titleScores).length
   const tagChars = youtubeTagChars(
     tags
       .split(',')
@@ -821,61 +816,8 @@ function ItemEditor({
             <span className="text-[11px] text-[var(--color-text-muted)]">{title.length}/100</span>
           </div>
 
-          {record && record.titleOptions.length > 0 ? (
-            <fieldset className="flex flex-col gap-1.5">
-              <legend className="text-[12px] text-[var(--color-text-secondary)]">
-                Generated options
-              </legend>
-              {record.titleOptions.map((option) => (
-                <label
-                  key={option}
-                  className="flex min-h-[40px] cursor-pointer items-center gap-2 rounded-[8px] border border-[var(--color-border)] px-3 py-1.5 text-[13px]"
-                >
-                  <input
-                    type="radio"
-                    name={`title-${item.targetId}`}
-                    checked={title === option}
-                    onChange={() => setTitle(option)}
-                  />
-                  <span>{option}</span>
-                  {(record.titleSlotMisses[option] ?? []).length > 0 ? (
-                    <span className="shrink-0 text-[12px] text-[var(--color-warning)]">
-                      Missing:{' '}
-                      {record.titleSlotMisses[option]!.map((slot) => SLOT_LABEL[slot]).join(', ')}
-                    </span>
-                  ) : null}
-                  {option in titleScores ? (
-                    <span className="ml-auto shrink-0 text-[12px] text-[var(--color-text-secondary)]">
-                      {titleScores[option] === null
-                        ? 'VidIQ gave no score'
-                        : `VidIQ score ${titleScores[option]}`}
-                    </span>
-                  ) : null}
-                </label>
-              ))}
-            </fieldset>
-          ) : null}
-
           {record && record.titleScoreNote ? (
             <p className="text-[13px] text-[var(--color-warning)]">{record.titleScoreNote}</p>
-          ) : null}
-
-          {isMaster && model.hasSearchBrief && unscoredTitles > 0 ? (
-            <ConfirmButton
-              label={`Score all titles (about ${unscoredTitles * model.titleScoreCredits} credits)`}
-              confirmLabel="Score them"
-              consequence={`VidIQ scores ${unscoredTitles} title${unscoredTitles === 1 ? '' : 's'} at ${model.titleScoreCredits} credits each, against this month's cap.`}
-              confirmVariant="primary"
-              busy={pressed === 'score-titles'}
-              disabled={busy}
-              onConfirm={() =>
-                act(
-                  () => scoreAllTitlesAction(item.targetType, item.targetId),
-                  'Titles scored',
-                  'score-titles',
-                )
-              }
-            />
           ) : null}
 
           {live ? (
@@ -1137,7 +1079,7 @@ function ItemEditor({
                 <p className="text-[12px] text-[var(--color-danger)]">{thumbError}</p>
               ) : null}
               {isMaster ? (
-                <ThumbnailSet item={item} busy={busy} />
+                <ThumbnailSet item={item} />
               ) : (
                 <>
                   {/* The constant-height strip: tiles side by side, placeholder
