@@ -21,6 +21,7 @@ import {
   requireTestDatabase,
   setTitleScores,
   thumbnails,
+  titleCandidates,
   updatePublishRecord,
   updateWorkspace,
   vidiqCredits,
@@ -205,13 +206,17 @@ describeDb('the title actions', () => {
 
   it('a second batch keeps the titles in the line-up and the typed ones', async () => {
     await withWorld({}, async (world) => {
-      await suggestTitles('master', world.projectId)
-      const [inLineUp] = await listTitleCandidates(db, world.recordId)
-      const typed = await addTitleCandidate(db, world.recordId, {
-        text: 'My own wording',
-        origin: 'owner',
-      })
-      if (!typed.ok) throw new Error('setup failed')
+      const seed = async (text: string, origin: 'search' | 'owner') => {
+        const [row] = await db
+          .insert(titleCandidates)
+          .values({ publishRecordId: world.recordId, text, origin })
+          .returning()
+        return row!
+      }
+      // None of these words is among the mock's eight.
+      const inLineUp = await seed('An earlier suggestion in the line-up', 'search')
+      const typed = await seed('My own wording', 'owner')
+      const stale = await seed('An earlier suggestion nobody used', 'search')
       const [thumb] = await db
         .insert(thumbnails)
         .values({
@@ -225,14 +230,18 @@ describeDb('the title actions', () => {
         })
         .returning()
       expect(
-        await addVariant(db, world.recordId, { thumbnailId: thumb!.id, titleId: inLineUp!.id }),
+        await addVariant(db, world.recordId, { thumbnailId: thumb!.id, titleId: inLineUp.id }),
       ).toEqual({ ok: true })
 
       expect(await suggestTitles('master', world.projectId)).toEqual({ ok: true })
-      const ids = (await listTitleCandidates(db, world.recordId)).map((row) => row.id)
-      expect(ids).toContain(inLineUp!.id)
-      expect(ids).toContain(typed.row.id)
-      expect(ids).toHaveLength(9)
+      const rows = await listTitleCandidates(db, world.recordId)
+      const ids = rows.map((row) => row.id)
+      expect(ids).toContain(inLineUp.id)
+      expect(ids).toContain(typed.id)
+      expect(ids).not.toContain(stale.id)
+      const texts = rows.map((row) => row.text)
+      for (const title of mockTitleOptions('Wirecard')) expect(texts).toContain(title)
+      expect(rows).toHaveLength(10)
     })
   })
 
