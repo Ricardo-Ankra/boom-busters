@@ -30,7 +30,7 @@ import {
   recordsAwaitingTestReminder,
   releaseThumbnailWork,
   removeThumbnail,
-  replaceUnapprovedGenerated,
+  replaceUnusedGenerated,
   landComposedThumbnail,
   landPaintedPicture,
   swapThumbnailPictures,
@@ -117,6 +117,17 @@ suite('thumbnail packages', () => {
     return row!.uploadedThumbKeys
   }
 
+  /** Makes a title candidate and lines the thumbnail up with it as the next variant. */
+  async function lineUp(recordId: string, thumbnailId: string, text: string) {
+    const [title] = await db
+      .insert(titleCandidates)
+      .values({ publishRecordId: recordId, text, origin: 'owner' })
+      .returning()
+    const added = await addVariant(db, recordId, { thumbnailId, titleId: title!.id })
+    expect(added).toEqual({ ok: true })
+    return title!
+  }
+
   it('backfills a row per stored key, once', async () => {
     await withRecord(async (record) => {
       await db
@@ -139,25 +150,21 @@ suite('thumbnail packages', () => {
     })
   })
 
-  it('replaces unapproved generated packages and keeps approved and uploaded ones', async () => {
+  it('replaces generated thumbnails no variant uses and keeps uploaded and lined-up ones', async () => {
     await withRecord(async (record) => {
-      const approved = await seedRow(record.id, 0, {
-        approvedAt: new Date(),
-        pictureKey: 'p0.png',
-        composedKey: 'c0.jpg',
-      })
+      const lined = await seedRow(record.id, 0, { pictureKey: 'p0.png', composedKey: 'c0.jpg' })
+      await lineUp(record.id, lined.id, 'Held by a variant')
       const uploaded = await seedRow(record.id, 1, { source: 'uploaded', composedKey: 'up.png' })
       await seedRow(record.id, 2, { pictureKey: 'p2.png', composedKey: 'c2.jpg' })
-      await seedRow(record.id, 3, { pictureKey: 'p3.png', composedKey: null })
 
-      const result = await replaceUnapprovedGenerated(db, record.id, [
+      const result = await replaceUnusedGenerated(db, record.id, [
         planned('One', ['Ada']),
         planned('Two'),
       ])
 
-      expect(result.orphanedKeys.sort()).toEqual(['c2.jpg', 'p2.png', 'p3.png'])
-      expect(result.inserted.map((r) => r.title)).toEqual(['One', 'Two'])
-      expect(result.inserted.map((r) => r.position)).toEqual([2, 3])
+      expect(result.orphanedKeys.sort()).toEqual(['c2.jpg', 'p2.png'])
+      expect(result.cut).toBe(1)
+      expect(result.inserted.map((r) => r.position)).toEqual([2])
       for (const r of result.inserted) {
         expect(r.state).toBe('planned')
         expect(r.source).toBe('generated')
@@ -167,7 +174,7 @@ suite('thumbnail packages', () => {
 
       const rows = await listThumbnails(db, record.id)
       expect(rows.map((r) => r.id)).toEqual([
-        approved.id,
+        lined.id,
         uploaded.id,
         ...result.inserted.map((r) => r.id),
       ])
@@ -176,7 +183,7 @@ suite('thumbnail packages', () => {
 
   it('a planned title becomes a candidate paired with its thumbnail', async () => {
     await withRecord(async (record) => {
-      const result = await replaceUnapprovedGenerated(db, record.id, [
+      const result = await replaceUnusedGenerated(db, record.id, [
         planned('The  Fall of Atlas'),
         planned('   '),
       ])
@@ -186,7 +193,6 @@ suite('thumbnail packages', () => {
         ['The Fall of Atlas', 'thumbnail'],
       ])
       expect(result.inserted[0]?.pairedTitleId).toBe(candidates[0]?.id)
-      expect(result.inserted[0]?.title).toBe('The  Fall of Atlas')
       expect(result.inserted[1]?.pairedTitleId).toBeNull()
       const stored = await listThumbnails(db, record.id)
       expect(stored.map((r) => r.pairedTitleId)).toEqual([candidates[0]?.id, null])
@@ -206,9 +212,7 @@ suite('thumbnail packages', () => {
         })
         .returning()
 
-      const result = await replaceUnapprovedGenerated(db, record.id, [
-        planned('who paid  for atlas?'),
-      ])
+      const result = await replaceUnusedGenerated(db, record.id, [planned('who paid  for atlas?')])
 
       const candidates = await listTitleCandidates(db, record.id)
       expect(candidates).toHaveLength(1)
@@ -224,7 +228,7 @@ suite('thumbnail packages', () => {
 
   it('replacing a thumbnail removes its orphaned title', async () => {
     await withRecord(async (record) => {
-      const first = await replaceUnapprovedGenerated(db, record.id, [
+      const first = await replaceUnusedGenerated(db, record.id, [
         planned('Gone with the plan'),
         planned('Kept by the new plan'),
         planned('Searched title'),
@@ -237,7 +241,7 @@ suite('thumbnail packages', () => {
         .insert(titleCandidates)
         .values({ publishRecordId: record.id, text: 'Typed by hand', origin: 'owner' })
 
-      const second = await replaceUnapprovedGenerated(db, record.id, [
+      const second = await replaceUnusedGenerated(db, record.id, [
         planned('Kept by the new plan'),
         planned('A fresh one'),
       ])
@@ -252,7 +256,7 @@ suite('thumbnail packages', () => {
 
   it('a paired title in the line-up survives its thumbnail', async () => {
     await withRecord(async (record) => {
-      const first = await replaceUnapprovedGenerated(db, record.id, [
+      const first = await replaceUnusedGenerated(db, record.id, [
         planned('Used in a variant'),
         planned('Used nowhere'),
       ])
@@ -261,7 +265,7 @@ suite('thumbnail packages', () => {
       const added = await addVariant(db, record.id, { thumbnailId: kept.id, titleId: usedTitleId })
       expect(added).toEqual({ ok: true })
 
-      await replaceUnapprovedGenerated(db, record.id, [planned('Something else')])
+      await replaceUnusedGenerated(db, record.id, [planned('Something else')])
 
       const texts = (await listTitleCandidates(db, record.id)).map((c) => c.text).sort()
       expect(texts).toEqual(['Something else', 'Used in a variant'])
@@ -436,77 +440,6 @@ suite('thumbnail packages', () => {
       expect(await storedKeys(record.id)).toEqual(['new.jpg', 'legacy.png'])
       const rows = await listThumbnails(db, record.id)
       expect(rows.map((r) => r.composedKey)).toEqual(['new.jpg', 'legacy.png'])
-    })
-  })
-
-  it('removing the approved default hands the title to the next approved package', async () => {
-    await withRecord(async (record) => {
-      const first = await seedRow(record.id, 0, {
-        title: 'First',
-        composedKey: 'k0.jpg',
-        approvedAt: new Date(),
-      })
-      await seedRow(record.id, 1, {
-        title: 'Second',
-        composedKey: 'k1.jpg',
-        approvedAt: new Date(),
-      })
-      await db
-        .update(publishRecords)
-        .set({ uploadedThumbKeys: ['k0.jpg', 'k1.jpg'], metadata: { title: 'First' } })
-        .where(eq(publishRecords.id, record.id))
-
-      await removeThumbnail(db, first.id)
-
-      expect(await storedKeys(record.id)).toEqual(['k1.jpg'])
-      const stored = (await getPublishRecord(db, 'master', record.targetId))!
-      expect(stored.metadata['title']).toBe('Second')
-    })
-  })
-
-  it('removing the only approved package leaves the title alone', async () => {
-    await withRecord(async (record) => {
-      const only = await seedRow(record.id, 0, {
-        title: 'Only',
-        composedKey: 'k0.jpg',
-        approvedAt: new Date(),
-      })
-      await db
-        .update(publishRecords)
-        .set({ uploadedThumbKeys: ['k0.jpg'], metadata: { title: 'Only' } })
-        .where(eq(publishRecords.id, record.id))
-
-      await removeThumbnail(db, only.id)
-
-      expect(await storedKeys(record.id)).toEqual([])
-      const stored = (await getPublishRecord(db, 'master', record.targetId))!
-      expect(stored.metadata['title']).toBe('Only')
-    })
-  })
-
-  it('removing an approved package removes its key', async () => {
-    await withRecord(async (record) => {
-      await seedRow(record.id, 0, {
-        composedKey: 'k0.jpg',
-        pictureKey: 'p0.png',
-        approvedAt: new Date(),
-      })
-      const second = await seedRow(record.id, 1, {
-        composedKey: 'k1.jpg',
-        pictureKey: 'p1.png',
-        approvedAt: new Date(),
-      })
-      await db
-        .update(publishRecords)
-        .set({ uploadedThumbKeys: ['k0.jpg', 'k1.jpg'] })
-        .where(eq(publishRecords.id, record.id))
-
-      const result = await removeThumbnail(db, second.id)
-
-      expect(result?.orphanedKeys.sort()).toEqual(['k1.jpg', 'p1.png'])
-      expect(await storedKeys(record.id)).toEqual(['k0.jpg'])
-      expect(await getThumbnail(db, second.id)).toBeUndefined()
-      expect(await removeThumbnail(db, second.id)).toBeUndefined()
     })
   })
 
@@ -764,7 +697,7 @@ suite('thumbnail packages', () => {
 
       const result = await removeThumbnail(db, row.id)
 
-      expect(result?.orphanedKeys.sort()).toEqual(['c.jpg', 'p.png', 'q.png'])
+      expect(result.ok && result.orphanedKeys.sort()).toEqual(['c.jpg', 'p.png', 'q.png'])
     })
   })
 
@@ -776,66 +709,9 @@ suite('thumbnail packages', () => {
         composedKey: 'c.jpg',
       })
 
-      const result = await replaceUnapprovedGenerated(db, record.id, [])
+      const result = await replaceUnusedGenerated(db, record.id, [])
 
       expect(result.orphanedKeys.sort()).toEqual(['c.jpg', 'p.png', 'q.png'])
-    })
-  })
-
-  it('a composite landing on an approved draft swaps the key in place', async () => {
-    await withRecord(async (record) => {
-      const row = await seedRow(record.id, 1, {
-        composedKey: 'b.jpg',
-        state: 'painting',
-        approvedAt: new Date(),
-        error: 'old',
-      })
-      await seedRow(record.id, 0, { composedKey: 'a.jpg', approvedAt: new Date() })
-      await db
-        .update(publishRecords)
-        .set({ uploadedThumbKeys: ['a.jpg', 'b.jpg'] })
-        .where(eq(publishRecords.id, record.id))
-
-      const landed = await landComposedThumbnail(db, row.id, {
-        composedKey: 'b2.jpg',
-        warnings: ['W'],
-      })
-
-      expect(landed).toEqual({ landed: true, deleteKeys: ['b.jpg'] })
-      expect(await storedKeys(record.id)).toEqual(['a.jpg', 'b2.jpg'])
-      expect(await getThumbnail(db, row.id)).toMatchObject({
-        composedKey: 'b2.jpg',
-        warnings: ['W'],
-        state: 'ready',
-        error: null,
-      })
-    })
-  })
-
-  it('a composite landing after approval that happened mid-compose still swaps the key', async () => {
-    await withRecord(async (record) => {
-      // Unapproved when the compose started.
-      const row = await seedRow(record.id, 0, { composedKey: 'old.jpg', state: 'painting' })
-      await seedRow(record.id, 1, { composedKey: 'other.jpg', approvedAt: new Date() })
-      await db
-        .update(publishRecords)
-        .set({ uploadedThumbKeys: ['other.jpg'] })
-        .where(eq(publishRecords.id, record.id))
-
-      // Approve lands while the browser works: the old composite is approved and listed.
-      await db.update(thumbnails).set({ approvedAt: new Date() }).where(eq(thumbnails.id, row.id))
-      await db
-        .update(publishRecords)
-        .set({ uploadedThumbKeys: ['old.jpg', 'other.jpg'] })
-        .where(eq(publishRecords.id, record.id))
-
-      const landed = await landComposedThumbnail(db, row.id, {
-        composedKey: 'new.jpg',
-        warnings: [],
-      })
-
-      expect(landed).toEqual({ landed: true, deleteKeys: ['old.jpg'] })
-      expect(await storedKeys(record.id)).toEqual(['new.jpg', 'other.jpg'])
     })
   })
 
@@ -874,42 +750,16 @@ suite('thumbnail packages', () => {
         }),
       ).toEqual({ landed: false, deleteKeys: ['x.jpg'] })
 
-      const row = await seedRow(record.id, 0, {
-        composedKey: 'same.jpg',
-        state: 'painting',
-        approvedAt: new Date(),
-      })
+      const row = await seedRow(record.id, 0, { composedKey: 'same.jpg' })
+      await lineUp(record.id, row.id, 'On the video')
+      await updateThumbnail(db, row.id, { state: 'painting' })
       await db
         .update(publishRecords)
-        .set({ uploadedThumbKeys: ['same.jpg'], status: 'scheduled' })
+        .set({ status: 'scheduled' })
         .where(eq(publishRecords.id, record.id))
       expect(
         await landComposedThumbnail(db, row.id, { composedKey: 'same.jpg', warnings: [] }),
       ).toEqual({ landed: false, deleteKeys: [] })
-    })
-  })
-
-  it('the old object is kept while the record still lists it', async () => {
-    await withRecord(async (record) => {
-      // Unapproved package whose old composite is still in the record's list (held by another row).
-      const row = await seedRow(record.id, 0, { composedKey: 'shared.jpg', state: 'painting' })
-      await seedRow(record.id, 1, {
-        source: 'uploaded',
-        composedKey: 'shared.jpg',
-        approvedAt: new Date(),
-      })
-      await db
-        .update(publishRecords)
-        .set({ uploadedThumbKeys: ['shared.jpg'] })
-        .where(eq(publishRecords.id, record.id))
-
-      const landed = await landComposedThumbnail(db, row.id, {
-        composedKey: 'new.jpg',
-        warnings: [],
-      })
-
-      expect(landed).toEqual({ landed: true, deleteKeys: [] })
-      expect(await storedKeys(record.id)).toEqual(['shared.jpg'])
     })
   })
 
@@ -934,26 +784,6 @@ suite('thumbnail packages', () => {
       expect(await savedTitle(record)).toBe("A'")
 
       await syncApprovedToRecord(db, record.id)
-      expect(await savedTitle(record)).toBe("A'")
-    })
-  })
-
-  it('removing a non-default package leaves the title alone', async () => {
-    await withRecord(async (record) => {
-      await seedRow(record.id, 0, { title: 'A', composedKey: 'k0.jpg', approvedAt: new Date() })
-      const second = await seedRow(record.id, 1, {
-        title: 'B',
-        composedKey: 'k1.jpg',
-        approvedAt: new Date(),
-      })
-      await db
-        .update(publishRecords)
-        .set({ uploadedThumbKeys: ['k0.jpg', 'k1.jpg'], metadata: { title: "A'" } })
-        .where(eq(publishRecords.id, record.id))
-
-      await removeThumbnail(db, second.id)
-
-      expect(await storedKeys(record.id)).toEqual(['k0.jpg'])
       expect(await savedTitle(record)).toBe("A'")
     })
   })
@@ -1350,6 +1180,156 @@ suite('thumbnail packages', () => {
           expect(after.withWinner).toBe(before.withWinner)
         })
       })
+    })
+  })
+
+  it('a plan keeps a thumbnail lined up while it was written', async () => {
+    await withRecord(async (record) => {
+      const rows = [
+        await seedRow(record.id, 0),
+        await seedRow(record.id, 1),
+        await seedRow(record.id, 2),
+      ]
+      await lineUp(record.id, rows[1]!.id, 'Lined up')
+
+      const result = await replaceUnusedGenerated(db, record.id, [
+        planned('One'),
+        planned('Two'),
+        planned('Three'),
+      ])
+
+      expect(result.cut).toBe(1)
+      expect(result.inserted.map((r) => r.title)).toHaveLength(2)
+      const stored = await listThumbnails(db, record.id)
+      expect(stored).toHaveLength(3)
+      expect(stored.map((r) => r.id)).toContain(rows[1]!.id)
+      expect(result.orphanedKeys.sort()).toEqual(['composed-0.jpg', 'composed-2.jpg'])
+    })
+  })
+
+  it('a plan is cut to the places free when it lands', async () => {
+    await withRecord(async (record) => {
+      await seedRow(record.id, 0, { source: 'uploaded' })
+      const lined = await seedRow(record.id, 1)
+      await lineUp(record.id, lined.id, 'Lined up')
+
+      const result = await replaceUnusedGenerated(db, record.id, [
+        planned('One'),
+        planned('Two'),
+        planned('Three'),
+      ])
+
+      expect(result.inserted).toHaveLength(1)
+      expect(result.cut).toBe(2)
+      expect(await listThumbnails(db, record.id)).toHaveLength(3)
+    })
+  })
+
+  it('a late composite never changes a locked thumbnail', async () => {
+    await withRecord(async (record) => {
+      const row = await seedRow(record.id, 0, { composedKey: 'old.jpg' })
+      await lineUp(record.id, row.id, 'On the video')
+      await updateThumbnail(db, row.id, { state: 'painting' })
+      await db
+        .update(publishRecords)
+        .set({ status: 'live' })
+        .where(eq(publishRecords.id, record.id))
+
+      const landed = await landComposedThumbnail(db, row.id, {
+        composedKey: 'new.jpg',
+        warnings: [],
+      })
+
+      expect(landed).toEqual({ landed: false, deleteKeys: ['new.jpg'] })
+      expect(await getThumbnail(db, row.id)).toMatchObject({
+        composedKey: 'old.jpg',
+        state: 'ready',
+      })
+    })
+  })
+
+  it('a late picture never changes a locked thumbnail', async () => {
+    await withRecord(async (record) => {
+      const row = await seedRow(record.id, 0, {
+        pictureKey: 'p-old.png',
+        composedKey: 'old.jpg',
+      })
+      await lineUp(record.id, row.id, 'On the video')
+      await updateThumbnail(db, row.id, { state: 'painting' })
+      await db
+        .update(publishRecords)
+        .set({ status: 'live' })
+        .where(eq(publishRecords.id, record.id))
+
+      const landed = await landPaintedPicture(db, row.id, 'p-new.png')
+
+      expect(landed).toEqual({ landed: false, deleteKeys: ['p-new.png'] })
+      expect(await getThumbnail(db, row.id)).toMatchObject({
+        pictureKey: 'p-old.png',
+        composedKey: 'old.jpg',
+        state: 'ready',
+      })
+    })
+  })
+
+  it("a composite for variant 1's thumbnail re-points the record's key", async () => {
+    await withRecord(async (record) => {
+      const row = await seedRow(record.id, 0, { composedKey: 'old.jpg' })
+      await lineUp(record.id, row.id, 'Variant one title')
+      await updateThumbnail(db, row.id, { state: 'painting' })
+      expect(await storedKeys(record.id)).toEqual(['old.jpg'])
+
+      const landed = await landComposedThumbnail(db, row.id, {
+        composedKey: 'new.jpg',
+        warnings: [],
+      })
+
+      expect(landed).toEqual({ landed: true, deleteKeys: ['old.jpg'] })
+      expect(await storedKeys(record.id)).toEqual(['new.jpg'])
+      const stored = (await getPublishRecord(db, 'master', record.targetId))!
+      expect(stored.metadata['title']).toBe('Variant one title')
+    })
+  })
+
+  it('refuses to remove a thumbnail in the line-up', async () => {
+    await withRecord(async (record) => {
+      const row = await seedRow(record.id, 0)
+      await lineUp(record.id, row.id, 'In use')
+
+      expect(await removeThumbnail(db, row.id)).toEqual({ ok: false, reason: 'in-use' })
+      expect(await getThumbnail(db, row.id)).toBeDefined()
+      expect(await removeThumbnail(db, '01HQ0000000000000000000000')).toEqual({
+        ok: false,
+        reason: 'missing',
+      })
+    })
+  })
+
+  it('removing a thumbnail removes its orphaned paired title', async () => {
+    await withRecord(async (record) => {
+      const { inserted } = await replaceUnusedGenerated(db, record.id, [
+        planned('Paired and alone'),
+        planned('Paired and kept'),
+      ])
+      const [first, second] = inserted
+      // The second candidate is also paired with an uploaded row, so it stays.
+      await seedRow(record.id, 9, { source: 'uploaded', pairedTitleId: second!.pairedTitleId })
+      await updateThumbnail(db, first!.id, { pictureKey: 'p.png' })
+
+      const removed = await removeThumbnail(db, first!.id)
+      expect(removed).toEqual({ ok: true, orphanedKeys: ['p.png'] })
+      const second2 = await removeThumbnail(db, second!.id)
+      expect(second2).toMatchObject({ ok: true })
+
+      const texts = (await listTitleCandidates(db, record.id)).map((c) => c.text)
+      expect(texts).toEqual(['Paired and kept'])
+    })
+  })
+
+  it('an uploaded thumbnail is not approved by uploading', async () => {
+    await withRecord(async (record) => {
+      const added = await addUploadedThumbnail(db, record.id, 'mine.png')
+      expect(added.approvedAt).toBeNull()
     })
   })
 })

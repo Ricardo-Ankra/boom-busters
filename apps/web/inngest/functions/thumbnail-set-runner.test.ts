@@ -9,7 +9,7 @@ import {
   getThumbnail,
   listThumbnails,
   mergePublishMetadata,
-  replaceUnapprovedGenerated,
+  replaceUnusedGenerated,
   requireTestDatabase,
   seed,
   publishRecords,
@@ -134,7 +134,7 @@ describeDb('thumbnail-set-runner (mock mode)', () => {
   })
 
   async function seedThree(): Promise<string[]> {
-    const { inserted } = await replaceUnapprovedGenerated(db, recordId, [
+    const { inserted } = await replaceUnusedGenerated(db, recordId, [
       planned('figure'),
       planned('object'),
       planned('moment'),

@@ -1,8 +1,7 @@
 import {
-  approvedDepicts,
   approvedTalkingPointSet,
   channelForProject,
-  ensureUploadedPackages,
+  lineUpDepicts,
   listThumbnails,
   listTitleCandidates,
   listVariants,
@@ -684,7 +683,6 @@ async function packagePropsFor(
   titles: TitleCandidateProp[]
   lineUp: LineUpProp
 }> {
-  await ensureUploadedPackages(db, record)
   const [rows, candidates, variants] = await Promise.all([
     listThumbnails(db, record.id),
     listTitleCandidates(db, record.id),
@@ -722,15 +720,16 @@ async function packagePropsFor(
       depicts: row.depicts,
       warnings: row.warnings,
       error: row.error,
-      approved: row.approvedAt !== null,
+      // Approval is gone; the nearest true fact is that a variant uses this thumbnail.
+      approved: facts?.inLineUp ?? false,
       url: urls.get(row.id) ?? null,
       hasImage: row.composedKey !== null,
       hasPicture: row.pictureKey !== null,
       hasPrevious: row.previousPictureKey !== null,
       subject: row.picture?.subject ?? '',
       framing: row.picture?.framing ?? '',
-      result: row.result,
-      watchTimeShare: row.watchTimeShare,
+      result: null,
+      watchTimeShare: null,
       slotMisses:
         options.frame && row.title.trim() !== ''
           ? missingTitleSlots(row.title, options.frame.slots, options.frame.values)
@@ -826,7 +825,7 @@ export async function publishModel(
     ? [
         ...new Set([
           ...likenesses,
-          ...(await approvedDepicts(db, masterRecord.id)).map((name) =>
+          ...(await lineUpDepicts(db, masterRecord.id)).map((name) =>
             canonicalCastName(name, castNames),
           ),
         ]),
@@ -861,7 +860,9 @@ export async function publishModel(
       presign: options.presign,
       frame: frame ? { slots: frame.slots, values: frame.values } : null,
     })
-    const free = THUMBNAILS_MAX - packages.filter((pack) => pack.approved).length
+    // The places free: uploads and the thumbnails a variant uses are held.
+    const free =
+      THUMBNAILS_MAX - packages.filter((pack) => pack.source === 'uploaded' || pack.inLineUp).length
     const facts = await thumbnailRouteFacts(channel.channelId, free)
     return { packages, titles, lineUp, dismissed, ...facts }
   }

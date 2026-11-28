@@ -8,7 +8,7 @@ import {
   getProject,
   getPublishRecord,
   recordChannelYoutubeVerify,
-  recordsAwaitingTestReminder,
+  recordsAwaitingLineUpReminder,
   scheduledPublishItems,
   searchReportsForVideo,
   snapshotsSince,
@@ -296,11 +296,11 @@ export const analyticsRunner = inngest.createFunction(
       })
 
       // The Test & Compare reminder: no API starts the test, so a master that
-      // is public with two or more approved thumbnails earns one notice. Rows
+      // is public with two or more variants earns one notice. Rows
       // are read here, in the step; each stamp follows its own notify, so a
       // crash between two records never sends the first again.
       await step.run(`test-reminders-${channelId}`, async () => {
-        for (const waiting of await recordsAwaitingTestReminder(db, channelId)) {
+        for (const waiting of await recordsAwaitingLineUpReminder(db, channelId)) {
           const record = await getPublishRecord(db, 'master', waiting.targetId)
           const draftTitle = record?.metadata?.['title']
           const title =
@@ -310,7 +310,7 @@ export const analyticsRunner = inngest.createFunction(
           await notify({
             kind: 'heads-up',
             title: 'Start the Test & Compare',
-            body: `${title} is public. Variant 1 is on the video; the other approved variants are waiting on its Publish card.`,
+            body: `${title} is public. Variant 1 is on the video; the other variants are waiting in its test kit.`,
             href: `/projects/${waiting.targetId}?stage=publish`,
           })
           await updatePublishRecord(db, waiting.id, { testReminderSentAt: new Date() })

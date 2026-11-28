@@ -1,6 +1,7 @@
 // @vitest-environment node
 
 import {
+  addVariant,
   channelForProject,
   castMembers,
   createCase,
@@ -13,13 +14,17 @@ import {
   insertRender,
   insertShort,
   insertTimeline,
+  listThumbnails,
+  listVariants,
   mergePublishMetadata,
+  recordLineUpOutcome,
   listCastMembers,
   recordChannelYoutubeVerify,
   saveChannelYoutubeConnection,
   updatePublishRecord,
   projects,
   publishRecords,
+  publishVariants,
   renders,
   requireTestDatabase,
   saveChapter,
@@ -28,6 +33,7 @@ import {
   seed,
   thumbnails,
   timelines,
+  titleCandidates,
   updateWorkspace,
   vidiqCredits,
 } from '@boom-busters/db'
@@ -42,6 +48,7 @@ import {
 } from '@boom-busters/schemas'
 import type { SearchBrief, Timeline } from '@boom-busters/schemas'
 import type * as DbModule from '@boom-busters/db'
+import type * as StorageLib from '@/lib/storage'
 import type * as YoutubeLib from '@/lib/youtube'
 import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -57,6 +64,7 @@ import {
   scoreAllTitlesAction,
   savePublishDraft,
   unlinkPublishRecord,
+  uploadThumbnail,
 } from './publish-actions'
 
 /**
@@ -69,6 +77,15 @@ vi.mock('@/auth', () => ({
   auth: vi.fn(async () => ({ user: { email: 'owner@example.com' } })),
 }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
+const inngestSeam = vi.hoisted(() => ({ send: vi.fn() }))
+vi.mock('@/inngest/client', () => ({ inngest: { send: inngestSeam.send } }))
+const storageSeam = vi.hoisted(() => ({ putObject: vi.fn(), deleteObject: vi.fn() }))
+vi.mock('@/lib/storage', async (importOriginal) => ({
+  ...(await importOriginal<typeof StorageLib>()),
+  putObject: storageSeam.putObject,
+  deleteObject: storageSeam.deleteObject,
+  storageConfigured: () => true,
+}))
 const youtube = vi.hoisted(() => ({
   movePublishAt: vi.fn(),
   refreshAccessToken: vi.fn(),
@@ -108,6 +125,68 @@ vi.mock('@boom-busters/db', async (importOriginal) => {
 vi.mock('@/lib/llm', () => ({ callLlm }))
 
 const describeDb = requireTestDatabase() ? describe : describe.skip
+
+/** A thumbnail and a title lined up as the next variant of the record; `addVariant` syncs the record. */
+async function lineUp(
+  recordId: string,
+  text: string,
+  composedKey: string,
+): Promise<{ thumbnailId: string; titleId: string }> {
+  const existing = await db
+    .select()
+    .from(thumbnails)
+    .where(eq(thumbnails.publishRecordId, recordId))
+  const [thumbnail] = await db
+    .insert(thumbnails)
+    .values({
+      publishRecordId: recordId,
+      position: existing.length,
+      source: 'generated',
+      state: 'ready',
+      composedKey,
+    })
+    .returning()
+  const [title] = await db
+    .insert(titleCandidates)
+    .values({ publishRecordId: recordId, text, origin: 'owner' })
+    .returning()
+  const added = await addVariant(db, recordId, { thumbnailId: thumbnail!.id, titleId: title!.id })
+  if (!added.ok) throw new Error(`could not add a variant: ${added.reason}`)
+  return { thumbnailId: thumbnail!.id, titleId: title!.id }
+}
+
+/** A finished master render on the shared fixture project; delete it in `finally`. */
+async function finishedRender() {
+  const render = await insertRender(db, {
+    projectId: FIXTURE_PROJECT_ID,
+    timelineVersion: 1,
+    kind: 'master',
+  })
+  await db
+    .update(renders)
+    .set({ status: 'done', outputS3Key: 'boom-busters/renders/master.mp4' })
+    .where(eq(renders.id, render.id))
+  return render
+}
+
+/** A PNG header with the given size: all the upload action reads. */
+function pngBytes(width: number, height: number): Buffer {
+  const bytes = Buffer.alloc(33)
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(bytes, 0)
+  bytes.writeUInt32BE(13, 8)
+  bytes.write('IHDR', 12, 'ascii')
+  bytes.writeUInt32BE(width, 16)
+  bytes.writeUInt32BE(height, 20)
+  return bytes
+}
+
+function pngForm(): FormData {
+  const form = new FormData()
+  form.set('targetType', 'master')
+  form.set('targetId', FIXTURE_PROJECT_ID)
+  form.set('file', new File([new Uint8Array(pngBytes(1280, 720))], 'thumb.png'))
+  return form
+}
 
 /** A one-chapter master: enough for the description to gloss one chapter. */
 function masterTimeline(chapterId: string): Timeline {
@@ -421,9 +500,9 @@ describeDb('savePublishDraft saves one piece at a time', () => {
   })
 
   it('saving only the description leaves the title alone', async () => {
-    await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)
+    const record = await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)
+    await mergePublishMetadata(db, record.id, { title: 'Kept title' })
     await savePublishDraft('master', FIXTURE_PROJECT_ID, {
-      title: 'Kept title',
       descriptionBody: 'Old opening.',
       tags: 'kept tag',
     })
@@ -439,10 +518,10 @@ describeDb('savePublishDraft saves one piece at a time', () => {
     })
   })
 
-  it('saving only a title leaves the description and tags alone', async () => {
-    await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)
+  it("saving a master's draft never writes a title", async () => {
+    const record = await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)
+    await mergePublishMetadata(db, record.id, { title: 'The line-up title' })
     await savePublishDraft('master', FIXTURE_PROJECT_ID, {
-      title: 'Old title',
       descriptionBody: 'My opening.',
       tags: 'kept tag',
     })
@@ -450,10 +529,29 @@ describeDb('savePublishDraft saves one piece at a time', () => {
       ok: true,
     })
     expect((await getPublishRecord(db, 'master', FIXTURE_PROJECT_ID))?.metadata).toMatchObject({
-      title: 'New title',
+      title: 'The line-up title',
       descriptionBody: 'My opening.',
       tags: ['kept tag'],
     })
+  })
+
+  it("saving a Short's draft still writes its title", async () => {
+    const short = await insertShort(db, {
+      projectId: FIXTURE_PROJECT_ID,
+      title: 'A point',
+      segmentRef: { chapterId: 'c1', fromParagraph: 0, toParagraph: 0 },
+    })
+    try {
+      expect(await savePublishDraft('short', short.id, { title: 'A Short title' })).toEqual({
+        ok: true,
+      })
+      expect((await getPublishRecord(db, 'short', short.id))?.metadata).toMatchObject({
+        title: 'A Short title',
+      })
+    } finally {
+      await db.delete(publishRecords).where(eq(publishRecords.targetId, short.id))
+      await db.delete(shorts).where(eq(shorts.id, short.id))
+    }
   })
 })
 
@@ -1302,18 +1400,80 @@ describeDb('a Test & Compare that is running', () => {
     expect(await publishNow('master', FIXTURE_PROJECT_ID)).toEqual(refusal)
   })
 
-  it('scheduling keeps a set note written meanwhile', async () => {
+  it('refuses to schedule a master with no line-up', async () => {
     const record = await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)
     await updatePublishRecord(db, record.id, { uploadedThumbKeys: ['boom-busters/thumbs/a.png'] })
-    const render = await insertRender(db, {
-      projectId: FIXTURE_PROJECT_ID,
-      timelineVersion: 1,
-      kind: 'master',
+    await mergePublishMetadata(db, record.id, { title: 'A hand-written title' })
+    const render = await finishedRender()
+    const refusal = { ok: false, error: 'Line up a title and a thumbnail first.' }
+    const later = new Date(Date.now() + 3 * 86_400_000).toISOString()
+    try {
+      expect(await schedulePublish('master', FIXTURE_PROJECT_ID, later)).toEqual(refusal)
+      expect(await publishNow('master', FIXTURE_PROJECT_ID)).toEqual(refusal)
+      expect(inngestSeam.send).not.toHaveBeenCalled()
+    } finally {
+      await db.delete(renders).where(eq(renders.id, render.id))
+    }
+  })
+
+  it("schedules with variant 1's title and thumbnail", async () => {
+    const record = await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)
+    // A title written by hand is not what goes up: the line-up's is.
+    await mergePublishMetadata(db, record.id, { title: 'A hand-written title' })
+    await lineUp(record.id, 'The title of variant one', 'boom-busters/thumbs/variant-one.png')
+    const render = await finishedRender()
+    const later = new Date(Date.now() + 3 * 86_400_000).toISOString()
+    try {
+      expect(await schedulePublish('master', FIXTURE_PROJECT_ID, later)).toEqual({ ok: true })
+
+      expect(inngestSeam.send).toHaveBeenCalledTimes(1)
+      expect(inngestSeam.send.mock.calls[0]![0]).toMatchObject({
+        name: 'publish/requested',
+        data: { targetType: 'master', targetId: FIXTURE_PROJECT_ID },
+      })
+      const stored = await getPublishRecord(db, 'master', FIXTURE_PROJECT_ID)
+      expect(stored?.metadata).toMatchObject({ title: 'The title of variant one' })
+      expect(stored?.uploadedThumbKeys).toEqual(['boom-busters/thumbs/variant-one.png'])
+      expect(stored?.publishAt).not.toBeNull()
+    } finally {
+      await db.delete(renders).where(eq(renders.id, render.id))
+    }
+  })
+
+  it('waits for variant 1 and not for a thumbnail no variant uses', async () => {
+    const record = await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)
+    const first = await lineUp(record.id, 'On the video', 'boom-busters/thumbs/a.png')
+    await db.insert(thumbnails).values({
+      publishRecordId: record.id,
+      position: 1,
+      source: 'generated',
+      state: 'painting',
     })
-    await db
-      .update(renders)
-      .set({ status: 'done', outputS3Key: 'boom-busters/renders/master.mp4' })
-      .where(eq(renders.id, render.id))
+    const render = await finishedRender()
+    const later = new Date(Date.now() + 3 * 86_400_000).toISOString()
+    try {
+      expect(await schedulePublish('master', FIXTURE_PROJECT_ID, later)).toEqual({ ok: true })
+      await db
+        .update(publishRecords)
+        .set({ status: 'draft' })
+        .where(eq(publishRecords.id, record.id))
+      await db
+        .update(thumbnails)
+        .set({ state: 'painting' })
+        .where(eq(thumbnails.id, first.thumbnailId))
+      expect(await schedulePublish('master', FIXTURE_PROJECT_ID, later)).toEqual({
+        ok: false,
+        error: 'A set is being made. Wait for it to finish.',
+      })
+    } finally {
+      await db.delete(renders).where(eq(renders.id, render.id))
+    }
+  })
+
+  it('scheduling keeps a set note written meanwhile', async () => {
+    const record = await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)
+    await lineUp(record.id, 'On the video', 'boom-busters/thumbs/a.png')
+    const render = await finishedRender()
     // The note lands after the action has read the record.
     readSeam.after = async () => {
       await mergePublishMetadata(db, record.id, { thumbnailSetNote: 'Keep the red one.' })
@@ -1335,24 +1495,18 @@ describeDb('a Test & Compare that is running', () => {
 
   it('unlinking a video clears its test stamps and frees a new upload', async () => {
     const record = await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)
+    const held = await lineUp(record.id, 'Title 1', 'composed-1.jpg')
     await updatePublishRecord(db, record.id, {
       status: 'live',
       youtubeVideoId: 'abc123',
       testStartedAt: new Date(Date.now() - 86_400_000),
       testReminderSentAt: new Date(),
     })
-    await db.insert(thumbnails).values({
-      publishRecordId: record.id,
-      position: 1,
-      source: 'generated',
-      state: 'ready',
-      title: 'Title 1',
-      pictureKey: 'picture-1.png',
-      composedKey: 'composed-1.jpg',
-      approvedAt: new Date(),
-      result: 'won',
-      watchTimeShare: 60,
-    })
+    await db
+      .update(publishVariants)
+      .set({ result: 'won', watchTimeShare: 60 })
+      .where(eq(publishVariants.publishRecordId, record.id))
+    expect(held.thumbnailId).toBeTruthy()
 
     expect(await unlinkPublishRecord('master', FIXTURE_PROJECT_ID)).toEqual({ ok: true })
 
@@ -1360,14 +1514,104 @@ describeDb('a Test & Compare that is running', () => {
     expect(after?.testStartedAt).toBeNull()
     expect(after?.testEndedAt).toBeNull()
     expect(after?.testReminderSentAt).toBeNull()
-    const [pack] = await db
-      .select()
-      .from(thumbnails)
-      .where(eq(thumbnails.publishRecordId, record.id))
-    expect(pack?.result).toBe('won')
-    expect(pack?.watchTimeShare).toBe(60)
+    const [variant] = await listVariants(db, record.id)
+    expect(variant?.result).toBe('won')
+    expect(variant?.watchTimeShare).toBe(60)
     const later = new Date(Date.now() + 3 * 86_400_000).toISOString()
     const scheduled = await schedulePublish('master', FIXTURE_PROJECT_ID, later)
     expect(JSON.stringify(scheduled)).not.toContain('A Test & Compare is running')
+  })
+
+  it('starting over puts variant 1 back on the record', async () => {
+    const record = await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)
+    await lineUp(record.id, 'Title of variant one', 'boom-busters/thumbs/one.png')
+    await lineUp(record.id, 'Title of variant two', 'boom-busters/thumbs/two.png')
+    await updatePublishRecord(db, record.id, {
+      status: 'live',
+      youtubeVideoId: 'abc123',
+      testStartedAt: new Date(Date.now() - 86_400_000),
+    })
+    const [first, second] = await listVariants(db, record.id)
+    await recordLineUpOutcome(db, record.id, {
+      results: { [first!.id]: 'lost', [second!.id]: 'won' },
+      shares: {},
+      endedAt: new Date(),
+    })
+    const before = await getPublishRecord(db, 'master', FIXTURE_PROJECT_ID)
+    expect(before?.metadata).toMatchObject({ title: 'Title of variant two' })
+    expect(before?.uploadedThumbKeys).toEqual(['boom-busters/thumbs/two.png'])
+
+    expect(await unlinkPublishRecord('master', FIXTURE_PROJECT_ID)).toEqual({ ok: true })
+
+    const after = await getPublishRecord(db, 'master', FIXTURE_PROJECT_ID)
+    expect(after?.status).toBe('draft')
+    expect(after?.metadata).toMatchObject({ title: 'Title of variant one' })
+    expect(after?.uploadedThumbKeys).toEqual(['boom-busters/thumbs/one.png'])
+  })
+})
+
+describeDb('uploading a thumbnail', () => {
+  beforeEach(async () => {
+    vi.stubEnv('MOCK_PROVIDERS', '1')
+    inngestSeam.send.mockReset()
+    storageSeam.putObject.mockReset()
+    storageSeam.deleteObject.mockReset()
+    await seed(db)
+    await db.delete(publishRecords)
+  })
+  afterEach(async () => {
+    vi.unstubAllEnvs()
+    await db.delete(publishRecords)
+  })
+
+  it('an uploaded PNG is a thumbnail and not yet a variant', async () => {
+    const record = await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)
+    await mergePublishMetadata(db, record.id, { title: 'Untouched title' })
+
+    expect(await uploadThumbnail(pngForm())).toEqual({ ok: true })
+
+    const rows = await listThumbnails(db, record.id)
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ source: 'uploaded', state: 'ready', approvedAt: null })
+    expect(storageSeam.putObject).toHaveBeenCalledTimes(1)
+    expect(await listVariants(db, record.id)).toEqual([])
+    const stored = await getPublishRecord(db, 'master', FIXTURE_PROJECT_ID)
+    expect(stored?.uploadedThumbKeys).toEqual([])
+    expect(stored?.metadata).toMatchObject({ title: 'Untouched title' })
+
+    // The same file twice is refused.
+    expect(await uploadThumbnail(pngForm())).toEqual({
+      ok: false,
+      error: 'That exact PNG is already uploaded.',
+    })
+  })
+
+  it('refuses a fourth thumbnail', async () => {
+    const record = await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)
+    for (const position of [0, 1, 2]) {
+      await db.insert(thumbnails).values({
+        publishRecordId: record.id,
+        position,
+        source: 'uploaded',
+        state: 'ready',
+        composedKey: `k${position}.png`,
+      })
+    }
+    expect(await uploadThumbnail(pngForm())).toEqual({
+      ok: false,
+      error: 'Three thumbnails at most. Remove one first.',
+    })
+    expect(storageSeam.putObject).not.toHaveBeenCalled()
+  })
+
+  it('takes an upload on a live video and refuses one while uploading', async () => {
+    const record = await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)
+    await updatePublishRecord(db, record.id, { status: 'uploading' })
+    expect(await uploadThumbnail(pngForm())).toEqual({
+      ok: false,
+      error: 'The video is uploading. Wait for it to finish.',
+    })
+    await updatePublishRecord(db, record.id, { status: 'live' })
+    expect(await uploadThumbnail(pngForm())).toEqual({ ok: true })
   })
 })

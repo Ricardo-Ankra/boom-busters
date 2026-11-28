@@ -13,6 +13,7 @@ import {
   moveVariantFirst,
   recordLineUpOutcome,
   recordsAwaitingLineUpReminder,
+  resyncOnVideo,
   removeVariant,
   saveVariant,
   syncOnVideo,
@@ -580,6 +581,35 @@ suite('the line-up', () => {
       const state = await db.transaction((tx) => lineUpState(tx, record.id))
       expect(state.variants).toEqual([])
       expect(state.record.status).toBe('uploading')
+    })
+  })
+
+  it('a resync after starting over puts variant 1 back on the record', async () => {
+    await withRecord(async (record) => {
+      const { thumbs, titles } = await bench(record.id)
+      await put(record.id, thumbs[0]!.id, titles[0]!.id)
+      await put(record.id, thumbs[1]!.id, titles[1]!.id)
+      await db
+        .update(publishRecords)
+        .set({ status: 'live', testStartedAt: new Date() })
+        .where(eq(publishRecords.id, record.id))
+      const [first, second] = await listVariants(db, record.id)
+      await recordLineUpOutcome(db, record.id, {
+        results: { [first!.id]: 'lost', [second!.id]: 'won' },
+        shares: {},
+        endedAt: new Date(),
+      })
+      expect((await recordRow(record.id)).metadata['title']).toBe('Title B')
+
+      await db
+        .update(publishRecords)
+        .set({ status: 'draft', testStartedAt: null, testEndedAt: null })
+        .where(eq(publishRecords.id, record.id))
+      await resyncOnVideo(db, record.id)
+
+      const stored = await recordRow(record.id)
+      expect(stored.metadata['title']).toBe('Title A')
+      expect(stored.uploadedThumbKeys).toEqual([thumbs[0]!.composedKey])
     })
   })
 })

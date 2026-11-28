@@ -50,10 +50,10 @@ vi.mock('./publish-actions', () => ({
 
 // The master's thumbnail set (its own component) calls these; the screen
 // tests never press them (thumbnail-set.test.tsx does).
+// The thumbnail cards call the line-up's actions (Add as a variant); the screen tests never press them.
+vi.mock('./line-up-actions', () => ({ addAsVariant: vi.fn() }))
 vi.mock('./thumbnail-actions', () => ({
-  approveThumbnailSet: vi.fn(),
   generateThumbnailSet: vi.fn(),
-  makeDefaultThumbnail: vi.fn(),
   regenerateThumbnailPicture: vi.fn(),
   removeThumbnailAction: vi.fn(),
   saveThumbnail: vi.fn(),
@@ -454,7 +454,7 @@ describe('PublishScreen', () => {
 
   it('a master shows the thumbnail set in place of the strip; a Short keeps the plain strip', () => {
     const { unmount } = renderScreen()
-    expect(screen.getByText('Thumbnails and titles')).toBeInTheDocument()
+    expect(screen.queryByText('Thumbnails and titles')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Generate a set/ })).toBeInTheDocument()
     expect(screen.queryByText('Set via the API')).not.toBeInTheDocument()
     unmount()

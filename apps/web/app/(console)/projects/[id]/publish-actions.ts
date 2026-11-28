@@ -5,7 +5,6 @@ import {
   ensurePublishRecord,
   getProject,
   earliestScheduledPointShort,
-  ensureUploadedPackages,
   getPublishRecord,
   getRender,
   getShort,
@@ -13,6 +12,7 @@ import {
   latestRender,
   latestScriptParagraphSources,
   listThumbnails,
+  listVariants,
   mergePublishMetadata,
   listCastMembers,
   addUploadedThumbnail,
@@ -20,14 +20,13 @@ import {
   channelYoutubeConnected,
   channelYoutubeToken,
   recordChannelYoutubeVerify,
-  removeThumbnail as removeThumbnailRow,
+  resyncOnVideo,
   setProjectStage,
-  syncApprovedToRecord,
   updatePublishRecord,
-  updateThumbnail,
 } from '@boom-busters/db'
 import type { PublishRecordRow } from '@boom-busters/db'
 import {
+  benchLocked,
   CHAPTER_GLOSS_MAX,
   channelTagsWithin,
   composeDescription,
@@ -35,6 +34,7 @@ import {
   dropFixedParagraphs,
   missingTitleSlots,
   normaliseHashtag,
+  THUMBNAILS_MAX,
   thumbnailInFlight,
   splitHashtags,
   PublishDraftSchema,
@@ -137,7 +137,8 @@ export async function savePublishDraft(
     draft.hashtags === undefined ? undefined : splitHashtags(draft.hashtags).slice(0, HASHTAGS_MAX)
 
   const parsed = PublishDraftSchema.safeParse({
-    title: draft.title?.trim() || undefined,
+    // A master's title is the line-up's: `syncOnVideo` writes it, this never does.
+    title: type === 'master' ? undefined : draft.title?.trim() || undefined,
     ...(draft.descriptionBody !== undefined ? { descriptionBody: draft.descriptionBody } : {}),
     ...(tags !== undefined ? { tags } : {}),
     ...(hashtags !== undefined ? { hashtags } : {}),
@@ -520,12 +521,22 @@ export async function uploadThumbnail(formData: FormData): Promise<ActionResult>
   }
 
   const record = await ensurePublishRecord(db, type, targetId)
-  const blocked = editableReason(record)
-  if (blocked) return { ok: false, error: blocked }
-  if (record.uploadedThumbKeys.length >= THUMB_LIMIT) {
-    return {
-      ok: false,
-      error: `Three thumbnails are already stored — remove one to add another.`,
+  const rows = type === 'master' ? await listThumbnails(db, record.id) : []
+  if (type === 'master') {
+    // The bench only: an upload changes nothing on YouTube until a variant uses it.
+    if (benchLocked(record))
+      return { ok: false, error: 'The video is uploading. Wait for it to finish.' }
+    if (rows.length >= THUMBNAILS_MAX) {
+      return { ok: false, error: 'Three thumbnails at most. Remove one first.' }
+    }
+  } else {
+    const blocked = editableReason(record)
+    if (blocked) return { ok: false, error: blocked }
+    if (record.uploadedThumbKeys.length >= THUMB_LIMIT) {
+      return {
+        ok: false,
+        error: `Three thumbnails are already stored — remove one to add another.`,
+      }
     }
   }
 
@@ -533,19 +544,19 @@ export async function uploadThumbnail(formData: FormData): Promise<ActionResult>
   // Keyed by target: the master's targetId IS the projectId, so its keys
   // keep their historical shape; a Short's live under its own id.
   const key = `${R2_PREFIX}/thumbs/${targetId}/${hash}.png`
-  if (record.uploadedThumbKeys.includes(key)) {
+  const held =
+    type === 'master'
+      ? rows.some((row) => row.composedKey === key)
+      : record.uploadedThumbKeys.includes(key)
+  if (held) {
     return { ok: false, error: 'That exact PNG is already uploaded.' }
   }
 
   await putObject(key, bytes, 'image/png')
   if (type === 'master') {
-    // A master's picture is a package too, approved by the act of uploading.
-    // Keys stored before the table existed get their rows first, so the new
-    // package takes its place after them.
-    await ensureUploadedPackages(db, record)
-    const added = await addUploadedThumbnail(db, record.id, key)
-    await updateThumbnail(db, added.id, { approvedAt: new Date() })
-    await syncApprovedToRecord(db, record.id)
+    // A master's picture is a thumbnail on the bench: no approval, no variant,
+    // nothing written to the record. A variant puts it on the video.
+    await addUploadedThumbnail(db, record.id, key)
   } else {
     await updatePublishRecord(db, record.id, {
       uploadedThumbKeys: [...record.uploadedThumbKeys, key],
@@ -568,6 +579,11 @@ export async function removeThumbnail(
   const projectId = await projectIdOf(type, targetId)
   if (!projectId) return { ok: false, error: 'Unknown target' }
 
+  // A master's thumbnails are removed through `removeThumbnailAction`, by id.
+  if (type === 'master') {
+    return { ok: false, error: "A full film's thumbnail is removed from its own card." }
+  }
+
   const record = await getPublishRecord(db, type, targetId)
   if (!record || !record.uploadedThumbKeys.includes(key)) {
     return { ok: false, error: 'That thumbnail is not on this item.' }
@@ -575,19 +591,10 @@ export async function removeThumbnail(
   const blocked = editableReason(record)
   if (blocked) return { ok: false, error: blocked }
 
-  let orphaned = [key]
-  if (type === 'master') {
-    // The row holding this key goes, and with it any picture it kept.
-    await ensureUploadedPackages(db, record)
-    const held = (await listThumbnails(db, record.id)).find((row) => row.composedKey === key)
-    const removed = held ? await removeThumbnailRow(db, held.id) : undefined
-    if (removed) orphaned = removed.orphanedKeys
-  } else {
-    await updatePublishRecord(db, record.id, {
-      uploadedThumbKeys: record.uploadedThumbKeys.filter((stored) => stored !== key),
-    })
-  }
-  for (const orphan of orphaned) {
+  await updatePublishRecord(db, record.id, {
+    uploadedThumbKeys: record.uploadedThumbKeys.filter((stored) => stored !== key),
+  })
+  for (const orphan of [key]) {
     try {
       await deleteObject(orphan)
     } catch {
@@ -620,27 +627,32 @@ async function requestUpload(
   publishAt: Date,
   privacyStatus: 'private' | 'public',
 ): Promise<ActionResult> {
-  let workingTitle: string
+  let workingTitle = ''
   if (type === 'master') {
     // A package still being made (or recomposed), or a set still being
     // planned, is not what the upload should carry.
     const existing = await getPublishRecord(db, 'master', targetId)
     const now = new Date()
-    if (
-      existing &&
-      (setBeingPlanned(
-        PublishDraftSchema.safeParse(existing.metadata).data?.thumbnailSetRequestedAt,
-        now,
-      ) ||
-        (await listThumbnails(db, existing.id)).some((row) => thumbnailInFlight(row, now)))
-    ) {
-      return { ok: false, error: 'A set is being made. Wait for it to finish.' }
+    if (existing) {
+      // Only variant 1's thumbnail goes up, so only it (or a plan) is waited for.
+      const first = (await listVariants(db, existing.id))[0]
+      const onVideo = first
+        ? (await listThumbnails(db, existing.id)).find((row) => row.id === first.thumbnailId)
+        : undefined
+      if (
+        setBeingPlanned(
+          PublishDraftSchema.safeParse(existing.metadata).data?.thumbnailSetRequestedAt,
+          now,
+        ) ||
+        (onVideo !== undefined && thumbnailInFlight(onVideo, now))
+      ) {
+        return { ok: false, error: 'A set is being made. Wait for it to finish.' }
+      }
     }
     const render = await latestRender(db, projectId, 'master')
     if (render?.status !== 'done' || !render.outputS3Key) {
       return { ok: false, error: 'There is no finished master render to upload.' }
     }
-    workingTitle = (await getProject(db, projectId))?.title ?? ''
   } else {
     const short = await getShort(db, targetId)
     if (!short) return { ok: false, error: 'Unknown Short' }
@@ -660,11 +672,19 @@ async function requestUpload(
   // The working title is what the editor's field shows before a draft is
   // saved, so it is also what scheduling falls back to — refusing here would
   // contradict a screen that plainly displays a title.
-  const title = (draft.success ? draft.data.title?.trim() : undefined) || workingTitle.slice(0, 100)
-  if (!title) return { ok: false, error: 'Pick or write a title first.' }
-  if (type === 'master' && record.uploadedThumbKeys.length === 0) {
-    return { ok: false, error: 'Drop a thumbnail PNG first — masters need one.' }
+  // A master's title is `metadata.title`, which the line-up's sync wrote; a Short falls back to its working title.
+  const saved = draft.success ? draft.data.title?.trim() : undefined
+  if (type === 'master') {
+    if (
+      !saved ||
+      record.uploadedThumbKeys.length === 0 ||
+      (await listVariants(db, record.id)).length === 0
+    ) {
+      return { ok: false, error: 'Line up a title and a thumbnail first.' }
+    }
   }
+  const title = saved || workingTitle.slice(0, 100)
+  if (!title) return { ok: false, error: 'Pick or write a title first.' }
 
   const ingredients = await descriptionIngredients(db, projectId)
   const glosses: Record<string, string> = draft.success ? draft.data.chapterGlosses : {}
@@ -707,7 +727,13 @@ async function requestUpload(
   // event. A runner that fires between the two finds a claimable record.
   // `privacyStatus` is written every time so a failed publish-now that gets
   // re-scheduled onto a slot goes back to private-with-a-moment.
-  await mergePublishMetadata(db, record.id, metadata.data)
+  // A master's title stays as the sync wrote it: only the rest is merged.
+  const { title: composedTitle, ...rest } = metadata.data
+  await mergePublishMetadata(
+    db,
+    record.id,
+    type === 'master' ? rest : { title: composedTitle, ...rest },
+  )
   await updatePublishRecord(db, record.id, {
     status: 'draft',
     publishAt,
@@ -1027,6 +1053,8 @@ export async function unlinkPublishRecord(
     testEndedAt: null,
     testReminderSentAt: null,
   })
+  // Back in `draft` with no stamps, variant 1 is on the video again.
+  if (type === 'master') await resyncOnVideo(db, record.id)
 
   revalidatePath(`/projects/${projectId}`)
   revalidatePath('/c/[slug]', 'layout')

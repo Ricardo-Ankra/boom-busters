@@ -268,41 +268,53 @@ describeDb('publishModel search brief fields', () => {
 })
 
 describeDb('publishModel altered-content list', () => {
-  it('adds the approved thumbnails’ people to the master card and leaves a Short’s list alone', async () => {
+  it('adds the lined-up thumbnails’ people to the master card and leaves a Short’s list alone', async () => {
     await seed(db)
     await db.delete(publishRecords)
     const master = await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)
-    await db.insert(thumbnails).values([
-      {
-        publishRecordId: master.id,
-        position: 0,
-        source: 'generated',
-        composedKey: 'boom-busters/thumbs/p/a.jpg',
-        depicts: ['Jan Marsalek'],
-        approvedAt: new Date(),
-      },
-      {
-        publishRecordId: master.id,
-        position: 1,
-        source: 'generated',
-        composedKey: 'boom-busters/thumbs/p/b.jpg',
-        depicts: ['Jan Marsalek'],
-        approvedAt: new Date(),
-      },
-      {
-        publishRecordId: master.id,
-        position: 2,
-        source: 'generated',
-        composedKey: 'boom-busters/thumbs/p/c.jpg',
-        depicts: ['Not Approved'],
-        approvedAt: null,
-      },
-    ])
+    const rows = await db
+      .insert(thumbnails)
+      .values([
+        {
+          publishRecordId: master.id,
+          position: 0,
+          source: 'generated',
+          state: 'ready',
+          composedKey: 'boom-busters/thumbs/p/a.jpg',
+          depicts: ['Jan Marsalek'],
+        },
+        {
+          publishRecordId: master.id,
+          position: 1,
+          source: 'generated',
+          state: 'ready',
+          composedKey: 'boom-busters/thumbs/p/b.jpg',
+          depicts: ['Jan Marsalek'],
+        },
+        {
+          publishRecordId: master.id,
+          position: 2,
+          source: 'generated',
+          state: 'ready',
+          composedKey: 'boom-busters/thumbs/p/c.jpg',
+          depicts: ['Not Lined Up'],
+        },
+      ])
+      .returning()
+    for (const [at, row] of rows.slice(0, 2).entries()) {
+      const title = await addTitleCandidate(db, master.id, {
+        text: `Lined up ${at}`,
+        origin: 'owner',
+      })
+      if (!title.ok) throw new Error('the title was not added')
+      const lined = await addVariant(db, master.id, { thumbnailId: row.id, titleId: title.row.id })
+      expect(lined.ok).toBe(true)
+    }
     try {
       const model = await publishModel(db, FIXTURE_PROJECT_ID, { presign: null })
       const masterItem = model.items.find((item) => item.targetType === 'master')!
       expect(masterItem.syntheticLikenesses).toContain('Jan Marsalek')
-      expect(masterItem.syntheticLikenesses).not.toContain('Not Approved')
+      expect(masterItem.syntheticLikenesses).not.toContain('Not Lined Up')
       expect(masterItem.syntheticLikenesses.filter((name) => name === 'Jan Marsalek')).toHaveLength(
         1,
       )
@@ -342,14 +354,20 @@ describeDb('publishModel thumbnail packages', () => {
     }
   })
 
-  it('lists a master’s packages, brings a stored key in as an uploaded one, and gives a Short none', async () => {
+  it('lists a master’s thumbnails, leaves a stored key without a row alone, and gives a Short none', async () => {
     await seed(db)
     await db.delete(publishRecords)
     const master = await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)
     await updatePublishRecord(db, master.id, {
-      uploadedThumbKeys: ['boom-busters/thumbs/p/legacy.png'],
       youtubeVideoId: 'abc123',
       metadata: { thumbnailSetNote: 'Planned 1 of 3. Figure: no claim.' },
+    })
+    await db.insert(thumbnails).values({
+      publishRecordId: master.id,
+      position: 0,
+      source: 'uploaded',
+      state: 'ready',
+      composedKey: 'boom-busters/thumbs/p/legacy.png',
     })
     const shortRow = (await publishModel(db, FIXTURE_PROJECT_ID, { presign: null })).items.find(
       (item) => item.targetType === 'short',
@@ -364,7 +382,7 @@ describeDb('publishModel thumbnail packages', () => {
         {
           source: 'uploaded',
           state: 'ready',
-          approved: true,
+          approved: false,
           inFlight: false,
           hasImage: true,
           hasPicture: false,
@@ -390,14 +408,18 @@ describeDb('publishModel thumbnail packages', () => {
     await seed(db)
     await db.delete(publishRecords)
     const master = await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)
-    await updatePublishRecord(db, master.id, {
-      uploadedThumbKeys: ['boom-busters/thumbs/p/legacy.png'],
-    })
-    try {
-      const first = await publishModel(db, FIXTURE_PROJECT_ID, {
-        presign: async (key) => `https://signed.example/${key}`,
+    const [uploaded] = await db
+      .insert(thumbnails)
+      .values({
+        publishRecordId: master.id,
+        position: 0,
+        source: 'uploaded',
+        state: 'ready',
+        composedKey: 'boom-busters/thumbs/p/legacy.png',
       })
-      const thumbId = first.items.find((i) => i.targetType === 'master')!.record!.packages[0]!.id
+      .returning()
+    try {
+      const thumbId = uploaded!.id
       const added = await addTitleCandidate(db, master.id, { text: 'One Title', origin: 'owner' })
       const other = await addTitleCandidate(db, master.id, { text: 'Two Title', origin: 'search' })
       if (!added.ok || !other.ok) throw new Error('the titles were not added')

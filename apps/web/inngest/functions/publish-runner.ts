@@ -1,5 +1,5 @@
 import {
-  approvedDepicts,
+  lineUpDepicts,
   countUploadsSince,
   getPublishRecord,
   getRender,
@@ -241,7 +241,7 @@ export const publishRunner = inngest.createFunction(
           await listShotSlots(db, projectId),
           (await listCastMembers(db, projectId)).map((member) => member.name),
         ).length > 0 ||
-        (targetType === 'master' && (await approvedDepicts(db, record.id)).length > 0)
+        (targetType === 'master' && (await lineUpDepicts(db, record.id)).length > 0)
       /**
        * How this item goes public (decision 226). A slot ahead of now is the
        * classic schedule: private with a `publishAt` YouTube flips itself.

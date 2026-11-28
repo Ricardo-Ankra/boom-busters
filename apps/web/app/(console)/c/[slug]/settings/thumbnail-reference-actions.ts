@@ -18,6 +18,8 @@ import {
   getChannelSettings,
   getThumbnail,
   publishRecords,
+  publishVariants,
+  titleCandidates,
   updateChannelSettings,
 } from '@boom-busters/db'
 import {
@@ -150,27 +152,36 @@ async function appendReference(
   ])
 }
 
-const WINNER_REFUSAL = 'Only a thumbnail that won its test can be added.'
+const WINNER_REFUSAL = 'Only a variant that won its test can be added.'
 
 /**
- * Keeps a thumbnail that won its Test & Compare as a style reference. The
- * channel is the one the package's record belongs to, never the client's.
+ * Keeps the thumbnail a winning variant used as a style reference. The channel
+ * is the one the variant's record belongs to, never the client's.
  */
-export async function addWinnerToReferences(thumbnailId: string): Promise<ActionResult> {
+export async function addWinnerToReferences(variantId: string): Promise<ActionResult> {
   await requireOwner()
-  const pack = typeof thumbnailId === 'string' ? await getThumbnail(db, thumbnailId) : undefined
-  const [record] = pack
-    ? await db.select().from(publishRecords).where(eq(publishRecords.id, pack.publishRecordId))
+  const [variant] =
+    typeof variantId === 'string'
+      ? await db.select().from(publishVariants).where(eq(publishVariants.id, variantId))
+      : []
+  const [record] = variant
+    ? await db.select().from(publishRecords).where(eq(publishRecords.id, variant.publishRecordId))
     : []
+  const pack = variant ? await getThumbnail(db, variant.thumbnailId) : undefined
   if (
-    !pack ||
+    !variant ||
     !record ||
     record.targetType !== 'master' ||
-    pack.result !== 'won' ||
+    variant.result !== 'won' ||
+    !pack ||
     pack.composedKey === null
   ) {
     return { ok: false, error: WINNER_REFUSAL }
   }
+  const [title] = await db
+    .select({ text: titleCandidates.text })
+    .from(titleCandidates)
+    .where(eq(titleCandidates.id, variant.titleId))
   const channel = await findChannel(record.channelId)
   const refusal = writeRefusalFor(channel)
   if (refusal || !channel) return refusal ?? { ok: false, error: 'Unknown channel' }
@@ -186,7 +197,7 @@ export async function addWinnerToReferences(thumbnailId: string): Promise<Action
   return appendReference(channel.id, {
     bytes: Buffer.from(bytes),
     mimeType: 'image/jpeg',
-    note: `Won its test: ${pack.title}`.slice(0, 200),
+    note: `Won its test: ${title?.text ?? ''}`.slice(0, 200),
   })
 }
 

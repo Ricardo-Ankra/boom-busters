@@ -10,6 +10,7 @@ import {
   insertShort,
   projects,
   publishRecords,
+  publishVariants,
   renders,
   requireTestDatabase,
   seed,
@@ -17,6 +18,7 @@ import {
   saveChannelYoutubeConnection,
   shorts,
   thumbnails,
+  titleCandidates,
   truncateRunMirror,
   updateRender,
   updateChannelSettings,
@@ -472,54 +474,55 @@ describeDb('publish-runner', () => {
       },
     )
 
-    it(
-      'labels the upload when an approved generated thumbnail shows a cast member',
-      { timeout: 120_000 },
-      async () => {
-        await doneMasterRender()
-        const record = await draftRecord('master', FIXTURE_PROJECT_ID, {
-          uploadedThumbKeys: ['boom-busters/thumbs/a.png'],
-        })
-        // The film's slots hold no generated likeness; only the thumbnail does.
-        await db.insert(thumbnails).values({
-          publishRecordId: record.id,
-          position: 0,
-          source: 'generated',
-          composedKey: 'boom-busters/thumbs/a.png',
-          depicts: ['Jan Marsalek'],
-          approvedAt: new Date(),
-        })
-
-        await engine.executeStep('submit-upload', {
-          events: requestedEvent('master', FIXTURE_PROJECT_ID),
-        })
-
-        expect(broker.submitMediaJob).toHaveBeenCalledWith(
-          expect.objectContaining({ kind: 'upload-youtube', containsSyntheticMedia: true }),
-        )
-      },
-    )
-
-    it('an unapproved package labels nothing', { timeout: 120_000 }, async () => {
+    it('the label counts lined-up generated likenesses only', { timeout: 120_000 }, async () => {
       await doneMasterRender()
       const record = await draftRecord('master', FIXTURE_PROJECT_ID, {
         uploadedThumbKeys: ['boom-busters/thumbs/a.png'],
       })
-      await db.insert(thumbnails).values({
+      // The film's slots hold no generated likeness; only a thumbnail does.
+      const [thumbnail] = await db
+        .insert(thumbnails)
+        .values({
+          publishRecordId: record.id,
+          position: 0,
+          source: 'generated',
+          state: 'ready',
+          composedKey: 'boom-busters/thumbs/a.png',
+          depicts: ['Jan Marsalek'],
+        })
+        .returning()
+
+      // On the bench and in no variant: it does not set the label.
+      await engine.executeStep('submit-upload', {
+        events: requestedEvent('master', FIXTURE_PROJECT_ID),
+      })
+      const bare = broker.submitMediaJob.mock.calls[0]![0] as Record<string, unknown>
+      expect(bare).not.toHaveProperty('containsSyntheticMedia')
+
+      // Lined up: it does. A fresh engine, because a reused one replays its steps.
+      const [title] = await db
+        .insert(titleCandidates)
+        .values({ publishRecordId: record.id, text: 'A title', origin: 'owner' })
+        .returning()
+      await db.insert(publishVariants).values({
         publishRecordId: record.id,
         position: 0,
-        source: 'generated',
-        composedKey: 'boom-busters/thumbs/b.png',
-        depicts: ['Jan Marsalek'],
-        approvedAt: null,
+        thumbnailId: thumbnail!.id,
+        titleId: title!.id,
       })
-
+      broker.submitMediaJob.mockClear()
+      await db
+        .update(publishRecords)
+        .set({ status: 'draft' })
+        .where(eq(publishRecords.id, record.id))
+      engine = new InngestTestEngine({ function: publishRunner })
       await engine.executeStep('submit-upload', {
         events: requestedEvent('master', FIXTURE_PROJECT_ID),
       })
 
-      const job = broker.submitMediaJob.mock.calls[0]![0] as Record<string, unknown>
-      expect(job).not.toHaveProperty('containsSyntheticMedia')
+      expect(broker.submitMediaJob).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: 'upload-youtube', containsSyntheticMedia: true }),
+      )
     })
 
     it('waits twenty minutes for a round, not hours', { timeout: 120_000 }, async () => {

@@ -128,6 +128,19 @@ export async function syncOnVideo(tx: Tx, publishRecordId: string): Promise<void
 }
 
 /**
+ * Puts what is on the video back in step with the line-up: one transaction,
+ * the record's lock, then `syncOnVideo`. For a caller outside this module that
+ * changed what is on the video without changing the line-up (starting over on
+ * YouTube returns the record to `draft`, so variant 1 is on the video again).
+ */
+export async function resyncOnVideo(db: Database, publishRecordId: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    await lockRecord(tx, publishRecordId)
+    await syncOnVideo(tx, publishRecordId)
+  })
+}
+
+/**
  * Starting over clears what the earlier test recorded: in phase `open`, when
  * any variant holds a result, every variant of the record loses its result and
  * watch time share. Called after a mutation has passed its checks.

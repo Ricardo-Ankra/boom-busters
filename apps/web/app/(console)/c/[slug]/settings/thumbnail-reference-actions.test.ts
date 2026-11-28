@@ -6,8 +6,10 @@ import {
   getChannelSettings,
   listChannels,
   requireTestDatabase,
+  publishVariants,
   seed,
   thumbnails,
+  titleCandidates,
   updateChannelSettings,
 } from '@boom-busters/db'
 import type * as DbModule from '@boom-busters/db'
@@ -270,11 +272,14 @@ describeDb('thumbnail reference actions', () => {
 
   describe('adding a winner', () => {
     const made: string[] = []
+    const titles: string[] = []
 
-    /** A package of the fixture's master record, in the state a test left it. */
-    const winner = async (over: Partial<typeof thumbnails.$inferInsert> = {}) => {
+    /** A variant of the fixture's master record, in the state a test left it. */
+    const winner = async (
+      over: { result?: 'won' | 'lost' | null; composedKey?: string | null; title?: string } = {},
+    ) => {
       const record = await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)
-      const [row] = await db
+      const [thumbnail] = await db
         .insert(thumbnails)
         .values({
           publishRecordId: record.id,
@@ -282,24 +287,46 @@ describeDb('thumbnail reference actions', () => {
           source: 'generated',
           state: 'ready',
           idea: 'person',
-          title: 'The $47 Billion Lie',
-          composedKey: 'boom-busters/thumbs/x/won.jpg',
-          approvedAt: new Date(),
-          result: 'won',
-          ...over,
+          composedKey: 'composedKey' in over ? over.composedKey! : 'boom-busters/thumbs/x/won.jpg',
         })
         .returning()
-      made.push(row!.id)
+      const [title] = await db
+        .insert(titleCandidates)
+        .values({
+          publishRecordId: record.id,
+          text:
+            over.title ??
+            (made.length === 0 ? 'The $47 Billion Lie' : `The $47 Billion Lie ${made.length}`),
+          origin: 'owner',
+        })
+        .returning()
+      const [row] = await db
+        .insert(publishVariants)
+        .values({
+          publishRecordId: record.id,
+          position: made.length,
+          thumbnailId: thumbnail!.id,
+          titleId: title!.id,
+          result: 'result' in over ? over.result! : 'won',
+        })
+        .returning()
+      made.push(thumbnail!.id)
+      titles.push(title!.id)
       return row!
     }
 
     afterEach(async () => {
+      const record = await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)
+      await db.delete(publishVariants).where(eq(publishVariants.publishRecordId, record.id))
+      for (const id of titles.splice(0)) {
+        await db.delete(titleCandidates).where(eq(titleCandidates.id, id))
+      }
       for (const id of made.splice(0)) {
         await db.delete(thumbnails).where(eq(thumbnails.id, id))
       }
     })
 
-    it('adds a winner as a reference that is not in use', async () => {
+    it("keeps a winning variant's thumbnail as a reference", async () => {
       const pack = await winner()
 
       expect(await addWinnerToReferences(pack.id)).toEqual({ ok: true })
@@ -326,8 +353,8 @@ describeDb('thumbnail reference actions', () => {
       expect(ref!.note.startsWith('Won its test: xxx')).toBe(true)
     })
 
-    it('refuses a package that did not win', async () => {
-      const refusal = { ok: false, error: 'Only a thumbnail that won its test can be added.' }
+    it('refuses a variant that did not win', async () => {
+      const refusal = { ok: false, error: 'Only a variant that won its test can be added.' }
       expect(await addWinnerToReferences((await winner({ result: 'lost' })).id)).toEqual(refusal)
       expect(await addWinnerToReferences((await winner({ result: null })).id)).toEqual(refusal)
       expect(await addWinnerToReferences((await winner({ composedKey: null })).id)).toEqual(refusal)

@@ -2,12 +2,14 @@ import {
   THUMBNAILS_MAX,
   THUMBNAIL_STALE_MS,
   THUMBNAIL_IDEAS,
+  replaceableThumbnails,
   thumbnailInFlight,
+  thumbnailLocked,
 } from '@boom-busters/schemas'
 import type { PlannedPackage, TestResult, ThumbnailIdea } from '@boom-busters/schemas'
 import { and, asc, eq, gte, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm'
 import type { Database } from './client'
-import { TEST_REMINDER_MAX_AGE_DAYS } from './line-up'
+import { TEST_REMINDER_MAX_AGE_DAYS, lineUpState, listVariants, syncOnVideo } from './line-up'
 import { lockRecord } from './publish-lock'
 import type { Tx } from './publish-lock'
 import { projects, publishRecords, publishVariants, thumbnails, titleCandidates } from './schema'
@@ -15,16 +17,17 @@ import type { PublishRecordRow, ThumbnailRow } from './schema'
 import { upsertTitleCandidate } from './title-candidates'
 
 /**
- * A master's thumbnail packages (generated thumbnails and title sets). Two
- * rules with teeth:
+ * A master's thumbnails (generated and uploaded). Two rules with teeth:
  *
  * 1. **`publish_records.uploaded_thumb_keys` stays the only thing the upload
- *    runner reads.** Approving, re-ordering or removing an approved package
- *    rewrites that array in the same transaction, so the runner never sees a
- *    set the screen does not show.
- * 2. **At most three packages are approved.** Approval checks the count under
- *    a row lock on the publish record, so two simultaneous approvals cannot
- *    both pass.
+ *    runner reads.** For a master its one writer is `syncOnVideo` in
+ *    `./line-up`, which every line-up change and every landing composite ends
+ *    with, inside the same transaction and under the record's lock. Nothing in
+ *    this file writes that column for a master except the legacy helpers that
+ *    stay defined until Task 12 and have no caller.
+ * 2. **At most three thumbnails exist.** A generation plans only the places
+ *    free, counted under a row lock on the publish record, so two simultaneous
+ *    plans cannot both fill the same place.
  */
 
 type Executor = Database | Tx
@@ -231,32 +234,32 @@ async function backfillStoredKeys(tx: Tx, publishRecordId: string): Promise<void
 }
 
 /**
- * A fresh plan replaces the old one, but never what the owner kept: approved
- * packages and uploaded ones stay. `orphanedKeys` are the images of the rows
- * deleted, for the caller to remove from storage.
+ * A fresh plan replaces the generated thumbnails no variant uses, and never an
+ * uploaded one or one the line-up holds. Under the record's lock: the
+ * replaceable rows are deleted, the places free then are `THUMBNAILS_MAX` less
+ * the rows that remain, and only that many of `planned` (in order) are
+ * inserted; `cut` is how many were left out. `orphanedKeys` are the images of
+ * the rows deleted, for the caller to remove from storage.
  */
-export async function replaceUnapprovedGenerated(
+export async function replaceUnusedGenerated(
   db: Database,
   publishRecordId: string,
   planned: PlannedPackage[],
-): Promise<{ inserted: ThumbnailRow[]; orphanedKeys: string[] }> {
+): Promise<{ inserted: ThumbnailRow[]; orphanedKeys: string[]; cut: number }> {
   return db.transaction(async (tx) => {
     await lockRecord(tx, publishRecordId)
-    const deleted = await tx
-      .delete(thumbnails)
-      .where(
-        and(
-          eq(thumbnails.publishRecordId, publishRecordId),
-          eq(thumbnails.source, 'generated'),
-          isNull(thumbnails.approvedAt),
-        ),
-      )
-      .returning({
-        pictureKey: thumbnails.pictureKey,
-        previousPictureKey: thumbnails.previousPictureKey,
-        composedKey: thumbnails.composedKey,
-        pairedTitleId: thumbnails.pairedTitleId,
-      })
+    const rows = await listThumbnails(tx, publishRecordId)
+    const variants = await listVariants(tx, publishRecordId)
+    const replaceable = replaceableThumbnails(rows, variants)
+    const deleted =
+      replaceable.length === 0
+        ? []
+        : await tx.delete(thumbnails).where(inArray(thumbnails.id, replaceable)).returning({
+            pictureKey: thumbnails.pictureKey,
+            previousPictureKey: thumbnails.previousPictureKey,
+            composedKey: thumbnails.composedKey,
+            pairedTitleId: thumbnails.pairedTitleId,
+          })
     const orphanedKeys = deleted.flatMap((row) =>
       [row.pictureKey, row.previousPictureKey, row.composedKey].filter(
         (key): key is string => key !== null,
@@ -266,11 +269,12 @@ export async function replaceUnapprovedGenerated(
       ...new Set(deleted.flatMap((row) => (row.pairedTitleId === null ? [] : [row.pairedTitleId]))),
     ]
 
+    const free = Math.max(0, THUMBNAILS_MAX - (rows.length - replaceable.length))
+    const kept = planned.slice(0, free)
     const first = await nextPosition(tx, publishRecordId)
-    const inserted =
-      planned.length === 0 ? [] : await insertPlanned(tx, publishRecordId, planned, first)
+    const inserted = kept.length === 0 ? [] : await insertPlanned(tx, publishRecordId, kept, first)
     await removeOrphanedTitles(tx, publishRecordId, wasPaired)
-    return { inserted, orphanedKeys }
+    return { inserted, orphanedKeys, cut: planned.length - kept.length }
   })
 }
 
@@ -291,7 +295,6 @@ async function insertPlanned(
         state: 'planned' as const,
         idea: item.idea,
         angle: item.angle,
-        title: item.title,
         headline: item.headline,
         picture: item.picture,
         claimIds: item.claimIds,
@@ -504,27 +507,32 @@ export async function approvePackages(
 }
 
 /**
- * Deletes a package. When it was approved its image leaves
- * `uploaded_thumb_keys` too, and the title follows the new first approved
- * package (none left: the title stays). `orphanedKeys` are its images, for the caller to
- * remove from storage.
+ * Deletes a thumbnail unless a variant uses it (`in-use`). In the same
+ * transaction, under the record's lock, its paired candidate goes too when that
+ * candidate came from a thumbnail and no variant and no other thumbnail uses
+ * it. `orphanedKeys` are its images, for the caller to remove from storage.
+ * It never touches `uploaded_thumb_keys` or `metadata.title`: a thumbnail no
+ * variant uses is on neither.
  */
 export async function removeThumbnail(
   db: Database,
   id: string,
-): Promise<{ orphanedKeys: string[] } | undefined> {
+): Promise<{ ok: true; orphanedKeys: string[] } | { ok: false; reason: 'missing' | 'in-use' }> {
   return db.transaction(async (tx) => {
     const found = await getThumbnail(tx, id)
-    if (!found) return undefined
+    if (!found) return { ok: false as const, reason: 'missing' as const }
     await lockRecord(tx, found.publishRecordId)
-    await backfillStoredKeys(tx, found.publishRecordId)
-    const before = await firstGoingUp(tx, found.publishRecordId)
+    const variants = await listVariants(tx, found.publishRecordId)
+    if (variants.some((variant) => variant.thumbnailId === id)) {
+      return { ok: false as const, reason: 'in-use' as const }
+    }
     const [removed] = await tx.delete(thumbnails).where(eq(thumbnails.id, id)).returning()
-    if (!removed) return undefined
-    if (removed.approvedAt !== null && removed.composedKey !== null) {
-      await writeApprovedToRecord(tx, removed.publishRecordId, before?.id ?? null)
+    if (!removed) return { ok: false as const, reason: 'missing' as const }
+    if (removed.pairedTitleId !== null) {
+      await removeOrphanedTitles(tx, removed.publishRecordId, [removed.pairedTitleId])
     }
     return {
+      ok: true as const,
       orphanedKeys: [removed.pictureKey, removed.previousPictureKey, removed.composedKey].filter(
         (key): key is string => key !== null,
       ),
@@ -534,17 +542,17 @@ export async function removeThumbnail(
 
 /**
  * Lands a finished composite, the one write a compose makes. Under the record's
- * lock it re-reads the package and the record, so an approval that happened
+ * lock it re-reads the thumbnail and the line-up, so a change that happened
  * while the browser worked is seen:
- * - the package is gone: nothing lands, the new object is for deletion;
- * - the package is approved and the video is already uploading or on YouTube:
- *   nothing changes (a late composite never alters what was uploaded), the
- *   new object is for deletion, and a `painting` row goes back to `ready`;
- * - otherwise the composite lands (`composedKey`, `warnings`, `ready`), and
- *   for an approved package its key replaces the old one in
- *   `uploaded_thumb_keys` at the same index.
+ * - the thumbnail is gone: nothing lands, the new object is for deletion;
+ * - the thumbnail is locked at that moment (`thumbnailLocked`): nothing
+ *   changes (a late composite never alters what is on YouTube or in a test),
+ *   the new object is for deletion, and a `painting` row that already has a
+ *   composite goes back to `ready`;
+ * - otherwise the composite lands (`composedKey`, `warnings`, `ready`) and
+ *   `syncOnVideo` re-points the record when this is variant 1's thumbnail.
  * `deleteKeys` are the objects to remove from storage afterwards: the old
- * composite only when the record no longer lists it.
+ * composite when it is a different object.
  */
 export async function landComposedThumbnail(
   db: Database,
@@ -557,15 +565,11 @@ export async function landComposedThumbnail(
     await lockRecord(tx, found.publishRecordId)
     const row = await getThumbnail(tx, thumbnailId)
     if (!row) return { landed: false, deleteKeys: [input.composedKey] }
-    const [record] = await tx
-      .select({ status: publishRecords.status, keys: publishRecords.uploadedThumbKeys })
-      .from(publishRecords)
-      .where(eq(publishRecords.id, row.publishRecordId))
-    if (!record) return { landed: false, deleteKeys: [input.composedKey] }
+    const { record, variants } = await lineUpState(tx, row.publishRecordId)
 
     const old = row.composedKey
     const sameObject = old === input.composedKey
-    if (row.approvedAt !== null && record.status !== 'draft' && record.status !== 'failed') {
+    if (thumbnailLocked(record, variants, thumbnailId)) {
       if (row.state === 'painting' && old !== null) {
         await tx
           .update(thumbnails)
@@ -584,31 +588,21 @@ export async function landComposedThumbnail(
         error: null,
       })
       .where(eq(thumbnails.id, thumbnailId))
-    let keys = record.keys
-    if (row.approvedAt !== null && old !== null && !sameObject) {
-      const index = keys.indexOf(old)
-      if (index !== -1) {
-        keys = [...keys]
-        keys[index] = input.composedKey
-        await tx
-          .update(publishRecords)
-          .set({ uploadedThumbKeys: keys })
-          .where(eq(publishRecords.id, row.publishRecordId))
-      }
-    }
-    return {
-      landed: true,
-      deleteKeys: old !== null && !sameObject && !keys.includes(old) ? [old] : [],
-    }
+    await syncOnVideo(tx, row.publishRecordId)
+    return { landed: true, deleteKeys: old !== null && !sameObject ? [old] : [] }
   })
 }
 
 /**
- * Lands a newly painted picture. Under a lock on the package row, the picture
- * it replaces becomes `previousPictureKey` and the state goes to `painting`
- * (the composite follows). The same key rotates nothing. `deleteKeys` are the
- * objects to remove from storage afterwards: the old previous picture when
- * neither key of the row names it now, or the new object when the package is gone.
+ * Lands a newly painted picture. Under the record's lock and a lock on the
+ * thumbnail row, the picture it replaces becomes `previousPictureKey` and the
+ * state goes to `painting` (the composite follows). The same key rotates
+ * nothing. A thumbnail that is locked at that moment (`thumbnailLocked`) stores
+ * nothing: `landed` is false, the new object is for deletion (unless it is the
+ * stored picture) and a `painting` row with a composite goes back to `ready`.
+ * `deleteKeys` are the objects to remove from storage afterwards: the old
+ * previous picture when neither key of the row names it now, or the new object
+ * when the thumbnail is gone or locked.
  *
  * `depicts` is who the new picture shows. The row's `depicts` describes the
  * stored picture, so it changes here and nowhere earlier, and the people of the
@@ -622,12 +616,25 @@ export async function landPaintedPicture(
   options: { depicts?: string[] } = {},
 ): Promise<{ landed: boolean; deleteKeys: string[] }> {
   return db.transaction(async (tx) => {
+    const found = await getThumbnail(tx, thumbnailId)
+    if (!found) return { landed: false, deleteKeys: [pictureKey] }
+    await lockRecord(tx, found.publishRecordId)
     const [row] = await tx
       .select()
       .from(thumbnails)
       .where(eq(thumbnails.id, thumbnailId))
       .for('update')
     if (!row) return { landed: false, deleteKeys: [pictureKey] }
+    const { record, variants } = await lineUpState(tx, row.publishRecordId)
+    if (thumbnailLocked(record, variants, thumbnailId)) {
+      if (row.state === 'painting' && row.composedKey !== null) {
+        await tx
+          .update(thumbnails)
+          .set({ state: 'ready', error: null })
+          .where(eq(thumbnails.id, thumbnailId))
+      }
+      return { landed: false, deleteKeys: row.pictureKey === pictureKey ? [] : [pictureKey] }
+    }
     const depicts = options.depicts ?? row.depicts
 
     if (row.pictureKey === pictureKey) {

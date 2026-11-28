@@ -7,12 +7,10 @@ import { withCost } from '@boom-busters/cost'
 import {
   channelForProject,
   clearThumbnailSetRequest,
-  finishedTests,
   getChannelSettings,
   getProject,
   getThumbnail,
   getWorkspace,
-  ideaResults,
   landComposedThumbnail,
   landPaintedPicture,
   listCastMembers,
@@ -20,10 +18,13 @@ import {
   listShotSlots,
   listThumbnails,
   listTitleCandidates,
+  listVariants,
   mergePublishMetadata,
   publishRecords,
-  replaceUnapprovedGenerated,
+  replaceUnusedGenerated,
   updateThumbnail,
+  variantFinishedTests,
+  variantIdeaResults,
   visualCredentials,
 } from '@boom-busters/db'
 import {
@@ -43,7 +44,8 @@ import {
   depictedMembers,
   IDEA_LABELS,
   MAX_CHARACTER_REFERENCES,
-  THUMBNAILS_MAX,
+  freePlaces,
+  replaceableThumbnails,
   resolveBrandKit,
   ShotBriefSchema,
   SlotCandidateSchema,
@@ -189,13 +191,17 @@ export async function planThumbnailSet(input: {
 }): Promise<{ inserted: string[]; dropped: { idea: ThumbnailIdea; reason: string }[] }> {
   const { projectId, publishRecordId } = input
   const rows = await listThumbnails(db, publishRecordId)
-  const approved = rows.filter((row) => row.approvedAt !== null)
-  const places = THUMBNAILS_MAX - approved.length
+  const variants = await listVariants(db, publishRecordId)
+  const places = freePlaces(rows, variants)
   if (places <= 0) {
     await clearThumbnailSetRequest(db, publishRecordId)
     return { inserted: [], dropped: [] }
   }
-  const approvedIdeas = approved.flatMap((row) => (row.idea === null ? [] : [row.idea]))
+  // The ideas already held: uploads and the thumbnails a variant uses, never the ones this plan replaces.
+  const replaceable = new Set(replaceableThumbnails(rows, variants))
+  const approvedIdeas = rows
+    .filter((row) => !replaceable.has(row.id))
+    .flatMap((row) => (row.idea === null ? [] : [row.idea]))
 
   const project = await getProject(db, projectId)
   if (!project) throw new NonRetriableError(`Project ${projectId} no longer exists`)
@@ -239,8 +245,8 @@ export async function planThumbnailSet(input: {
     ])
     const { settings } = frozen
     const [byIdea, finished] = await Promise.all([
-      ideaResults(db, frozen.channelId),
-      finishedTests(db, frozen.channelId),
+      variantIdeaResults(db, frozen.channelId),
+      variantFinishedTests(db, frozen.channelId),
     ])
     const pastResults = whatHasWon(byIdea, finished.withWinner)
     const answer = await callForAnswer({
@@ -325,7 +331,7 @@ export async function planThumbnailSet(input: {
     return cannotPlan(droppedWords === '' ? 'The planner offered no package.' : droppedWords)
   }
 
-  const { inserted, orphanedKeys } = await replaceUnapprovedGenerated(db, publishRecordId, kept)
+  const { inserted, orphanedKeys, cut } = await replaceUnusedGenerated(db, publishRecordId, kept)
   if (storageConfigured()) {
     for (const key of orphanedKeys) {
       await deleteObject(key).catch((error: unknown) => {
@@ -333,11 +339,20 @@ export async function planThumbnailSet(input: {
       })
     }
   }
+  const partial =
+    kept.length >= places ? '' : `Planned ${kept.length} of ${places}. ${droppedWords}`.trim()
+  const cutNote =
+    cut === 0
+      ? ''
+      : cut === 1
+        ? '1 planned thumbnail was left out: its place was taken while the set was being planned.'
+        : `${cut} planned thumbnails were left out: their places were taken while the set was being planned.`
   await writeSetNote(
     publishRecordId,
-    kept.length >= places
-      ? ''
-      : `Planned ${kept.length} of ${places}. ${droppedWords}`.trim().slice(0, 500),
+    [partial, cutNote]
+      .filter((part) => part !== '')
+      .join(' ')
+      .slice(0, 500),
   )
   return { inserted: inserted.map((row) => row.id), dropped }
 }
