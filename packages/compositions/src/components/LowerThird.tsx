@@ -1,7 +1,15 @@
 import { useCurrentFrame, useVideoConfig } from 'remotion'
 import type { BrandKitTokens } from '@boom-busters/schemas'
 import { easeInOut } from '../lib/motion'
-import { frameScale, typeStyle, withAlpha } from './brand'
+import {
+  frameScale,
+  inkOn,
+  inkOnFootage,
+  secondaryInkOn,
+  secondaryInkOnFootage,
+  typeStyle,
+  withAlpha,
+} from './brand'
 
 /**
  * The lower third (spec section 8.3), in the Brand Kit's chosen variant:
@@ -87,9 +95,23 @@ export function LowerThird({
   if (look.lowerThirdVariant === 'minimal') {
     return (
       <div style={container}>
-        <div style={{ ...titleStyle, textShadow: '0 2px 12px rgba(0,0,0,0.7)' }}>{title}</div>
+        <div
+          style={{
+            ...titleStyle,
+            color: inkOnFootage(colors),
+            textShadow: '0 2px 12px rgba(0,0,0,0.7)',
+          }}
+        >
+          {title}
+        </div>
         {subtitle !== undefined ? (
-          <div style={{ ...subtitleStyle, textShadow: '0 2px 10px rgba(0,0,0,0.7)' }}>
+          <div
+            style={{
+              ...subtitleStyle,
+              color: secondaryInkOnFootage(colors),
+              textShadow: '0 2px 10px rgba(0,0,0,0.7)',
+            }}
+          >
             {subtitle}
           </div>
         ) : null}
@@ -120,8 +142,12 @@ export function LowerThird({
     >
       <div style={{ width: 6 * scale, borderRadius: 3 * scale, backgroundColor: colors.accent }} />
       <div>
-        <div style={titleStyle}>{title}</div>
-        {subtitle !== undefined ? <div style={subtitleStyle}>{subtitle}</div> : null}
+        <div style={{ ...titleStyle, color: inkOn(colors.primary, colors) }}>{title}</div>
+        {subtitle !== undefined ? (
+          <div style={{ ...subtitleStyle, color: secondaryInkOn(colors.primary, colors) }}>
+            {subtitle}
+          </div>
+        ) : null}
       </div>
     </div>
   )

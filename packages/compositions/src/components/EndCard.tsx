@@ -3,7 +3,7 @@ import type { CSSProperties } from 'react'
 import { AbsoluteFill, Img, Sequence, useCurrentFrame, useVideoConfig } from 'remotion'
 import type { BrandKitTokens } from '@boom-busters/schemas'
 import { easeInOut, msToFrames } from '../lib/motion'
-import { fixedTypeStyle, frameScale, withAlpha } from './brand'
+import { fixedTypeStyle, frameScale, inkOnFootage, withAlpha } from './brand'
 import { RelatedArrow } from './RelatedArrow'
 
 /**
@@ -280,7 +280,7 @@ export function EndCard({
               borderRadius: 6 * scale,
               backgroundColor: withAlpha('#000000', 0.78),
               ...fixedTypeStyle(typography.numbers, 26, scale),
-              color: colors.textPrimary,
+              color: inkOnFootage(colors),
             }}
           >
             {formatRuntime(runtimeMs)}

@@ -2,7 +2,7 @@ import { AbsoluteFill, Img, useVideoConfig } from 'remotion'
 import { useState } from 'react'
 import type { CSSProperties } from 'react'
 import type { BrandKitTokens } from '@boom-busters/schemas'
-import { frameScale, typeStyle, withAlpha } from './brand'
+import { frameScale, inkOnFootage, typeStyle, withAlpha } from './brand'
 
 /** The corner watermark: the channel mark, or the typographic wordmark. */
 
@@ -59,7 +59,7 @@ export function Watermark({ brand }: { brand: BrandKitTokens }) {
       style={{
         ...position,
         ...typeStyle(brand.typography.captions, WORDMARK_PX, scale),
-        color: withAlpha(brand.colors.textPrimary, 0.45),
+        color: withAlpha(inkOnFootage(brand.colors), 0.45),
         letterSpacing: '0.08em',
         textTransform: 'uppercase',
       }}
