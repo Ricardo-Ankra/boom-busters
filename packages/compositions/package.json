@@ -22,7 +22,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "studio": "remotion studio",
-    "render:timeline": "tsx scripts/render-timeline.ts"
+    "render:timeline": "tsx scripts/render-timeline.ts",
+    "fonts:catalog": "tsx scripts/build-google-fonts.ts"
   },
   "dependencies": {
     "@boom-busters/schemas": "workspace:*",

@@ -16,6 +16,7 @@ import type {
   TypeRole,
 } from '@boom-busters/schemas'
 import { frameScale, typeStyle } from '../components/brand'
+import { isMonospaced } from '../fonts/catalog'
 import { captionSafeArea } from './captions'
 import { easeInOut } from './motion'
 
@@ -66,7 +67,7 @@ const FAMILY_GLYPH_EM: Readonly<Record<string, number>> = {
   'Source Serif 4': 0.54,
   'JetBrains Mono': 0.6,
 }
-const MONOSPACED_FAMILIES = new Set(['JetBrains Mono'])
+const MONO_GLYPH_EM = 0.6
 /** Capitals in a proportional face run wider than mixed case. */
 const UPPERCASE_GLYPH_EM = 0.7
 /** Extra width a heavy weight (800 and up) adds to every glyph. */
@@ -265,8 +266,9 @@ export function fitFontPx(
 
 /** The estimated advance of one glyph, in em, for a role's family, weight, case and tracking. */
 export function glyphAdvanceEm(type: TypeRole): number {
-  const mono = MONOSPACED_FAMILIES.has(type.family)
-  const face = FAMILY_GLYPH_EM[type.family] ?? AVERAGE_GLYPH_EM
+  const mono = isMonospaced(type.family)
+  // Any other monospaced Google family is near enough 0.6 em, like JetBrains Mono.
+  const face = FAMILY_GLYPH_EM[type.family] ?? (mono ? MONO_GLYPH_EM : AVERAGE_GLYPH_EM)
   const cased = !mono && type.transform === 'uppercase' ? Math.max(face, UPPERCASE_GLYPH_EM) : face
   const weight = !mono && type.weight >= 800 ? HEAVY_WEIGHT_EM : 0
   return cased + weight + type.letterSpacing

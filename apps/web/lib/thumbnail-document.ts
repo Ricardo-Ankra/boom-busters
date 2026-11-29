@@ -1,4 +1,4 @@
-import { AVAILABLE_FONTS } from '@boom-busters/compositions/fonts'
+import { availableFont } from '@boom-busters/compositions/fonts'
 import type { GraphicProps } from '@boom-busters/compositions/graphic-code-pure'
 import {
   HEADLINE_CONTRAST_MIN,
@@ -69,9 +69,9 @@ const HEADLINE_WEIGHT_UNKNOWN = 700
  */
 export function headlineWeight(
   family: string,
-  catalogue: readonly { family: string; weights: readonly number[] }[] = AVAILABLE_FONTS,
+  catalogue?: readonly { family: string; weights: readonly number[] }[],
 ): number {
-  const known = catalogue.find((font) => font.family === family)
+  const known = catalogue ? catalogue.find((font) => font.family === family) : availableFont(family)
   if (!known || known.weights.length === 0) return HEADLINE_WEIGHT_UNKNOWN
   return Math.min(HEADLINE_WEIGHT_MAX, Math.max(...known.weights))
 }

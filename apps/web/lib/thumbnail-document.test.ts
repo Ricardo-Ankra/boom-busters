@@ -76,8 +76,12 @@ describe('headline weight', () => {
   })
 
   it('asks for 700 when the face is not in the catalogue', () => {
-    expect(headlineWeight('Anton')).toBe(700)
-    expect(document()).toContain('font-weight:700')
+    expect(headlineWeight('Not A Google Face')).toBe(700)
+  })
+
+  it('knows every Google family: Anton has one weight, so it is not asked for bold', () => {
+    expect(headlineWeight('Anton')).toBe(400)
+    expect(document()).toContain('font-weight:400')
   })
 })
 
@@ -162,7 +166,7 @@ describe('thumbnailDocument', () => {
 
   it('a headline with no mark at the top is laid out as before', () => {
     const today =
-      '<div data-role="headline" style="position:absolute;top:0;bottom:16%;left:3%;width:41%;display:flex;align-items:center;justify-content:flex-start;text-align:left;font-family:\'Anton\',sans-serif;font-size:160px;line-height:0.95;font-weight:700;text-transform:uppercase;color:#f4f1ea">'
+      '<div data-role="headline" style="position:absolute;top:0;bottom:16%;left:3%;width:41%;display:flex;align-items:center;justify-content:flex-start;text-align:left;font-family:\'Anton\',sans-serif;font-size:160px;line-height:0.95;font-weight:400;text-transform:uppercase;color:#f4f1ea">'
     expect(document({ textSide: 'left', markPlacement: 'bl' })).toContain(today)
     const away = [
       { textSide: 'left', markPlacement: 'bl' },

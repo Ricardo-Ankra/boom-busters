@@ -48,6 +48,7 @@ import { saveSettings } from './actions'
 import { updateChannelAction } from './channel-actions'
 import { ChannelTab, type ChannelPatch, type ChannelView } from './channel-tab'
 import { ScheduleSlotsCard } from './schedule-slots-card'
+import { TypographyCard, type TypeRoleKey } from './typography-card'
 
 /**
  * Loaded on demand: the specimen carries @remotion/player and the whole
@@ -516,6 +517,14 @@ function BrandKitTab({ settings, saving, commit, reel }: TabProps & { reel: Reel
   }
   const textContrast = contrastRatio(colors.textPrimary, colors.background)
 
+  const setTypeFace = (role: TypeRoleKey, face: { family: string; weight: number }) => {
+    const current = settings.brandKit.typography[role]
+    if (current.family === face.family && current.weight === face.weight) return
+    const next = structuredClone(settings)
+    next.brandKit.typography[role] = { ...current, ...face }
+    void commit({ brandKit: { ...next.brandKit } }, next)
+  }
+
   const setLook = <K extends 'gradePreset' | 'grainPreset' | 'chapterMarking'>(
     key: K,
     value: Settings['brandKit']['look'][K],
@@ -567,6 +576,12 @@ function BrandKitTab({ settings, saving, commit, reel }: TabProps & { reel: Reel
           ) : null}
         </CardContent>
       </Card>
+
+      <TypographyCard
+        typography={settings.brandKit.typography}
+        saving={saving}
+        onChange={setTypeFace}
+      />
 
       <Card>
         <CardHeader>

@@ -2,7 +2,9 @@ import { useMemo } from 'react'
 import { useCurrentFrame, useVideoConfig } from 'remotion'
 import type { BrandKitTokens, Caption } from '@boom-busters/schemas'
 import { captionSafeArea, pageAt, paginateCaptions } from '../lib/captions'
-import { frameScale, inkOnFootage, typeStyle } from './brand'
+import type { Ground } from '../lib/ground'
+import { useGround } from '../lib/ground-context'
+import { frameScale, inkOnGround, shadowOnGround, typeStyle } from './brand'
 
 /**
  * Karaoke captions (spec section 8.3): 1–3 words a page, the live word in
@@ -11,8 +13,18 @@ import { frameScale, inkOnFootage, typeStyle } from './brand'
  * alignment — the snap step upstream guarantees no mistranscription can
  * reach the screen. Mounted at the composition root, so times are absolute.
  */
-export function KaraokeCaptions({ words, brand }: { words: Caption[]; brand: BrandKitTokens }) {
+export function KaraokeCaptions({
+  words,
+  brand,
+  ground: given,
+}: {
+  words: Caption[]
+  brand: BrandKitTokens
+  /** What the captions sit over (decision 492); else their provider says. */
+  ground?: Ground
+}) {
   const frame = useCurrentFrame()
+  const ground = useGround(given)
   const { fps, width, height } = useVideoConfig()
   const pages = useMemo(() => paginateCaptions(words), [words])
 
@@ -34,7 +46,12 @@ export function KaraokeCaptions({ words, brand }: { words: Caption[]; brand: Bra
         textAlign: 'center',
         ...typeStyle(typography.captions, 52 * safe.fontScale, scale),
         lineHeight: 1.2,
-        textShadow: '0 2px 18px rgba(0,0,0,0.85), 0 0 3px rgba(0,0,0,0.9)',
+        textShadow: shadowOnGround(
+          ground,
+          colors,
+          '0 2px 18px rgba(0,0,0,0.85), 0 0 3px rgba(0,0,0,0.9)',
+          18,
+        ),
       }}
     >
       {page.words.map((word, index) => {
@@ -42,7 +59,7 @@ export function KaraokeCaptions({ words, brand }: { words: Caption[]; brand: Bra
         return (
           <span
             key={`${word.startMs}:${index}`}
-            style={{ color: active ? colors.captionHighlight : inkOnFootage(colors) }}
+            style={{ color: active ? colors.captionHighlight : inkOnGround(ground, colors) }}
           >
             {index > 0 ? ' ' : ''}
             {word.text}

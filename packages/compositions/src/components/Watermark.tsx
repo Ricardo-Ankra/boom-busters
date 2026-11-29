@@ -2,7 +2,9 @@ import { AbsoluteFill, Img, useVideoConfig } from 'remotion'
 import { useState } from 'react'
 import type { CSSProperties } from 'react'
 import type { BrandKitTokens } from '@boom-busters/schemas'
-import { frameScale, inkOnFootage, typeStyle, withAlpha } from './brand'
+import type { Ground } from '../lib/ground'
+import { useGround } from '../lib/ground-context'
+import { frameScale, inkOnGround, typeStyle, withAlpha } from './brand'
 
 /** The corner watermark: the channel mark, or the typographic wordmark. */
 
@@ -29,8 +31,16 @@ function cornerStyle(
  * library. The fallback is deliberate: a broken image in every frame would
  * be worse than clean type.
  */
-export function Watermark({ brand }: { brand: BrandKitTokens }) {
+export function Watermark({
+  brand,
+  ground: given,
+}: {
+  brand: BrandKitTokens
+  /** What the wordmark sits over (decision 492); else its provider says. */
+  ground?: Ground
+}) {
   const { width, height } = useVideoConfig()
+  const ground = useGround(given)
   const scale = frameScale(width, height)
   const placement = brand.look.watermarkPlacement
   const [broken, setBroken] = useState(false)
@@ -59,7 +69,7 @@ export function Watermark({ brand }: { brand: BrandKitTokens }) {
       style={{
         ...position,
         ...typeStyle(brand.typography.captions, WORDMARK_PX, scale),
-        color: withAlpha(inkOnFootage(brand.colors), 0.45),
+        color: withAlpha(inkOnGround(ground, brand.colors), 0.45),
         letterSpacing: '0.08em',
         textTransform: 'uppercase',
       }}

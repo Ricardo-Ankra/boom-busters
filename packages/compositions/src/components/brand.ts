@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react'
 import type { BrandKitTokens, TypeRole } from '@boom-busters/schemas'
+import type { Ground } from '../lib/ground'
 
 /**
  * A typography role as CSS. `basePx` is the role's size at 1080p BEFORE the
@@ -93,6 +94,37 @@ export function inkOnFootage(colors: InkColors): string {
 export function secondaryInkOnFootage(colors: InkColors): string {
   if (contrast(colors.textSecondary, '#000000') >= FOOTAGE_CONTRAST) return colors.textSecondary
   return withAlpha(inkOnFootage(colors), SECONDARY_ALPHA)
+}
+
+/**
+ * Text straight on the picture over whatever is under it (decision 492):
+ * the footage ink over a photograph or clip; over a graphic, the ink that
+ * reads on the brand background. On a dark channel the two are the same.
+ */
+export function inkOnGround(ground: Ground, colors: InkColors): string {
+  return ground === 'graphic' ? inkOn(colors.background, colors) : inkOnFootage(colors)
+}
+
+export function secondaryInkOnGround(ground: Ground, colors: InkColors): string {
+  return ground === 'graphic'
+    ? secondaryInkOn(colors.background, colors)
+    : secondaryInkOnFootage(colors)
+}
+
+/**
+ * The shadow under text on the picture. Wherever the ink is the footage ink
+ * it keeps its black shadow, exactly as before; dark ink over a light
+ * graphic gets a halo in the background colour instead, which lifts it off a
+ * chart line where a black shadow would only smudge it.
+ */
+export function shadowOnGround(
+  ground: Ground,
+  colors: InkColors,
+  footageShadow: string,
+  blurPx: number,
+): string {
+  if (inkOnGround(ground, colors) === inkOnFootage(colors)) return footageShadow
+  return `0 0 ${blurPx}px ${withAlpha(colors.background, 0.9)}, 0 0 3px ${withAlpha(colors.background, 0.9)}`
 }
 
 /** The frame scale: 1 at 1080p in either orientation. */

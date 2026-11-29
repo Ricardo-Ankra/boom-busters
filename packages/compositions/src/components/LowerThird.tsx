@@ -4,12 +4,15 @@ import { easeInOut } from '../lib/motion'
 import {
   frameScale,
   inkOn,
-  inkOnFootage,
+  inkOnGround,
   secondaryInkOn,
-  secondaryInkOnFootage,
+  secondaryInkOnGround,
+  shadowOnGround,
   typeStyle,
   withAlpha,
 } from './brand'
+import type { Ground } from '../lib/ground'
+import { useGround } from '../lib/ground-context'
 
 /**
  * The lower third (spec section 8.3), in the Brand Kit's chosen variant:
@@ -21,13 +24,17 @@ export function LowerThird({
   subtitle,
   brand,
   durationInFrames,
+  ground: given,
 }: {
   title: string
   subtitle?: string
   brand: BrandKitTokens
   durationInFrames: number
+  /** What the minimal variant's type sits over (decision 492); else its provider says. */
+  ground?: Ground
 }) {
   const frame = useCurrentFrame()
+  const ground = useGround(given)
   const { fps, width, height } = useVideoConfig()
   const scale = frameScale(width, height)
   const { colors, typography, look } = brand
@@ -98,8 +105,8 @@ export function LowerThird({
         <div
           style={{
             ...titleStyle,
-            color: inkOnFootage(colors),
-            textShadow: '0 2px 12px rgba(0,0,0,0.7)',
+            color: inkOnGround(ground, colors),
+            textShadow: shadowOnGround(ground, colors, '0 2px 12px rgba(0,0,0,0.7)', 12),
           }}
         >
           {title}
@@ -108,8 +115,8 @@ export function LowerThird({
           <div
             style={{
               ...subtitleStyle,
-              color: secondaryInkOnFootage(colors),
-              textShadow: '0 2px 10px rgba(0,0,0,0.7)',
+              color: secondaryInkOnGround(ground, colors),
+              textShadow: shadowOnGround(ground, colors, '0 2px 10px rgba(0,0,0,0.7)', 10),
             }}
           >
             {subtitle}
