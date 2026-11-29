@@ -2,6 +2,8 @@ import { DEFAULT_SETTINGS, type BrandKitTokens } from '@boom-busters/schemas'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const bundled = vi.hoisted(() => ({ calls: [] as string[] }))
+const env = vi.hoisted(() => ({ isRendering: false }))
+const remotion = vi.hoisted(() => ({ delayRender: vi.fn(() => 1), continueRender: vi.fn() }))
 
 function stubLoader(name: string) {
   return () => {
@@ -14,10 +16,10 @@ vi.mock('@remotion/google-fonts/Archivo', () => ({ loadFont: stubLoader('Archivo
 vi.mock('@remotion/google-fonts/JetBrainsMono', () => ({ loadFont: stubLoader('JetBrains Mono') }))
 vi.mock('@remotion/google-fonts/SourceSerif4', () => ({ loadFont: stubLoader('Source Serif 4') }))
 vi.mock('remotion', () => ({
-  delayRender: vi.fn(() => 1),
-  continueRender: vi.fn(),
+  delayRender: remotion.delayRender,
+  continueRender: remotion.continueRender,
   cancelRender: vi.fn(),
-  getRemotionEnvironment: () => ({ isRendering: false }),
+  getRemotionEnvironment: () => env,
 }))
 
 const { loadBrandFonts, weightsToLoad } = await import('./load')
@@ -54,6 +56,9 @@ function typography(
 
 beforeEach(() => {
   bundled.calls = []
+  env.isRendering = false
+  remotion.delayRender.mockClear()
+  remotion.continueRender.mockClear()
 })
 
 describe('loadBrandFonts', () => {
@@ -102,6 +107,22 @@ describe('loadBrandFonts', () => {
     expect(() =>
       loadBrandFonts(typography({ body: { family: 'Comic Sans MS', weight: 400 } }), doc),
     ).toThrow(/not a Google Fonts family/)
+  })
+})
+
+describe('the render hold (decision 493)', () => {
+  it('holds a render until the faces load, and releases it', async () => {
+    env.isRendering = true
+    const { doc } = fakeDocument()
+    await loadBrandFonts(typography({ body: { family: 'Merriweather', weight: 400 } }), doc)
+    expect(remotion.delayRender).toHaveBeenCalledTimes(1)
+    expect(remotion.continueRender).toHaveBeenCalledWith(1)
+  })
+
+  it('holds nothing in the console, where a slow font just draws late', async () => {
+    const { doc } = fakeDocument()
+    await loadBrandFonts(typography({ body: { family: 'Karla', weight: 400 } }), doc)
+    expect(remotion.delayRender).not.toHaveBeenCalled()
   })
 })
 

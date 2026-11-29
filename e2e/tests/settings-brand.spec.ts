@@ -27,3 +27,49 @@ test('the Brand Kit tab offers Chapter marking as a labelled select and keeps th
   await page.reload()
   await expect(page.getByLabel('Chapter marking')).toHaveValue('cards')
 })
+
+/**
+ * The font picker (decision 493): every Google font, browsable and
+ * searchable from a Change font button, not only the names matching what is
+ * already in a field. Set E2E_SHOTS to a folder to keep screenshots of it.
+ */
+test('the Typography card picks any Google font from a searchable list', async ({ page }) => {
+  const shots = process.env['E2E_SHOTS']
+  await signIn(page)
+  await page.goto(channelPath('/settings?tab=brand-kit'))
+
+  await expect(page.getByTestId('font-heading')).toHaveText('Inter')
+  await page.getByRole('button', { name: 'Change Headings font' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Choose the Headings font' })
+  await expect(dialog.getByText(/Google fonts, A to Z/)).toBeVisible()
+  await expect(dialog.getByRole('button', { name: /^Use / })).toHaveCount(60)
+  if (shots) {
+    await page.waitForTimeout(1500)
+    await page.screenshot({ path: `${shots}/picker-open.png` })
+  }
+
+  await dialog.getByLabel('Search Google Fonts').fill('playfair')
+  if (shots) {
+    await page.waitForTimeout(1500)
+    await page.screenshot({ path: `${shots}/picker-search.png` })
+  }
+  await dialog.getByRole('button', { name: 'Use Playfair Display', exact: true }).click()
+  await expect(dialog).toBeHidden()
+  await expect(page.getByText('Saved').first()).toBeVisible()
+
+  await page.reload()
+  await expect(page.getByTestId('font-heading')).toHaveText('Playfair Display')
+  if (shots) {
+    await page.waitForTimeout(1500)
+    await page.getByTestId('font-heading').scrollIntoViewIfNeeded()
+    await page.screenshot({ path: `${shots}/card-after.png` })
+  }
+
+  // Put the fixture back.
+  await page.getByRole('button', { name: 'Change Headings font' }).click()
+  await page.getByLabel('Search Google Fonts').fill('inter')
+  await page.getByRole('button', { name: 'Use Inter', exact: true }).click()
+  await expect(page.getByText('Saved').first()).toBeVisible()
+  await page.reload()
+  await expect(page.getByTestId('font-heading')).toHaveText('Inter')
+})

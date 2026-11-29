@@ -13274,3 +13274,28 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      (d) Proved with two Remotion stills of the fixture film on the light
      palette: navy captions and a visible wordmark over the chart, off-white
      captions with the black shadow over the photograph.
+493. **A font picker that browses all of Google Fonts** (2026-11-29, owner:
+     the font field only offered Inter; choose any Google font; branch
+     `worktree-font-picker`).
+     (a) Why: decision 491's field was an input with a datalist, and a
+     browser lists only the options matching what is already typed, so a
+     field holding "Inter" offered Inter and Inter Tight.
+     (b) Each Typography row now shows the role's font with a Change font
+     button. It opens a dialog: a search box, the count, and the fonts 60 at
+     a time (Show more adds 60), names starting with the search first, then
+     names containing it, each a button labelled "Use <family>" with its
+     weight count and the current one marked. Picking saves the family at
+     the nearest weight it has and closes the dialog.
+     (c) Each name draws in its own face: `font-previews.ts` asks Google's
+     CSS API for the shown families at a weight each has, with `text=` set
+     to the letters of their names (about 2 KB a face), renames the
+     families in the returned CSS to "BB Preview <family>", so a cut-down
+     face never stands in for the real font on the page, and remembers what
+     it fetched; a failed fetch is forgotten so a later look tries again.
+     (d) `loadBrandFonts` holds Remotion's delayRender only while rendering;
+     in the console a slow font draws late instead of leaving a stray
+     timeout. A render is unchanged, so this needs no `deploy:remotion`.
+     (e) An e2e test in `settings-brand.spec.ts` opens the picker, checks the
+     first page, searches, picks Playfair Display, reloads, and puts Inter
+     back. Its screenshots (with `E2E_SHOTS`) showed the names in their own
+     faces.

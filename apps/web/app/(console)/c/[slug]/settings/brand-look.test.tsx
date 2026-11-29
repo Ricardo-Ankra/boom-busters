@@ -1,6 +1,6 @@
 import { buildModelOptions } from '@boom-busters/providers'
 import { DEFAULT_SETTINGS, EMPTY_MODEL_PRICES } from '@boom-busters/schemas'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { FIXTURE_CHANNEL_VIEW } from './channel-view-fixture'
@@ -83,6 +83,12 @@ vi.mock('./voice-actions', () => ({
 // refresh action and the router it refreshes need stubbing too.
 vi.mock('./model-actions', () => ({ refreshModelListsAction: vi.fn() }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }))
+
+const loadFontPreviews = vi.fn(async () => undefined)
+vi.mock('./font-previews', () => ({
+  loadFontPreviews: (...args: unknown[]) => loadFontPreviews(...(args as [])),
+  previewFamily: (family: string) => `preview ${family}`,
+}))
 
 const toast = vi.fn()
 vi.mock('@/components/ui/toast', () => ({ useToast: () => ({ toast }) }))
@@ -171,25 +177,42 @@ describe('the Photographic look card (decision 287)', () => {
   })
 })
 
-describe('the Typography card (decision 491)', () => {
+describe('the Typography card (decisions 491, 493)', () => {
   const ROLES = ['Headings', 'Titles', 'Body', 'Numbers', 'Captions']
 
-  it('offers a font and a weight for every text role, showing the current choice', async () => {
+  it('shows each role’s font with a Change font button and a weight', async () => {
     await openBrandKitTab()
     for (const role of ROLES) {
-      expect(screen.getByLabelText(`${role} font`)).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: `Change ${role} font` })).toBeInTheDocument()
       expect(screen.getByLabelText(`${role} weight`)).toBeInTheDocument()
     }
-    expect((screen.getByLabelText('Headings font') as HTMLInputElement).value).toBe('Inter')
-    expect((screen.getByLabelText('Numbers font') as HTMLInputElement).value).toBe('JetBrains Mono')
+    expect(screen.getByTestId('font-heading')).toHaveTextContent('Inter')
+    expect(screen.getByTestId('font-numbers')).toHaveTextContent('JetBrains Mono')
     expect((screen.getByLabelText('Headings weight') as HTMLSelectElement).value).toBe('700')
   })
 
-  it('saves any Google font typed in any case, under its own name, at the nearest weight it has', async () => {
+  it('opens on the whole Google Fonts library, a page at a time', async () => {
+    const user = userEvent.setup()
     await openBrandKitTab()
-    const font = screen.getByLabelText('Headings font')
-    fireEvent.change(font, { target: { value: 'lora' } })
-    fireEvent.blur(font)
+    await user.click(screen.getByRole('button', { name: 'Change Headings font' }))
+
+    const dialog = screen.getByRole('dialog', { name: 'Choose the Headings font' })
+    expect(within(dialog).getByText(/1,835 Google fonts/)).toBeInTheDocument()
+    const options = () => within(dialog).getAllByRole('button', { name: /^Use / })
+    expect(options()).toHaveLength(60)
+    await user.click(within(dialog).getByRole('button', { name: 'Show more' }))
+    expect(options()).toHaveLength(120)
+    // Previews are asked for the fonts on show.
+    expect(loadFontPreviews).toHaveBeenCalled()
+  })
+
+  it('searches in any case, and saves the pick at the nearest weight it has', async () => {
+    const user = userEvent.setup()
+    await openBrandKitTab()
+    await user.click(screen.getByRole('button', { name: 'Change Headings font' }))
+    const dialog = screen.getByRole('dialog', { name: 'Choose the Headings font' })
+    await user.type(within(dialog).getByLabelText('Search Google Fonts'), 'LORA')
+    await user.click(within(dialog).getByRole('button', { name: 'Use Lora' }))
 
     expect(saveSettings).toHaveBeenCalledWith(
       '01J00000000000000000000001',
@@ -201,21 +224,32 @@ describe('the Typography card (decision 491)', () => {
         }),
       }),
     )
-    // The row remounts under the saved family, showing Google's own name.
-    expect((screen.getByLabelText('Headings font') as HTMLInputElement).value).toBe('Lora')
-    // The weight list is now Lora's own.
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByTestId('font-heading')).toHaveTextContent('Lora')
     const weights = [...(screen.getByLabelText('Headings weight') as HTMLSelectElement).options]
     expect(weights.map((option) => option.value)).toEqual(['400', '500', '600', '700'])
   })
 
-  it('refuses a name Google Fonts does not have, and saves nothing', async () => {
+  it('puts names that start with the search first', async () => {
+    const user = userEvent.setup()
     await openBrandKitTab()
-    const font = screen.getByLabelText('Body font')
-    fireEvent.change(font, { target: { value: 'Comic Sans MS' } })
-    fireEvent.blur(font)
+    await user.click(screen.getByRole('button', { name: 'Change Body font' }))
+    const dialog = screen.getByRole('dialog', { name: 'Choose the Body font' })
+    await user.type(within(dialog).getByLabelText('Search Google Fonts'), 'mono')
+    const first = within(dialog).getAllByRole('button', { name: /^Use / })[0]!
+    expect(first.getAttribute('aria-label')).toMatch(/^Use Mono/)
+  })
 
+  it('says so when nothing matches, and saves nothing', async () => {
+    const user = userEvent.setup()
+    await openBrandKitTab()
+    await user.click(screen.getByRole('button', { name: 'Change Body font' }))
+    const dialog = screen.getByRole('dialog', { name: 'Choose the Body font' })
+    await user.type(within(dialog).getByLabelText('Search Google Fonts'), 'zzzzqq')
+    expect(within(dialog).getByText(/No Google font matches/)).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
     expect(saveSettings).not.toHaveBeenCalled()
-    expect(screen.getByText(/not a Google Fonts family/)).toBeInTheDocument()
   })
 
   it('saves a weight', async () => {
