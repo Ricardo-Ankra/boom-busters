@@ -13181,3 +13181,33 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      takes the text each score was bought for and updates only a row that still
      holds those words, so a title row edited while its score was being bought
      keeps no score.
+490. **A channel on a light ground** (2026-11-29, owner: the new channel's
+     background should be a sleek off-white to go with `#0f172a`, `#14b8a6`
+     and `#f59e0b`, and there was nowhere to set it; branch
+     `worktree-light-brand-background`).
+     (a) The Colours card on the Brand Kit tab now edits all seven base
+     colours: Background, Surface, Text, Secondary text, Primary, Accent and
+     Caption highlight, each with a one-line hint. The ids stay
+     `colour-<key>`. A value that has not changed is not saved. When Text is
+     under 4.5:1 against Background the card says so, with the ratio.
+     (b) The house overlays were drawn for light text. Text on the `primary`
+     panel (chapter card full and corner, lower-third bar) now takes
+     `inkOn(primary)`; text straight on footage (captions' unspoken words,
+     the minimal lower third, the wordmark watermark, the end card's runtime
+     pill) takes `inkOnFootage`. Both live in `components/brand.ts`: keep
+     `textPrimary` where it reaches the bar (4.5:1 on a panel, 7:1 against
+     black on footage), else the first of background and surface that does,
+     else whichever reads best. Secondary text keeps `textSecondary` at 3:1,
+     else the ink at 78% alpha. A dark channel reaches every bar with its own
+     text colours, so it renders exactly as before; the composition goldens
+     are unchanged.
+     (c) Not changed: thumbnails already choose their headline colour by
+     contrast and their scrim from Background; the board preview draws only
+     on Surface and Background; the newspaper card keeps its own paper.
+     Exemplar code a channel already approved was written against its old
+     colours and should be looked at again after a switch to a light ground.
+     (d) Deploy: the settings change ships with the Vercel deploy. The
+     composition change reaches rendered video only after
+     `deploy:remotion`; until then a light channel's captions and chapter
+     cards render with the old rule. No timeline schema changed, so no broker
+     redeploy.

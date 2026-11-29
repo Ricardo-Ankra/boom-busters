@@ -1,6 +1,6 @@
 import { buildModelOptions } from '@boom-busters/providers'
 import { DEFAULT_SETTINGS, EMPTY_MODEL_PRICES } from '@boom-busters/schemas'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { FIXTURE_CHANNEL_VIEW } from './channel-view-fixture'
@@ -168,5 +168,56 @@ describe('the Photographic look card (decision 287)', () => {
     expect(patch.brandKit?.look).toEqual(expect.objectContaining({ gradePreset: 'strong' }))
     expect('thumbnailMarkPlacement' in patch.brandKit!.look!).toBe(false)
     expect('thumbnails' in patch).toBe(false)
+  })
+})
+
+describe('the Colours card', () => {
+  it('offers every base colour, the background and text included', async () => {
+    await openBrandKitTab()
+    for (const label of [
+      'Background',
+      'Surface',
+      'Text',
+      'Secondary text',
+      'Primary',
+      'Accent',
+      'Caption highlight',
+    ]) {
+      expect(screen.getByLabelText(label)).toBeInTheDocument()
+    }
+    expect((screen.getByLabelText('Background') as HTMLInputElement).value).toBe(
+      DEFAULT_SETTINGS.brandKit.colors.background,
+    )
+  })
+
+  it('saves a new background', async () => {
+    await openBrandKitTab()
+    const background = screen.getByLabelText('Background')
+    fireEvent.change(background, { target: { value: '#f6f5f1' } })
+    fireEvent.blur(background)
+
+    expect(saveSettings).toHaveBeenCalledWith(
+      '01J00000000000000000000001',
+      expect.objectContaining({
+        brandKit: expect.objectContaining({
+          colors: expect.objectContaining({ background: '#f6f5f1' }),
+        }),
+      }),
+    )
+  })
+
+  it('warns when the text no longer reads on the background, and clears once it does', async () => {
+    await openBrandKitTab()
+    expect(screen.queryByText(/hard to read/)).toBeNull()
+
+    const background = screen.getByLabelText('Background')
+    fireEvent.change(background, { target: { value: '#f6f5f1' } })
+    fireEvent.blur(background)
+    expect(await screen.findByText(/hard to read/)).toBeInTheDocument()
+
+    const text = screen.getByLabelText('Text')
+    fireEvent.change(text, { target: { value: '#0f172a' } })
+    fireEvent.blur(text)
+    await waitFor(() => expect(screen.queryByText(/hard to read/)).toBeNull())
   })
 })
