@@ -7,6 +7,7 @@ import {
   type SettingsPatch,
 } from '@boom-busters/schemas'
 import type { ModelOptions } from '@boom-busters/providers'
+import { contrastRatio } from '@boom-busters/ui-tokens'
 import dynamic from 'next/dynamic'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -478,6 +479,26 @@ function Lock({ archived, children }: { archived: boolean; children: React.React
   )
 }
 
+type BaseColourKey =
+  | 'background'
+  | 'surface'
+  | 'textPrimary'
+  | 'textSecondary'
+  | 'primary'
+  | 'accent'
+  | 'captionHighlight'
+
+/** The Brand Kit's base colours, in the order a designer sets them: ground, text, then the marks. */
+const BASE_COLOURS: { key: BaseColourKey; label: string; hint: string }[] = [
+  { key: 'background', label: 'Background', hint: 'Behind graphics, charts and cards' },
+  { key: 'surface', label: 'Surface', hint: 'Panels and boxes on the background' },
+  { key: 'textPrimary', label: 'Text', hint: 'Headings and figures' },
+  { key: 'textSecondary', label: 'Secondary text', hint: 'Labels, sources, subtitles' },
+  { key: 'primary', label: 'Primary', hint: 'Chapter cards and lower-third panels' },
+  { key: 'accent', label: 'Accent', hint: 'Rules, highlights, the lead series' },
+  { key: 'captionHighlight', label: 'Caption highlight', hint: 'The word being spoken' },
+]
+
 interface TabProps {
   settings: Settings
   saving: boolean
@@ -487,11 +508,13 @@ interface TabProps {
 function BrandKitTab({ settings, saving, commit, reel }: TabProps & { reel: ReelPiece[] }) {
   const { colors } = settings.brandKit
 
-  const setColor = (key: 'primary' | 'accent' | 'captionHighlight', value: string) => {
+  const setColor = (key: BaseColourKey, value: string) => {
+    if (value.toLowerCase() === colors[key].toLowerCase()) return
     const next = structuredClone(settings)
     next.brandKit.colors[key] = value
     void commit({ brandKit: { ...next.brandKit } }, next)
   }
+  const textContrast = contrastRatio(colors.textPrimary, colors.background)
 
   const setLook = <K extends 'gradePreset' | 'grainPreset' | 'chapterMarking'>(
     key: K,
@@ -509,28 +532,39 @@ function BrandKitTab({ settings, saving, commit, reel }: TabProps & { reel: Reel
           <CardTitle>Colours</CardTitle>
           <CardDescription>
             Timelines snapshot these at compile time, so a rebrand never changes how an old project
-            re-renders.
+            re-renders. Text on the primary panel and over footage switches to whichever of these
+            colours reads, so a light background works with dark text.
           </CardDescription>
         </CardHeader>
-        <CardContent className="grid gap-3 sm:grid-cols-3">
-          {(['primary', 'accent', 'captionHighlight'] as const).map((key) => (
-            <div key={key} className="flex flex-col gap-1.5">
-              <Label htmlFor={`colour-${key}`}>{key}</Label>
-              <div className="flex items-center gap-2">
-                <Input
-                  id={`colour-${key}`}
-                  type="color"
-                  className="h-10 w-14 p-1"
-                  disabled={saving}
-                  defaultValue={colors[key]}
-                  onBlur={(event) => setColor(key, event.target.value)}
-                />
-                <span className="font-mono text-[13px] text-[var(--color-text-secondary)]">
-                  {colors[key]}
-                </span>
+        <CardContent className="flex flex-col gap-3">
+          <div className="grid gap-3 sm:grid-cols-4">
+            {BASE_COLOURS.map(({ key, label, hint }) => (
+              <div key={key} className="flex flex-col gap-1.5">
+                <Label htmlFor={`colour-${key}`}>{label}</Label>
+                <span className="text-[12px] text-[var(--color-text-secondary)]">{hint}</span>
+                <div className="flex items-center gap-2">
+                  <Input
+                    id={`colour-${key}`}
+                    type="color"
+                    className="h-10 w-14 p-1"
+                    disabled={saving}
+                    defaultValue={colors[key]}
+                    onBlur={(event) => setColor(key, event.target.value)}
+                  />
+                  <span className="font-mono text-[13px] text-[var(--color-text-secondary)]">
+                    {colors[key]}
+                  </span>
+                </div>
               </div>
-            </div>
-          ))}
+            ))}
+          </div>
+          {textContrast < 4.5 ? (
+            <p role="status" className="text-[13px] text-[var(--color-warning)]">
+              Text on this background is hard to read ({textContrast.toFixed(1)}:1, aim for 4.5:1 or
+              more). Set Text to a colour that stands out against the background: a dark one for a
+              light background.
+            </p>
+          ) : null}
         </CardContent>
       </Card>
 

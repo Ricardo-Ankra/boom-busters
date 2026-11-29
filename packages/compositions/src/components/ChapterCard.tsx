@@ -1,7 +1,7 @@
 import { AbsoluteFill, useCurrentFrame, useVideoConfig } from 'remotion'
 import type { BrandKitTokens } from '@boom-busters/schemas'
 import { easeInOut } from '../lib/motion'
-import { frameScale, typeStyle, withAlpha } from './brand'
+import { frameScale, inkOn, typeStyle, withAlpha } from './brand'
 
 /**
  * The chapter card (spec section 8.3, decision 457), in the Brand Kit's
@@ -40,7 +40,9 @@ export function TitledCard({
   const exit = easeInOut(Math.min(1, Math.max(0, (totalMs - tMs) / FADE_MS)))
   const opacity = Math.min(enter, exit)
 
-  const titleStyle = { ...typeStyle(typography.heading, 68, scale), color: colors.textPrimary }
+  // The full card and the corner chip sit on the primary panel; minimal on the background wash.
+  const onPanel = inkOn(colors.primary, colors)
+  const titleStyle = { ...typeStyle(typography.heading, 68, scale), color: onPanel }
 
   if (look.chapterCardVariant === 'corner') {
     return (
@@ -57,9 +59,7 @@ export function TitledCard({
           opacity,
         }}
       >
-        <span style={{ ...typeStyle(typography.heading, 34, scale), color: colors.textPrimary }}>
-          {title}
-        </span>
+        <span style={{ ...typeStyle(typography.heading, 34, scale), color: onPanel }}>{title}</span>
       </div>
     )
   }
@@ -74,7 +74,16 @@ export function TitledCard({
           opacity,
         }}
       >
-        <div style={{ ...titleStyle, maxWidth: width * 0.8, textAlign: 'center' }}>{title}</div>
+        <div
+          style={{
+            ...titleStyle,
+            color: inkOn(colors.background, colors),
+            maxWidth: width * 0.8,
+            textAlign: 'center',
+          }}
+        >
+          {title}
+        </div>
       </AbsoluteFill>
     )
   }

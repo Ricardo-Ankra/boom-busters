@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { useCurrentFrame, useVideoConfig } from 'remotion'
 import type { BrandKitTokens, Caption } from '@boom-busters/schemas'
 import { captionSafeArea, pageAt, paginateCaptions } from '../lib/captions'
-import { frameScale, typeStyle } from './brand'
+import { frameScale, inkOnFootage, typeStyle } from './brand'
 
 /**
  * Karaoke captions (spec section 8.3): 1–3 words a page, the live word in
@@ -42,7 +42,7 @@ export function KaraokeCaptions({ words, brand }: { words: Caption[]; brand: Bra
         return (
           <span
             key={`${word.startMs}:${index}`}
-            style={{ color: active ? colors.captionHighlight : colors.textPrimary }}
+            style={{ color: active ? colors.captionHighlight : inkOnFootage(colors) }}
           >
             {index > 0 ? ' ' : ''}
             {word.text}
