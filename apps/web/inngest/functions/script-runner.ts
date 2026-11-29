@@ -67,7 +67,15 @@ import {
 } from '@/lib/script-answers'
 import { inngest } from '../client'
 import { events } from '../events'
-import { isPending, untilAnswered, type StepRunner, type StillWriting } from '../lib/bridge-jobs'
+import {
+  asBridgeStep,
+  isPending,
+  NO_ANSWER,
+  tookTooLong,
+  untilAnswered,
+  type StepBridgeJob,
+  type StepRunner,
+} from '../lib/bridge-jobs'
 import { requireCompleteBible } from '../lib/channel'
 import {
   autoCloseReviewGate,
@@ -104,36 +112,6 @@ import { toScriptClaim } from '@/lib/script-claim'
  */
 
 const FUNCTION_ID = 'script-runner'
-
-/** A step's bridge job (decision 494): the attempt's name and when the step began. */
-export type ScriptBridgeJob = { scope: string; startedAt: number }
-
-/**
- * One step's model work as a bridge job (decision 494, as the designer's in
- * 472): the job is named for the attempt and timed from now, and an answer
- * the bridge is still writing comes back as `StillWriting`, with nothing
- * stored, for a later step to collect. Every other error is the step's own.
- */
-export async function asBridgeStep<T>(
-  scope: string,
-  body: (job: ScriptBridgeJob) => Promise<T>,
-): Promise<T | StillWriting> {
-  try {
-    return await body({ scope, startedAt: Date.now() })
-  } catch (error) {
-    // Named, so a retry still pending after its answer landed gets collects of its own.
-    if (error instanceof BridgeAnswerPending) return { pending: true, job: error.jobKey }
-    throw error
-  }
-}
-
-/** Why a call the bridge had still not answered after every collect ended (decision 494). */
-export const NO_ANSWER = 'the model had not answered after about 14 minutes'
-
-/** What a stage stopped by such a call says: which step, and why. */
-export function tookTooLong(what: string): string {
-  return `${what} took too long: ${NO_ANSWER}`
-}
 
 /** What the mark-shorts step returns since decision 293. */
 export type MarkedShorts =
@@ -175,7 +153,7 @@ export async function markShortsStep(
    * The step's bridge job (decision 494). A `BridgeAnswerPending` is thrown
    * on, never recorded as a stop: the answer is still coming.
    */
-  job?: ScriptBridgeJob,
+  job?: StepBridgeJob,
 ): Promise<MarkedShorts> {
   const target: NoticeTarget = { projectId, subject: 'script', subjectId: null }
   let marked: Awaited<ReturnType<typeof markShortsWith>>
@@ -276,7 +254,7 @@ async function craftCheckStep(
   },
   second: { firstOnly: true } | { resume: AnswerRetry },
   /** The step's bridge job (decision 494). */
-  job?: ScriptBridgeJob,
+  job?: StepBridgeJob,
 ): Promise<CraftStepResult> {
   const channel = await channelForProject(db, projectId)
   const frozen = requireCompleteBible(channel)
@@ -391,7 +369,7 @@ export const scriptRunner = inngest.createFunction(
     const answered = async <T>(
       id: string,
       what: string,
-      body: (job: ScriptBridgeJob) => Promise<T>,
+      body: (job: StepBridgeJob) => Promise<T>,
     ): Promise<T> => {
       const outcome = await untilAnswered(run, id, () => asBridgeStep(`${runId}/${id}`, body))
       if (isPending(outcome)) throw new NonRetriableError(tookTooLong(what))

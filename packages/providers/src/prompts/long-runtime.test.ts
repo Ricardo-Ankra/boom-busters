@@ -1,6 +1,6 @@
 import { FIRST_CHANNEL_IN_USE, OutlineSchema } from '@boom-busters/schemas'
 import { describe, expect, it } from 'vitest'
-import { MAX_OUTPUT_TOKENS, THINKING_HEADROOM_TOKENS } from '../llm/types'
+import { MAX_OUTPUT_TOKENS, SCRIPT_THINKING_TOKENS, THINKING_HEADROOM_TOKENS } from '../llm/types'
 import { buildOutlineRequest } from './script'
 
 /**
@@ -55,7 +55,8 @@ describe('the outline at 180 minutes', () => {
     // 60 minutes at the top of the pace range, 200 words a minute.
     const longest = outlineFor(60, 200, 'tension')
     expect(longest.system).not.toContain('chapters of about')
-    expect(longest.maxTokens).toBe(4000 + THINKING_HEADROOM_TOKENS)
+    // The scripting route's thinking room since decision 495.
+    expect(longest.maxTokens).toBe(4000 + SCRIPT_THINKING_TOKENS)
   })
 })
 

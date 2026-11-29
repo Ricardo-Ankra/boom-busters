@@ -13382,3 +13382,51 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      confirmed the replays, the pending paths and the `stopShorts` move. It
      found the two timing gaps fixed in (c) and (d): the router's retries
      reusing a whole hold, and a retry inheriting its answer's collects.
+495. **Room to think on the scripting route; talking points and the point
+     script as bridge jobs** (2026-11-29, owner: "Give sonnet more room
+     anyway, then move talking points and the point script to the bridge
+     jobs"; branch `worktree-script-room-and-point-jobs`, no migration: a
+     Vercel deploy and `PUT /api/inngest`).
+     (a) Why: a read-only look at production after 494 (owner's go-ahead)
+     found both failed script runs of "Why Do We Remember Embarrassing
+     Moments for Years?" died on the outline step, five tries each, every
+     one killed at 300 s, with no chapter written. The dossier is 38,886
+     characters. The "Human Psychology Explained" channel routes scripting
+     to `claude-sonnet-5`, which the bridge runs at high effort; Boom &
+     Busters routes it to `claude-opus-5-5` at medium. The outline asked for
+     8,000 tokens (4,000 to answer, 4,000 to think), and Claude Code carries
+     a reply past its cap on in further messages (473). Sonnet's bridge
+     calls ran 75 to 90 output tokens a second, and every one with a
+     budget of 16,000 or more (bible, critic) finished. Not proven: the
+     re-run after 494 is the test.
+     (b) `SCRIPT_THINKING_TOKENS = 16_000` (`llm/types.ts`): the outline,
+     the chapter (and so its revision, which copies the chapter's request),
+     the teaser, the point script and the talking points ask
+     `outputBudget(answer, SCRIPT_THINKING_TOKENS)`, 12,000 more than
+     before; a 13-minute outline now asks 20,000. A long outline still caps
+     at 32,000, which squeezes the thinking but never the answer. The craft
+     check keeps its 10,000 (464). Seventeen captured prompts changed only
+     `maxTokens`, each by exactly 12,000.
+     (c) `asBridgeStep`, `StepBridgeJob`, `NO_ANSWER` and `tookTooLong` move
+     from `script-runner.ts` to `inngest/lib/bridge-jobs.ts`.
+     (d) The talking-points runner's one step, `propose-talking-points`, runs
+     through `untilAnswered`/`asBridgeStep` on `<runId>/propose-talking-points`.
+     A pending answer saves nothing (the set is inserted only after it); one
+     never answered after its collects ends as a refusal, so the set stays as
+     it was, the strip says "The talking points were not changed: the model
+     had not answered after about 14 minutes." and the stage returns to the
+     points review.
+     (e) A point Short's `write-script` step does the same on
+     `<runId>/write-script`; `writeOrReusePointScript` and `writePointScript`
+     take the job, and a `BridgeAnswerPending` is not a `NonRetriableError`,
+     so it is never read as a skip. A stored script answers at once with no
+     call. One never answered skips the Short with "its script could not be
+     written: the model had not answered after about 14 minutes".
+     (f) Tests: the talking points collected in a later step on the same
+     job, and never answered (the set untouched, the stop on the strip, the
+     stage at review); a point Short whose script is never answered (skipped,
+     five calls on one job, no Short stored); the 60-minute outline budget.
+     (g) Not changed: the point studio's "Rewrite with AI", Script Studio's
+     regenerate and the teaser rebuild still call synchronously; the point
+     Short's shot plan (`shotlist`) and every non-scripting task keep their
+     budgets.

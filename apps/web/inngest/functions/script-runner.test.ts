@@ -42,13 +42,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FROZEN_BIBLE_INCOMPLETE_MESSAGE } from '@/lib/bible-gate'
 import { db } from '@/lib/db'
 import { forgetRunRows } from '../middleware/run-mirror'
-import {
-  markShortsStep,
-  NO_ANSWER,
-  readMarkedShorts,
-  scriptRunner,
-  tookTooLong,
-} from './script-runner'
+import { NO_ANSWER, tookTooLong } from '../lib/bridge-jobs'
+import { markShortsStep, readMarkedShorts, scriptRunner } from './script-runner'
 
 /**
  * The script stage's Shorts marking on the answer helper (decision 293).

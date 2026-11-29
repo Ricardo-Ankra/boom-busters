@@ -15,5 +15,5 @@
       "content": "Outline it for roughly 12 minutes."
     }
   ],
-  "maxTokens": 8000
+  "maxTokens": 20000
 }

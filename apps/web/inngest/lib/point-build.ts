@@ -56,6 +56,7 @@ import {
   generateStillCandidates,
   requireVisualKeys,
 } from '@/lib/visual-assets'
+import type { StepBridgeJob } from './bridge-jobs'
 import { requireCompleteBible } from './channel'
 import { budgetGateData } from './gates'
 import type { TeaserVoiceResult } from './teaser-build'
@@ -179,6 +180,11 @@ export type PointWriteResult =
 export async function writePointScript(
   projectId: string,
   point: TalkingPoint,
+  /**
+   * The step's bridge job (decision 495): a `BridgeAnswerPending` is thrown
+   * on for the step to hand back as still writing, never read as a skip.
+   */
+  job?: StepBridgeJob,
 ): Promise<PointWriteResult> {
   const latest = await getLatestScript(db, projectId)
   if (!latest) return { ok: false, skipped: 'there is no script to write a Short from' }
@@ -202,7 +208,7 @@ export async function writePointScript(
   try {
     const project = await getProject(db, projectId)
     const written = await writePointScriptWith(
-      completeForProject(projectId),
+      completeForProject(projectId, {}, job),
       {
         bible,
         caseTitle: project?.title ?? '',
@@ -756,6 +762,8 @@ async function storedRecords(projectId: string, pointId: string) {
 export async function writeOrReusePointScript(
   projectId: string,
   point: TalkingPoint,
+  /** The step's bridge job (decision 495), for a script that has to be written. */
+  job?: StepBridgeJob,
 ): Promise<PointWriteResult> {
   const stored = (await storedRecords(projectId, point.id)).script
   if (stored) {
@@ -766,7 +774,7 @@ export async function writeOrReusePointScript(
       repairs: [],
     }
   }
-  const written = await writePointScript(projectId, point)
+  const written = await writePointScript(projectId, point, job)
   if (written.ok) {
     await savePointProgress({
       projectId,

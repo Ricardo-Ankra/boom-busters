@@ -12,7 +12,7 @@ import { capList, ignoreRepairs, trimField } from './repair'
 import type { Note } from './repair'
 import { scriptRules } from './script'
 import type { ShortsTension } from './script'
-import { outputBudget } from '../llm/types'
+import { outputBudget, SCRIPT_THINKING_TOKENS } from '../llm/types'
 import type { LLMTaskRequest } from '../llm/types'
 
 /**
@@ -124,7 +124,7 @@ ${answerShape}${scriptRules(input.bible)}`,
           .join('\n\n'),
       },
     ],
-    maxTokens: outputBudget(single ? 1500 : 3500),
+    maxTokens: outputBudget(single ? 1500 : 3500, SCRIPT_THINKING_TOKENS),
   }
 }
 

@@ -44,7 +44,7 @@ import { capList, dropItems, ignoreRepairs, overLimit, trimField } from './repai
 import type { Note } from './repair'
 import { SCRIPT_CRAFT, SCRIPT_CRAFT_CALM } from './script-craft'
 import { sceneList } from './script-scenes'
-import { outputBudget } from '../llm/types'
+import { outputBudget, SCRIPT_THINKING_TOKENS } from '../llm/types'
 import type { LLMTaskRequest } from '../llm/types'
 
 /**
@@ -412,7 +412,7 @@ ${openingRule(input.introRule, input.intent)}${openingExamples(input.bible)}`,
       { role: 'user', content: `Claims available:\n${claimList(input.claims)}` },
       { role: 'user', content: `Outline it for roughly ${input.targetRuntimeMin} minutes.` },
     ],
-    maxTokens: outputBudget(outlineAnswerTokens(targetWords)),
+    maxTokens: outputBudget(outlineAnswerTokens(targetWords), SCRIPT_THINKING_TOKENS),
   }
 }
 
@@ -756,7 +756,7 @@ Write between ${chapter.targetWords} and ${Math.round(chapter.targetWords * 1.1)
     ],
     cacheablePrefixMessages: 1,
     // A truncated chapter reads as a chapter that stops mid-sentence.
-    maxTokens: outputBudget(Math.round(chapter.targetWords * 2.2)),
+    maxTokens: outputBudget(Math.round(chapter.targetWords * 2.2), SCRIPT_THINKING_TOKENS),
   }
 }
 
@@ -1069,7 +1069,7 @@ Return exactly:
           .join('\n\n'),
       },
     ],
-    maxTokens: outputBudget(1500),
+    maxTokens: outputBudget(1500, SCRIPT_THINKING_TOKENS),
   }
 }
 
