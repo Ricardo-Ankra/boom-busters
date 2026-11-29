@@ -31,6 +31,7 @@ import {
 import { truncateLedger } from '@boom-busters/cost'
 import { mockImageGen, mockPointScript, mockTalkingPoints } from '@boom-busters/providers'
 import {
+  BridgeAnswerPending,
   DEFAULT_SETTINGS,
   EMPTY_BIBLE,
   FIRST_CHANNEL_ID,
@@ -53,6 +54,7 @@ import { FROZEN_BIBLE_INCOMPLETE_MESSAGE } from '@/lib/bible-gate'
 import { db } from '@/lib/db'
 import { env } from '@/lib/env'
 import { inngest } from '../client'
+import { BRIDGE_COLLECTS_MAX, NO_ANSWER } from '../lib/bridge-jobs'
 import { savePointProgress } from '../lib/point-build'
 import { forgetRunRows } from '../middleware/run-mirror'
 import { pointShortRunner } from './point-short-runner'
@@ -533,6 +535,27 @@ describeDb('point-short-runner', () => {
     expect(notes).toEqual([
       expect.objectContaining({ kind: 'skipped', message: expect.stringContaining('no script') }),
     ])
+  })
+
+  it('skips a point whose script the bridge never finishes, asking one job each step (decision 495)', async () => {
+    await storeApprovedSet()
+    vi.stubEnv('MOCK_PROVIDERS', '')
+    callLlm.mockRejectedValue(new BridgeAnswerPending('job-key'))
+
+    const { result } = await engine.execute({ events: buildEvent(POINT_IDS[0]!) })
+
+    expect(result).toMatchObject({
+      outcome: 'skipped',
+      reason: `its script could not be written: ${NO_ANSWER}`,
+    })
+    // The first step and its four collects, each on the same job.
+    expect(callLlm).toHaveBeenCalledTimes(1 + BRIDGE_COLLECTS_MAX)
+    for (const call of callLlm.mock.calls) {
+      expect((call[1] as { bridgeJob: { scope: string } }).bridgeJob.scope).toMatch(
+        /\/write-script:answer$/,
+      )
+    }
+    expect(await listShorts(db, FIXTURE_PROJECT_ID)).toHaveLength(0)
   })
 
   it('ignores a point the approved set does not hold', async () => {

@@ -19,6 +19,7 @@ import {
 } from '@boom-busters/db'
 import { mockTalkingPoints } from '@boom-busters/providers'
 import {
+  BridgeAnswerPending,
   BudgetExceededError,
   DEFAULT_SETTINGS,
   EMPTY_BIBLE,
@@ -30,6 +31,7 @@ import { InngestTestEngine } from '@inngest/test'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { FROZEN_BIBLE_INCOMPLETE_MESSAGE } from '@/lib/bible-gate'
 import { db } from '@/lib/db'
+import { NO_ANSWER } from '../lib/bridge-jobs'
 import { forgetRunRows } from '../middleware/run-mirror'
 import { talkingPointsRunner } from './talking-points-runner'
 
@@ -274,6 +276,45 @@ describeDb('talking-points-runner', () => {
       expect(result).toMatchObject({ outcome: 'over-budget' })
       expect(await latestTalkingPointSet(db, FIXTURE_PROJECT_ID)).toBeUndefined()
       expect((await getProject(db, FIXTURE_PROJECT_ID))?.stageStatus).toBe('failed')
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('collects a proposal the bridge was still writing in a later step, on the same job (decision 495)', async () => {
+    vi.stubEnv('MOCK_PROVIDERS', '')
+    try {
+      callLlm.mockRejectedValueOnce(new BridgeAnswerPending('job-key'))
+      callLlm.mockResolvedValueOnce({
+        text: JSON.stringify({ points: mockTalkingPoints(CHAPTER_ROWS) }),
+      })
+
+      const { result } = await engine.execute({ events: eventFor({ mode: 'all', note: null }) })
+
+      expect(result).toMatchObject({ outcome: 'proposed', version: 1 })
+      expect(callLlm).toHaveBeenCalledTimes(2)
+      const scopes = callLlm.mock.calls.map(
+        (call) => (call[1] as { bridgeJob: { scope: string } }).bridgeJob.scope,
+      )
+      for (const scope of scopes) expect(scope).toMatch(/\/propose-talking-points:answer$/)
+      expect((await latestTalkingPointSet(db, FIXTURE_PROJECT_ID))?.points).toHaveLength(3)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('leaves the set as it was and says why when the bridge never answers (decision 495)', async () => {
+    vi.stubEnv('MOCK_PROVIDERS', '')
+    try {
+      callLlm.mockRejectedValue(new BridgeAnswerPending('job-key'))
+
+      const { result } = await engine.execute({ events: eventFor({ mode: 'all', note: null }) })
+
+      expect(result).toMatchObject({ outcome: 'refused', reason: NO_ANSWER })
+      expect(await latestTalkingPointSet(db, FIXTURE_PROJECT_ID)).toBeUndefined()
+      expect((await getProject(db, FIXTURE_PROJECT_ID))?.stageStatus).toBe('awaiting_review')
+      const stops = (await listProjectNotices(db, FIXTURE_PROJECT_ID)).map((n) => n.message)
+      expect(stops).toContain(`The talking points were not changed: ${NO_ANSWER}.`)
     } finally {
       vi.unstubAllEnvs()
     }

@@ -30,6 +30,14 @@ import { recordRepairs, recordStop } from '@/lib/notices'
 import { proposeTalkingPointsWith } from '@/lib/point-answers'
 import { inngest } from '../client'
 import { events } from '../events'
+import {
+  asBridgeStep,
+  isPending,
+  NO_ANSWER,
+  untilAnswered,
+  type StepBridgeJob,
+  type StepRunner,
+} from '../lib/bridge-jobs'
 import { requireCompleteBible } from '../lib/channel'
 import { budgetGateData, markStageFailed, type GateContext } from '../lib/gates'
 
@@ -123,7 +131,18 @@ export const talkingPointsRunner = inngest.createFunction(
     const ctx: GateContext = { inngestRunId: runId, functionId: FUNCTION_ID, projectId }
     const target: NoticeTarget = { projectId, subject: 'points', subjectId: null }
 
-    const proposed = await step.run('propose-talking-points', async (): Promise<Proposed> => {
+    // The proposal's calls run as bridge jobs, collected across steps (decision 495, as
+    // the script stage's in 494): a slow answer waits on the PC, not into Vercel's 300 s.
+    const run: StepRunner = (id, fn) => step.run(id, fn) as never
+    const outcome = await untilAnswered(run, 'propose-talking-points', () =>
+      asBridgeStep(`${runId}/propose-talking-points`, (job) => propose(job)),
+    )
+    // Never answered: nothing was saved, so it ends as a refusal and the set stays as it was.
+    const proposed: Proposed = isPending(outcome)
+      ? { ok: false, refused: NO_ANSWER }
+      : (outcome as Proposed)
+
+    async function propose(job: StepBridgeJob): Promise<Proposed> {
       const project = await getProject(db, projectId)
       if (!project) throw new NonRetriableError(`Project ${projectId} no longer exists`)
       await setProjectStage(db, projectId, {
@@ -178,7 +197,7 @@ export const talkingPointsRunner = inngest.createFunction(
               : { mode: 'add', note: request.note, current }
         try {
           const answered = await proposeTalkingPointsWith(
-            completeForProject(projectId),
+            completeForProject(projectId, {}, job),
             {
               bible: frozen,
               caseTitle: project.title,
@@ -223,7 +242,7 @@ export const talkingPointsRunner = inngest.createFunction(
       })
       await recordRepairs(target, repairs)
       return { ok: true, version: row.version }
-    })
+    }
 
     if (!proposed.ok && 'gate' in proposed) {
       await step.run('points-over-budget', () => markStageFailed(ctx, proposed.gate))

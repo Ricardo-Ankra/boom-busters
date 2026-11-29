@@ -6,6 +6,38 @@
  * Inngest reports as "Your server returned HTTP 504 before the SDK responded".
  */
 
+import { BridgeAnswerPending } from '@boom-busters/schemas'
+
+/** A step's bridge job (decision 494): the attempt's name and when the step began. */
+export type StepBridgeJob = { scope: string; startedAt: number }
+
+/**
+ * One step's model work as a bridge job (decision 494, as the designer's in
+ * 472): the job is named for the attempt and timed from now, and an answer
+ * the bridge is still writing comes back as `StillWriting`, with nothing
+ * stored, for a later step to collect. Every other error is the step's own.
+ */
+export async function asBridgeStep<T>(
+  scope: string,
+  body: (job: StepBridgeJob) => Promise<T>,
+): Promise<T | StillWriting> {
+  try {
+    return await body({ scope, startedAt: Date.now() })
+  } catch (error) {
+    // Named, so a retry still pending after its answer landed gets collects of its own.
+    if (error instanceof BridgeAnswerPending) return { pending: true, job: error.jobKey }
+    throw error
+  }
+}
+
+/** Why a call the bridge had still not answered after every collect ended (decision 494). */
+export const NO_ANSWER = 'the model had not answered after about 14 minutes'
+
+/** What a stage stopped by such a call says: which step, and why. */
+export function tookTooLong(what: string): string {
+  return `${what} took too long: ${NO_ANSWER}`
+}
+
 /** `step.run`, as the helper needs it; the runners pass `(id, fn) => step.run(id, fn)`. */
 export type StepRunner = <T>(id: string, fn: () => Promise<T>) => Promise<T>
 

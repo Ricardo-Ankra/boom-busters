@@ -42,8 +42,15 @@ import {
   voiceOrReusePointParagraph,
   writeOrReusePointScript,
 } from '../lib/point-build'
-import type { PendingOutcome } from '../lib/point-build'
+import type { PendingOutcome, PointWriteResult } from '../lib/point-build'
 import { designShortGraphics } from '../lib/point-design'
+import {
+  asBridgeStep,
+  isPending,
+  NO_ANSWER,
+  untilAnswered,
+  type StepRunner,
+} from '../lib/bridge-jobs'
 
 /**
  * point-short-runner (playbook Shorts design 3.4): `shorts/point.build.requested`
@@ -168,7 +175,18 @@ export const pointShortRunner = inngest.createFunction(
     // -----------------------------------------------------------------------
     // Script
     // -----------------------------------------------------------------------
-    const written = await step.run('write-script', () => writeOrReusePointScript(projectId, point))
+    // Its calls run as bridge jobs, collected across steps (decision 495): a slow answer
+    // waits on the PC instead of running into Vercel's 300 s. A stored script answers at once.
+    const run: StepRunner = (id, fn) => step.run(id, fn) as never
+    const writing = await untilAnswered(run, 'write-script', () =>
+      asBridgeStep(`${runId}/write-script`, (job) =>
+        writeOrReusePointScript(projectId, point, job),
+      ),
+    )
+    // Never answered: nothing was stored, so the Short is skipped with the reason.
+    const written: PointWriteResult = isPending(writing)
+      ? { ok: false, skipped: `its script could not be written: ${NO_ANSWER}` }
+      : (writing as PointWriteResult)
     if (!written.ok && 'gate' in written) return overBudget('script-over-budget', written.gate)
     if (!written.ok) return skip(written.skipped)
 
