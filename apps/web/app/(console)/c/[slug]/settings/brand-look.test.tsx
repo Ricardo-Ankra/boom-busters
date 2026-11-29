@@ -171,6 +171,71 @@ describe('the Photographic look card (decision 287)', () => {
   })
 })
 
+describe('the Typography card (decision 491)', () => {
+  const ROLES = ['Headings', 'Titles', 'Body', 'Numbers', 'Captions']
+
+  it('offers a font and a weight for every text role, showing the current choice', async () => {
+    await openBrandKitTab()
+    for (const role of ROLES) {
+      expect(screen.getByLabelText(`${role} font`)).toBeInTheDocument()
+      expect(screen.getByLabelText(`${role} weight`)).toBeInTheDocument()
+    }
+    expect((screen.getByLabelText('Headings font') as HTMLInputElement).value).toBe('Inter')
+    expect((screen.getByLabelText('Numbers font') as HTMLInputElement).value).toBe('JetBrains Mono')
+    expect((screen.getByLabelText('Headings weight') as HTMLSelectElement).value).toBe('700')
+  })
+
+  it('saves any Google font typed in any case, under its own name, at the nearest weight it has', async () => {
+    await openBrandKitTab()
+    const font = screen.getByLabelText('Headings font')
+    fireEvent.change(font, { target: { value: 'lora' } })
+    fireEvent.blur(font)
+
+    expect(saveSettings).toHaveBeenCalledWith(
+      '01J00000000000000000000001',
+      expect.objectContaining({
+        brandKit: expect.objectContaining({
+          typography: expect.objectContaining({
+            heading: expect.objectContaining({ family: 'Lora', weight: 700 }),
+          }),
+        }),
+      }),
+    )
+    // The row remounts under the saved family, showing Google's own name.
+    expect((screen.getByLabelText('Headings font') as HTMLInputElement).value).toBe('Lora')
+    // The weight list is now Lora's own.
+    const weights = [...(screen.getByLabelText('Headings weight') as HTMLSelectElement).options]
+    expect(weights.map((option) => option.value)).toEqual(['400', '500', '600', '700'])
+  })
+
+  it('refuses a name Google Fonts does not have, and saves nothing', async () => {
+    await openBrandKitTab()
+    const font = screen.getByLabelText('Body font')
+    fireEvent.change(font, { target: { value: 'Comic Sans MS' } })
+    fireEvent.blur(font)
+
+    expect(saveSettings).not.toHaveBeenCalled()
+    expect(screen.getByText(/not a Google Fonts family/)).toBeInTheDocument()
+  })
+
+  it('saves a weight', async () => {
+    const user = userEvent.setup()
+    await openBrandKitTab()
+    await user.selectOptions(screen.getByLabelText('Body weight'), '600')
+
+    expect(saveSettings).toHaveBeenCalledWith(
+      '01J00000000000000000000001',
+      expect.objectContaining({
+        brandKit: expect.objectContaining({
+          typography: expect.objectContaining({
+            body: expect.objectContaining({ family: 'Inter', weight: 600 }),
+          }),
+        }),
+      }),
+    )
+  })
+})
+
 describe('the Colours card', () => {
   it('offers every base colour, the background and text included', async () => {
     await openBrandKitTab()

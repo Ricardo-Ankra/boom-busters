@@ -1,5 +1,5 @@
 import type { GraphicProps } from '@boom-busters/compositions/graphic-code-pure'
-import { AVAILABLE_FONTS } from '@boom-busters/compositions/fonts'
+import { availableFont } from '@boom-busters/compositions/fonts'
 
 /**
  * The pure parts of the frames' pages: colour maths and the brand's font
@@ -68,7 +68,7 @@ export function contrastRatio(foreground: string, background: string): number | 
 export function fontsHref(fonts: GraphicProps['brand']['fonts']): string | null {
   const families = [...new Set(Object.values(fonts))]
   const params = families.flatMap((family) => {
-    const known = AVAILABLE_FONTS.find((font) => font.family === family)
+    const known = availableFont(family)
     if (!known) return []
     return [
       `family=${encodeURIComponent(family).replace(/%20/g, '+')}:wght@${known.weights.join(';')}`,

@@ -13211,3 +13211,44 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      `deploy:remotion`; until then a light channel's captions and chapter
      cards render with the old rule. No timeline schema changed, so no broker
      redeploy.
+491. **Brand fonts from Google Fonts** (2026-11-29, owner: there was nowhere
+     to set the fonts; build it in, pulled from Google Fonts; branch
+     `worktree-brand-fonts`).
+     (a) A Typography card on the Brand Kit tab sets a font and a weight for
+     each text role: Headings, Titles (chart titles and the end card), Body,
+     Numbers and Captions. The font is any Google Fonts family, typed in any
+     case or picked from a list, and saved under Google's own name at the
+     nearest weight the family has; a name Google does not have is refused
+     with a message and nothing is saved. Each row shows a sample in the
+     chosen face, loaded by the same loader the renders use.
+     (b) The catalogue is `src/fonts/google-fonts.json`, 1,835 families with
+     a Latin subset, generated from @remotion/google-fonts by `pnpm --filter
+@boom-busters/compositions fonts:catalog` (re-run after bumping that
+     package). Names come from each family's Google CSS URL, because Remotion
+     renames 63 of them ("Source Serif Four" is "Source Serif 4"). A family
+     is flagged monospaced by name, and the text-fit estimate gives such a
+     family 0.6 em a glyph like JetBrains Mono.
+     (c) Loading: the four house picks keep their bundled loaders at their
+     bundled weights, so a channel on them renders exactly as before (the
+     composition goldens are unchanged). Any other family loads from
+     Google's CSS API: one stylesheet for all such families at the nearest
+     faces to the role weights and to 400, 600 and 700 (the end card sets
+     600; a designed graphic may ask for any of the three), then each face is
+     awaited under a delayRender. It is idempotent per stylesheet, as the
+     callers fire it every frame. A refused stylesheet cancels a render; in
+     the console it rejects for the caller to ignore. A family Google does
+     not serve still throws before a frame draws.
+     (d) Thumbnails and graphic-code pages read weights through
+     `availableFont`, which keeps the house picks' bundled weights and
+     gives Google's for any other family. So a thumbnail headline in a
+     single-weight face such as Anton now asks for 400, its own weight,
+     where it asked for 700 of a face that was never loaded.
+     (e) Proved by rendering the fixture film's chapter card and lower third
+     through Remotion with Playfair Display headings and Space Grotesk
+     captions: both drew in the chosen faces. Rendered video needs
+     `deploy:remotion`; the Lambda renderer must reach fonts.googleapis.com
+     as it already reaches fonts.gstatic.com for the house picks.
+     (f) Open, seen in that proof: on a light-ground channel (decision 490)
+     captions and the wordmark use the light footage ink over graphic slots
+     too, so they read poorly on a light chart. Captions do not know which
+     slot is under them.
