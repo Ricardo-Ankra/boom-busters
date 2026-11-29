@@ -13323,20 +13323,29 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      same constant, so the designer is unchanged.
      (c) `completeForProject(projectId, firstCall, bridgeJob?)` with
      `{scope, startedAt}` sends each call as a job named
-     `<scope>:<label>`, held `bridgeHoldMs(startedAt)`: at most
-     `BRIDGE_HOLD_MS` (165 s, as 472) and never past `BRIDGE_STEP_BUDGET_MS`
-     (240 s) into the step, so a retry in the same step after a slow first
-     answer is held only for what is left. Any other route ignores it.
-     (d) In `script-runner.ts` every model step runs through `answered(id,
-     what, body)`: the outline, each chapter's draft, the craft check and
-     its retry, the revision, the recheck and its retry, and each
-     self-check. The scope is `<runId>/<step id>`, the same for every
+     `<scope>:<label>`, with `holdMs` `BRIDGE_HOLD_MS` (165 s, as 472) and
+     a `deadline` of `startedAt + BRIDGE_STEP_BUDGET_MS` (240 s).
+     `BridgeJobOption.deadline` is new and optional: the bridge client holds
+     each attempt for the smaller of the two, and once the deadline has
+     passed it throws `BridgeAnswerPending` without asking. The router hands
+     one option to all its attempts, so without the deadline a retry after
+     a job failed mid-hold held a full 165 s again and could pass 300 s.
+     The designer sends no deadline and is unchanged. Any other route
+     ignores the job.
+     (d) In `script-runner.ts` every model step runs through
+     `answered(id, what, body)`: the outline, each chapter's draft, the
+     craft check and its retry, the revision, the recheck and its retry,
+     and each self-check. The scope is `<runId>/<step id>`, the same for every
      collect, so a collect gets the answers earlier steps already received
      from the bridge's 30-minute cache at once and waits only on the one
      still being written. `asBridgeStep` turns `BridgeAnswerPending` into
-     `{pending: true}` before anything is saved (a pending chapter stores no
-     row). Still pending after the fourth collect (about 14 minutes, inside
-     the bridge's 15-minute job cap), the run stops with a
+     `{pending: true, job}` before anything is saved (a pending chapter
+     stores no row). `untilAnswered` gives each job its own four collects:
+     a step's retry can go pending only in a late collect, after its answer
+     landed cut off, and would otherwise get what the answer left. A step
+     that names no job (the designer) counts as before. Still pending after
+     its fourth collect (about 14 minutes, inside the bridge's 15-minute
+     job cap), the run stops with a
      `NonRetriableError` naming the step, for example "The outline took too
      long: the model had not answered after about 14 minutes", and
      `onFailure` marks the stage failed with it.
@@ -13349,15 +13358,27 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      (f) Replays: a run parked before this deploy replays outcomes that are
      never pending, so it makes no collect step and goes on as before; the
      first step of each attempt keeps its old id.
-     (g) Tests: `answer-call.test.ts` (the scope per label, the hold, no job
-     without one), and in `script-runner.test.ts` a pending outline
+     (g) Tests: `answer-call.test.ts` (the scope per label, the hold and
+     deadline, no job without one); `subscription-bridge.test.ts` (an
+     attempt held only to the deadline, none asked past it);
+     `bridge-jobs.test.ts` (the collect count per job, and as before
+     without one); and in `script-runner.test.ts` a pending outline
      collected by `outline-collect-1` on the same scope, a pending chapter
      storing nothing, a run never answered stopping with the step's name,
-     the Shorts gave-up stop, and `markShortsStep` throwing a pending answer
-     on.
+     the Shorts gave-up stop, and `markShortsStep` throwing a pending
+     answer on.
      (h) Not changed: Script Studio's regenerate, the point script, the
      talking points and every other caller of the scripting route still
-     call synchronously; a collect that re-reads a cached answer writes
+     call synchronously. A collect that re-reads a cached answer writes
      that call's ledger row again (tokens counted twice, $0 on the
-     subscription); a route that is not the bridge runs as before and can
-     still pass 300 s.
+     subscription), reserves its estimate again, and checks the bridge's
+     health again; a missed health check there parks the stage as it
+     would on any call. A route that is not the bridge, a fallback to one
+     included, runs as before and can still pass 300 s. Five holds of
+     165 s are 825 s against the job's 900 s cap from creation; the gaps
+     between steps take the rest, and a cap reached in the last collect
+     ends "took too long".
+     (i) A fresh Opus review of the first commit found no data defect and
+     confirmed the replays, the pending paths and the `stopShorts` move. It
+     found the two timing gaps fixed in (c) and (d): the router's retries
+     reusing a whole hold, and a retry inheriting its answer's collects.
