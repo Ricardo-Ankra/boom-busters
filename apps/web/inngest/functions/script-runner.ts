@@ -40,6 +40,7 @@ import {
   type ShortsCandidate,
 } from '@boom-busters/schemas'
 import {
+  BridgeAnswerPending,
   BudgetExceededError,
   dropFixedParagraphs,
   estimateRuntimeSec,
@@ -66,6 +67,7 @@ import {
 } from '@/lib/script-answers'
 import { inngest } from '../client'
 import { events } from '../events'
+import { isPending, untilAnswered, type StepRunner, type StillWriting } from '../lib/bridge-jobs'
 import { requireCompleteBible } from '../lib/channel'
 import {
   autoCloseReviewGate,
@@ -103,6 +105,35 @@ import { toScriptClaim } from '@/lib/script-claim'
 
 const FUNCTION_ID = 'script-runner'
 
+/** A step's bridge job (decision 494): the attempt's name and when the step began. */
+export type ScriptBridgeJob = { scope: string; startedAt: number }
+
+/**
+ * One step's model work as a bridge job (decision 494, as the designer's in
+ * 472): the job is named for the attempt and timed from now, and an answer
+ * the bridge is still writing comes back as `StillWriting`, with nothing
+ * stored, for a later step to collect. Every other error is the step's own.
+ */
+export async function asBridgeStep<T>(
+  scope: string,
+  body: (job: ScriptBridgeJob) => Promise<T>,
+): Promise<T | StillWriting> {
+  try {
+    return await body({ scope, startedAt: Date.now() })
+  } catch (error) {
+    if (error instanceof BridgeAnswerPending) return { pending: true }
+    throw error
+  }
+}
+
+/** Why a call the bridge had still not answered after every collect ended (decision 494). */
+export const NO_ANSWER = 'the model had not answered after about 14 minutes'
+
+/** What a stage stopped by such a call says: which step, and why. */
+export function tookTooLong(what: string): string {
+  return `${what} took too long: ${NO_ANSWER}`
+}
+
 /** What the mark-shorts step returns since decision 293. */
 export type MarkedShorts =
   { ok: true; candidates: ShortsCandidate[] } | { ok: false; gate: Record<string, unknown> }
@@ -139,13 +170,18 @@ export async function markShortsStep(
   priorRepairs: readonly Repair[] = [],
   /** The craft loop's notices (decision 464), written after the repairs. */
   priorNotices: readonly NewNotice[] = [],
+  /**
+   * The step's bridge job (decision 494). A `BridgeAnswerPending` is thrown
+   * on, never recorded as a stop: the answer is still coming.
+   */
+  job?: ScriptBridgeJob,
 ): Promise<MarkedShorts> {
   const target: NoticeTarget = { projectId, subject: 'script', subjectId: null }
   let marked: Awaited<ReturnType<typeof markShortsWith>>
   try {
     // The bible is read here, inside the step, as every request-building step does.
     const channel = await channelForProject(db, projectId)
-    marked = await markShortsWith(completeForProject(projectId), {
+    marked = await markShortsWith(completeForProject(projectId, {}, job), {
       ...input,
       // A Short is never cut from the format's fixed lines.
       chapters: input.chapters.map((chapter) => ({
@@ -155,6 +191,8 @@ export async function markShortsStep(
       bible: requireCompleteBible(channel),
     })
   } catch (error) {
+    // Still being written on the bridge (decision 494): the step collects it later.
+    if (error instanceof BridgeAnswerPending) throw error
     if (error instanceof BudgetExceededError) {
       // Parked, not stopped: no notice is added, the budget gate says why. What the
       // outline repaired and the craft loop noted still reaches the strip.
@@ -170,21 +208,37 @@ export async function markShortsStep(
         : error instanceof Error
           ? error.message.replace(/\.$/, '')
           : String(error)
-    // The outline's repairs still reach the strip; the stop is added beside them.
-    if (priorRepairs.length > 0 || priorNotices.length > 0) {
-      await writeStrip(target, priorRepairs, priorNotices)
-    }
-    await recordStop(
-      target,
-      'stopped',
-      `Shorts marking stopped: ${reason}. The Shorts stage will mark them again.`,
-    )
-    return { ok: true, candidates: [] }
+    return stopShorts(projectId, reason, priorRepairs, priorNotices)
   }
   // Outside the try: a failed notice write must not discard candidates
   // already paid for, nor be reported as the marking stopping.
   await writeStrip(target, [...priorRepairs, ...marked.repairs], priorNotices)
   return { ok: true, candidates: marked.candidates }
+}
+
+/**
+ * A Shorts marking that ends without candidates: what the outline repaired
+ * and the craft loop noted still reach the strip, with the stop beside them.
+ * The narration is this stage's deliverable, so the script goes on; the
+ * Shorts stage marks them again when it finds none. Also the end of a marking
+ * the bridge never finished (decision 494).
+ */
+export async function stopShorts(
+  projectId: string,
+  reason: string,
+  priorRepairs: readonly Repair[] = [],
+  priorNotices: readonly NewNotice[] = [],
+): Promise<MarkedShorts> {
+  const target: NoticeTarget = { projectId, subject: 'script', subjectId: null }
+  if (priorRepairs.length > 0 || priorNotices.length > 0) {
+    await writeStrip(target, priorRepairs, priorNotices)
+  }
+  await recordStop(
+    target,
+    'stopped',
+    `Shorts marking stopped: ${reason}. The Shorts stage will mark them again.`,
+  )
+  return { ok: true, candidates: [] }
 }
 
 /** The strip's write: the craft notices ride as `extra` only when there are any. */
@@ -220,6 +274,8 @@ async function craftCheckStep(
     contentMd: string
   },
   second: { firstOnly: true } | { resume: AnswerRetry },
+  /** The step's bridge job (decision 494). */
+  job?: ScriptBridgeJob,
 ): Promise<CraftStepResult> {
   const channel = await channelForProject(db, projectId)
   const frozen = requireCompleteBible(channel)
@@ -227,7 +283,7 @@ async function craftCheckStep(
   if (mocked) return { ok: true, findings: mockCraftCheck(contentMd).findings }
   try {
     const answer = await craftCheckWith(
-      completeForProject(projectId),
+      completeForProject(projectId, {}, job),
       {
         bible: frozen,
         outline: input.outline,
@@ -321,6 +377,26 @@ export const scriptRunner = inngest.createFunction(
     const { projectId } = parseEventData('gate/dossier.approved', event.data)
     const ctx: GateContext = { inngestRunId: runId, functionId: FUNCTION_ID, projectId }
 
+    const run: StepRunner = (id, fn) => step.run(id, fn) as never
+    /**
+     * A step whose model calls run as bridge jobs (decision 494): while the
+     * bridge is still writing, `<id>-collect-<n>` asks again and collects the
+     * answer, so a slow answer waits on the PC instead of running into
+     * Vercel's 300 s ceiling (Inngest's "HTTP 504 before the SDK responded").
+     * One still unwritten after every collect stops the stage and says so.
+     * A run parked here before this deploy replays an outcome that is never
+     * pending, so it goes on as it did.
+     */
+    const answered = async <T>(
+      id: string,
+      what: string,
+      body: (job: ScriptBridgeJob) => Promise<T>,
+    ): Promise<T> => {
+      const outcome = await untilAnswered(run, id, () => asBridgeStep(`${runId}/${id}`, body))
+      if (isPending(outcome)) throw new NonRetriableError(tookTooLong(what))
+      return outcome as T
+    }
+
     const setup = await step.run('load-dossier', async () => {
       const project = await getProject(db, projectId)
       if (!project) throw new NonRetriableError(`Project ${projectId} no longer exists`)
@@ -362,9 +438,12 @@ export const scriptRunner = inngest.createFunction(
     // Outline
     // -----------------------------------------------------------------------
 
-    const outlineStep = await step.run(
+    const outlineStep = await answered(
       'outline',
-      async (): Promise<
+      'The outline',
+      async (
+        job,
+      ): Promise<
         | { ok: true; outline: Outline; repairs?: Repair[] }
         | { ok: false; gate: Record<string, unknown> }
       > => {
@@ -377,7 +456,7 @@ export const scriptRunner = inngest.createFunction(
         // The brief is read here too: a run parked before it existed replays no brief.
         const searchBrief = (await getProject(db, projectId))?.searchBrief ?? null
         try {
-          const drafted = await draftOutlineWith(completeForProject(projectId), {
+          const drafted = await draftOutlineWith(completeForProject(projectId, {}, job), {
             bible: frozen,
             caseTitle: setup.caseTitle,
             dossierMd: setup.dossierMd,
@@ -437,9 +516,12 @@ export const scriptRunner = inngest.createFunction(
     const craftNotices: NewNotice[] = []
 
     for (const [index, chapter] of outline.chapters.entries()) {
-      const drafted = await step.run(
+      const drafted = await answered(
         `draft-chapter-${index}`,
-        async (): Promise<
+        `Chapter ${index + 1}'s draft`,
+        async (
+          job,
+        ): Promise<
           | { ok: true; chapterId: string; contentMd: string }
           | { ok: false; gate: Record<string, unknown> }
         > => {
@@ -455,9 +537,11 @@ export const scriptRunner = inngest.createFunction(
               // stops the stage with the reason. The chapters already saved
               // are kept; half of this one never is.
               contentMd = await draftChapterWith(
-                completeForProject(projectId, {
-                  estimateOutputTokens: Math.round(chapter.targetWords * 1.6),
-                }),
+                completeForProject(
+                  projectId,
+                  { estimateOutputTokens: Math.round(chapter.targetWords * 1.6) },
+                  job,
+                ),
                 {
                   bible: frozen,
                   caseTitle: setup.caseTitle,
@@ -517,13 +601,14 @@ export const scriptRunner = inngest.createFunction(
             previousChapters,
             contentMd: text,
           }
-          const firstCall: CraftStepResult = await step.run(name, () =>
-            craftCheckStep(projectId, mocked, request, { firstOnly: true }),
+          const what = `Chapter ${index + 1}'s craft check`
+          const firstCall: CraftStepResult = await answered(name, what, (job) =>
+            craftCheckStep(projectId, mocked, request, { firstOnly: true }, job),
           )
           if (!firstCall.ok || firstCall.retry === undefined) return firstCall
           const due = firstCall.retry
-          return step.run(`${name}-retry`, () =>
-            craftCheckStep(projectId, mocked, request, { resume: due }),
+          return answered(`${name}-retry`, what, (job) =>
+            craftCheckStep(projectId, mocked, request, { resume: due }, job),
           )
         }
         const check = await craftPass(`craft-check-${index}`, drafted.contentMd)
@@ -540,9 +625,12 @@ export const scriptRunner = inngest.createFunction(
         let reviseStopped: string | undefined
         let recheck: CraftPass | null = null
         if (first.stopped === undefined && first.findings.length > 0) {
-          const revision = await step.run(
+          const revision = await answered(
             `craft-revise-${index}`,
-            async (): Promise<
+            `Chapter ${index + 1}'s craft revision`,
+            async (
+              job,
+            ): Promise<
               | { ok: true; contentMd?: string; stopped?: string }
               | { ok: false; gate: Record<string, unknown> }
             > => {
@@ -551,9 +639,11 @@ export const scriptRunner = inngest.createFunction(
               const draft = dropFixedParagraphs(drafted.contentMd, channel.format)
               try {
                 const answer = await reviseChapterWith(
-                  completeForProject(projectId, {
-                    estimateOutputTokens: Math.round(chapter.targetWords * 1.6),
-                  }),
+                  completeForProject(
+                    projectId,
+                    { estimateOutputTokens: Math.round(chapter.targetWords * 1.6) },
+                    job,
+                  ),
                   {
                     bible: frozen,
                     caseTitle: setup.caseTitle,
@@ -655,75 +745,93 @@ export const scriptRunner = inngest.createFunction(
     const repeats = findRepeats(written)
 
     for (const chapter of written) {
-      await step.run(`self-check-${chapter.index}`, async () => {
-        const channel = await channelForProject(db, projectId)
-        const frozen = requireCompleteBible(channel)
-        // The fixed lines are the owner's words, not claims: the check never sees them.
-        const checked = dropFixedParagraphs(chapter.contentMd, channel.format)
-        // Read inside the step, so a run parked before this deploy replays safely.
-        const scenes = await scenesForProject(projectId)
-        const check = mocked
-          ? mockSelfCheck(checked)
-          : await selfCheckWith(completeForProject(projectId), {
-              bible: frozen,
-              chapterTitle: chapter.title,
-              contentMd: checked,
-              claims: setup.claims,
-              intent: channel.format.intent,
-              scenes,
-            })
+      await answered(
+        `self-check-${chapter.index}`,
+        `${chapter.title}'s self-check`,
+        async (job) => {
+          const channel = await channelForProject(db, projectId)
+          const frozen = requireCompleteBible(channel)
+          // The fixed lines are the owner's words, not claims: the check never sees them.
+          const checked = dropFixedParagraphs(chapter.contentMd, channel.format)
+          // Read inside the step, so a run parked before this deploy replays safely.
+          const scenes = await scenesForProject(projectId)
+          const check = mocked
+            ? mockSelfCheck(checked)
+            : await selfCheckWith(completeForProject(projectId, {}, job), {
+                bible: frozen,
+                chapterTitle: chapter.title,
+                contentMd: checked,
+                claims: setup.claims,
+                intent: channel.format.intent,
+                scenes,
+              })
 
-        const own = repeats
-          .filter((repeat) => repeat.chapterIndex === chapter.index)
-          .map((repeat) => repeat.warning)
-        // The channel's research profile decides how blocking an overstated standing is.
-        const modelWarnings = withStandingSeverity(researchProfileOf(frozen.bible), check.warnings)
-        // The fixed lines are the owner's words too: the code checks never see them,
-        // so a question or a number in the intro never warns and the word counts hold only drafted text.
-        const coded = lintOf(
-          written.map((c) => ({
-            ...c,
-            contentMd: dropFixedParagraphs(c.contentMd, channel.format),
-          })),
-          outline,
-          scriptTargetWords(setup.targetRuntimeMin, channel.format),
-          chapter.index,
-        )
-        const all = [...modelWarnings, ...own, ...(chapter.craft ?? []), ...coded]
-        await setChapterWarnings(db, chapter.chapterId, all)
+          const own = repeats
+            .filter((repeat) => repeat.chapterIndex === chapter.index)
+            .map((repeat) => repeat.warning)
+          // The channel's research profile decides how blocking an overstated standing is.
+          const modelWarnings = withStandingSeverity(
+            researchProfileOf(frozen.bible),
+            check.warnings,
+          )
+          // The fixed lines are the owner's words too: the code checks never see them,
+          // so a question or a number in the intro never warns and the word counts hold only drafted text.
+          const coded = lintOf(
+            written.map((c) => ({
+              ...c,
+              contentMd: dropFixedParagraphs(c.contentMd, channel.format),
+            })),
+            outline,
+            scriptTargetWords(setup.targetRuntimeMin, channel.format),
+            chapter.index,
+          )
+          const all = [...modelWarnings, ...own, ...(chapter.craft ?? []), ...coded]
+          await setChapterWarnings(db, chapter.chapterId, all)
 
-        return { warnings: all.length }
-      })
+          return { warnings: all.length }
+        },
+      )
     }
 
     // -----------------------------------------------------------------------
     // Shorts candidates
     // -----------------------------------------------------------------------
 
-    const marking = await step.run('mark-shorts', async (): Promise<MarkedShorts> => {
-      // A format with Shorts off pays for no marking, mock or live (ruling 18).
-      // The outline's repairs and the craft notices still reach the strip (decision 464).
-      const target: NoticeTarget = { projectId, subject: 'script', subjectId: null }
-      if (!(await shortsEnabledForProject(db, projectId))) {
-        await writeStrip(target, outlineRepairs, craftNotices)
-        return { ok: true, candidates: [] }
-      }
-      if (mocked) {
-        // A landed answer retires the strip's old notes, in mock mode too.
-        await writeStrip(target, [], craftNotices)
-        return { ok: true, candidates: mockShortsCandidates(written) }
-      }
-      return markShortsStep(
-        projectId,
-        { chapters: written, tension: tensionFromOutline(outline) },
-        outlineRepairs,
-        craftNotices,
-      )
-    })
+    const marking = await untilAnswered(run, 'mark-shorts', () =>
+      asBridgeStep(`${runId}/mark-shorts`, async (job): Promise<MarkedShorts> => {
+        // A format with Shorts off pays for no marking, mock or live (ruling 18).
+        // The outline's repairs and the craft notices still reach the strip (decision 464).
+        const target: NoticeTarget = { projectId, subject: 'script', subjectId: null }
+        if (!(await shortsEnabledForProject(db, projectId))) {
+          await writeStrip(target, outlineRepairs, craftNotices)
+          return { ok: true, candidates: [] }
+        }
+        if (mocked) {
+          // A landed answer retires the strip's old notes, in mock mode too.
+          await writeStrip(target, [], craftNotices)
+          return { ok: true, candidates: mockShortsCandidates(written) }
+        }
+        return markShortsStep(
+          projectId,
+          { chapters: written, tension: tensionFromOutline(outline) },
+          outlineRepairs,
+          craftNotices,
+          job,
+        )
+      }),
+    )
+
+    // A marking the bridge never finished ends as any other stop (decision 494):
+    // the Shorts are optional here, the chapters are paid for.
+    const settledMarking = isPending(marking)
+      ? await step.run('mark-shorts-gave-up', () =>
+          stopShorts(projectId, NO_ANSWER, outlineRepairs, craftNotices),
+        )
+      : (marking as MarkedShorts | ShortsCandidate[])
 
     // Read with the old shape too: a run parked at the script gate before
     // decision 293 replays the bare list this step used to return.
-    const marked = readMarkedShorts(marking)
+    const marked = readMarkedShorts(settledMarking)
     if (!marked.ok) {
       await step.run('shorts-over-budget', () => markStageFailed(ctx, marked.gate))
       return { projectId, outcome: 'over-budget' as const, chaptersWritten: written.length }

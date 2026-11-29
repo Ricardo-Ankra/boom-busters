@@ -11,6 +11,7 @@ import {
   FIXTURE_CASE_ID,
   FIXTURE_PROJECT_ID,
   getChapter,
+  getLatestScript,
   getProject,
   latestShortsCandidates,
   projects,
@@ -27,6 +28,7 @@ import {
 import type * as Db from '@boom-busters/db'
 import type { ClaimRow } from '@boom-busters/db'
 import {
+  BridgeAnswerPending,
   BudgetExceededError,
   countBySeverity,
   DEFAULT_SETTINGS,
@@ -40,7 +42,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FROZEN_BIBLE_INCOMPLETE_MESSAGE } from '@/lib/bible-gate'
 import { db } from '@/lib/db'
 import { forgetRunRows } from '../middleware/run-mirror'
-import { markShortsStep, readMarkedShorts, scriptRunner } from './script-runner'
+import {
+  markShortsStep,
+  NO_ANSWER,
+  readMarkedShorts,
+  scriptRunner,
+  tookTooLong,
+} from './script-runner'
 
 /**
  * The script stage's Shorts marking on the answer helper (decision 293).
@@ -128,6 +136,23 @@ describeDb('markShortsStep (decision 293)', () => {
       { action: 'trimmed', field: "candidate 1's hook" },
     ])
     expect(recordStop).not.toHaveBeenCalled()
+  })
+
+  it('throws an answer the bridge is still writing on, never recording it as a stop (decision 494)', async () => {
+    callLlm.mockRejectedValueOnce(new BridgeAnswerPending('job-key'))
+
+    await expect(
+      markShortsStep(PROJECT, { chapters }, [], [], {
+        scope: 'run-1/mark-shorts',
+        startedAt: Date.now(),
+      }),
+    ).rejects.toBeInstanceOf(BridgeAnswerPending)
+
+    expect(callLlm.mock.calls[0]![1]).toMatchObject({
+      bridgeJob: { scope: 'run-1/mark-shorts:answer' },
+    })
+    expect(recordStop).not.toHaveBeenCalled()
+    expect(recordRepairs).not.toHaveBeenCalled()
   })
 
   it("records the outline's repairs beside the marking's, so the strip keeps both (decision 296)", async () => {
@@ -1512,5 +1537,124 @@ describeDb('the craft loop (decision 464)', () => {
         actual.shortsEnabledForProject(args[0] as never, args[1] as string),
       )
     }
+  })
+})
+
+/**
+ * The script stage's model calls as bridge jobs (decision 494): a step whose
+ * answer the bridge is still writing hands back `pending` with nothing
+ * stored, `<id>-collect-<n>` asks again for the same job, and one never
+ * answered after every collect stops the stage saying which step it was,
+ * where it used to run into Vercel's 300 s and end in a 504.
+ */
+describeDb('script-runner on bridge jobs (decision 494)', () => {
+  let scriptId = ''
+  // A fresh engine per execution: a second run on one engine replays the first's steps.
+  const engine = () => new InngestTestEngine({ function: scriptRunner })
+
+  const approved = (): [{ name: string; data: Record<string, unknown> }] => [
+    { name: 'gate/dossier.approved', data: { projectId: FIXTURE_PROJECT_ID } },
+  ]
+  const loaded = () => ({
+    id: 'load-dossier',
+    handler: () => ({
+      scriptId,
+      caseTitle: 'Wirecard',
+      targetRuntimeMin: 10,
+      dossierMd: 'The dossier.',
+      claims: [],
+    }),
+  })
+  const outlined = () => ({
+    id: 'outline',
+    handler: () => ({
+      ok: true,
+      outline: { chapters: [{ title: 'The audit', beat: 'x'.repeat(30), targetWords: 300 }] },
+    }),
+  })
+  const pending = (id: string) => ({ id, handler: () => ({ pending: true }) })
+  /** The first step and every collect, all still pending. */
+  const neverAnswered = (id: string) => [
+    pending(id),
+    ...[1, 2, 3, 4].map((n) => pending(`${id}-collect-${n}`)),
+  ]
+  const jobOf = (call: number) =>
+    (callLlm.mock.calls[call]![1] as { bridgeJob: { scope: string; holdMs: number } }).bridgeJob
+
+  beforeEach(async () => {
+    await seed(db)
+    await truncateRunMirror(db)
+    forgetRunRows()
+    await db.delete(scripts)
+    scriptId = (await createScriptVersion(db, FIXTURE_PROJECT_ID)).id
+    callLlm.mockReset()
+    recordRepairs.mockReset()
+    recordStop.mockReset()
+    vi.stubEnv('MOCK_PROVIDERS', '')
+  })
+
+  afterEach(async () => {
+    vi.unstubAllEnvs()
+    await setProjectStage(db, FIXTURE_PROJECT_ID, { stage: 'dossier', stageStatus: 'queued' })
+  })
+
+  it('hands back a pending outline, and the collect step asks the same job and reads its answer', async () => {
+    callLlm.mockRejectedValueOnce(new BridgeAnswerPending('job-key'))
+    const first = await engine().executeStep('outline', { events: approved(), steps: [loaded()] })
+    expect(first.result).toEqual({ pending: true })
+    expect(jobOf(0).scope).toMatch(/\/outline:answer$/)
+    expect(jobOf(0).holdMs).toBeGreaterThan(0)
+
+    callLlm.mockResolvedValueOnce({ text: JSON.stringify(mockOutline(10)) })
+    const collected = await engine().executeStep('outline-collect-1', {
+      events: approved(),
+      steps: [loaded(), pending('outline')],
+    })
+    expect(collected.result).toMatchObject({ ok: true })
+    // The step part of the scope is the attempt's, never the collect's, so the bridge finds the job.
+    expect(jobOf(1).scope).toMatch(/\/outline:answer$/)
+  })
+
+  it('stores no chapter while its draft is still being written', async () => {
+    callLlm.mockRejectedValueOnce(new BridgeAnswerPending('job-key'))
+    const { result } = await engine().executeStep('draft-chapter-0', {
+      events: approved(),
+      steps: [loaded(), outlined(), { id: 'save-outline', handler: () => undefined }],
+    })
+    expect(result).toEqual({ pending: true })
+    expect(jobOf(0).scope).toMatch(/\/draft-chapter-0:answer$/)
+    expect((await getLatestScript(db, FIXTURE_PROJECT_ID))?.chapters ?? []).toHaveLength(0)
+  })
+
+  it('stops the stage saying which step it was when the bridge never answers', async () => {
+    const { error } = await engine().execute({
+      events: approved(),
+      steps: [loaded(), ...neverAnswered('outline')],
+    })
+    expect(JSON.stringify(error)).toContain(tookTooLong('The outline'))
+    expect(callLlm).not.toHaveBeenCalled()
+  })
+
+  it('ends a Shorts marking the bridge never finished as a stop, and the script goes on', async () => {
+    const { result } = await engine().executeStep('mark-shorts-gave-up', {
+      events: approved(),
+      steps: [
+        loaded(),
+        outlined(),
+        { id: 'save-outline', handler: () => undefined },
+        {
+          id: 'draft-chapter-0',
+          handler: () => ({ ok: true, chapterId: 'chapter-0', contentMd: chapters[0]!.contentMd }),
+        },
+        { id: 'self-check-0', handler: () => ({ warnings: 0 }) },
+        ...neverAnswered('mark-shorts'),
+      ],
+    })
+    expect(result).toEqual({ ok: true, candidates: [] })
+    expect(recordStop).toHaveBeenCalledWith(
+      SCRIPT_NOTICES,
+      'stopped',
+      `Shorts marking stopped: ${NO_ANSWER}. The Shorts stage will mark them again.`,
+    )
   })
 })

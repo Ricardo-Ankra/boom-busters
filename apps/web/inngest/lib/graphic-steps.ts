@@ -11,6 +11,7 @@ import {
   withDesign,
   type GraphicDesignContext,
 } from '@/lib/graphic-design'
+import { BRIDGE_COLLECTS_MAX, untilAnswered, type StepRunner } from './bridge-jobs'
 import { budgetGateData } from './gates'
 
 /**
@@ -28,47 +29,15 @@ export const DESIGNER_SIDE_JOBS_CONCURRENCY = {
   limit: 5,
 } as const
 
-/** `step.run`, as the helper needs it; the runners pass `(id, fn) => step.run(id, fn)`. */
-export type StepRunner = <T>(id: string, fn: () => Promise<T>) => Promise<T>
+// The collect loop lives in `bridge-jobs.ts` since the script stage uses it too (decision 494).
+export { untilAnswered, type StepRunner } from './bridge-jobs'
 
-/**
- * How many more steps may come back for one attempt's answer while the
- * bridge is still writing it (decision 472). Each holds the call up to 165 s,
- * so with the first that is about 14 minutes, inside the bridge's 15-minute
- * limit on a job.
- */
-export const DESIGN_COLLECTS_MAX = 4
+/** The designer's name for the shared collect limit (decision 472). */
+export const DESIGN_COLLECTS_MAX = BRIDGE_COLLECTS_MAX
 
 /** What a slot says when the bridge had still not answered after every collect. */
 export const GAVE_UP_ISSUE =
   'the designer took too long (no answer after about 14 minutes); press Redesign to try again'
-
-/**
- * One designer attempt over as many steps as its answer needs (decision 472):
- * `id` asks; while the bridge is still writing, `<id>-collect-<n>` asks again
- * with the same options, which collects the answer the moment it exists and
- * leaves that step the whole 240 s for the checks. The outcome after the last
- * collect may still be pending; the caller says so on the slot.
- */
-export async function untilAnswered<T>(
-  run: StepRunner,
-  id: string,
-  attempt: () => Promise<T>,
-): Promise<T> {
-  let outcome = await run(id, attempt)
-  for (let n = 1; isPending(outcome) && n <= DESIGN_COLLECTS_MAX; n += 1) {
-    outcome = await run(`${id}-collect-${n}`, attempt)
-  }
-  return outcome
-}
-
-function isPending(outcome: unknown): boolean {
-  return (
-    typeof outcome === 'object' &&
-    outcome !== null &&
-    (outcome as { pending?: unknown }).pending === true
-  )
-}
 
 /**
  * The brief the designer writes for (decision 295): a graphic's or a chart's,
