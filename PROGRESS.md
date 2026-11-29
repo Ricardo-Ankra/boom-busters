@@ -13152,14 +13152,23 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      video.
      (o) Task 11 of the plan was split in three parts (11a to 11c) because it
      was too large to build and review as one change.
-     (p) Not done before the merge: the read-only look at production's
-     publish records that the design asks for, to confirm no legacy shape is
-     missing from the migration test. The owner's go-ahead had not been given.
-     Pushing master is the deploy, because the production build applies
-     pending migrations (`deploy-migrate.mjs`). The read-only look at
-     production's publish records therefore happens before the push. The
-     check that no thumbnail set run is in flight happens at the moment of
-     the push, followed by `PUT /api/inngest`. The thumbnail
+     (p) The read-only look at production's publish records was done on
+     2026-11-29, before the merge, with the owner's go-ahead (one READ ONLY
+     transaction on a read-only connection). Production had applied 0000 to
+     0059 (60 journal rows), and the table's constraint and index names were
+     the ones 0060 renames. It held 5 masters (1 scheduled, 4 live) and 20
+     Shorts, with no test ended. The four live masters, made before decision
+     484, have no thumbnail rows and one stored key each; step 2 makes each
+     an uploaded thumbnail and step 4 lines up its saved title with it, so
+     their titles and keys stay as they are. The scheduled master has three
+     thumbnails, two approved and titled, one failed. Its first stored key
+     belongs to an approved one, so it gets two variants with variant 1
+     carrying its saved title, and step 5 keeps its title and drops its second
+     stored key. All 192 stored title options are strings. All 6 stored scores
+     are numbers, none absurd. No thumbnail was planned or painting. No legacy
+     shape outside the migration test turned up. Pushing master is the deploy,
+     because the production build applies pending migrations
+     (`deploy-migrate.mjs`), and `PUT /api/inngest` follows it. The thumbnail
      run's event names its thumbnail as `thumbnailId`, where it said
      `packageId`, so an event sent before the deploy would be refused. No
      Lambda or Remotion redeploy is needed: no timeline schema and no
