@@ -408,8 +408,8 @@ export function SettingsForm({
               styleNote={initialSettings.thumbnails.styleNote}
               markPlacement={initialSettings.thumbnails.markPlacement}
               references={thumbnailReferences}
-              ideaResults={thumbnailIdeaResults}
-              finishedTests={thumbnailFinishedTests}
+              ideaOutcomes={thumbnailIdeaResults}
+              testTotals={thumbnailFinishedTests}
             />
           </Lock>
         </TabsContent>

@@ -18,7 +18,9 @@ import {
   searchReportsForVideo,
   seed,
   snapshotsSince,
-  thumbnailPackages,
+  publishVariants,
+  thumbnails,
+  titleCandidates,
   truncateAnalytics,
   truncateRunMirror,
   truncateSearchReports,
@@ -275,18 +277,31 @@ describeDb('analytics-runner (mock mode)', () => {
   )
 
   describe('the Test & Compare reminder', () => {
-    async function approvedPackages(recordId: string, count: number): Promise<void> {
+    async function variantsOf(recordId: string, count: number): Promise<void> {
       // The reminder skips a video older than fourteen days, so this one went out two days ago.
       await updatePublishRecord(db, recordId, { publishAt: new Date(Date.now() - 2 * 86_400_000) })
-      await db.insert(thumbnailPackages).values(
-        Array.from({ length: count }, (_, position) => ({
+      for (let position = 0; position < count; position += 1) {
+        const [thumbnail] = await db
+          .insert(thumbnails)
+          .values({
+            publishRecordId: recordId,
+            position,
+            source: 'generated' as const,
+            state: 'ready' as const,
+            composedKey: `boom-busters/thumbs/${recordId}-${position}.jpg`,
+          })
+          .returning()
+        const [title] = await db
+          .insert(titleCandidates)
+          .values({ publishRecordId: recordId, text: `Title ${position}`, origin: 'owner' })
+          .returning()
+        await db.insert(publishVariants).values({
           publishRecordId: recordId,
           position,
-          source: 'generated' as const,
-          composedKey: `boom-busters/thumbs/${recordId}-${position}.jpg`,
-          approvedAt: new Date(),
-        })),
-      )
+          thumbnailId: thumbnail!.id,
+          titleId: title!.id,
+        })
+      }
     }
 
     const reminders = () =>
@@ -294,40 +309,36 @@ describeDb('analytics-runner (mock mode)', () => {
         .map(([notification]) => notification as { kind: string })
         .filter((notification) => notification.kind === 'heads-up')
 
-    it(
-      'reminds once when a master with two approved packages goes live',
-      { timeout: 60_000 },
-      async () => {
-        const master = (await getPublishRecord(db, 'master', FIXTURE_PROJECT_ID))!
-        await updatePublishRecord(db, master.id, { metadata: { title: 'The audit that lied' } })
-        await approvedPackages(master.id, 2)
+    it('reminds a live master with two variants once', { timeout: 60_000 }, async () => {
+      const master = (await getPublishRecord(db, 'master', FIXTURE_PROJECT_ID))!
+      await updatePublishRecord(db, master.id, { metadata: { title: 'The audit that lied' } })
+      await variantsOf(master.id, 2)
 
-        await engine.execute({ events: refreshEvent() })
+      await engine.execute({ events: refreshEvent() })
 
-        expect(reminders()).toEqual([
-          {
-            kind: 'heads-up',
-            title: 'Start the Test & Compare',
-            body: 'The audit that lied is public. Variant 1 is on the video; the other approved variants are waiting on its Publish card.',
-            href: `/projects/${FIXTURE_PROJECT_ID}?stage=publish`,
-          },
-        ])
-        expect(
-          (await getPublishRecord(db, 'master', FIXTURE_PROJECT_ID))?.testReminderSentAt,
-        ).not.toBeNull()
+      expect(reminders()).toEqual([
+        {
+          kind: 'heads-up',
+          title: 'Start the Test & Compare',
+          body: 'The audit that lied is public. Variant 1 is on the video; the other variants are waiting in its test kit.',
+          href: `/projects/${FIXTURE_PROJECT_ID}?stage=publish`,
+        },
+      ])
+      expect(
+        (await getPublishRecord(db, 'master', FIXTURE_PROJECT_ID))?.testReminderSentAt,
+      ).not.toBeNull()
 
-        // The next run finds the stamp and sends nothing. A fresh engine: a
-        // reused one replays its memoised steps.
-        notify.mockClear()
-        engine = new InngestTestEngine({ function: analyticsRunner })
-        await engine.execute({ events: refreshEvent() })
-        expect(reminders()).toEqual([])
-      },
-    )
+      // The next run finds the stamp and sends nothing. A fresh engine: a
+      // reused one replays its memoised steps.
+      notify.mockClear()
+      engine = new InngestTestEngine({ function: analyticsRunner })
+      await engine.execute({ events: refreshEvent() })
+      expect(reminders()).toEqual([])
+    })
 
     it('names the project when the record has no draft title', { timeout: 60_000 }, async () => {
       const master = (await getPublishRecord(db, 'master', FIXTURE_PROJECT_ID))!
-      await approvedPackages(master.id, 2)
+      await variantsOf(master.id, 2)
 
       await engine.execute({ events: refreshEvent() })
 
@@ -339,9 +350,9 @@ describeDb('analytics-runner (mock mode)', () => {
       ])
     })
 
-    it('sends no reminder for a single thumbnail', { timeout: 60_000 }, async () => {
+    it('sends no reminder for a single variant', { timeout: 60_000 }, async () => {
       const master = (await getPublishRecord(db, 'master', FIXTURE_PROJECT_ID))!
-      await approvedPackages(master.id, 1)
+      await variantsOf(master.id, 1)
 
       await engine.execute({ events: refreshEvent() })
 

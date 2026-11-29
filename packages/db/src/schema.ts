@@ -25,7 +25,7 @@ import type {
   ExemplarPlan,
   GraphicCode,
   MotionMetrics,
-  PackageState,
+  ThumbnailState,
   PairwiseOutcome,
   PictureBrief,
   ReferenceFrames,
@@ -34,6 +34,7 @@ import type {
   TechniqueProposal,
   TestResult,
   ThumbnailIdea,
+  TitleOrigin,
   SearchBrief,
   SearchReport,
   CaseResearchJob,
@@ -1596,13 +1597,14 @@ export const publishRecords = pgTable(
 )
 
 /**
- * A thumbnail and its title (generated thumbnails and title sets). A master's
- * publish record holds at most three approved packages; approving writes their
- * composed image keys into `publish_records.uploaded_thumb_keys`, which stays
- * the only thing the upload runner reads.
+ * A master's thumbnail, generated or uploaded: the picture, its composite and
+ * the title candidate it was planned with. At most three per record. Which
+ * ones go on YouTube is the line-up (`publish_variants`); variant 1's composite
+ * key reaches `publish_records.uploaded_thumb_keys`, which stays the only thing
+ * the upload runner reads, through `syncOnVideo`.
  */
-export const thumbnailPackages = pgTable(
-  'thumbnail_packages',
+export const thumbnails = pgTable(
+  'thumbnails',
   {
     id: id(),
     publishRecordId: text('publish_record_id')
@@ -1611,10 +1613,9 @@ export const thumbnailPackages = pgTable(
     position: integer('position').notNull(),
     /** `generated` or `uploaded`. */
     source: text('source').$type<'generated' | 'uploaded'>().notNull(),
-    state: text('state').$type<PackageState>().notNull().default('ready'),
+    state: text('state').$type<ThumbnailState>().notNull().default('ready'),
     idea: text('idea').$type<ThumbnailIdea>(),
     angle: text('angle').notNull().default(''),
-    title: text('title').notNull().default(''),
     headline: text('headline').notNull().default(''),
     highlight: text('highlight').notNull().default(''),
     picture: jsonb('picture').$type<PictureBrief>(),
@@ -1644,13 +1645,59 @@ export const thumbnailPackages = pgTable(
       .default(sql`'[]'::jsonb`)
       .$type<string[]>(),
     error: text('error'),
-    approvedAt: timestamp('approved_at', { withTimezone: true }),
-    result: text('result').$type<TestResult>(),
-    watchTimeShare: real('watch_time_share'),
+    /** The title candidate this thumbnail was planned with, if any. */
+    pairedTitleId: text('paired_title_id').references((): AnyPgColumn => titleCandidates.id, {
+      onDelete: 'set null',
+    }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [index('thumbnail_packages_record_idx').on(t.publishRecordId)],
+  (t) => [index('thumbnails_record_idx').on(t.publishRecordId)],
+)
+
+/** A title the owner may put on a long-form video: one row per distinct wording. */
+export const titleCandidates = pgTable(
+  'title_candidates',
+  {
+    id: id(),
+    publishRecordId: text('publish_record_id')
+      .notNull()
+      .references(() => publishRecords.id, { onDelete: 'cascade' }),
+    text: text('text').notNull(),
+    origin: text('origin').$type<TitleOrigin>().notNull(),
+    score: integer('score'),
+    scoredAt: timestamp('scored_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('title_candidates_record_text_key').on(t.publishRecordId, sql`lower(${t.text})`),
+  ],
+)
+
+/** One entry of a long-form video's line-up: a thumbnail and a title. Position 0 is what uploads. */
+export const publishVariants = pgTable(
+  'publish_variants',
+  {
+    id: id(),
+    publishRecordId: text('publish_record_id')
+      .notNull()
+      .references(() => publishRecords.id, { onDelete: 'cascade' }),
+    position: integer('position').notNull(),
+    thumbnailId: text('thumbnail_id')
+      .notNull()
+      .references(() => thumbnails.id, { onDelete: 'restrict' }),
+    titleId: text('title_id')
+      .notNull()
+      .references(() => titleCandidates.id, { onDelete: 'restrict' }),
+    result: text('result').$type<TestResult>(),
+    watchTimeShare: real('watch_time_share'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('publish_variants_record_position_key').on(t.publishRecordId, t.position),
+    index('publish_variants_thumbnail_idx').on(t.thumbnailId),
+    index('publish_variants_title_idx').on(t.titleId),
+  ],
 )
 
 // ---------------------------------------------------------------------------
@@ -2070,7 +2117,7 @@ export type RenderRow = typeof renders.$inferSelect
 export type ShortRow = typeof shorts.$inferSelect
 export type TalkingPointSetRow = typeof talkingPointSets.$inferSelect
 export type PublishRecordRow = typeof publishRecords.$inferSelect
-export type ThumbnailPackageRow = typeof thumbnailPackages.$inferSelect
+export type ThumbnailRow = typeof thumbnails.$inferSelect
 export type ProviderCredentialRow = typeof providerCredentials.$inferSelect
 export type CostLedgerRow = typeof costLedger.$inferSelect
 export type RunRow = typeof runs.$inferSelect

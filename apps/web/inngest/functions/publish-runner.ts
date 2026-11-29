@@ -1,5 +1,5 @@
 import {
-  approvedDepicts,
+  lineUpDepicts,
   countUploadsSince,
   getPublishRecord,
   getRender,
@@ -187,7 +187,9 @@ export const publishRunner = inngest.createFunction(
         return refuse(
           badTags
             ? "The tags break YouTube's limits (500 characters in all, quotes included) — remove some on the Publish screen."
-            : 'The metadata is not approved yet — a title is the minimum.',
+            : targetType === 'master'
+              ? 'Line up a title and a thumbnail first.'
+              : 'The metadata is not approved yet — a title is the minimum.',
         )
       }
       if (targetType === 'master' && record.uploadedThumbKeys.length === 0) {
@@ -233,7 +235,7 @@ export const publishRunner = inngest.createFunction(
 
       // The altered-content label (decision 252): any chosen generated still
       // that depicts a real person. Shorts are cut from the same visuals. A
-      // master's approved generated thumbnails count too; a Short's thumbnail
+      // master's lined-up generated thumbnails count too; a Short's thumbnail
       // is an upload, and the master's is not on it. Read here, in the step:
       // a run parked before this shipped replays its old result.
       const containsSyntheticMedia =
@@ -241,7 +243,7 @@ export const publishRunner = inngest.createFunction(
           await listShotSlots(db, projectId),
           (await listCastMembers(db, projectId)).map((member) => member.name),
         ).length > 0 ||
-        (targetType === 'master' && (await approvedDepicts(db, record.id)).length > 0)
+        (targetType === 'master' && (await lineUpDepicts(db, record.id)).length > 0)
       /**
        * How this item goes public (decision 226). A slot ahead of now is the
        * classic schedule: private with a `publishAt` YouTube flips itself.

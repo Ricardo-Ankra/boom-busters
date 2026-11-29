@@ -1,0 +1,345 @@
+import { PUBLISH_DISCLAIMER } from '@boom-busters/schemas'
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { PublishItemModel, PublishModel, PublishRecordProp } from '@/lib/publish-review'
+import { DescriptionEditor } from './description-editor'
+
+// project-controls (for useAction) drags '../actions' in, and with it
+// next-auth, which cannot load under jsdom. Same mock every screen test uses.
+vi.mock('../actions', () => ({ approveGate: vi.fn(), stopProject: vi.fn() }))
+
+const savePublishDraft = vi.fn()
+const generateDescription = vi.fn()
+vi.mock('./publish-actions', () => ({
+  savePublishDraft: (...args: unknown[]) => savePublishDraft(...args),
+  generateDescription: (...args: unknown[]) => generateDescription(...args),
+}))
+
+const refresh = vi.fn()
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }))
+
+const toast = vi.fn()
+vi.mock('@/components/ui/toast', () => ({ useToast: () => ({ toast }) }))
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  savePublishDraft.mockResolvedValue({ ok: true })
+  generateDescription.mockResolvedValue({ ok: true })
+})
+
+const PROJECT = '01J0000000000000000000000A'
+const SHORT = '01HQ00000000000000000000S1'
+
+function record(over: Partial<PublishRecordProp> = {}): PublishRecordProp {
+  return {
+    id: '01HQ00000000000000000000P1',
+    status: 'draft',
+    publishAtIso: null,
+    youtubeVideoId: null,
+    errorMessage: null,
+    title: 'Saved title',
+    titleScoreNote: '',
+    descriptionBody: 'My opening.',
+    bodyScriptVersion: 4,
+    bodyStale: false,
+    chapterGlosses: {},
+    hashtags: [],
+    tags: ['one'],
+    searchTags: [],
+    channelTags: [],
+    channelTagsDropped: [],
+    thumbs: [],
+    thumbnails: [],
+    titles: [],
+    lineUp: null,
+    thumbnailCast: [],
+    thumbnailDismissed: [],
+    thumbnailSetNote: '',
+    planning: false,
+    testStartedAtIso: null,
+    testEndedAtIso: null,
+    ...over,
+  }
+}
+
+function item(over: Partial<PublishItemModel> = {}): PublishItemModel {
+  return {
+    targetType: 'master',
+    targetId: PROJECT,
+    label: 'Wirecard',
+    shortKind: null,
+    durationMs: 900_000,
+    notReadyReason: null,
+    syntheticLikenesses: [],
+    cohesion: null,
+    thumbnailSetCostUsd: null,
+    studioUrl: null,
+    styleReferencesLeftOut: null,
+    relatedLinkChecked: null,
+    record: record(),
+    ...over,
+  }
+}
+
+function model(over: Partial<PublishModel> = {}): PublishModel {
+  return {
+    items: [],
+    chapters: [
+      { id: '01HQ0000000000000000000CH1', title: 'The rise', startMs: 0 },
+      { id: '01HQ0000000000000000000CH2', title: 'The hole', startMs: 312_000 },
+      { id: '01HQ0000000000000000000CH3', title: 'The fall', startMs: 771_000 },
+    ],
+    sources: [],
+    hook: 'The current opening.',
+    scriptVersion: 5,
+    musicAttribution: null,
+    disclaimer: PUBLISH_DISCLAIMER,
+    footer: '',
+    hasSearchBrief: false,
+    titleScoreCredits: 5,
+    slots: [],
+    apiAuditPassed: false,
+    dailyUploadBudget: 4,
+    uploadsToday: 0,
+    masterDurationMs: 900_000,
+    analytics: null,
+    searchReports: { frozen: [], live: null, rankChecks: [], dismissed: [] },
+    ...over,
+  }
+}
+
+function renderEditor(
+  props: {
+    item?: PublishItemModel
+    live?: boolean
+    disabled?: boolean
+    model?: Partial<PublishModel>
+  } = {},
+) {
+  return render(
+    <DescriptionEditor
+      item={props.item ?? item()}
+      model={model(props.model)}
+      live={props.live ?? false}
+      disabled={props.disabled ?? false}
+    />,
+  )
+}
+
+describe('DescriptionEditor', () => {
+  it('the description editor saves without a title', async () => {
+    const user = userEvent.setup()
+    renderEditor()
+    expect(screen.queryByRole('button', { name: 'Save draft' })).not.toBeInTheDocument()
+    await user.type(screen.getByRole('textbox', { name: /Tags, comma-separated/ }), ', two')
+    await user.click(screen.getByRole('button', { name: 'Save draft' }))
+    expect(savePublishDraft).toHaveBeenCalledTimes(1)
+    const [type, id, draft] = savePublishDraft.mock.calls[0]!
+    expect(type).toBe('master')
+    expect(id).toBe(PROJECT)
+    expect(draft).not.toHaveProperty('title')
+    expect(draft).toMatchObject({ descriptionBody: 'My opening.', tags: 'one, two' })
+    expect(draft.chapterGlosses).toEqual({
+      '01HQ0000000000000000000CH1': '',
+      '01HQ0000000000000000000CH2': '',
+      '01HQ0000000000000000000CH3': '',
+    })
+  })
+
+  it('says when the opening is for an older script and offers the current one', async () => {
+    const user = userEvent.setup()
+    renderEditor({ item: item({ record: record({ bodyStale: true }) }) })
+    expect(screen.getByText(/written for script v4; the film is now script v5/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Use the current opening' }))
+    expect(screen.getByRole('textbox', { name: /^Description/ })).toHaveValue(
+      'The current opening.',
+    )
+  })
+
+  it('counts the tag characters and warns over the limit', async () => {
+    const user = userEvent.setup()
+    renderEditor()
+    expect(screen.getByText(/Tags, comma-separated/)).toHaveTextContent('3/500')
+    await user.type(
+      screen.getByRole('textbox', { name: /Tags, comma-separated/ }),
+      `, ${'x'.repeat(100)}, ${'y'.repeat(100)}, ${'z'.repeat(100)}, ${'w'.repeat(100)}, ${'v'.repeat(100)}`,
+    )
+    expect(screen.getByRole('alert')).toHaveTextContent(/Over YouTube/)
+  })
+
+  it('marks the VidIQ and channel tags and names the ones left out', () => {
+    renderEditor({
+      item: item({
+        record: record({
+          tags: ['Wirecard', 'Documentary'],
+          searchTags: ['wirecard'],
+          channelTags: ['documentary'],
+          channelTagsDropped: ['History'],
+        }),
+      }),
+    })
+    expect(screen.getByLabelText('Tags that came from VidIQ')).toHaveTextContent('from VidIQ')
+    expect(screen.getByLabelText('Tags that came from the channel')).toHaveTextContent('Channel')
+    expect(screen.getByText(/Left out to keep room: History/)).toBeInTheDocument()
+  })
+
+  it('the description editor renders no heading of its own', () => {
+    renderEditor()
+    expect(screen.queryByRole('heading')).toBeNull()
+    expect(screen.getByRole('region', { name: 'Description and tags' })).toBeInTheDocument()
+  })
+
+  it('a Short has no chapter notes', () => {
+    renderEditor({ item: item({ targetType: 'short', targetId: SHORT, shortKind: 'excerpt' }) })
+    expect(screen.queryByRole('textbox', { name: /Search note for/ })).not.toBeInTheDocument()
+  })
+
+  it('Write a search description (mock) calls its action', async () => {
+    const user = userEvent.setup()
+    renderEditor()
+    await user.click(screen.getByRole('button', { name: 'Write a search description (mock)' }))
+    expect(generateDescription).toHaveBeenCalledWith('master', PROJECT)
+  })
+
+  it('Write a search description asks first when live', async () => {
+    const user = userEvent.setup()
+    renderEditor({ live: true })
+    await user.click(screen.getByRole('button', { name: 'Write a search description' }))
+    expect(generateDescription).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Write it' }))
+    expect(generateDescription).toHaveBeenCalledWith('master', PROJECT)
+  })
+
+  it('shows the description preview with the disclaimer', () => {
+    renderEditor()
+    expect(screen.getByText(new RegExp(PUBLISH_DISCLAIMER.slice(0, 40)))).toBeInTheDocument()
+  })
+
+  it('previews exactly what will be written: opening, chapters, sources, disclaimer', () => {
+    renderEditor({
+      item: item({ record: record({ descriptionBody: 'Euros stopped existing.' }) }),
+      model: { sources: [{ url: 'https://example.com/ft-report', label: null }] },
+    })
+    const preview = screen.getByText(new RegExp(PUBLISH_DISCLAIMER.slice(0, 40)))
+    expect(preview.textContent).toContain('Euros stopped existing.')
+    expect(preview.textContent).toContain('Chapters:')
+    expect(preview.textContent).toContain('0:00 The rise')
+    expect(preview.textContent).toContain('5:12 The hole')
+    expect(preview.textContent).toContain('Sources:')
+    expect(preview.textContent).toContain('https://example.com/ft-report')
+  })
+
+  it("previews the channel's own disclaimer, not Boom & Busters'", () => {
+    renderEditor({ model: { disclaimer: 'This is education, not advice.' } })
+    const preview = screen.getByText(/This is education, not advice\./)
+    expect(preview.textContent).not.toContain(PUBLISH_DISCLAIMER.slice(0, 40))
+  })
+
+  it("previews the channel's footer on a master and leaves it out of a Short's", () => {
+    const { unmount } = renderEditor({ model: { footer: 'About this channel.' } })
+    expect(screen.getByText(/About this channel./).textContent).toContain('0:00 The rise')
+    unmount()
+    renderEditor({
+      item: item({ targetType: 'short', targetId: SHORT, shortKind: 'excerpt' }),
+      model: { footer: 'About this channel.' },
+    })
+    expect(screen.queryByText(/About this channel./)).toBeNull()
+  })
+
+  it('a Short composes without chapter stamps and keeps only the hashtags', () => {
+    renderEditor({ item: item({ targetType: 'short', targetId: SHORT, shortKind: 'excerpt' }) })
+    const preview = screen.getByText(new RegExp(PUBLISH_DISCLAIMER.slice(0, 40)))
+    expect(preview.textContent).not.toContain('Chapters:')
+    expect(screen.getByRole('textbox', { name: /Hashtags/ })).toBeInTheDocument()
+  })
+
+  it('keeps the stale note after an edit, and names an opening saved before versions were kept', async () => {
+    const user = userEvent.setup()
+    const { unmount } = renderEditor({ item: item({ record: record({ bodyStale: true }) }) })
+    // Editing does not hide it: a typo fixed in a stale opening is still stale.
+    await user.type(screen.getByRole('textbox', { name: /^Description/ }), ' Edited.')
+    expect(screen.getByText(/written for script v4; the film is now script v5/)).toBeInTheDocument()
+    unmount()
+
+    renderEditor({
+      item: item({ record: record({ bodyStale: true, bodyScriptVersion: null }) }),
+    })
+    expect(
+      screen.getByText(/written before the current script; the film is now script v5/),
+    ).toBeInTheDocument()
+  })
+
+  it('previews the chapter notes and hashtags as they are typed, and saves what was edited', async () => {
+    const user = userEvent.setup()
+    renderEditor({
+      item: item({
+        record: record({
+          chapterGlosses: {
+            '01HQ0000000000000000000CH1': 'Founded as a payments processor',
+            // A chapter the rewritten script no longer has: never shown.
+            '01HQ0000000000000000000OLD': 'A chapter that was cut',
+          },
+          hashtags: ['#Wirecard'],
+        }),
+      }),
+    })
+    const preview = () => screen.getByText(new RegExp(PUBLISH_DISCLAIMER.slice(0, 40))).textContent
+    expect(preview()).toContain('0:00 The rise: Founded as a payments processor')
+    expect(preview()).not.toContain('A chapter that was cut')
+    expect(preview()).toContain('#Wirecard')
+
+    await user.type(
+      screen.getByRole('textbox', { name: 'Search note for The hole' }),
+      'The missing billions',
+    )
+    const hashtags = screen.getByRole('textbox', { name: /Hashtags/ })
+    await user.clear(hashtags)
+    // The preview reads the field as the save does: "Payments Fraud" is one tag.
+    await user.type(hashtags, 'Payments Fraud')
+    expect(preview()).toContain('#PaymentsFraud')
+    await user.clear(hashtags)
+    await user.type(hashtags, '#Wirecard #Fraud')
+    expect(preview()).toContain('5:12 The hole: The missing billions')
+    await user.click(screen.getByRole('button', { name: 'Save draft' }))
+    expect(savePublishDraft).toHaveBeenCalledWith(
+      'master',
+      PROJECT,
+      expect.objectContaining({
+        chapterGlosses: {
+          '01HQ0000000000000000000CH1': 'Founded as a payments processor',
+          '01HQ0000000000000000000CH2': 'The missing billions',
+          '01HQ0000000000000000000CH3': '',
+        },
+        hashtags: '#Wirecard #Fraud',
+      }),
+    )
+  })
+
+  it('marks tags from VidIQ whatever their case, and no others; shows no channel marks when there are none', () => {
+    renderEditor({
+      item: item({
+        record: record({
+          tags: ['Owner tag', 'wirecard scandal', 'Markus Braun'],
+          searchTags: ['Wirecard Scandal', 'markus braun'],
+        }),
+      }),
+    })
+    const marked = screen.getByRole('list', { name: 'Tags that came from VidIQ' })
+    expect(marked).toHaveTextContent('wirecard scandal')
+    expect(marked).toHaveTextContent('Markus Braun')
+    expect(marked).not.toHaveTextContent('Owner tag')
+    expect(screen.getAllByText('from VidIQ')).toHaveLength(2)
+    expect(screen.queryByRole('list', { name: 'Tags that came from the channel' })).toBeNull()
+    expect(screen.queryByText(/Left out to keep room/)).toBeNull()
+  })
+
+  it('makes every field and button inert when disabled', () => {
+    renderEditor({ disabled: true })
+    expect(screen.getByRole('textbox', { name: /^Description/ })).toBeDisabled()
+    expect(screen.getByRole('textbox', { name: /Hashtags/ })).toBeDisabled()
+    expect(screen.getByRole('textbox', { name: /Tags, comma-separated/ })).toBeDisabled()
+    expect(screen.getByRole('textbox', { name: 'Search note for The rise' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Write a search description (mock)' })).toBeDisabled()
+  })
+})

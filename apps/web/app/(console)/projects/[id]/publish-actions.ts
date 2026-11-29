@@ -5,63 +5,52 @@ import {
   ensurePublishRecord,
   getProject,
   earliestScheduledPointShort,
-  ensureUploadedPackages,
   getPublishRecord,
   getRender,
   getShort,
   hasLiveRun,
   latestRender,
   latestScriptParagraphSources,
-  listThumbnailPackages,
+  listThumbnails,
+  listVariants,
   mergePublishMetadata,
   listCastMembers,
-  addUploadedPackage,
+  addUploadedThumbnail,
   channelForProject,
   channelYoutubeConnected,
-  channelYoutubeConnection,
   channelYoutubeToken,
   recordChannelYoutubeVerify,
-  removeThumbnailPackage,
+  resyncOnVideo,
   setProjectStage,
-  syncApprovedToRecord,
   updatePublishRecord,
-  updateThumbnailPackage,
-  vidiqCredential,
 } from '@boom-busters/db'
 import type { PublishRecordRow } from '@boom-busters/db'
 import {
+  benchLocked,
   CHAPTER_GLOSS_MAX,
   channelTagsWithin,
   composeDescription,
   HASHTAGS_MAX,
   dropFixedParagraphs,
-  missingTitleSlots,
   normaliseHashtag,
-  packageInFlight,
+  THUMBNAILS_MAX,
+  thumbnailInFlight,
   splitHashtags,
   PublishDraftSchema,
   PublishMetadataSchema,
-  splitParagraphs,
-  TeaserScriptSchema,
-  searchBriefLine,
   setBeingPlanned,
   tagBudgetMessage,
   UlidSchema,
   YOUTUBE_TAGS_MAX_CHARS,
   youtubeTagChars,
 } from '@boom-busters/schemas'
-import type { TitleSlot } from '@boom-busters/schemas'
 import {
   buildDescriptionRequest,
-  buildTitlesRequest,
   mockDescription,
   mockProvidersEnabled,
-  mockTitleOptions,
   parseDescriptionAnswer,
-  parseTitleOptions,
 } from '@boom-busters/providers'
 import type { DescriptionAnswer } from '@boom-busters/providers'
-import { VIDIQ_CREDIT_COST } from '@boom-busters/providers/vidiq'
 import { revalidatePath } from 'next/cache'
 import { db } from '@/lib/db'
 import { env } from '@/lib/env'
@@ -69,12 +58,11 @@ import { movePublishAt, refreshAccessToken, YoutubeAuthError } from '@/lib/youtu
 import { callForAnswer } from '@/lib/answer'
 import { completeForProject } from '@/lib/answer-call'
 import { descriptionIngredients } from '@/lib/publish-review'
-import { metadataGrounding, titleFrameFor } from '@/lib/publish-grounding'
+import { metadataGrounding } from '@/lib/publish-grounding'
+import { shortNarration } from '@/lib/title-drafting'
 import { pillarOf } from '@/lib/pillar'
 import { testRunningReason } from '@/lib/test-running'
 import { searchTags } from '@/lib/search-tags'
-import { unscoredDistinctTitles } from '@/lib/title-scores'
-import { checkVidiqBudget, spendVidiq } from '@/lib/vidiq-spend'
 import { deleteObject, putObject, R2_PREFIX, storageConfigured } from '@/lib/storage'
 import { THUMB_LIMIT, THUMB_MAX_BYTES, thumbnailDimensionError } from '@/lib/thumbnail-rules'
 import { inngest } from '@/inngest/client'
@@ -116,9 +104,10 @@ export async function savePublishDraft(
   targetType: string,
   targetId: string,
   draft: {
-    title: string
-    descriptionBody: string
-    tags: string
+    /** Every field is optional: one that is absent leaves what is stored untouched. */
+    title?: string
+    descriptionBody?: string
+    tags?: string
     /** A comma or a "#" starts each one; the words inside one are joined (decision 303). */
     hashtags?: string
     /** By chapter id (decision 303). Absent keeps what is stored. */
@@ -133,17 +122,21 @@ export async function savePublishDraft(
   const projectId = await projectIdOf(type, targetId)
   if (!projectId) return { ok: false, error: 'Unknown target' }
 
-  const tags = draft.tags
-    .split(',')
-    .map((tag) => tag.trim())
-    .filter((tag) => tag.length > 0)
+  const tags =
+    draft.tags === undefined
+      ? undefined
+      : draft.tags
+          .split(',')
+          .map((tag) => tag.trim())
+          .filter((tag) => tag.length > 0)
   const hashtags =
     draft.hashtags === undefined ? undefined : splitHashtags(draft.hashtags).slice(0, HASHTAGS_MAX)
 
   const parsed = PublishDraftSchema.safeParse({
-    title: draft.title.trim() || undefined,
-    descriptionBody: draft.descriptionBody,
-    tags,
+    // A master's title is the line-up's: `syncOnVideo` writes it, this never does.
+    title: type === 'master' ? undefined : draft.title?.trim() || undefined,
+    ...(draft.descriptionBody !== undefined ? { descriptionBody: draft.descriptionBody } : {}),
+    ...(tags !== undefined ? { tags } : {}),
     ...(hashtags !== undefined ? { hashtags } : {}),
     ...(draft.chapterGlosses !== undefined ? { chapterGlosses: draft.chapterGlosses } : {}),
   })
@@ -155,7 +148,7 @@ export async function savePublishDraft(
         `characters each, chapter notes of ${CHAPTER_GLOSS_MAX} characters.`,
     }
   }
-  if (youtubeTagChars(parsed.data.tags) > YOUTUBE_TAGS_MAX_CHARS) {
+  if (tags !== undefined && youtubeTagChars(parsed.data.tags) > YOUTUBE_TAGS_MAX_CHARS) {
     return { ok: false, error: tagBudgetMessage(parsed.data.tags) }
   }
 
@@ -167,16 +160,18 @@ export async function savePublishDraft(
   // (decision 303); one left as it was keeps the version it was written for.
   const stored = PublishDraftSchema.safeParse(record.metadata)
   const body = parsed.data.descriptionBody ?? ''
-  const rewritten = !stored.success || (stored.data.descriptionBody ?? '') !== body
+  const rewritten =
+    draft.descriptionBody !== undefined &&
+    (!stored.success || (stored.data.descriptionBody ?? '') !== body)
   const { scriptVersion } = rewritten
     ? await latestScriptParagraphSources(db, projectId)
     : { scriptVersion: undefined }
 
   await mergeDraft(record, {
     ...(parsed.data.title !== undefined ? { title: parsed.data.title } : {}),
-    descriptionBody: body,
+    ...(draft.descriptionBody !== undefined ? { descriptionBody: body } : {}),
     ...(rewritten ? { bodyScriptVersion: scriptVersion } : {}),
-    tags: parsed.data.tags,
+    ...(tags !== undefined ? { tags: parsed.data.tags } : {}),
     ...(hashtags !== undefined ? { hashtags: parsed.data.hashtags } : {}),
     ...(draft.chapterGlosses !== undefined ? { chapterGlosses: parsed.data.chapterGlosses } : {}),
   })
@@ -357,283 +352,6 @@ export async function generateDescription(
   return { ok: true }
 }
 
-/** What a Short says: a teaser's own beats, an excerpt's paragraphs of the script. */
-async function shortNarration(
-  shortId: string,
-  textOf: ReadonlyMap<string, string>,
-): Promise<string | undefined> {
-  const short = await getShort(db, shortId)
-  if (!short) return undefined
-  if (short.kind === 'teaser') {
-    const script = TeaserScriptSchema.safeParse(short.teaserScript)
-    return script.success ? script.data.paragraphs.map((p) => p.text).join(' ') : undefined
-  }
-  const chapter = textOf.get(short.segmentRef.chapterId)
-  if (chapter === undefined) return undefined
-  return splitParagraphs(chapter)
-    .slice(short.segmentRef.fromParagraph, short.segmentRef.toParagraph + 1)
-    .join(' ')
-}
-
-/** How many of a fresh set of titles VidIQ scores without being asked: the model's own first three. */
-const TITLES_SCORED_UP_FRONT = 3
-
-/**
- * VidIQ's score for each title, one `spendVidiq` call apiece (ledger purpose
- * 'title-score'), after one budget check for the lot. Never throws: a refusal
- * or a failure comes back as a note saying why, and the scores already bought
- * stay, since their credits are in the ledger.
- */
-async function scoreTitleList(input: {
-  channelId: string
-  projectId: string
-  titles: readonly string[]
-  type: 'long' | 'short'
-  /** Skip silently when VidIQ has no key (the automatic scoring); Score all reports it instead. */
-  skipWithoutKey?: boolean
-}): Promise<{ scores: Record<string, number | null>; note: string }> {
-  const scores: Record<string, number | null> = {}
-  // One purchase per title, whatever its case: a duplicate shares the first one's score.
-  const first = new Map<string, string>()
-  for (const title of input.titles) {
-    if (!first.has(title.toLowerCase())) first.set(title.toLowerCase(), title)
-  }
-  const distinct = [...first.values()]
-  // A duplicate takes the score of the title it copies: bought once, never read as unscored.
-  const copyToDuplicates = (): void => {
-    for (const title of input.titles) {
-      const bought = scores[first.get(title.toLowerCase())!]
-      if (bought !== undefined) scores[title] = bought
-    }
-  }
-  if (distinct.length === 0) return { scores, note: '' }
-  const cost = VIDIQ_CREDIT_COST.scoreTitle
-  // Kept to what a draft may store, on one line: a longer note would make the whole draft unreadable.
-  const noteOf = (text: string): string => searchBriefLine(text, 480)
-  try {
-    if (input.skipWithoutKey && !(await vidiqAvailable())) return { scores, note: '' }
-    const budget = await checkVidiqBudget(cost * distinct.length)
-    if (!budget.ok) {
-      return { scores, note: noteOf(`VidIQ did not score the titles: ${budget.error}`) }
-    }
-    // The channel's own YouTube id sharpens the score; a channel not yet connected is scored without it.
-    const connection = await channelYoutubeConnection(db, input.channelId)
-    const youtubeChannelId = connection?.youtubeChannelId ?? undefined
-    for (const title of distinct) {
-      const call = await spendVidiq(
-        {
-          channelId: input.channelId,
-          projectId: input.projectId,
-          purpose: 'title-score',
-          tool: 'vidiq_score_title',
-          cost,
-        },
-        (client) =>
-          client.scoreTitle({
-            title,
-            type: input.type,
-            ...(youtubeChannelId ? { channelId: youtubeChannelId } : {}),
-          }),
-      )
-      scores[title] = call.data.score
-    }
-    copyToDuplicates()
-    return { scores, note: '' }
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error)
-    copyToDuplicates()
-    const done = distinct.filter((title) => title in scores).length
-    return {
-      scores,
-      note: noteOf(
-        done > 0
-          ? `VidIQ scored ${done} of ${distinct.length} titles, then stopped: ${reason}`
-          : `VidIQ did not score the titles: ${reason}`,
-      ),
-    }
-  }
-}
-
-/** Whether VidIQ can be called at all: a stored key, or mock mode. */
-async function vidiqAvailable(): Promise<boolean> {
-  return (
-    mockProvidersEnabled() || (await vidiqCredential(db, env.SECRETS_ENCRYPTION_KEY)) !== undefined
-  )
-}
-
-/**
- * The 8 generated title options (spec section 11.3): the 'metadata' LLM task,
- * routed and budget-guarded like every other call. Mock mode answers locally
- * — deterministic, obviously mock — for free.
- */
-export async function generateTitles(targetType: string, targetId: string): Promise<ActionResult> {
-  await requireOwner()
-  const invalid = parseTarget(targetType, targetId)
-  if (invalid) return invalid
-  const type = targetType as 'master' | 'short'
-
-  const projectId = await projectIdOf(type, targetId)
-  if (!projectId) return { ok: false, error: 'Unknown target' }
-  const project = await getProject(db, projectId)
-  if (!project) return { ok: false, error: 'Unknown project' }
-
-  const record = await ensurePublishRecord(db, type, targetId)
-  const blocked = editableReason(record)
-  if (blocked) return { ok: false, error: blocked }
-
-  const bibleGate = await completeFrozenBible(projectId)
-  if (!('frozen' in bibleGate)) return bibleGate
-
-  const workingTitle =
-    type === 'master' ? project.title : ((await getShort(db, targetId))?.title ?? project.title)
-  // The format's title template, for a master: the model is shown it filled,
-  // and each title is checked for the slots the format requires.
-  const frame = type === 'master' ? await titleFrameFor(projectId, project, bibleGate.frozen) : null
-
-  let titles: string[]
-  if (mockProvidersEnabled()) {
-    titles = mockTitleOptions(workingTitle)
-  } else {
-    const [{ hook }, grounding, sources] = await Promise.all([
-      descriptionIngredients(db, projectId),
-      metadataGrounding(projectId),
-      latestScriptParagraphSources(db, projectId),
-    ])
-    // A Short's titles are written from what it says, not the film's hook.
-    const shortText =
-      type === 'short'
-        ? await shortNarration(
-            targetId,
-            new Map(sources.chapters.map((chapter) => [chapter.id, chapter.contentMd])),
-          )
-        : undefined
-    try {
-      const { frozen } = bibleGate
-      // At most two calls (decision 293): a cut-off is asked once more at
-      // double the budget, a refusal once more with its reason. An unusable
-      // title is still dropped by the parser, as ordinary filtering.
-      const answer = await callForAnswer({
-        request: buildTitlesRequest({
-          bible: frozen,
-          channelName: frozen.name,
-          caseTitle: project.caseTitle,
-          hook: hook || project.title,
-          target: type,
-          workingTitle,
-          // The pitch title can carry a figure the research did not support;
-          // the claims are where a title's facts come from (decision 303).
-          claims: grounding.claims,
-          ...(grounding.centralQuestion ? { centralQuestion: grounding.centralQuestion } : {}),
-          ...(shortText ? { shortText } : {}),
-          ...(project.searchBrief ? { searchBrief: project.searchBrief } : {}),
-          ...(frame ? { titleFrame: { pattern: frame.pattern, required: frame.required } } : {}),
-          intent: frozen.format.intent,
-        }),
-        parse: (text) => parseTitleOptions(text),
-        complete: completeForProject(projectId, { estimateOutputTokens: 500 }),
-      })
-      if (!answer.ok) {
-        return { ok: false, error: `The titles could not be generated: ${answer.issue}` }
-      }
-      titles = answer.value
-    } catch (error) {
-      return {
-        ok: false,
-        error: `The titles could not be generated: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      }
-    }
-  }
-
-  // The required slots each title lacks: a warning on the Publish screen,
-  // never a reason to drop a title.
-  const titleSlotMisses: Record<string, TitleSlot[]> = {}
-  if (frame) {
-    for (const title of titles) {
-      const missing = missingTitleSlots(title, frame.slots, frame.values)
-      if (missing.length > 0) titleSlotMisses[title] = missing
-    }
-  }
-
-  // A master with a search brief and a VidIQ key has the model's first three
-  // titles that miss nothing scored (spec 7.3), in the model's order. Scoring
-  // never costs the titles: a refusal keeps them, with a note under the list
-  // saying why. A Short is not scored here.
-  const scored =
-    type === 'master' && project.searchBrief
-      ? await scoreTitleList({
-          skipWithoutKey: true,
-          channelId: bibleGate.frozen.channelId,
-          projectId,
-          titles: titles
-            .filter((title) => !(title in titleSlotMisses))
-            .slice(0, TITLES_SCORED_UP_FRONT),
-          type: 'long',
-        })
-      : { scores: {}, note: '' }
-
-  await mergeDraft(record, {
-    titleOptions: titles,
-    // New titles, new scores: the old ones belong to titles that are gone.
-    titleScores: scored.scores,
-    titleScoreNote: scored.note,
-    titleSlotMisses,
-  })
-  revalidatePath(`/projects/${projectId}`)
-  return { ok: true }
-}
-
-/**
- * Score every title option VidIQ has not scored yet (the Publish screen's
- * Score all titles). The estimate is checked against the cap and the balance
- * before any call; a failure part-way keeps what was scored and says why.
- */
-export async function scoreAllTitlesAction(
-  targetType: string,
-  targetId: string,
-): Promise<ActionResult> {
-  await requireOwner()
-  const invalid = parseTarget(targetType, targetId)
-  if (invalid) return invalid
-  const type = targetType as 'master' | 'short'
-  // Shorts are not scored (spec 7.3): Score all is the master's candidates only.
-  if (type !== 'master') return { ok: false, error: "Only the full film's titles are scored." }
-
-  const projectId = await projectIdOf(type, targetId)
-  if (!projectId) return { ok: false, error: 'Unknown target' }
-  if (!(await getProject(db, projectId))?.searchBrief) {
-    return { ok: false, error: 'This project has no search brief, so its titles are not scored.' }
-  }
-
-  const record = await ensurePublishRecord(db, type, targetId)
-  const blocked = editableReason(record)
-  if (blocked) return { ok: false, error: blocked }
-
-  const draft = PublishDraftSchema.safeParse(record.metadata)
-  if (!draft.success) return { ok: false, error: 'The saved draft could not be read.' }
-  const unscored = unscoredDistinctTitles(draft.data.titleOptions, draft.data.titleScores)
-  if (unscored.length === 0) return { ok: false, error: 'Every title option is already scored.' }
-
-  const channel = await channelForProject(db, projectId)
-  const scored = await scoreTitleList({
-    channelId: channel.channelId,
-    projectId,
-    titles: unscored,
-    type: 'long',
-  })
-  if (Object.keys(scored.scores).length > 0 || scored.note === '') {
-    await mergeDraft(record, {
-      titleScores: { ...draft.data.titleScores, ...scored.scores },
-      titleScoreNote: scored.note,
-    })
-  } else {
-    await mergeDraft(record, { titleScoreNote: scored.note })
-  }
-  revalidatePath(`/projects/${projectId}`)
-  return scored.note === '' ? { ok: true } : { ok: false, error: scored.note }
-}
-
 // ---------------------------------------------------------------------------
 // Thumbnails — required on masters, optional on Shorts (decision 232). The
 // Shorts feed plays the video itself, but search results and channel pages
@@ -686,12 +404,22 @@ export async function uploadThumbnail(formData: FormData): Promise<ActionResult>
   }
 
   const record = await ensurePublishRecord(db, type, targetId)
-  const blocked = editableReason(record)
-  if (blocked) return { ok: false, error: blocked }
-  if (record.uploadedThumbKeys.length >= THUMB_LIMIT) {
-    return {
-      ok: false,
-      error: `Three thumbnails are already stored — remove one to add another.`,
+  const rows = type === 'master' ? await listThumbnails(db, record.id) : []
+  if (type === 'master') {
+    // The bench only: an upload changes nothing on YouTube until a variant uses it.
+    if (benchLocked(record))
+      return { ok: false, error: 'The video is uploading. Wait for it to finish.' }
+    if (rows.length >= THUMBNAILS_MAX) {
+      return { ok: false, error: 'Three thumbnails at most. Remove one first.' }
+    }
+  } else {
+    const blocked = editableReason(record)
+    if (blocked) return { ok: false, error: blocked }
+    if (record.uploadedThumbKeys.length >= THUMB_LIMIT) {
+      return {
+        ok: false,
+        error: `Three thumbnails are already stored — remove one to add another.`,
+      }
     }
   }
 
@@ -699,19 +427,19 @@ export async function uploadThumbnail(formData: FormData): Promise<ActionResult>
   // Keyed by target: the master's targetId IS the projectId, so its keys
   // keep their historical shape; a Short's live under its own id.
   const key = `${R2_PREFIX}/thumbs/${targetId}/${hash}.png`
-  if (record.uploadedThumbKeys.includes(key)) {
+  const held =
+    type === 'master'
+      ? rows.some((row) => row.composedKey === key)
+      : record.uploadedThumbKeys.includes(key)
+  if (held) {
     return { ok: false, error: 'That exact PNG is already uploaded.' }
   }
 
   await putObject(key, bytes, 'image/png')
   if (type === 'master') {
-    // A master's picture is a package too, approved by the act of uploading.
-    // Keys stored before the table existed get their rows first, so the new
-    // package takes its place after them.
-    await ensureUploadedPackages(db, record)
-    const added = await addUploadedPackage(db, record.id, key)
-    await updateThumbnailPackage(db, added.id, { approvedAt: new Date() })
-    await syncApprovedToRecord(db, record.id)
+    // A master's picture is a thumbnail on the bench: no approval, no variant,
+    // nothing written to the record. A variant puts it on the video.
+    await addUploadedThumbnail(db, record.id, key)
   } else {
     await updatePublishRecord(db, record.id, {
       uploadedThumbKeys: [...record.uploadedThumbKeys, key],
@@ -734,6 +462,11 @@ export async function removeThumbnail(
   const projectId = await projectIdOf(type, targetId)
   if (!projectId) return { ok: false, error: 'Unknown target' }
 
+  // A master's thumbnails are removed through `removeThumbnailAction`, by id.
+  if (type === 'master') {
+    return { ok: false, error: "A full film's thumbnail is removed from its own card." }
+  }
+
   const record = await getPublishRecord(db, type, targetId)
   if (!record || !record.uploadedThumbKeys.includes(key)) {
     return { ok: false, error: 'That thumbnail is not on this item.' }
@@ -741,25 +474,14 @@ export async function removeThumbnail(
   const blocked = editableReason(record)
   if (blocked) return { ok: false, error: blocked }
 
-  let orphaned = [key]
-  if (type === 'master') {
-    // The row holding this key goes, and with it any picture it kept.
-    await ensureUploadedPackages(db, record)
-    const held = (await listThumbnailPackages(db, record.id)).find((row) => row.composedKey === key)
-    const removed = held ? await removeThumbnailPackage(db, held.id) : undefined
-    if (removed) orphaned = removed.orphanedKeys
-  } else {
-    await updatePublishRecord(db, record.id, {
-      uploadedThumbKeys: record.uploadedThumbKeys.filter((stored) => stored !== key),
-    })
-  }
-  for (const orphan of orphaned) {
-    try {
-      await deleteObject(orphan)
-    } catch {
-      // Bytes left behind cost fractions of a cent; the record no longer
-      // points at them, which is what mattered.
-    }
+  await updatePublishRecord(db, record.id, {
+    uploadedThumbKeys: record.uploadedThumbKeys.filter((stored) => stored !== key),
+  })
+  try {
+    await deleteObject(key)
+  } catch {
+    // Bytes left behind cost fractions of a cent; the record no longer
+    // points at them, which is what mattered.
   }
 
   revalidatePath(`/projects/${projectId}`)
@@ -786,27 +508,33 @@ async function requestUpload(
   publishAt: Date,
   privacyStatus: 'private' | 'public',
 ): Promise<ActionResult> {
-  let workingTitle: string
+  let workingTitle = ''
   if (type === 'master') {
-    // A package still being made (or recomposed), or a set still being
-    // planned, is not what the upload should carry.
+    // Variant 1 is what the upload carries (syncOnVideo records it on the
+    // record), so a thumbnail still being composed, or a set still being
+    // planned, is waited for.
     const existing = await getPublishRecord(db, 'master', targetId)
     const now = new Date()
-    if (
-      existing &&
-      (setBeingPlanned(
-        PublishDraftSchema.safeParse(existing.metadata).data?.thumbnailSetRequestedAt,
-        now,
-      ) ||
-        (await listThumbnailPackages(db, existing.id)).some((row) => packageInFlight(row, now)))
-    ) {
-      return { ok: false, error: 'A set is being made. Wait for it to finish.' }
+    if (existing) {
+      // Only variant 1's thumbnail goes up, so only it (or a plan) is waited for.
+      const first = (await listVariants(db, existing.id))[0]
+      const onVideo = first
+        ? (await listThumbnails(db, existing.id)).find((row) => row.id === first.thumbnailId)
+        : undefined
+      if (
+        setBeingPlanned(
+          PublishDraftSchema.safeParse(existing.metadata).data?.thumbnailSetRequestedAt,
+          now,
+        ) ||
+        (onVideo !== undefined && thumbnailInFlight(onVideo, now))
+      ) {
+        return { ok: false, error: 'A set is being made. Wait for it to finish.' }
+      }
     }
     const render = await latestRender(db, projectId, 'master')
     if (render?.status !== 'done' || !render.outputS3Key) {
       return { ok: false, error: 'There is no finished master render to upload.' }
     }
-    workingTitle = (await getProject(db, projectId))?.title ?? ''
   } else {
     const short = await getShort(db, targetId)
     if (!short) return { ok: false, error: 'Unknown Short' }
@@ -826,11 +554,32 @@ async function requestUpload(
   // The working title is what the editor's field shows before a draft is
   // saved, so it is also what scheduling falls back to — refusing here would
   // contradict a screen that plainly displays a title.
-  const title = (draft.success ? draft.data.title?.trim() : undefined) || workingTitle.slice(0, 100)
-  if (!title) return { ok: false, error: 'Pick or write a title first.' }
-  if (type === 'master' && record.uploadedThumbKeys.length === 0) {
-    return { ok: false, error: 'Drop a thumbnail PNG first — masters need one.' }
+  // A master's title is `metadata.title`, which the line-up's sync wrote; a Short falls back to its working title.
+  const saved = draft.success ? draft.data.title?.trim() : undefined
+  if (type === 'master') {
+    if (
+      !saved ||
+      record.uploadedThumbKeys.length === 0 ||
+      (await listVariants(db, record.id)).length === 0
+    ) {
+      return { ok: false, error: 'Line up a title and a thumbnail first.' }
+    }
+    // Variant 1's thumbnail is what goes up: a failed compose or a run that died
+    // leaves the old composite on the record, so only a ready one is sent.
+    const [first] = await listVariants(db, record.id)
+    const onVideo = (await listThumbnails(db, record.id)).find(
+      (row) => row.id === first?.thumbnailId,
+    )
+    if (onVideo?.state !== 'ready') {
+      return {
+        ok: false,
+        error:
+          "Variant 1's thumbnail did not finish. Compose it again or regenerate it, then schedule.",
+      }
+    }
   }
+  const title = saved || workingTitle.slice(0, 100)
+  if (!title) return { ok: false, error: 'Pick or write a title first.' }
 
   const ingredients = await descriptionIngredients(db, projectId)
   const glosses: Record<string, string> = draft.success ? draft.data.chapterGlosses : {}
@@ -873,7 +622,13 @@ async function requestUpload(
   // event. A runner that fires between the two finds a claimable record.
   // `privacyStatus` is written every time so a failed publish-now that gets
   // re-scheduled onto a slot goes back to private-with-a-moment.
-  await mergePublishMetadata(db, record.id, metadata.data)
+  // A master's title stays as the sync wrote it: only the rest is merged.
+  const { title: composedTitle, ...rest } = metadata.data
+  await mergePublishMetadata(
+    db,
+    record.id,
+    type === 'master' ? rest : { title: composedTitle, ...rest },
+  )
   await updatePublishRecord(db, record.id, {
     status: 'draft',
     publishAt,
@@ -1193,6 +948,8 @@ export async function unlinkPublishRecord(
     testEndedAt: null,
     testReminderSentAt: null,
   })
+  // Back in `draft` with no stamps, variant 1 is on the video again.
+  if (type === 'master') await resyncOnVideo(db, record.id)
 
   revalidatePath(`/projects/${projectId}`)
   revalidatePath('/c/[slug]', 'layout')

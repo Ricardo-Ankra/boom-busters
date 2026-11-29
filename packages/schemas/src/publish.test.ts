@@ -319,20 +319,28 @@ describe('PublishDraftSchema', () => {
       title: 'How Wirecard Fell',
       description: 'final composed text lives in the same jsonb',
     })
-    expect(draft.titleOptions).toEqual([])
     expect(draft.tags).toEqual([])
   })
 
-  it('reads title scores and search tags, and a stored draft without them still parses', () => {
+  it('a draft with the old keys still parses and drops them', () => {
     const draft = PublishDraftSchema.parse({
+      title: 'How Wirecard Fell',
       titleOptions: ['A', 'B'],
       titleScores: { A: 72, B: null },
-      searchTags: ['wirecard scandal'],
+      titleSlotMisses: { A: ['topic'] },
+      tags: ['x'],
     })
-    expect(draft.titleScores).toEqual({ A: 72, B: null })
+    expect(draft.title).toBe('How Wirecard Fell')
+    expect(draft.tags).toEqual(['x'])
+    expect(draft).not.toHaveProperty('titleOptions')
+    expect(draft).not.toHaveProperty('titleScores')
+    expect(draft).not.toHaveProperty('titleSlotMisses')
+  })
+
+  it('reads search tags, and a stored draft without them still parses', () => {
+    const draft = PublishDraftSchema.parse({ searchTags: ['wirecard scandal'] })
     expect(draft.searchTags).toEqual(['wirecard scandal'])
-    const old = PublishDraftSchema.parse({ titleOptions: ['A'], tags: ['x'] })
-    expect(old.titleScores).toEqual({})
+    const old = PublishDraftSchema.parse({ tags: ['x'] })
     expect(old.titleScoreNote).toBe('')
     expect(old.searchTags).toEqual([])
   })
@@ -347,7 +355,7 @@ describe('PublishDraftSchema', () => {
   })
 
   it('thumbnailSetNote defaults to an empty string on a draft saved before it', () => {
-    expect(PublishDraftSchema.parse({ titleOptions: ['A'] }).thumbnailSetNote).toBe('')
+    expect(PublishDraftSchema.parse({ title: 'A' }).thumbnailSetNote).toBe('')
   })
 
   it('refuses an overlong title — YouTube would truncate it silently', () => {

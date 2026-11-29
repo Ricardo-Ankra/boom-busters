@@ -6,14 +6,14 @@ import {
   ensurePublishRecord,
   FIXTURE_PROJECT_ID,
   getPublishRecord,
-  getThumbnailPackage,
-  listThumbnailPackages,
+  getThumbnail,
+  listThumbnails,
   mergePublishMetadata,
-  replaceUnapprovedGenerated,
+  replaceUnusedGenerated,
   requireTestDatabase,
   seed,
   publishRecords,
-  thumbnailPackages,
+  thumbnails,
 } from '@boom-busters/db'
 import type { PlannedPackage, ThumbnailIdea } from '@boom-busters/schemas'
 import { InngestTestEngine } from '@inngest/test'
@@ -79,13 +79,13 @@ describeDb('thumbnail-set-runner (mock mode)', () => {
     await seed(db)
     recordId = (await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)).id
     await clearNote()
-    await db.delete(thumbnailPackages).where(eq(thumbnailPackages.publishRecordId, recordId))
+    await db.delete(thumbnails).where(eq(thumbnails.publishRecordId, recordId))
     await db.delete(costLedger).where(sql`${costLedger.meta}->>'kind' = 'thumbnail'`)
   })
 
   afterEach(async () => {
     vi.unstubAllEnvs()
-    await db.delete(thumbnailPackages).where(eq(thumbnailPackages.publishRecordId, recordId))
+    await db.delete(thumbnails).where(eq(thumbnails.publishRecordId, recordId))
     await db.delete(costLedger).where(sql`${costLedger.meta}->>'kind' = 'thumbnail'`)
     await clearNote()
   })
@@ -134,7 +134,7 @@ describeDb('thumbnail-set-runner (mock mode)', () => {
   })
 
   async function seedThree(): Promise<string[]> {
-    const { inserted } = await replaceUnapprovedGenerated(db, recordId, [
+    const { inserted } = await replaceUnusedGenerated(db, recordId, [
       planned('figure'),
       planned('object'),
       planned('moment'),
@@ -145,7 +145,7 @@ describeDb('thumbnail-set-runner (mock mode)', () => {
   it('a set plans, then paints and composes each package', async () => {
     const { result, state } = await run({ mode: 'set' })
 
-    const rows = await listThumbnailPackages(db, recordId)
+    const rows = await listThumbnails(db, recordId)
     expect(rows).toHaveLength(3)
     expect(Object.keys(state)).toEqual(
       stepKeys(['plan', ...rows.flatMap((row) => [`paint-${row.id}`, `compose-${row.id}`])]),
@@ -158,7 +158,7 @@ describeDb('thumbnail-set-runner (mock mode)', () => {
   it('a set run whose claim was given back plans nothing', async () => {
     const { result } = await run({ mode: 'set', requestedAt: '2026-11-25T12:00:00.000Z' })
 
-    expect(await listThumbnailPackages(db, recordId)).toHaveLength(0)
+    expect(await listThumbnails(db, recordId)).toHaveLength(0)
     expect(adapter.generate).not.toHaveBeenCalled()
     expect(result).toMatchObject({ mode: 'set', packages: 0 })
   })
@@ -174,7 +174,7 @@ describeDb('thumbnail-set-runner (mock mode)', () => {
       stepKeys(['plan', ...ids.flatMap((id) => [`paint-${id}`, `compose-${id}`])]),
     )
     expect(adapter.generate).toHaveBeenCalledTimes(3)
-    const rows = await listThumbnailPackages(db, recordId)
+    const rows = await listThumbnails(db, recordId)
     expect(rows.map((row) => row.id)).toEqual(ids)
     expect(rows.every((row) => row.state === 'ready')).toBe(true)
     expect(result).toMatchObject({ mode: 'set', packages: 3 })
@@ -198,7 +198,7 @@ describeDb('thumbnail-set-runner (mock mode)', () => {
 
     const { result } = await run({ mode: 'set', requestedAt: '2026-11-25T12:00:00.000Z' })
 
-    expect(await listThumbnailPackages(db, recordId)).toHaveLength(0)
+    expect(await listThumbnails(db, recordId)).toHaveLength(0)
     expect(adapter.generate).not.toHaveBeenCalled()
     expect(result).toMatchObject({ packages: 0 })
     const metadata = (await getPublishRecord(db, 'master', FIXTURE_PROJECT_ID))!.metadata
@@ -211,18 +211,18 @@ describeDb('thumbnail-set-runner (mock mode)', () => {
 
     const { result } = await run({ mode: 'set', requestedAt: stamp })
 
-    expect(await listThumbnailPackages(db, recordId)).toHaveLength(3)
+    expect(await listThumbnails(db, recordId)).toHaveLength(3)
     expect(result).toMatchObject({ packages: 3 })
   })
 
   it('paint mode touches one package', async () => {
     const ids = await seedThree()
 
-    const { state } = await run({ mode: 'paint', packageId: ids[1] })
+    const { state } = await run({ mode: 'paint', thumbnailId: ids[1] })
 
     expect(Object.keys(state)).toEqual(stepKeys([`paint-${ids[1]}`, `compose-${ids[1]}`]))
     expect(adapter.generate).toHaveBeenCalledTimes(1)
-    const rows = await listThumbnailPackages(db, recordId)
+    const rows = await listThumbnails(db, recordId)
     expect(rows.map((row) => row.state)).toEqual(['planned', 'ready', 'planned'])
   })
 
@@ -231,13 +231,13 @@ describeDb('thumbnail-set-runner (mock mode)', () => {
   it('a change paints with the note and the base key, then composes', async () => {
     const ids = await seedThree()
     await db
-      .update(thumbnailPackages)
+      .update(thumbnails)
       .set({ pictureKey: OLD_PICTURE, state: 'ready' })
-      .where(eq(thumbnailPackages.id, ids[0]!))
+      .where(eq(thumbnails.id, ids[0]!))
 
     const { state } = await run({
       mode: 'change',
-      packageId: ids[0],
+      thumbnailId: ids[0],
       note: 'darker sky',
       baseKey: OLD_PICTURE,
     })
@@ -246,7 +246,7 @@ describeDb('thumbnail-set-runner (mock mode)', () => {
     expect(adapter.generate).toHaveBeenCalledTimes(1)
     const request = adapter.generate.mock.calls[0]![0] as { prompt: string }
     expect(request.prompt).toContain('Change only this: darker sky.')
-    const row = await getThumbnailPackage(db, ids[0]!)
+    const row = await getThumbnail(db, ids[0]!)
     expect(row).toMatchObject({ state: 'ready', previousPictureKey: OLD_PICTURE })
     expect(row?.pictureKey).not.toBe(OLD_PICTURE)
     expect(row?.composedKey).not.toBeNull()
@@ -256,11 +256,11 @@ describeDb('thumbnail-set-runner (mock mode)', () => {
     const ids = await seedThree()
     const landed = `boom-busters/thumbs/${FIXTURE_PROJECT_ID}/art-landed.png`
     await db
-      .update(thumbnailPackages)
+      .update(thumbnails)
       .set({ pictureKey: landed, previousPictureKey: OLD_PICTURE, state: 'painting' })
-      .where(eq(thumbnailPackages.id, ids[0]!))
+      .where(eq(thumbnails.id, ids[0]!))
 
-    await run({ mode: 'change', packageId: ids[0], note: 'darker sky', baseKey: OLD_PICTURE })
+    await run({ mode: 'change', thumbnailId: ids[0], note: 'darker sky', baseKey: OLD_PICTURE })
 
     expect(adapter.generate).not.toHaveBeenCalled()
     expect(
@@ -269,7 +269,7 @@ describeDb('thumbnail-set-runner (mock mode)', () => {
         .from(costLedger)
         .where(sql`${costLedger.meta}->>'kind' = 'thumbnail'`),
     ).toHaveLength(0)
-    const row = await getThumbnailPackage(db, ids[0]!)
+    const row = await getThumbnail(db, ids[0]!)
     expect(row).toMatchObject({ state: 'ready', pictureKey: landed })
     expect(row?.composedKey).not.toBeNull()
   })
@@ -277,16 +277,16 @@ describeDb('thumbnail-set-runner (mock mode)', () => {
   it('a paint sent before the base key existed paints as before', async () => {
     const ids = await seedThree()
     await db
-      .update(thumbnailPackages)
+      .update(thumbnails)
       .set({ pictureKey: OLD_PICTURE, state: 'ready' })
-      .where(eq(thumbnailPackages.id, ids[0]!))
+      .where(eq(thumbnails.id, ids[0]!))
 
-    await run({ mode: 'paint', packageId: ids[0] })
+    await run({ mode: 'paint', thumbnailId: ids[0] })
 
     expect(adapter.generate).toHaveBeenCalledTimes(1)
     const request = adapter.generate.mock.calls[0]![0] as { prompt: string }
     expect(request.prompt).not.toContain('Edit the attached picture')
-    const row = await getThumbnailPackage(db, ids[0]!)
+    const row = await getThumbnail(db, ids[0]!)
     expect(row?.pictureKey).not.toBe(OLD_PICTURE)
     expect(row?.previousPictureKey).toBe(OLD_PICTURE)
   })
@@ -294,15 +294,15 @@ describeDb('thumbnail-set-runner (mock mode)', () => {
   it('compose mode buys nothing', async () => {
     const ids = await seedThree()
     await db
-      .update(thumbnailPackages)
+      .update(thumbnails)
       .set({ pictureKey: `boom-busters/thumbs/${FIXTURE_PROJECT_ID}/art-x.png`, state: 'failed' })
-      .where(eq(thumbnailPackages.id, ids[0]!))
+      .where(eq(thumbnails.id, ids[0]!))
 
-    const { state } = await run({ mode: 'compose', packageId: ids[0] })
+    const { state } = await run({ mode: 'compose', thumbnailId: ids[0] })
 
     expect(Object.keys(state)).toEqual(stepKeys([`compose-${ids[0]}`]))
     expect(adapter.generate).not.toHaveBeenCalled()
-    expect((await getThumbnailPackage(db, ids[0]!))?.state).toBe('ready')
+    expect((await getThumbnail(db, ids[0]!))?.state).toBe('ready')
   })
 
   it('a failed paint is not composed', async () => {
@@ -315,7 +315,7 @@ describeDb('thumbnail-set-runner (mock mode)', () => {
 
     const { state } = await run({ mode: 'set' })
 
-    const rows = await listThumbnailPackages(db, recordId)
+    const rows = await listThumbnails(db, recordId)
     expect(rows.map((row) => row.state)).toEqual(['ready', 'failed', 'ready'])
     expect(Object.keys(state)).toEqual(
       stepKeys([
@@ -395,9 +395,9 @@ describeDb('thumbnail-set-runner (mock mode)', () => {
     const ids = await seedThree()
     const picture = `boom-busters/thumbs/${FIXTURE_PROJECT_ID}/art-kept.png`
     await db
-      .update(thumbnailPackages)
+      .update(thumbnails)
       .set({ pictureKey: picture, state: 'painting' })
-      .where(eq(thumbnailPackages.id, ids[0]!))
+      .where(eq(thumbnails.id, ids[0]!))
 
     // The plan step has already landed (a retried run): only its result is replayed.
     const { state } = await new InngestTestEngine({ function: thumbnailSetRunner }).execute({
@@ -412,25 +412,22 @@ describeDb('thumbnail-set-runner (mock mode)', () => {
 
     expect(adapter.generate).not.toHaveBeenCalled()
     expect(Object.keys(state)).toEqual(stepKeys(['plan', `paint-${ids[0]}`, `compose-${ids[0]}`]))
-    const row = await getThumbnailPackage(db, ids[0]!)
+    const row = await getThumbnail(db, ids[0]!)
     expect(row).toMatchObject({ state: 'ready', pictureKey: picture })
     expect(row?.composedKey).not.toBeNull()
   })
 
   it('a crash marks unfinished packages failed', async () => {
     const ids = await seedThree()
+    await db.update(thumbnails).set({ state: 'painting' }).where(eq(thumbnails.id, ids[1]!))
     await db
-      .update(thumbnailPackages)
-      .set({ state: 'painting' })
-      .where(eq(thumbnailPackages.id, ids[1]!))
-    await db
-      .update(thumbnailPackages)
+      .update(thumbnails)
       .set({ state: 'ready', composedKey: 'boom-busters/thumbs/x/done.jpg' })
-      .where(eq(thumbnailPackages.id, ids[2]!))
+      .where(eq(thumbnails.id, ids[2]!))
 
     await onFailure(failure('The browser would not start.'))
 
-    const rows = await listThumbnailPackages(db, recordId)
+    const rows = await listThumbnails(db, recordId)
     expect(rows.map((row) => row.state)).toEqual(['failed', 'failed', 'ready'])
     expect(rows[0]!.error).toBe('The browser would not start.')
     expect(rows[2]!.error).toBeNull()

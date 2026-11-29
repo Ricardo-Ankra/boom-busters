@@ -4,10 +4,17 @@ import {
   searchBriefLine,
   THUMBNAIL_IDEAS,
 } from '@boom-busters/schemas'
-import type { BibleInUse, PictureBrief, PlannedPackage, ThumbnailIdea } from '@boom-busters/schemas'
+import type {
+  BibleInUse,
+  PictureBrief,
+  PlannedPackage,
+  SearchBrief,
+  ThumbnailIdea,
+} from '@boom-busters/schemas'
 import { z } from 'zod'
 import { exampleEntriesBlock, fillSlots, literalBibleText } from './bible'
 import { parseJsonCompletion } from './json'
+import { titleRules } from './metadata'
 import { claimList } from './script'
 import type { ScriptClaim } from './script'
 import { outputBudget } from '../llm/types'
@@ -19,9 +26,6 @@ import type { LLMTaskRequest } from '../llm/types'
  * title on one idea; a second, plain text prompt goes to the image model for
  * one picture. Nothing here calls a provider.
  */
-
-/** YouTube truncates at 100; anything longer would publish less than shown. */
-const TITLE_MAX_CHARS = 100
 
 /** What each idea means, one line each, in the order the schema lists them. */
 const IDEA_MEANINGS: Record<ThumbnailIdea, string> = {
@@ -35,16 +39,14 @@ const IDEA_MEANINGS: Record<ThumbnailIdea, string> = {
 /** A quoted one-line value, literal to `fillSlots`. */
 const quoted = (text: string): string => literalBibleText(JSON.stringify(searchBriefLine(text)))
 
-function titleFrameRules(
-  frame: { pattern: string; required: readonly string[] } | undefined,
-): string {
-  if (!frame) return ''
-  const required = frame.required.filter((value) => searchBriefLine(value) !== '')
-  const lines = [
-    `- Every title follows this pattern exactly, with its parts already filled: ${quoted(frame.pattern)}.`,
-    ...(required.length > 0 ? [`- Every title contains: ${required.map(quoted).join(', ')}.`] : []),
-  ]
-  return `\n${lines.join('\n')}`
+/** A title already written, with what its score says, as one quoted line. */
+function candidateLine(candidate: { text: string; score: number | null; scored: boolean }): string {
+  const score = !candidate.scored
+    ? 'not scored'
+    : candidate.score === null
+      ? 'scored, no number'
+      : `VidIQ ${candidate.score}`
+  return `${quoted(candidate.text)} (${score})`
 }
 
 /** The cast, one line each, with the guardrail that governs how the person is drawn. */
@@ -93,6 +95,14 @@ export function buildThumbnailSetRequest(input: {
   heldIdeas: ThumbnailIdea[]
   /** The format's title pattern, filled, for a master; absent changes nothing in the prompt. */
   titleFrame?: { pattern: string; required: readonly string[] }
+  /** The case's search brief; absent or null changes nothing in the prompt. */
+  searchBrief?: SearchBrief | null
+  /** The format's intent; absent or 'tension' is the documentary playbook. */
+  intent?: 'tension' | 'calm'
+  /** The outline's central question: the film's real angle. */
+  centralQuestion?: string
+  /** Titles already written for this film; absent or empty changes nothing in the prompt. */
+  candidates?: readonly { text: string; score: number | null; scored: boolean }[]
   /** The channel's thumbnail style, in the owner's words. */
   styleNote: string
   /** What the style reference thumbnails show, one note each. */
@@ -104,6 +114,7 @@ export function buildThumbnailSetRequest(input: {
   const held = input.heldIdeas.length > 0 ? input.heldIdeas.join(', ') : 'none'
   const notes = input.referenceNotes.filter((note) => note.trim() !== '')
   const styleNote = input.styleNote.trim()
+  const candidates = input.candidates ?? []
 
   const shape =
     'Return JSON: {"packages": [{"idea": "person|figure|object|moment|contrast", ' +
@@ -125,11 +136,20 @@ Rules:
 ${ideaLines}
 - Ideas already taken, never plan these again: ${held}.
 - The thumbnail promises only what the claims support: every package names the claim ids it rests on in "claimIds", using the ids in the claim list, and every figure in the title or headline appears in a claim it names.
-- A claim marked ALLEGED is an allegation: frame it as an allegation or a question, never as fact about a named person.
 - A person may appear only if they are in the cast, and only with a still that shows them: "depicts" holds only a person who is in the cast, and "stillSlotIds" must include a still that shows that person. A picture with nobody named needs no still.
 - The picture description must not name or describe a real person unless that person is listed in "depicts". A "person" package must list who is shown in "depicts". A person who is shown appears as in the named film still.
 - The headline is at most ${HEADLINE_WORDS_MAX} words and adds to the title, never repeats it: the title carries the subject, the headline carries the tension.
-- The title is at most ${TITLE_MAX_CHARS} characters.${titleFrameRules(input.titleFrame)}
+${titleRules({
+  bible: input.bible,
+  target: 'master',
+  searchBrief: input.searchBrief,
+  titleFrame: input.titleFrame,
+  intent: input.intent,
+})}${
+      candidates.length > 0
+        ? '\n- Each package takes the title from this list that fits its idea best, or a new title when none fits. No two packages take the same title.'
+        : ''
+    }
 - "picture.subject" says what fills the frame. "picture.textSide" is the side the headline will sit on, "left" or "right", chosen so the subject sits on the other side.
 - "angle" is one sentence on why this idea is the right one for this story.${
       styleNote !== '' ? `\n- The channel's thumbnail style: ${quoted(styleNote)}.` : ''
@@ -150,9 +170,20 @@ ${ideaLines}
         role: 'user',
         content: `Case: ${input.caseTitle}\n\nOpening hook:\n${input.hook}`,
       },
+      ...(input.centralQuestion
+        ? [{ role: 'user' as const, content: `The film's question: ${input.centralQuestion}` }]
+        : []),
       { role: 'user', content: `Claims:\n${claimList(input.claims)}` },
       { role: 'user', content: castBlock(input.cast) },
       { role: 'user', content: stillsBlock(input.stills) },
+      ...(candidates.length > 0
+        ? [
+            {
+              role: 'user' as const,
+              content: `Titles already written for this film:\n${candidates.map(candidateLine).join('\n')}`,
+            },
+          ]
+        : []),
       ...(past !== '' ? [{ role: 'user' as const, content: `Past results:\n${past}` }] : []),
     ],
     maxTokens: outputBudget(2500),

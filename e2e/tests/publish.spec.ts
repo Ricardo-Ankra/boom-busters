@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import type { createDb } from '@boom-busters/db'
 import { PUBLISH_PROJECT_TITLE } from '../global-setup'
 import { channelPath, expectHitTargets, signIn } from './fixtures'
 
@@ -13,6 +14,72 @@ import { channelPath, expectHitTargets, signIn } from './fixtures'
  * Runs in order within this file (workers: 1): the first test moves the
  * seeded project from `shorts` to `publish`, exactly as a human would.
  */
+
+const READY_SHORT_TITLE = 'The auditors said yes for eighteen years (E2E)'
+
+type ShortTitleState = {
+  shortId: string
+  /** The Short's publish record before the test, or null when there was none. */
+  record: { metadata: Record<string, unknown> } | null
+  /** The ids of the record's title candidates before the test. */
+  candidateIds: string[]
+}
+
+async function withDb<T>(
+  work: (sql: ReturnType<typeof createDb>['sql']) => Promise<T>,
+): Promise<T> {
+  const { createDb } = await import('@boom-busters/db')
+  const { e2eDatabaseUrl } = await import('../database')
+  const connection = createDb(e2eDatabaseUrl(), { max: 1 })
+  try {
+    return await work(connection.sql)
+  } finally {
+    await connection.sql.end({ timeout: 5 })
+  }
+}
+
+/** What the seeded Short's publish record holds before a test saves a title on it. */
+async function readShortTitleState(): Promise<ShortTitleState> {
+  return withDb(async (sql) => {
+    const [short] = await sql<{ id: string }[]>`
+      select s.id from shorts s join projects p on p.id = s.project_id
+      where s.title = ${READY_SHORT_TITLE} and p.title = ${PUBLISH_PROJECT_TITLE}`
+    if (!short) throw new Error('the seeded Short is missing')
+    const [record] = await sql<{ metadata: Record<string, unknown> }[]>`
+      select metadata from publish_records
+      where target_type = 'short' and target_id = ${short.id}`
+    const candidates = await sql<{ id: string }[]>`
+      select id from title_candidates
+      where publish_record_id in (
+        select id from publish_records where target_type = 'short' and target_id = ${short.id})`
+    return {
+      shortId: short.id,
+      record: record ?? null,
+      candidateIds: candidates.map((row) => row.id),
+    }
+  })
+}
+
+/** Put the record back as it was: its metadata (a title that was absent stays absent), or no record at all. */
+async function restoreShortTitleState(saved: ShortTitleState): Promise<void> {
+  await withDb(async (sql) => {
+    if (saved.record === null) {
+      await sql`delete from publish_records where target_type = 'short' and target_id = ${saved.shortId}`
+    } else {
+      await sql`
+        update publish_records set metadata = ${JSON.stringify(saved.record.metadata)}::text::jsonb
+        where target_type = 'short' and target_id = ${saved.shortId}`
+      // "Generate 8 title options" adds candidate rows; take away the new ones.
+      // (A record that did not exist is deleted above and its candidates go
+      // with it: title_candidates.publish_record_id cascades.)
+      await sql`
+        delete from title_candidates
+        where publish_record_id in (
+          select id from publish_records where target_type = 'short' and target_id = ${saved.shortId})
+          and id <> all(${saved.candidateIds}::text[])`
+    }
+  })
+}
 
 async function openProject(page: Page): Promise<void> {
   await page.goto(channelPath('/projects'))
@@ -77,29 +144,47 @@ test.describe('the publish flow', () => {
     await expectHitTargets(page)
   })
 
-  test('generated titles arrive as radios; picking one is saved explicitly', async ({ page }) => {
-    // Mock mode: one click, no confirm, no spend. The toast says the action
-    // finished; the radios then arrive with the refresh (or our reload).
-    await page.getByRole('button', { name: /generate 8 title options \(mock\)/i }).click()
-    await expect(page.getByText(/titles generated/i).first()).toBeVisible()
+  test('a Short title options arrive as radios; picking one is saved explicitly', async ({
+    page,
+  }) => {
+    const saved = await readShortTitleState()
+    try {
+      // The master is the default selection and has its own titles section: pick
+      // the Short, whose editor keeps the radio options and the Save title button.
+      await page.getByRole('button', { name: 'Edit metadata' }).first().click()
+      await expect(page.getByRole('button', { name: 'Editing' })).toBeVisible()
+      await expect(
+        page.getByRole('heading', { name: `Excerpt short: ${READY_SHORT_TITLE}` }),
+      ).toBeVisible()
 
-    const option = page.getByRole('radio', { name: /\[mock\].*the whole story/i })
-    await expect(async () => {
-      await page.reload()
-      await expect(option).toBeVisible({ timeout: 5_000 })
-    }).toPass({ timeout: 30_000 })
+      // Mock mode: one click, no confirm, no spend. The toast says the action
+      // finished; the radios then arrive with the refresh (or our reload).
+      await page.getByRole('button', { name: /generate 8 title options \(mock\)/i }).click()
+      await expect(page.getByText(/titles generated/i).first()).toBeVisible()
 
-    await option.check()
-    await page.getByRole('button', { name: /save draft/i }).click()
-    await expect(page.getByText(/draft saved/i).first()).toBeVisible()
+      const option = page.getByRole('radio', { name: /\[mock\].*the whole story/i })
+      await expect(async () => {
+        await page.reload()
+        await page.getByRole('button', { name: 'Edit metadata' }).first().click()
+        await expect(option).toBeVisible({ timeout: 5_000 })
+      }).toPass({ timeout: 30_000 })
 
-    // Persisted, not optimistic theatre.
-    await expect(async () => {
-      await page.reload()
-      await expect(page.getByText(/\[mock\].*the whole story/).first()).toBeVisible({
-        timeout: 5_000,
-      })
-    }).toPass({ timeout: 30_000 })
+      await option.check()
+      await page.getByRole('button', { name: 'Save title' }).click()
+      await expect(page.getByText(/title saved/i).first()).toBeVisible()
+
+      // Persisted, not optimistic theatre.
+      await expect(async () => {
+        await page.reload()
+        await page.getByRole('button', { name: 'Edit metadata' }).first().click()
+        await expect(page.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue(
+          /\[mock\].*the whole story/,
+          { timeout: 5_000 },
+        )
+      }).toPass({ timeout: 30_000 })
+    } finally {
+      await restoreShortTitleState(saved)
+    }
   })
 
   test('the description preview composes hook, chapters, sources and disclaimer', async ({
@@ -114,10 +199,10 @@ test.describe('the publish flow', () => {
     await expect(preview).toContainText('not financial advice')
   })
 
-  test('a master without a thumbnail is refused at the slot, in words', async ({ page }) => {
+  test('a master without a line-up is refused at the slot, in words', async ({ page }) => {
     // The master is the default selection; every offered slot is long-form.
     await page.getByRole('button', { name: 'Schedule here' }).first().click()
-    await expect(page.getByText(/drop a thumbnail png first/i).first()).toBeVisible()
+    await expect(page.getByText('Line up a title and a thumbnail first.').first()).toBeVisible()
   })
 
   test('scheduling a Short writes the record first — the slot survives reload', async ({
@@ -126,9 +211,13 @@ test.describe('the publish flow', () => {
     // Select the schedulable Short: the master is the default selection, so
     // the first "Edit metadata" button belongs to the first Short card.
     await page.getByRole('button', { name: 'Edit metadata' }).first().click()
+    await expect(page.getByRole('button', { name: 'Editing' })).toBeVisible()
     await expect(
-      page.getByText('Excerpt short: The auditors said yes for eighteen years (E2E)'),
+      page.getByRole('heading', { name: `Excerpt short: ${READY_SHORT_TITLE}` }),
     ).toBeVisible()
+    await expect(page.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue(
+      READY_SHORT_TITLE,
+    )
 
     // Its slots are the Short ones; the long-form cells say why they refuse.
     await expect(page.getByText('Wrong format for this slot').first()).toBeVisible()

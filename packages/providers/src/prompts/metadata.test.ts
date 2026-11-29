@@ -771,3 +771,63 @@ describe('metadata prompts for a calm format', () => {
     )
   })
 })
+
+describe('the title rules, shared with the thumbnail planner', () => {
+  const keyword = (word: string) => ({
+    keyword: word,
+    volume: 50,
+    competition: 40,
+    overall: 50,
+    estimatedMonthlySearch: 1000,
+    growthPct: 0,
+  })
+  const searchBrief: SearchBrief = {
+    subject: 'Wirecard',
+    measuredAt: '2026-11-02T12:00:00.000Z',
+    targetKeyword: keyword('wirecard scandal'),
+    secondaryKeywords: [keyword('wirecard documentary'), keyword('markus braun trial')],
+    searchedQuestions: [],
+    outliers: [],
+    titlePatterns: ['The [Company] Lie Nobody Checked'],
+    toldAlready: [],
+    angleOptions: [],
+    chosenAngle: null,
+    formatKey: null,
+    fit: null,
+    searchedTitles: [],
+    otherLanguages: [],
+    recommendedAngle: null,
+    recommendationReason: null,
+    ownAngle: false,
+  }
+  const base = {
+    bible: FIRST_CHANNEL_IN_USE,
+    channelName: 'Boom & Busters',
+    caseTitle: 'Wirecard',
+    hook: 'On a June morning in 2020, 1.9 billion euros stopped existing.',
+    workingTitle: 'Wirecard: The 1.9 Billion Euro Lie',
+    claims: [CLAIM],
+  }
+
+  it('the titles request is unchanged', () => {
+    expect(
+      buildTitlesRequest({
+        ...base,
+        target: 'master',
+        centralQuestion: 'Where did the money go?',
+        searchBrief,
+        titleFrame: { pattern: 'Wirecard | The Lie', required: ['Wirecard'] },
+      }),
+    ).toMatchSnapshot('master with a search brief and a title frame')
+    expect(buildTitlesRequest({ ...base, target: 'master', intent: 'calm' })).toMatchSnapshot(
+      'master, calm',
+    )
+    expect(
+      buildTitlesRequest({
+        ...base,
+        target: 'short',
+        shortText: 'The auditors never visited the bank. They took a scan on trust.',
+      }),
+    ).toMatchSnapshot('short with its text')
+  })
+})

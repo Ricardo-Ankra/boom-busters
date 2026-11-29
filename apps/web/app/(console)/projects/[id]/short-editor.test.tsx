@@ -1,0 +1,277 @@
+import { PUBLISH_DISCLAIMER } from '@boom-busters/schemas'
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { TitleCandidateProp } from '@/lib/line-up-model'
+import type { PublishItemModel, PublishModel, PublishRecordProp } from '@/lib/publish-review'
+import { ShortEditor } from './short-editor'
+
+// project-controls (for useAction) drags '../actions' in, and with it
+// next-auth, which cannot load under jsdom. Same mock every screen test uses.
+vi.mock('../actions', () => ({ approveGate: vi.fn(), stopProject: vi.fn() }))
+
+const savePublishDraft = vi.fn()
+const generateDescription = vi.fn()
+const removeThumbnail = vi.fn()
+const uploadThumbnail = vi.fn()
+vi.mock('./publish-actions', () => ({
+  savePublishDraft: (...args: unknown[]) => savePublishDraft(...args),
+  generateDescription: (...args: unknown[]) => generateDescription(...args),
+  removeThumbnail: (...args: unknown[]) => removeThumbnail(...args),
+  uploadThumbnail: (...args: unknown[]) => uploadThumbnail(...args),
+}))
+
+const suggestTitles = vi.fn()
+vi.mock('./title-actions', () => ({
+  suggestTitles: (...args: unknown[]) => suggestTitles(...args),
+}))
+
+const refresh = vi.fn()
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }))
+
+const toast = vi.fn()
+vi.mock('@/components/ui/toast', () => ({ useToast: () => ({ toast }) }))
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  for (const action of [
+    savePublishDraft,
+    generateDescription,
+    removeThumbnail,
+    uploadThumbnail,
+    suggestTitles,
+  ]) {
+    action.mockResolvedValue({ ok: true })
+  }
+})
+
+const SHORT = '01HQ00000000000000000000S1'
+
+function candidate(id: string, text: string): TitleCandidateProp {
+  return {
+    id,
+    text,
+    origin: 'search',
+    score: null,
+    scored: false,
+    slotMisses: [],
+    pairedWith: null,
+    inLineUp: false,
+    locked: false,
+  }
+}
+
+function record(over: Partial<PublishRecordProp> = {}): PublishRecordProp {
+  return {
+    id: '01HQ00000000000000000000P2',
+    status: 'draft',
+    publishAtIso: null,
+    youtubeVideoId: null,
+    errorMessage: null,
+    title: 'Saved short title',
+    titleScoreNote: '',
+    descriptionBody: 'Short opening.',
+    bodyScriptVersion: 4,
+    bodyStale: false,
+    chapterGlosses: {},
+    hashtags: [],
+    tags: [],
+    searchTags: [],
+    channelTags: [],
+    channelTagsDropped: [],
+    thumbs: [],
+    thumbnails: [],
+    titles: [candidate('c1', 'First option'), candidate('c2', 'Second option')],
+    lineUp: null,
+    thumbnailCast: [],
+    thumbnailDismissed: [],
+    thumbnailSetNote: '',
+    planning: false,
+    testStartedAtIso: null,
+    testEndedAtIso: null,
+    ...over,
+  }
+}
+
+function item(over: Partial<PublishItemModel> = {}): PublishItemModel {
+  return {
+    targetType: 'short',
+    targetId: SHORT,
+    label: 'EY refused to sign the accounts.',
+    shortKind: 'excerpt',
+    durationMs: null,
+    notReadyReason: null,
+    syntheticLikenesses: [],
+    cohesion: null,
+    thumbnailSetCostUsd: null,
+    studioUrl: null,
+    styleReferencesLeftOut: null,
+    relatedLinkChecked: false,
+    record: record(),
+    ...over,
+  }
+}
+
+const model: PublishModel = {
+  items: [],
+  chapters: [],
+  sources: [],
+  hook: 'The hook.',
+  scriptVersion: 4,
+  musicAttribution: null,
+  disclaimer: PUBLISH_DISCLAIMER,
+  footer: '',
+  hasSearchBrief: false,
+  titleScoreCredits: 5,
+  slots: [],
+  apiAuditPassed: false,
+  dailyUploadBudget: 4,
+  uploadsToday: 0,
+  masterDurationMs: null,
+  analytics: null,
+  searchReports: { frozen: [], live: null, rankChecks: [], dismissed: [] },
+}
+
+function renderEditor(props: { item?: PublishItemModel; live?: boolean } = {}) {
+  return render(
+    <ShortEditor item={props.item ?? item()} model={model} live={props.live ?? false} />,
+  )
+}
+
+describe('ShortEditor', () => {
+  it("the Short's editor names the Short it edits", () => {
+    renderEditor()
+    expect(screen.getByText('Excerpt short: EY refused to sign the accounts.')).toBeInTheDocument()
+  })
+
+  it('the Short editor lists its candidates and saves the chosen one', async () => {
+    const user = userEvent.setup()
+    renderEditor()
+    expect(screen.getByRole('radio', { name: 'First option' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Save title' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('radio', { name: 'Second option' }))
+    expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('Second option')
+    await user.click(screen.getByRole('button', { name: 'Save title' }))
+    expect(savePublishDraft).toHaveBeenCalledWith('short', SHORT, { title: 'Second option' })
+  })
+
+  it('offers no Save title for a blank title', async () => {
+    const user = userEvent.setup()
+    renderEditor()
+    await user.clear(screen.getByRole('textbox', { name: 'Title' }))
+    await user.type(screen.getByRole('textbox', { name: 'Title' }), '   ')
+    expect(screen.queryByRole('button', { name: 'Save title' })).not.toBeInTheDocument()
+  })
+
+  it('counts the title against the 100 character limit', async () => {
+    const user = userEvent.setup()
+    renderEditor()
+    expect(screen.getByText('17/100')).toBeInTheDocument()
+    await user.type(screen.getByRole('textbox', { name: 'Title' }), '!')
+    expect(screen.getByText('18/100')).toBeInTheDocument()
+  })
+
+  it('Generate 8 title options (mock) calls suggestTitles for the Short', async () => {
+    const user = userEvent.setup()
+    renderEditor()
+    await user.click(screen.getByRole('button', { name: 'Generate 8 title options (mock)' }))
+    expect(suggestTitles).toHaveBeenCalledWith('short', SHORT)
+  })
+
+  it('Generate 8 title options asks first when live', async () => {
+    const user = userEvent.setup()
+    renderEditor({ live: true })
+    await user.click(screen.getByRole('button', { name: 'Generate 8 title options' }))
+    expect(suggestTitles).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Generate' }))
+    expect(suggestTitles).toHaveBeenCalledWith('short', SHORT)
+  })
+
+  it('carries the description editor, saving without a title', async () => {
+    const user = userEvent.setup()
+    renderEditor()
+    await user.type(screen.getByRole('textbox', { name: /Hashtags/ }), '#Short')
+    await user.click(screen.getByRole('button', { name: 'Save draft' }))
+    expect(savePublishDraft.mock.calls[0]![2]).not.toHaveProperty('title')
+  })
+
+  it('shows the thumbnail strip with a Remove button per stored thumbnail', async () => {
+    const user = userEvent.setup()
+    renderEditor({
+      item: item({ record: record({ thumbs: [{ key: 'k/one.png', url: 'https://r2/one.png' }] }) }),
+    })
+    expect(screen.getByTestId('thumb-dropzone')).toBeInTheDocument()
+    expect(screen.getByText('Choose a PNG…')).toBeInTheDocument()
+    expect(screen.getByText('Set via the API')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Remove' }))
+    expect(removeThumbnail).toHaveBeenCalledWith('short', SHORT, 'k/one.png')
+  })
+
+  it('a Short gets the dropzone, marked optional, with the vertical size in its hint (decision 232)', async () => {
+    const user = userEvent.setup()
+    const { container } = renderEditor()
+    const hint = screen.getByText(/optional for a Short/i)
+    // A Short's thumbnail is vertical. Quoting the master's 16:9 floor at it
+    // refused the correct Canva export (decision 251).
+    expect(hint.textContent).toMatch(/9:16/)
+    expect(hint.textContent).toMatch(/1080×1920/)
+    expect(hint.textContent).not.toMatch(/1280×720/)
+
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement
+    await user.upload(input, new File(['png bytes'], 'thumb.png', { type: 'image/png' }))
+    const formData = uploadThumbnail.mock.calls[0]![0] as FormData
+    expect(formData.get('targetType')).toBe('short')
+    expect(formData.get('targetId')).toBe(SHORT)
+  })
+
+  it('refuses a file that is not a PNG, or is over 2 MB, in words', async () => {
+    // applyAccept off: a real browser filters on the accept attribute; the
+    // handler's own refusal, which shows the reason, is what is under test.
+    const user = userEvent.setup({ applyAccept: false })
+    const { container } = renderEditor()
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement
+    await user.upload(input, new File(['x'], 'thumb.jpg', { type: 'image/jpeg' }))
+    expect(uploadThumbnail).not.toHaveBeenCalled()
+    expect(screen.getByText(/only pngs/i)).toBeInTheDocument()
+
+    const big = new File([new Uint8Array(2 * 1024 * 1024 + 1)], 'big.png', { type: 'image/png' })
+    await user.upload(input, big)
+    expect(uploadThumbnail).not.toHaveBeenCalled()
+    expect(screen.getByText(/2 MB thumbnail limit/i)).toBeInTheDocument()
+  })
+
+  it('reserves the strip’s space: an empty dropzone says so, and the API note is always there', () => {
+    renderEditor()
+    // The placeholder and the API note are ALWAYS on screen, so an upload
+    // swaps pixels inside a fixed-height strip instead of lurching the
+    // Schedule card below (decision 232).
+    expect(screen.getByText('No thumbnails stored yet.')).toBeInTheDocument()
+    expect(screen.getByText(/set up test & compare with the others/i)).toBeInTheDocument()
+  })
+
+  it('marks the first thumbnail as the API one and the rest Test & Compare', async () => {
+    const user = userEvent.setup()
+    renderEditor({
+      item: item({
+        record: record({
+          thumbs: [
+            { key: 'boom-busters/thumbs/p/a.png', url: null },
+            { key: 'boom-busters/thumbs/p/b.png', url: null },
+          ],
+        }),
+      }),
+    })
+    expect(screen.getByText('Set via the API')).toBeInTheDocument()
+    expect(screen.getByText('Test & Compare')).toBeInTheDocument()
+    expect(screen.queryByText('No thumbnails stored yet.')).not.toBeInTheDocument()
+    await user.click(screen.getAllByRole('button', { name: 'Remove' })[0]!)
+    expect(removeThumbnail).toHaveBeenCalledWith('short', SHORT, 'boom-busters/thumbs/p/a.png')
+  })
+
+  it('disables the fields when the record is no longer a draft', () => {
+    renderEditor({ item: item({ record: record({ status: 'scheduled' }) }) })
+    expect(screen.getByRole('textbox', { name: 'Title' })).toBeDisabled()
+    expect(screen.getByRole('radio', { name: 'First option' })).toBeDisabled()
+    expect(screen.getByRole('textbox', { name: /^Description/ })).toBeDisabled()
+  })
+})

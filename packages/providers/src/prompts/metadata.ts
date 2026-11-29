@@ -78,6 +78,7 @@ const quotedList = (texts: readonly string[], separator: string): string =>
 function titleSearchRules(
   brief: SearchBrief | null | undefined,
   target: 'master' | 'short',
+  ranked = false,
 ): string {
   if (!brief) return ''
   const keyword =
@@ -100,7 +101,11 @@ function titleSearchRules(
           `- Title shapes that won on this subject, for their shape only, never their words or figures: ${patterns}.`,
         ]
       : []),
-    '- List the titles best first: the strongest title, the one most likely to be searched and clicked, comes first.',
+    ...(ranked
+      ? [
+          '- List the titles best first: the strongest title, the one most likely to be searched and clicked, comes first.',
+        ]
+      : []),
     ...(keyword || subject
       ? [
           `- At least half the titles contain ${[keyword, subject].filter(Boolean).join(' or ')} as people search it; any figure still comes only from the claims.`,
@@ -180,6 +185,61 @@ function titleFrameRules(
   return `\n${lines.join('\n')}`
 }
 
+interface TitleRulesInput {
+  bible: BibleInUse
+  target: 'master' | 'short'
+  searchBrief?: SearchBrief | null
+  titleFrame?: { pattern: string; required: readonly string[] }
+  intent?: 'tension' | 'calm'
+  /** True for a Short written from its own narration. */
+  shortClip?: boolean
+  /** True when the titles are a ranked set, best first; only the title writer's. Default false. */
+  ranked?: boolean
+}
+
+/**
+ * The title rules in two parts, split where `buildTitlesRequest` places its
+ * rule about varying the set of eight, which is about that set and not about
+ * one title.
+ */
+function titleRuleParts(input: TitleRulesInput): { before: string; after: string } {
+  const before = `- Every figure, date and name in a title must appear in the claim list below.
+  The case and working title are an early pitch and may carry figures the
+  research did not support; never repeat a figure from them that the claims
+  do not carry.${
+    input.shortClip
+      ? `
+- The titles are about what this Short says, not the whole film: its one
+  moment, fact or question. The claim list covers the whole film and is only
+  for checking facts; a title must not lean on a claim the Short does not
+  touch.`
+      : ''
+  }
+- A claim marked ALLEGED is an allegation: a title may frame it as an
+  allegation or a question, never state it as fact about a named person.
+- Each title is at most ${TITLE_MAX_CHARS} characters and at least 20.
+- Name the ${literalBibleText(noun(input.bible.bible, 'singular'))} or person; a title that could sit on any video is a bad title.`
+  const after = `${
+    input.target === 'short'
+      ? '- These are for a vertical Short cut from the full video: punchier, front-loaded, the payoff visible in the first five words.'
+      : input.intent === 'calm'
+        ? '- These are for the full telling: they can breathe, but name the topic plainly; no cliffhanger, shock or urgency words.'
+        : '- These are for the full documentary: they can breathe, but the stakes must be in the first half.'
+  }${titleSearchRules(input.searchBrief, input.target, input.ranked)}${input.target === 'master' ? titleFrameRules(input.titleFrame) : ''}`
+  return { before, after }
+}
+
+/**
+ * The rules every title is written under, whether one writer makes a set of
+ * eight or the thumbnail planner makes one per package: the claims, the
+ * ALLEGED rule, the length, the name, the master or Short intent, the search
+ * brief and the format's title pattern. Rule lines, no heading.
+ */
+export function titleRules(input: TitleRulesInput): string {
+  const { before, after } = titleRuleParts(input)
+  return `${before}\n${after}`
+}
+
 export function buildTitlesRequest(input: {
   /** The channel bible the project froze. */
   bible: BibleInUse
@@ -215,6 +275,15 @@ export function buildTitlesRequest(input: {
 }): LLMTaskRequest {
   const shape = `Return JSON: {"titles": ["...", ...]} — exactly ${TITLE_OPTION_COUNT} strings.`
   const clip = input.target === 'short' && input.shortText ? spokenExcerpt(input.shortText) : null
+  const rules = titleRuleParts({
+    bible: input.bible,
+    target: input.target,
+    searchBrief: input.searchBrief,
+    titleFrame: input.titleFrame,
+    intent: input.intent,
+    shortClip: clip !== null,
+    ranked: true,
+  })
 
   return {
     task: 'metadata',
@@ -226,31 +295,10 @@ never clickbait that the video cannot pay off, never ALL CAPS, no emoji.
 ${shape}
 
 Rules:
-- Every figure, date and name in a title must appear in the claim list below.
-  The case and working title are an early pitch and may carry figures the
-  research did not support; never repeat a figure from them that the claims
-  do not carry.${
-    clip
-      ? `
-- The titles are about what this Short says, not the whole film: its one
-  moment, fact or question. The claim list covers the whole film and is only
-  for checking facts; a title must not lean on a claim the Short does not
-  touch.`
-      : ''
-  }
-- A claim marked ALLEGED is an allegation: a title may frame it as an
-  allegation or a question, never state it as fact about a named person.
-- Each title is at most ${TITLE_MAX_CHARS} characters and at least 20.
-- Name the ${literalBibleText(noun(input.bible.bible, 'singular'))} or person; a title that could sit on any video is a bad title.
+${rules.before}
 - Vary the mechanism across the set: [[example:metadata-title-mechanisms]]. No two titles may share
   their first three words.
-${
-  input.target === 'short'
-    ? '- These are for a vertical Short cut from the full video: punchier, front-loaded, the payoff visible in the first five words.'
-    : input.intent === 'calm'
-      ? '- These are for the full telling: they can breathe, but name the topic plainly; no cliffhanger, shock or urgency words.'
-      : '- These are for the full documentary: they can breathe, but the stakes must be in the first half.'
-}${titleSearchRules(input.searchBrief, input.target)}${input.target === 'master' ? titleFrameRules(input.titleFrame) : ''}${exampleEntriesBlock("The channel's own titles, for the style", input.bible.bible.titles)}`,
+${rules.after}${exampleEntriesBlock("The channel's own titles, for the style", input.bible.bible.titles)}`,
       input.bible,
     ),
     messages: clip

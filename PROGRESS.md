@@ -13055,3 +13055,129 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      `tl`. The settings tab offers "Top, beside the headline", "Bottom left"
      and "None". The keep-clear rule holds on both sides, whenever a mark is
      drawn at the top.
+
+489. **Long-form titles, thumbnails and the line-up** (2026-11-28, owner: once a
+     video is published, reopening it does not show the alternative thumbnails
+     and titles in a form that can be used to set up a test; one neat
+     structure, no old functionality left beside the new, and titles tested as
+     well as thumbnails; branch `worktree-long-form-line-up`; migrations
+     `0060` to `0063`; design
+     `docs/superpowers/specs/2026-11-28-long-form-titles-thumbnails-description-design.md`).
+     (a) What a master now holds. A thumbnail is the old package without its
+     title: idea, angle, picture brief, headline, highlight, picture,
+     composite and who it shows, generated or uploaded, three at most
+     (`THUMBNAILS_MAX`), with the title written for it kept as a pairing
+     (`paired_title_id`). A title candidate is one title for the video, from
+     the title writer (`search`), the thumbnail planner (`thumbnail`) or the
+     owner (`owner`), unique whatever its case, 24 at most, with a VidIQ score
+     once bought. A variant is a place in the line-up, 1 to 3: one thumbnail,
+     one title and, after a test, a result and an optional watch time share.
+     Variant 1 uploads. The tables are `thumbnails` (renamed from
+     `thumbnail_packages`), `title_candidates` and `publish_variants`.
+     (b) `syncOnVideo` in `packages/db/src/line-up.ts` is the one writer of a
+     master's `metadata.title` and `uploaded_thumb_keys`. It runs under the
+     record's lock inside every change to the line-up, every edit of a title
+     or landing of a thumbnail that the on-video variant uses, and every
+     recorded result. A Short is not touched by it. The on-video variant is
+     variant 1, or the winner once a test has ended on a scheduled or live
+     record.
+     (c) What is open in each phase (`open`, `uploading`, `published`,
+     `testing`, `tested`): a draft or failed record is open throughout; an
+     uploading or uploaded one is locked throughout; a scheduled or live one
+     with no test marked keeps variant 1, the description and the tags
+     locked, and variants 2 and 3, the candidates and the thumbnails open
+     except what variant 1 uses; once a test is marked started, or a result is
+     recorded, the variants lock and the candidates and thumbnails stay open
+     except what any variant uses. This is `phaseOf`, `titleLocked`,
+     `thumbnailLocked` and `variantLocked` in `packages/schemas`, and every
+     landing from a run uses them.
+     (d) The winner becomes what is on the video. Recording a result runs the
+     helper, so the winner's title and thumbnail become the record's, and so
+     the title the point Short's end card, the keyword panel and the reminder
+     read. "Performed the same" and "Inconclusive" leave variant 1 on the
+     video.
+     (e) The four migrations, applied together by the production build.
+     `0060_thumbnails_rename` is hand-written (the schema tool cannot be
+     answered when a table gains and loses columns in one step, which is also
+     why `0063` only drops). `0061_line_up_tables` adds the two tables and
+     `paired_title_id`. `0062_line_up_backfill` makes thumbnails for stored
+     keys no row held, candidates from the old options, scores and package
+     titles, and variants from the approved packages. `0063_line_up_cleanup`
+     drops `title`, `approved_at`, `result` and `watch_time_share` from
+     `thumbnails` and strips `titleOptions`, `titleScores` and
+     `titleSlotMisses` from every record's metadata. Two tests prove it: the
+     `0062` suite on its own database, and
+     `migration-line-up.integration.test.ts`, which builds a scratch database
+     (the test database's name and `_mlineup`) from `0000` to `0059`, inserts
+     the legacy shapes, runs Drizzle's own migrator over the real folder so
+     `0060` to `0063` apply in one go, and asserts the rows, the dropped
+     columns, the stripped keys and the live master's winner on the record.
+     (f) It replaces decision 484's approve step and with it sub-items (d),
+     (g), (p) and the two-approved rule of the hand-off, and (m) for the case
+     of a record started over on YouTube: the first change to a draft's
+     line-up clears the results held from the earlier upload, and the card
+     says so ("Changing the line-up clears the result recorded for the earlier
+     upload."). The removed code is `approvePackages`, `makeDefaultPackage`,
+     `syncApprovedToRecord`, `writeApprovedToRecord`, `ensureUploadedPackages`,
+     `backfillStoredKeys`, the old `recordTestOutcome`, `upcomingDefaultId`,
+     `lib/title-scores.ts`, and the three draft keys in `PublishDraftSchema`
+     (an old stored draft still parses, the unknown keys are dropped).
+     (g) Decision 484 (x), an upload asleep for the quota day, stays open and
+     is still its own decision.
+     (h) Titles are whitespace-normalised by the migration, and compared
+     without case. A saved title's spelling wins over an option's: the
+     candidate with the same words as `metadata.title` stores its spelling, so
+     a published video's title is not rewritten in another case. An absurd
+     stored score is kept as scored with no number.
+     (i) The migration makes variant 1 the thumbnail whose composed key was
+     the first stored key. The row holding that key is variant 1 whether or
+     not it was approved, so a published video keeps the thumbnail that is on
+     YouTube. A record whose variant 1 has no title anywhere (no
+     `metadata.title` and no title of its own) gets no variants and keeps its
+     fields.
+     (j) The thumbnail planner's title-pattern rule is now the shared "at least
+     half" rule, one block both prompts include. The planner is not told to rank its titles: it is shown every
+     candidate with its score or "not scored", and which title leads is the
+     owner's choice.
+     (k) The upload refuses a variant 1 thumbnail that is not finished
+     ("Variant 1's thumbnail did not finish. Compose it again or regenerate
+     it, then schedule."), as it already waits while one is being recomposed
+     or a set is being planned.
+     (l) "Start over on YouTube" returns the record to draft and re-syncs to
+     variant 1 (`resyncOnVideo`), so a retry or a new upload sends variant 1
+     and not an earlier winner.
+     (m) A draft's fields save separately, each by its own save, so saving one
+     field does not write another.
+     (n) An uploaded thumbnail's idea label stays editable on a published
+     video.
+     (o) Task 11 of the plan was split in three parts (11a to 11c) because it
+     was too large to build and review as one change.
+     (p) The read-only look at production's publish records was done on
+     2026-11-29, before the merge, with the owner's go-ahead (one READ ONLY
+     transaction on a read-only connection). Production had applied 0000 to
+     0059 (60 journal rows), and the table's constraint and index names were
+     the ones 0060 renames. It held 5 masters (1 scheduled, 4 live) and 20
+     Shorts, with no test ended. The four live masters, made before decision
+     484, have no thumbnail rows and one stored key each; step 2 makes each
+     an uploaded thumbnail and step 4 lines up its saved title with it, so
+     their titles and keys stay as they are. The scheduled master has three
+     thumbnails, two approved and titled, one failed. Its first stored key
+     belongs to an approved one, so it gets two variants with variant 1
+     carrying its saved title, and step 5 keeps its title and drops its second
+     stored key. All 192 stored title options are strings. All 6 stored scores
+     are numbers, none absurd. No thumbnail was planned or painting. No legacy
+     shape outside the migration test turned up. Pushing master is the deploy,
+     because the production build applies pending migrations
+     (`deploy-migrate.mjs`), and `PUT /api/inngest` follows it. The thumbnail
+     run's event names its thumbnail as `thumbnailId`, where it said
+     `packageId`, so an event sent before the deploy would be refused. No
+     Lambda or Remotion redeploy is needed: no timeline schema and no
+     composition changed.
+     (q) The Short's editor is a card headed `<kind>: <title>` again (Full
+     video, Excerpt short, Teaser short, Point short), with the kind label from
+     `kindLabel` in `lib/line-up-model.ts` shared by the item cards, and the
+     e2e specs assert the heading.
+     (r) A score is stored only on the words it was bought for. `setTitleScores`
+     takes the text each score was bought for and updates only a row that still
+     holds those words, so a title row edited while its score was being bought
+     keeps no score.
