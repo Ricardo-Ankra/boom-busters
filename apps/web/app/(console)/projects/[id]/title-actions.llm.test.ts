@@ -31,6 +31,7 @@ import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FROZEN_BIBLE_INCOMPLETE_MESSAGE } from '@/lib/bible-gate'
 import { db } from '@/lib/db'
+import type * as VidiqSpendModule from '@/lib/vidiq-spend'
 import { suggestTitles } from './title-actions'
 
 /**
@@ -50,7 +51,7 @@ vi.mock('@/lib/llm', () => ({ callLlm }))
 // No test in this file may reach VidIQ, whatever credential the database holds:
 // both ways to a request (a spend and a bare client) refuse.
 vi.mock('@/lib/vidiq-spend', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/lib/vidiq-spend')>()
+  const original = await importOriginal<typeof VidiqSpendModule>()
   return {
     ...original,
     spendVidiq: vi.fn(async () => {
