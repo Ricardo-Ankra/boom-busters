@@ -54,7 +54,16 @@ function loadStylesheet(
   if (existing) return existing
 
   const names = faces.map((face) => face.family).join(', ')
-  const handle = delayRender(`Loading Google Fonts: ${names}`, { timeoutInMilliseconds: 60_000 })
+  // Held only in a render (decision 493): in the console a slow font just
+  // draws late, and an unreleased hold would cancel nothing but leave a
+  // stray timeout behind.
+  const rendering = getRemotionEnvironment().isRendering
+  const handle = rendering
+    ? delayRender(`Loading Google Fonts: ${names}`, { timeoutInMilliseconds: 60_000 })
+    : null
+  const release = () => {
+    if (handle !== null) continueRender(handle)
+  }
   const load = new Promise<void>((resolve, reject) => {
     const link = doc.createElement('link')
     link.rel = 'stylesheet'
@@ -70,14 +79,12 @@ function loadStylesheet(
         ),
       ),
     )
-    .then(() => {
-      continueRender(handle)
-    })
+    .then(release)
     .catch((error: unknown) => {
       // Forget the failure so a later call can try again, then fail loudly in a render.
       byHref.delete(href)
-      continueRender(handle)
-      if (getRemotionEnvironment().isRendering) cancelRender(error)
+      release()
+      if (rendering) cancelRender(error)
       throw error
     })
   byHref.set(href, load)
