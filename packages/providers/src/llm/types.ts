@@ -225,6 +225,17 @@ export const THINKING_HEADROOM_TOKENS = 4000
 export const MAX_OUTPUT_TOKENS = 32_000
 
 /**
+ * The thinking room of a request on the `scripting` route that writes prose
+ * or a plan: the outline, a chapter and its revision, the teaser, a point
+ * Short's script and the talking points (decision 495). The psych channel
+ * routes scripting to Sonnet 5, which the bridge runs at high effort: its
+ * first outline, at 4,000 to think and 4,000 to answer, never came back
+ * inside 300 s, while every Sonnet call with 16,000 or more finished. A
+ * ceiling costs nothing unused.
+ */
+export const SCRIPT_THINKING_TOKENS = 16_000
+
+/**
  * `thinkingTokens` is for a task that thinks longer than most: the critic,
  * judging a design over its pictures, spent 5,500 tokens thinking on Sonnet 5
  * and wrote nothing (decision 450).

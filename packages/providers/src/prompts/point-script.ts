@@ -12,7 +12,7 @@ import { formatIssues, parseJsonCompletion } from './json'
 import { capList, ignoreRepairs, trimField } from './repair'
 import type { Note } from './repair'
 import { scriptRules } from './script'
-import { outputBudget } from '../llm/types'
+import { outputBudget, SCRIPT_THINKING_TOKENS } from '../llm/types'
 import type { LLMTaskRequest } from '../llm/types'
 
 /**
@@ -86,7 +86,7 @@ Return exactly:
         ].join('\n\n'),
       },
     ],
-    maxTokens: outputBudget(2000),
+    maxTokens: outputBudget(2000, SCRIPT_THINKING_TOKENS),
   }
 }
 
