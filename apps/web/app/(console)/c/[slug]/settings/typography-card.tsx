@@ -4,14 +4,16 @@ import { loadBrandFonts } from '@boom-busters/compositions'
 import {
   GOOGLE_FONTS,
   availableFont,
-  findGoogleFont,
   nearestWeight,
+  type GoogleFont,
 } from '@boom-busters/compositions/fonts'
 import type { Settings } from '@boom-busters/schemas'
 import * as React from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Dialog } from '@/components/ui/dialog'
 import { Input, Label, Select } from '@/components/ui/input'
+import { loadFontPreviews, previewFamily } from './font-previews'
 
 type Typography = Settings['brandKit']['typography']
 export type TypeRoleKey = keyof Typography
@@ -26,7 +28,8 @@ const ROLES: { key: TypeRoleKey; label: string; hint: string }[] = [
 ]
 
 const SAMPLE = 'Revenue fell 47% to $2.1bn in 2019'
-const FAMILIES_LIST_ID = 'google-font-families'
+/** Fonts listed at a time in the picker; Show more adds as many again. */
+const PAGE = 60
 
 /**
  * The Brand Kit's typography: any Google Fonts family for each text role, at
@@ -42,6 +45,8 @@ export function TypographyCard({
   saving: boolean
   onChange: (role: TypeRoleKey, face: { family: string; weight: number }) => void
 }) {
+  const [picking, setPicking] = React.useState<(typeof ROLES)[number] | null>(null)
+
   // The samples draw in the chosen faces; the same loader the renders use.
   React.useEffect(() => {
     void loadBrandFonts(typography).catch(() => undefined)
@@ -52,27 +57,40 @@ export function TypographyCard({
       <CardHeader>
         <CardTitle>Typography</CardTitle>
         <CardDescription>
-          Any Google Fonts family, for each kind of text in the film. Type a name or pick one from
-          the list. All Google Fonts are free for commercial use.
+          Any Google Fonts family for each kind of text in the film. Choose Change font to browse or
+          search all of them. All Google Fonts are free for commercial use.
         </CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-4">
-        <datalist id={FAMILIES_LIST_ID}>
-          {GOOGLE_FONTS.map((font) => (
-            <option key={font.family} value={font.family} />
-          ))}
-        </datalist>
-        {ROLES.map((role) => (
-          <TypeRoleRow
-            // Remount on a saved change, so the field shows the family's own name.
-            key={`${role.key}:${typography[role.key].family}`}
-            role={role}
-            face={typography[role.key]}
-            saving={saving}
-            onChange={(face) => onChange(role.key, face)}
-          />
-        ))}
+      <CardContent className="flex flex-col divide-y divide-[var(--color-border)]">
+        {ROLES.map((role) => {
+          const face = typography[role.key]
+          return (
+            <TypeRoleRow
+              key={role.key}
+              role={role}
+              face={face}
+              saving={saving}
+              onChangeFont={() => setPicking(role)}
+              onChangeWeight={(weight) => onChange(role.key, { family: face.family, weight })}
+            />
+          )
+        })}
       </CardContent>
+      {picking !== null ? (
+        <FontPicker
+          roleLabel={picking.label}
+          current={typography[picking.key].family}
+          onClose={() => setPicking(null)}
+          onPick={(family) => {
+            const role = picking
+            setPicking(null)
+            onChange(role.key, {
+              family,
+              weight: nearestWeight(family, typography[role.key].weight),
+            })
+          }}
+        />
+      ) : null}
     </Card>
   )
 }
@@ -81,75 +99,42 @@ function TypeRoleRow({
   role,
   face,
   saving,
-  onChange,
+  onChangeFont,
+  onChangeWeight,
 }: {
   role: (typeof ROLES)[number]
   face: Typography[TypeRoleKey]
   saving: boolean
-  onChange: (face: { family: string; weight: number }) => void
+  onChangeFont: () => void
+  onChangeWeight: (weight: number) => void
 }) {
-  const [draft, setDraft] = React.useState(face.family)
-  const [unknown, setUnknown] = React.useState<string | null>(null)
-  const fontId = `font-${role.key}`
   const weightId = `weight-${role.key}`
-
   const weights = availableFont(face.family)?.weights ?? []
   const weightOptions = weights.includes(face.weight)
     ? weights
     : [...weights, face.weight].sort((a, b) => a - b)
 
-  const apply = () => {
-    const typed = draft.trim()
-    if (typed === '' || typed === face.family) {
-      setUnknown(null)
-      return
-    }
-    const found = findGoogleFont(typed)
-    if (!found) {
-      setUnknown(typed)
-      return
-    }
-    setUnknown(null)
-    setDraft(found.family)
-    onChange({ family: found.family, weight: nearestWeight(found.family, face.weight) })
-  }
-
   return (
-    <div className="grid gap-2 sm:grid-cols-[10rem_1fr_7rem] sm:items-start">
+    <div className="grid gap-3 py-3 first:pt-0 last:pb-0 sm:grid-cols-[10rem_1fr_7rem] sm:items-start">
       <div className="flex flex-col gap-0.5">
         <span className="text-[14px] font-medium">{role.label}</span>
         <span className="text-[12px] text-[var(--color-text-secondary)]">{role.hint}</span>
       </div>
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor={fontId} className="sr-only">
-          {role.label} font
-        </Label>
-        <div className="flex gap-2">
-          <Input
-            id={fontId}
-            list={FAMILIES_LIST_ID}
-            autoComplete="off"
-            spellCheck={false}
-            value={draft}
-            disabled={saving}
-            aria-invalid={unknown !== null}
-            onChange={(event) => setDraft(event.target.value)}
-            onBlur={apply}
-          />
+      <div className="flex min-w-0 flex-col gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <span data-testid={`font-${role.key}`} className="text-[15px] font-medium">
+            {face.family}
+          </span>
           <Button
             type="button"
             variant="outline"
-            disabled={saving || draft.trim() === face.family}
-            onClick={apply}
+            disabled={saving}
+            aria-label={`Change ${role.label} font`}
+            onClick={onChangeFont}
           >
-            Apply
+            Change font
           </Button>
         </div>
-        {unknown !== null ? (
-          <p role="alert" className="text-[13px] text-[var(--color-danger)]">
-            &ldquo;{unknown}&rdquo; is not a Google Fonts family. Pick one from the list.
-          </p>
-        ) : null}
         <p
           className="truncate text-[22px] leading-tight"
           style={{
@@ -163,16 +148,15 @@ function TypeRoleRow({
         </p>
       </div>
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor={weightId} className="sr-only">
-          {role.label} weight
+        <Label htmlFor={weightId} className="text-[12px] text-[var(--color-text-secondary)]">
+          Weight
         </Label>
         <Select
           id={weightId}
+          aria-label={`${role.label} weight`}
           value={String(face.weight)}
           disabled={saving}
-          onChange={(event) =>
-            onChange({ family: face.family, weight: Number(event.target.value) })
-          }
+          onChange={(event) => onChangeWeight(Number(event.target.value))}
         >
           {weightOptions.map((weight) => (
             <option key={weight} value={weight}>
@@ -182,5 +166,117 @@ function TypeRoleRow({
         </Select>
       </div>
     </div>
+  )
+}
+
+/** Families matching a search: names that start with it first, then names that contain it. */
+function matching(query: string): readonly GoogleFont[] {
+  const q = query.trim().toLowerCase()
+  if (q === '') return GOOGLE_FONTS
+  const starts: GoogleFont[] = []
+  const contains: GoogleFont[] = []
+  for (const font of GOOGLE_FONTS) {
+    const name = font.family.toLowerCase()
+    if (name.startsWith(q)) starts.push(font)
+    else if (name.includes(q)) contains.push(font)
+  }
+  return [...starts, ...contains]
+}
+
+function FontPicker({
+  roleLabel,
+  current,
+  onPick,
+  onClose,
+}: {
+  roleLabel: string
+  current: string
+  onPick: (family: string) => void
+  onClose: () => void
+}) {
+  const [query, setQuery] = React.useState('')
+  const [shown, setShown] = React.useState(PAGE)
+  const results = React.useMemo(() => matching(query), [query])
+  const visible = results.slice(0, shown)
+
+  const visibleKey = visible.map((font) => font.family).join('|')
+  React.useEffect(() => {
+    if (visibleKey === '') return
+    void loadFontPreviews(visibleKey.split('|'))
+  }, [visibleKey])
+
+  return (
+    <Dialog label={`Choose the ${roleLabel} font`} onClose={onClose} className="max-w-2xl">
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="font-search">Search Google Fonts</Label>
+          <Input
+            id="font-search"
+            autoFocus
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="Type part of a name, such as serif, mono or sans"
+            value={query}
+            onChange={(event) => {
+              setQuery(event.target.value)
+              setShown(PAGE)
+            }}
+          />
+          <span className="text-[12px] text-[var(--color-text-secondary)]">
+            {query.trim() === ''
+              ? `${GOOGLE_FONTS.length.toLocaleString('en-US')} Google fonts, A to Z`
+              : `${results.length.toLocaleString('en-US')} ${results.length === 1 ? 'match' : 'matches'}`}
+          </span>
+        </div>
+
+        {results.length === 0 ? (
+          <p className="text-[14px] text-[var(--color-text-secondary)]">
+            No Google font matches &ldquo;{query.trim()}&rdquo;.
+          </p>
+        ) : (
+          <ul className="grid gap-1 sm:grid-cols-2">
+            {visible.map((font) => {
+              const isCurrent = font.family === current
+              return (
+                <li key={font.family}>
+                  <button
+                    type="button"
+                    aria-label={`Use ${font.family}`}
+                    aria-pressed={isCurrent}
+                    onClick={() => onPick(font.family)}
+                    className={[
+                      'flex min-h-10 w-full items-center justify-between gap-2 rounded-[8px] border px-3 py-2 text-left',
+                      'hover:bg-[var(--color-surface-raised)]',
+                      'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)]',
+                      isCurrent
+                        ? 'border-[var(--color-accent)] bg-[var(--color-surface-raised)]'
+                        : 'border-[var(--color-border)]',
+                    ].join(' ')}
+                  >
+                    <span
+                      className="truncate text-[18px]"
+                      style={{ fontFamily: `"${previewFamily(font.family)}", sans-serif` }}
+                    >
+                      {font.family}
+                    </span>
+                    <span className="shrink-0 text-[11px] text-[var(--color-text-secondary)]">
+                      {isCurrent
+                        ? 'Current'
+                        : `${font.weights.length} ${font.weights.length === 1 ? 'weight' : 'weights'}`}
+                    </span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+
+        {results.length > shown ? (
+          <Button type="button" variant="outline" onClick={() => setShown(shown + PAGE)}>
+            Show more
+          </Button>
+        ) : null}
+      </div>
+    </Dialog>
   )
 }
