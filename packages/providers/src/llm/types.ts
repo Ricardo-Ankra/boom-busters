@@ -142,6 +142,15 @@ export interface VerifyOptions {
 export interface BridgeJobOption {
   scope: string
   holdMs: number
+  /**
+   * The epoch ms past which no attempt may hold (decision 494). The router
+   * hands the same option to every attempt, so a retry after a job failed
+   * mid-hold would otherwise hold the whole `holdMs` again and push its step
+   * past Vercel's 300 s. Each attempt holds the smaller of the two; once it
+   * has passed, the call throws `BridgeAnswerPending` without asking, and a
+   * later step asks afresh.
+   */
+  deadline?: number
 }
 
 export interface CallOptions {

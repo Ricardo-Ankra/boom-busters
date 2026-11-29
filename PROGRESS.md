@@ -13299,3 +13299,86 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      first page, searches, picks Playfair Display, reloads, and puts Inter
      back. Its screenshots (with `E2E_SHOTS`) showed the names in their own
      faces.
+494. **The script stage's calls run as bridge jobs, collected across steps**
+     (2026-11-29, owner: Inngest showed "Run failed. Your server returned
+     HTTP 504 before the SDK responded" on "Why Do We Remember Embarrassing
+     Moments for Years?"; asked for the fix "like we did for the graphics
+     over the bridge"; branch `worktree-script-bridge-jobs`, no migration: a
+     Vercel deploy and `PUT /api/inngest`; the bridge already speaks jobs
+     since 472, so it needs nothing).
+     (a) The bridge's log ended with ten `scripting` calls in a row, each
+     "abandoned by the app after" 301 to 305 s, the clock started once each
+     had a slot, so no queueing. Scripting calls had run 12 to 50 s on 6,000
+     to 11,000 input tokens; the research calls just before took 200,000 to
+     300,000 and up to 280 s. No `plan-limit` was logged. Vercel's hobby
+     logs had already dropped the window, and the bridge keeps no prompt
+     sizes or transcripts, so why those answers ran long is not known: a
+     large prompt (the outline carries the whole dossier) or an API stall.
+     The 504 itself is the route's `maxDuration = 300`: a script step had no
+     deadline of its own and waited on the call until Vercel killed it. A
+     smoke call afterwards answered in 2 to 4 s, local and over the Funnel.
+     (b) `untilAnswered`, its collect limit (`BRIDGE_COLLECTS_MAX`, 4) and
+     `StepRunner` move to `inngest/lib/bridge-jobs.ts` with `isPending`;
+     `graphic-steps.ts` re-exports them, and `DESIGN_COLLECTS_MAX` is the
+     same constant, so the designer is unchanged.
+     (c) `completeForProject(projectId, firstCall, bridgeJob?)` with
+     `{scope, startedAt}` sends each call as a job named
+     `<scope>:<label>`, with `holdMs` `BRIDGE_HOLD_MS` (165 s, as 472) and
+     a `deadline` of `startedAt + BRIDGE_STEP_BUDGET_MS` (240 s).
+     `BridgeJobOption.deadline` is new and optional: the bridge client holds
+     each attempt for the smaller of the two, and once the deadline has
+     passed it throws `BridgeAnswerPending` without asking. The router hands
+     one option to all its attempts, so without the deadline a retry after
+     a job failed mid-hold held a full 165 s again and could pass 300 s.
+     The designer sends no deadline and is unchanged. Any other route
+     ignores the job.
+     (d) In `script-runner.ts` every model step runs through
+     `answered(id, what, body)`: the outline, each chapter's draft, the
+     craft check and its retry, the revision, the recheck and its retry,
+     and each self-check. The scope is `<runId>/<step id>`, the same for every
+     collect, so a collect gets the answers earlier steps already received
+     from the bridge's 30-minute cache at once and waits only on the one
+     still being written. `asBridgeStep` turns `BridgeAnswerPending` into
+     `{pending: true, job}` before anything is saved (a pending chapter
+     stores no row). `untilAnswered` gives each job its own four collects:
+     a step's retry can go pending only in a late collect, after its answer
+     landed cut off, and would otherwise get what the answer left. A step
+     that names no job (the designer) counts as before. Still pending after
+     its fourth collect (about 14 minutes, inside the bridge's 15-minute
+     job cap), the run stops with a
+     `NonRetriableError` naming the step, for example "The outline took too
+     long: the model had not answered after about 14 minutes", and
+     `onFailure` marks the stage failed with it.
+     (e) The Shorts marking is optional, so it goes a different way:
+     `markShortsStep` takes the job and throws `BridgeAnswerPending` on
+     instead of recording it as a stop; one never answered runs
+     `mark-shorts-gave-up`, which records "Shorts marking stopped: the model
+     had not answered after about 14 minutes" through the new `stopShorts`
+     (the stop path the marking already had) and the script goes on.
+     (f) Replays: a run parked before this deploy replays outcomes that are
+     never pending, so it makes no collect step and goes on as before; the
+     first step of each attempt keeps its old id.
+     (g) Tests: `answer-call.test.ts` (the scope per label, the hold and
+     deadline, no job without one); `subscription-bridge.test.ts` (an
+     attempt held only to the deadline, none asked past it);
+     `bridge-jobs.test.ts` (the collect count per job, and as before
+     without one); and in `script-runner.test.ts` a pending outline
+     collected by `outline-collect-1` on the same scope, a pending chapter
+     storing nothing, a run never answered stopping with the step's name,
+     the Shorts gave-up stop, and `markShortsStep` throwing a pending
+     answer on.
+     (h) Not changed: Script Studio's regenerate, the point script, the
+     talking points and every other caller of the scripting route still
+     call synchronously. A collect that re-reads a cached answer writes
+     that call's ledger row again (tokens counted twice, $0 on the
+     subscription), reserves its estimate again, and checks the bridge's
+     health again; a missed health check there parks the stage as it
+     would on any call. A route that is not the bridge, a fallback to one
+     included, runs as before and can still pass 300 s. Five holds of
+     165 s are 825 s against the job's 900 s cap from creation; the gaps
+     between steps take the rest, and a cap reached in the last collect
+     ends "took too long".
+     (i) A fresh Opus review of the first commit found no data defect and
+     confirmed the replays, the pending paths and the `stopShorts` move. It
+     found the two timing gaps fixed in (c) and (d): the router's retries
+     reusing a whole hold, and a retry inheriting its answer's collects.

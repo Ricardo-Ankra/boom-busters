@@ -17,7 +17,7 @@ vi.mock('@boom-busters/db', async (importOriginal) => ({
   }),
 }))
 
-import { completeForProject } from './answer-call'
+import { BRIDGE_HOLD_MS, BRIDGE_STEP_BUDGET_MS, completeForProject } from './answer-call'
 
 const PROJECT = '01J0000000000000000000000P'
 const CHANNEL = '01J00000000000000000000CH1'
@@ -53,5 +53,47 @@ describe('completeForProject (decisions 292, 293)', () => {
     callLlm.mockResolvedValue({ text: 'A passage.' })
     await completeForProject(PROJECT)(request, 'answer')
     expect(callLlm).toHaveBeenCalledWith(request, { projectId: PROJECT, channelId: CHANNEL })
+  })
+})
+
+describe('completeForProject on a bridge job (decision 494)', () => {
+  it('names each call for the attempt and its label, so a later step collects the same job', async () => {
+    callLlm.mockReset()
+    callLlm.mockResolvedValue({ text: 'A chapter.' })
+    const complete = completeForProject(
+      PROJECT,
+      { estimateOutputTokens: 800 },
+      { scope: 'run-1/draft-chapter-2', startedAt: Date.now() },
+    )
+    await complete(request, 'answer')
+    await complete(request, 'retry: cut off')
+    expect(callLlm.mock.calls[0]![1]).toMatchObject({
+      estimateOutputTokens: 800,
+      bridgeJob: { scope: 'run-1/draft-chapter-2:answer' },
+    })
+    expect(callLlm.mock.calls[1]![1]).toMatchObject({
+      purpose: 'retry: cut off',
+      bridgeJob: { scope: 'run-1/draft-chapter-2:retry: cut off' },
+    })
+  })
+
+  it("sends the whole hold with the step's deadline, for the bridge client to clamp each attempt to", async () => {
+    callLlm.mockReset()
+    callLlm.mockResolvedValue({ text: 'A chapter.' })
+    await completeForProject(
+      PROJECT,
+      {},
+      { scope: 'run-1/outline', startedAt: 1_000 },
+    )(request, 'answer')
+    expect(callLlm.mock.calls[0]![1]).toMatchObject({
+      bridgeJob: { holdMs: BRIDGE_HOLD_MS, deadline: 1_000 + BRIDGE_STEP_BUDGET_MS },
+    })
+  })
+
+  it('asks no job without one', async () => {
+    callLlm.mockReset()
+    callLlm.mockResolvedValue({ text: 'A passage.' })
+    await completeForProject(PROJECT, {})(request, 'answer')
+    expect(callLlm.mock.calls[0]![1]).not.toHaveProperty('bridgeJob')
   })
 })
