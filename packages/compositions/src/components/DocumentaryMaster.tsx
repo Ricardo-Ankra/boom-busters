@@ -11,6 +11,7 @@ import {
 } from 'remotion'
 import type { BrandKitTokens, GradePreset, Timeline, TimelineSlot } from '@boom-busters/schemas'
 import { captionsClearOf } from '../lib/captions'
+import { GroundProvider } from '../lib/ground-context'
 import { mediaCrossOrigin } from '../lib/cross-origin'
 import { mediaEngine } from '../lib/media-engine'
 import { loadBrandFonts } from '../fonts/load'
@@ -139,52 +140,55 @@ export function DocumentaryMaster({ timeline }: { timeline: Timeline }) {
 
       <Grain preset={brand.look.grainPreset} />
 
-      {timeline.overlays.map((overlay, index) => (
-        <Sequence
-          key={`overlay-${index}`}
-          from={msToFrames(overlay.startMs, fps)}
-          durationInFrames={msToFrames(overlay.durationMs, fps)}
-          name={`${overlay.kind} overlay`}
-        >
-          {overlay.kind === 'lowerThird' ? (
-            <LowerThird
-              title={overlay.props.title}
-              {...(overlay.props.subtitle !== undefined
-                ? { subtitle: overlay.props.subtitle }
-                : {})}
-              brand={brand}
-              durationInFrames={msToFrames(overlay.durationMs, fps)}
-            />
-          ) : overlay.kind === 'chapterCard' || overlay.kind === 'titleCard' ? (
-            <CardOverlay
-              title={overlay.props.title}
-              {...(overlay.code !== undefined ? { code: overlay.code } : {})}
-              brand={brand}
-              durationInFrames={msToFrames(overlay.durationMs, fps)}
-            />
-          ) : overlay.kind === 'endCta' ? (
-            <EndCta text={overlay.props.text} brand={brand} />
-          ) : overlay.kind === 'relatedArrow' ? (
-            <RelatedArrow label={overlay.props.label} brand={brand} />
-          ) : overlay.kind === 'subscribeBadge' ? (
-            <SubscribeBadge
-              channelName={overlay.props.channelName}
-              handle={overlay.props.handle}
-              brand={brand}
-            />
-          ) : overlay.kind === 'endCard' ? (
-            <EndCard {...overlay.props} brand={brand} />
-          ) : overlay.kind === 'followCard' ? (
-            <FollowCard {...overlay.props} brand={brand} />
-          ) : (
-            <Watermark brand={brand} />
-          )}
-        </Sequence>
-      ))}
+      {/* Tells text drawn on the picture what is under it now (decision 492). */}
+      <GroundProvider slots={timeline.slots}>
+        {timeline.overlays.map((overlay, index) => (
+          <Sequence
+            key={`overlay-${index}`}
+            from={msToFrames(overlay.startMs, fps)}
+            durationInFrames={msToFrames(overlay.durationMs, fps)}
+            name={`${overlay.kind} overlay`}
+          >
+            {overlay.kind === 'lowerThird' ? (
+              <LowerThird
+                title={overlay.props.title}
+                {...(overlay.props.subtitle !== undefined
+                  ? { subtitle: overlay.props.subtitle }
+                  : {})}
+                brand={brand}
+                durationInFrames={msToFrames(overlay.durationMs, fps)}
+              />
+            ) : overlay.kind === 'chapterCard' || overlay.kind === 'titleCard' ? (
+              <CardOverlay
+                title={overlay.props.title}
+                {...(overlay.code !== undefined ? { code: overlay.code } : {})}
+                brand={brand}
+                durationInFrames={msToFrames(overlay.durationMs, fps)}
+              />
+            ) : overlay.kind === 'endCta' ? (
+              <EndCta text={overlay.props.text} brand={brand} />
+            ) : overlay.kind === 'relatedArrow' ? (
+              <RelatedArrow label={overlay.props.label} brand={brand} />
+            ) : overlay.kind === 'subscribeBadge' ? (
+              <SubscribeBadge
+                channelName={overlay.props.channelName}
+                handle={overlay.props.handle}
+                brand={brand}
+              />
+            ) : overlay.kind === 'endCard' ? (
+              <EndCard {...overlay.props} brand={brand} />
+            ) : overlay.kind === 'followCard' ? (
+              <FollowCard {...overlay.props} brand={brand} />
+            ) : (
+              <Watermark brand={brand} />
+            )}
+          </Sequence>
+        ))}
 
-      {timeline.captions.style === 'karaoke' ? (
-        <KaraokeCaptions words={captionWords} brand={brand} />
-      ) : null}
+        {timeline.captions.style === 'karaoke' ? (
+          <KaraokeCaptions words={captionWords} brand={brand} />
+        ) : null}
+      </GroundProvider>
 
       {timeline.narration.map((segment, index) => (
         <Sequence

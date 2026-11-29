@@ -13248,7 +13248,29 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      captions: both drew in the chosen faces. Rendered video needs
      `deploy:remotion`; the Lambda renderer must reach fonts.googleapis.com
      as it already reaches fonts.gstatic.com for the house picks.
-     (f) Open, seen in that proof: on a light-ground channel (decision 490)
-     captions and the wordmark use the light footage ink over graphic slots
-     too, so they read poorly on a light chart. Captions do not know which
-     slot is under them.
+     (f) Seen in that proof: on a light-ground channel (decision 490)
+     captions and the wordmark used the light footage ink over graphic slots
+     too, so they read poorly on a light chart. Answered by decision 492.
+492. **Text on the picture follows what is under it** (2026-11-29, owner:
+     fix the captions and wordmark over graphics on a light channel; same
+     branch as 491).
+     (a) `groundAt(slots, tMs)` in `lib/ground.ts`: `footage` when the slot
+     covering the moment is an image or video (the incoming one through a
+     dissolve), else `graphic`: charts, designed graphics, maps, headline
+     and social cards, and the bare background where no slot covers it.
+     (b) `GroundProvider` (`lib/ground-context.tsx`) wraps the overlays and
+     the captions in `DocumentaryMaster`. It reads the frame at the
+     composition's own clock, so the time is absolute inside every
+     Sequence, and only the components that read the ground re-render when
+     it changes; the root and the slots do not re-render every frame for
+     it. Outside a provider the ground is footage, the old behaviour.
+     (c) Captions, the wordmark and the minimal lower third take
+     `inkOnGround` and `shadowOnGround` from `components/brand.ts`: over
+     footage the footage ink with its black shadow; over a graphic the ink
+     that reads on the background, and, where that differs from the footage
+     ink, a halo in the background colour instead of the black shadow. A dark
+     channel's two inks are the same, so it renders exactly as before (the
+     composition goldens are unchanged).
+     (d) Proved with two Remotion stills of the fixture film on the light
+     palette: navy captions and a visible wordmark over the chart, off-white
+     captions with the black shadow over the photograph.
