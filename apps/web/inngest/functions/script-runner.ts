@@ -121,7 +121,8 @@ export async function asBridgeStep<T>(
   try {
     return await body({ scope, startedAt: Date.now() })
   } catch (error) {
-    if (error instanceof BridgeAnswerPending) return { pending: true }
+    // Named, so a retry still pending after its answer landed gets collects of its own.
+    if (error instanceof BridgeAnswerPending) return { pending: true, job: error.jobKey }
     throw error
   }
 }

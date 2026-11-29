@@ -309,6 +309,29 @@ describe('a call run as a job (decision 472)', () => {
     expect((jobOf(seen) as { holdMs: number }).holdMs).toBe(280_000)
   })
 
+  it("holds an attempt only until the step's deadline (decision 494)", async () => {
+    const { impl, seen } = fakeFetch({})
+    await bridged(impl).adapter.complete(request, {
+      ...options,
+      bridgeJob: { scope: 's', holdMs: 165_000, deadline: Date.now() + 40_000 },
+    })
+    const held = (jobOf(seen) as { holdMs: number }).holdMs
+    expect(held).toBeGreaterThan(35_000)
+    expect(held).toBeLessThanOrEqual(40_000)
+  })
+
+  it('asks nothing once the deadline has passed, and says the answer is still to come (decision 494)', async () => {
+    const { impl, seen } = fakeFetch({})
+    const error = await bridged(impl)
+      .adapter.complete(request, {
+        ...options,
+        bridgeJob: { scope: 'run-1/outline:answer', holdMs: 165_000, deadline: Date.now() - 1 },
+      })
+      .catch((caught: unknown) => caught)
+    expect(error).toBeInstanceOf(BridgeAnswerPending)
+    expect(seen.some((s) => s.url.endsWith('/complete'))).toBe(false)
+  })
+
   it('throws BridgeAnswerPending on a 202, which nothing retries or parks', async () => {
     const { impl } = fakeFetch({
       complete: () => Response.json({ pending: true }, { status: 202 }),

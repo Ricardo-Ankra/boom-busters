@@ -1601,7 +1601,7 @@ describeDb('script-runner on bridge jobs (decision 494)', () => {
   it('hands back a pending outline, and the collect step asks the same job and reads its answer', async () => {
     callLlm.mockRejectedValueOnce(new BridgeAnswerPending('job-key'))
     const first = await engine().executeStep('outline', { events: approved(), steps: [loaded()] })
-    expect(first.result).toEqual({ pending: true })
+    expect(first.result).toEqual({ pending: true, job: 'job-key' })
     expect(jobOf(0).scope).toMatch(/\/outline:answer$/)
     expect(jobOf(0).holdMs).toBeGreaterThan(0)
 
@@ -1621,7 +1621,7 @@ describeDb('script-runner on bridge jobs (decision 494)', () => {
       events: approved(),
       steps: [loaded(), outlined(), { id: 'save-outline', handler: () => undefined }],
     })
-    expect(result).toEqual({ pending: true })
+    expect(result).toEqual({ pending: true, job: 'job-key' })
     expect(jobOf(0).scope).toMatch(/\/draft-chapter-0:answer$/)
     expect((await getLatestScript(db, FIXTURE_PROJECT_ID))?.chapters ?? []).toHaveLength(0)
   })

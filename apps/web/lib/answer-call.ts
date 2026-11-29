@@ -21,9 +21,11 @@ export function completeForProject(
    * Run each call as a job on the subscription bridge (decision 494, after
    * 472): `scope` names the attempt, unique to the run and step and the same
    * in every step that collects it (the call's label is added); `startedAt`
-   * is when the step began. Each call is held at most `BRIDGE_HOLD_MS` and
-   * never past `BRIDGE_STEP_BUDGET_MS` into the step, then throws
-   * `BridgeAnswerPending` while the job carries on. Any other route ignores it.
+   * is when the step began. Each attempt is held at most `BRIDGE_HOLD_MS`
+   * and never past `BRIDGE_STEP_BUDGET_MS` into the step (the bridge client
+   * clamps every attempt to the deadline, router retries included), then
+   * throws `BridgeAnswerPending` while the job carries on. Any other route
+   * ignores it.
    */
   bridgeJob?: { scope: string; startedAt: number },
 ): AnswerComplete {
@@ -37,7 +39,8 @@ export function completeForProject(
         ? {
             bridgeJob: {
               scope: `${bridgeJob.scope}:${call}`,
-              holdMs: bridgeHoldMs(bridgeJob.startedAt),
+              holdMs: BRIDGE_HOLD_MS,
+              deadline: bridgeJob.startedAt + BRIDGE_STEP_BUDGET_MS,
             },
           }
         : {}),
@@ -58,11 +61,6 @@ export const BRIDGE_HOLD_MS = 165_000
  * call in the same step (a retry) is held only for what is left of it.
  */
 export const BRIDGE_STEP_BUDGET_MS = 240_000
-
-/** How long a call made now may be held, for a step that began at `startedAt`. */
-export function bridgeHoldMs(startedAt: number, now: number = Date.now()): number {
-  return Math.max(0, Math.min(BRIDGE_HOLD_MS, startedAt + BRIDGE_STEP_BUDGET_MS - now))
-}
 
 /**
  * `completeForProject` for a call charged to a channel and no project: the

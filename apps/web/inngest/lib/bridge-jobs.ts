@@ -17,16 +17,24 @@ export type StepRunner = <T>(id: string, fn: () => Promise<T>) => Promise<T>
  */
 export const BRIDGE_COLLECTS_MAX = 4
 
-/** What a step returns while the bridge is still writing its answer: nothing to keep yet. */
-export type StillWriting = { pending: true }
+/**
+ * What a step returns while the bridge is still writing its answer: nothing
+ * to keep yet. `job` names the call being waited on, when the step knows it.
+ */
+export type StillWriting = { pending: true; job?: string }
 
 /**
  * One attempt over as many steps as its answer needs (decision 472): `id`
  * asks; while the bridge is still writing, `<id>-collect-<n>` asks again with
  * the same options, which collects the answer the moment it exists. Answers
  * an earlier step already collected come back from the bridge's cache at
- * once, so only the call still being written is waited on. The outcome after
- * the last collect may still be pending; the caller says so.
+ * once, so only the call still being written is waited on.
+ *
+ * Each job gets `BRIDGE_COLLECTS_MAX` collects of its own (decision 494): a
+ * step with two calls (an answer and the retry it earned) can find its retry
+ * pending only in a late collect, and that retry would otherwise inherit what
+ * the first answer left. Every call has two labels at most, so this ends. The
+ * outcome after the last collect may still be pending; the caller says so.
  */
 export async function untilAnswered<T>(
   run: StepRunner,
@@ -34,10 +42,22 @@ export async function untilAnswered<T>(
   attempt: () => Promise<T>,
 ): Promise<T> {
   let outcome = await run(id, attempt)
-  for (let n = 1; isPending(outcome) && n <= BRIDGE_COLLECTS_MAX; n += 1) {
+  let waitingOn = pendingJob(outcome)
+  let left = BRIDGE_COLLECTS_MAX
+  for (let n = 1; isPending(outcome) && left > 0; n += 1) {
+    left -= 1
     outcome = await run(`${id}-collect-${n}`, attempt)
+    const job = pendingJob(outcome)
+    if (isPending(outcome) && job !== waitingOn) {
+      waitingOn = job
+      left = BRIDGE_COLLECTS_MAX
+    }
   }
   return outcome
+}
+
+function pendingJob(outcome: unknown): string | undefined {
+  return isPending(outcome) ? outcome.job : undefined
 }
 
 /** True for a step outcome that says the bridge is still writing. */

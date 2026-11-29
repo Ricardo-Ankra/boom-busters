@@ -17,7 +17,7 @@ vi.mock('@boom-busters/db', async (importOriginal) => ({
   }),
 }))
 
-import { BRIDGE_HOLD_MS, bridgeHoldMs, completeForProject } from './answer-call'
+import { BRIDGE_HOLD_MS, BRIDGE_STEP_BUDGET_MS, completeForProject } from './answer-call'
 
 const PROJECT = '01J0000000000000000000000P'
 const CHANNEL = '01J00000000000000000000CH1'
@@ -77,22 +77,17 @@ describe('completeForProject on a bridge job (decision 494)', () => {
     })
   })
 
-  it('holds a call made late in the step only for what the step has left', async () => {
+  it("sends the whole hold with the step's deadline, for the bridge client to clamp each attempt to", async () => {
     callLlm.mockReset()
     callLlm.mockResolvedValue({ text: 'A chapter.' })
-    const complete = completeForProject(
+    await completeForProject(
       PROJECT,
       {},
-      {
-        scope: 'run-1/outline',
-        startedAt: Date.now() - 200_000,
-      },
-    )
-    await complete(request, 'answer')
-    const held = (callLlm.mock.calls[0]![1] as { bridgeJob: { holdMs: number } }).bridgeJob.holdMs
-    // 240 s into the step less the 200 s gone: about 40 s, never the full hold.
-    expect(held).toBeGreaterThan(35_000)
-    expect(held).toBeLessThanOrEqual(40_000)
+      { scope: 'run-1/outline', startedAt: 1_000 },
+    )(request, 'answer')
+    expect(callLlm.mock.calls[0]![1]).toMatchObject({
+      bridgeJob: { holdMs: BRIDGE_HOLD_MS, deadline: 1_000 + BRIDGE_STEP_BUDGET_MS },
+    })
   })
 
   it('asks no job without one', async () => {
@@ -100,16 +95,5 @@ describe('completeForProject on a bridge job (decision 494)', () => {
     callLlm.mockResolvedValue({ text: 'A passage.' })
     await completeForProject(PROJECT, {})(request, 'answer')
     expect(callLlm.mock.calls[0]![1]).not.toHaveProperty('bridgeJob')
-  })
-})
-
-describe('bridgeHoldMs (decision 494)', () => {
-  it('holds a call made at the step start for the whole hold', () => {
-    expect(bridgeHoldMs(1_000, 1_000)).toBe(BRIDGE_HOLD_MS)
-  })
-
-  it("holds a later call only until the step's budget ends, and none past it", () => {
-    expect(bridgeHoldMs(0, 100_000)).toBe(140_000)
-    expect(bridgeHoldMs(0, 250_000)).toBe(0)
   })
 })

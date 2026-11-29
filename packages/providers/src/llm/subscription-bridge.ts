@@ -152,15 +152,23 @@ export function withSubscriptionBridge(
       // back key-sorted, and from rows re-read since, so a hash of it could
       // differ between the step that started the job and the one collecting
       // it, orphaning the job and buying the answer again.
+      // Each attempt holds only until the step's deadline (decision 494): the
+      // router hands this option to every attempt, retries after a failed job included.
+      const left =
+        options.bridgeJob?.deadline === undefined ? Infinity : options.bridgeJob.deadline - now()
       const job = options.bridgeJob
         ? {
             key: `${options.bridgeJob.scope}@${options.model}`.slice(0, 300),
             holdMs: Math.min(
               BRIDGE_JOB_HOLD_MAX_MS,
+              left,
               Math.max(0, Math.round(options.bridgeJob.holdMs)),
             ),
           }
         : undefined
+      // No time left in the step: ask nothing now. A job already running carries
+      // on, and the next step's call collects it or, after a failure, starts it again.
+      if (job && left <= 0) throw new BridgeAnswerPending(job.key)
       const payload: BridgeCompleteRequest = job ? { ...call, job } : call
       const body = JSON.stringify(payload)
       const headers = signBridgeRequest(
