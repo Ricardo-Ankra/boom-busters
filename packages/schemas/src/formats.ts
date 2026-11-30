@@ -23,6 +23,14 @@ export const FORMAT_KEYWORD_MAX_LENGTH = 60
 export const CHAPTER_MARKINGS = ['cards', 'title', 'none'] as const
 export type ChapterMarking = (typeof CHAPTER_MARKINGS)[number]
 
+/**
+ * Where the fixed opening line is spoken: as the film's very first words, or
+ * as the last paragraph of the opening chapter, after the cold open, for a
+ * line that answers it ("If that sounds like you...").
+ */
+export const INTRO_LINE_PLACEMENTS = ['start', 'after-opening'] as const
+export type IntroLinePlacement = (typeof INTRO_LINE_PLACEMENTS)[number]
+
 const KeywordSchema = z.string().trim().min(1).max(FORMAT_KEYWORD_MAX_LENGTH)
 
 const RuntimeSchema = z
@@ -66,6 +74,8 @@ export const ChannelFormatSchema = z
     titleRequiredSlots: z.array(z.enum(TITLE_SLOTS)).default([]),
     introRule: z.string().max(1000).default(''),
     introLine: z.string().max(400).default(''),
+    /** A format stored before the choice existed reads as "start", where the line always went. */
+    introLinePlacement: z.enum(INTRO_LINE_PLACEMENTS).default('start'),
     outroLine: z.string().max(400).default(''),
     /** False for a format that makes no Shorts, such as a sleep format. */
     shorts: z.boolean().default(true),
@@ -112,6 +122,7 @@ export function defaultFormat(name = 'Main'): ChannelFormat {
     titleRequiredSlots: [],
     introRule: '',
     introLine: '',
+    introLinePlacement: 'start',
     outroLine: '',
     shorts: true,
     chapterMarking: 'inherit',
@@ -147,6 +158,7 @@ export function formatIsDefault(format: ChannelFormat): boolean {
     format.titleRequiredSlots.length === 0 &&
     format.introRule === d.introRule &&
     format.introLine === d.introLine &&
+    format.introLinePlacement === d.introLinePlacement &&
     format.outroLine === d.outroLine &&
     format.shorts === d.shorts &&
     format.chapterMarking === d.chapterMarking

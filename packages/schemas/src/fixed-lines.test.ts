@@ -36,6 +36,55 @@ describe('withFixedLines', () => {
   })
 })
 
+describe('withFixedLines after the opening', () => {
+  const after = { ...format, introLinePlacement: 'after-opening' as const }
+
+  it('ends chapter 0 with the opening line', () => {
+    expect(withFixedLines(['A\n\nB', 'C'], after)).toEqual([
+      'A\n\nB\n\nSettle in.',
+      'C\n\nSleep well.',
+    ])
+  })
+
+  it('is idempotent', () => {
+    const once = withFixedLines(['A\n\nB', 'C'], after)
+    expect(withFixedLines(once, after)).toEqual(once)
+  })
+
+  it('puts the opening line before the closing line in a single chapter, and stays put', () => {
+    const once = withFixedLines(['A'], after)
+    expect(once).toEqual(['A\n\nSettle in.\n\nSleep well.'])
+    expect(withFixedLines(once, after)).toEqual(once)
+  })
+
+  it('moves an opening line stored at the start of chapter 0', () => {
+    expect(withFixedLines(['Settle in.\n\nA', 'C'], after)).toEqual([
+      'A\n\nSettle in.',
+      'C\n\nSleep well.',
+    ])
+  })
+
+  it('moves an opening line stored at the end back to the start', () => {
+    expect(withFixedLines(['A\n\nSettle in.', 'C'], format)).toEqual([
+      'Settle in.\n\nA',
+      'C\n\nSleep well.',
+    ])
+  })
+
+  it('places the line alone in an empty chapter 0', () => {
+    expect(withFixedLines(['', ''], after)).toEqual(['Settle in.', 'Sleep well.'])
+  })
+
+  it('reads the line as fixed wherever it sits, so the editor keeps it read-only', () => {
+    const [first] = withFixedLines(['A\n\nB', 'C'], after)
+    expect(splitFixedParagraphs(first!, after)).toEqual({
+      head: [],
+      body: 'A\n\nB',
+      tail: ['Settle in.'],
+    })
+  })
+})
+
 describe('isFixedParagraph and dropFixedParagraphs', () => {
   it('matches exactly after trimming', () => {
     expect(isFixedParagraph('  Settle in.\n', format)).toBe(true)

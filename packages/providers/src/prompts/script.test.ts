@@ -139,6 +139,43 @@ describe('buildOutlineRequest', () => {
     expect(fixed).toMatch(/about 2123 words/)
   })
 
+  describe("the format's fixed opening line", () => {
+    const base = {
+      bible: FIRST_CHANNEL_IN_USE,
+      caseTitle: 'Enron',
+      dossierMd: '# Enron',
+      claims,
+      targetRuntimeMin: 15,
+    }
+    const line = 'If that sounds like you, somebody studied it. [[example:x]]'
+
+    it('tells the outline the film opens on it', () => {
+      const { system } = buildOutlineRequest({ ...base, introLine: line })
+      expect(system).toContain(`The film's first words are a fixed line the channel wrote`)
+      // The owner's text reaches the prompt as typed: it opens no slot marker.
+      expect(system).toContain(line)
+    })
+
+    it('tells the outline the opening chapter leads into it when it comes after the opening', () => {
+      const { system } = buildOutlineRequest({
+        ...base,
+        introLine: line,
+        introLinePlacement: 'after-opening',
+      })
+      expect(system).toContain('The opening chapter ends on a fixed line the channel wrote')
+      expect(system).toContain(line)
+      expect(system).not.toContain(`The film's first words`)
+    })
+
+    it('adds nothing without a line, wherever it would go', () => {
+      const plain = buildOutlineRequest(base).system
+      expect(
+        buildOutlineRequest({ ...base, introLine: '  ', introLinePlacement: 'after-opening' })
+          .system,
+      ).toBe(plain)
+    })
+  })
+
   it("replaces the opening chapter's rule with the format's intro rule", () => {
     const base = {
       bible: FIRST_CHANNEL_IN_USE,
@@ -1497,6 +1534,34 @@ describe("the channel's drafted hooks and openings", () => {
     expect(rulesEnd).toBeGreaterThan(-1)
     expect(hooks).toBeGreaterThan(rulesEnd)
     expect(openings).toBeGreaterThan(hooks)
+  })
+
+  it("tells the opening chapter where the format's fixed line is spoken, and no other", () => {
+    const base = {
+      bible: FIRST_CHANNEL_IN_USE,
+      caseTitle: 'Enron',
+      outline,
+      previousChapters: [],
+      claims,
+      introLine: 'If that sounds like you, somebody studied it.',
+    }
+    const said = (request: ReturnType<typeof buildChapterRequest>) =>
+      request.messages.map((m) => m.content as string).join('\n')
+    const first = said(buildChapterRequest({ ...base, chapterIndex: 0 }))
+    expect(first).toContain('just before your first sentence')
+    expect(first).toContain('"If that sounds like you, somebody studied it."')
+    const after = said(
+      buildChapterRequest({ ...base, chapterIndex: 0, introLinePlacement: 'after-opening' }),
+    )
+    expect(after).toContain('straight after your last sentence')
+    expect(after).toContain('"If that sounds like you, somebody studied it."')
+    expect(said(buildChapterRequest({ ...base, chapterIndex: 1 }))).not.toContain(
+      'If that sounds like you',
+    )
+    const { introLine: _line, ...without } = base
+    expect(buildChapterRequest({ ...without, chapterIndex: 0, introLine: ' ' })).toEqual(
+      buildChapterRequest({ ...without, chapterIndex: 0 }),
+    )
   })
 
   it('shows them to the opening chapter only', () => {
