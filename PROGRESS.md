@@ -13430,3 +13430,32 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      regenerate and the teaser rebuild still call synchronously; the point
      Short's shot plan (`shotlist`) and every non-scripting task keep their
      budgets.
+496. **The fixed opening line can close the opening chapter** (2026-11-30,
+     owner: "build option 1"; branch `worktree-opening-line-placement`, no
+     migration: a Vercel deploy and `PUT /api/inngest`).
+     (a) Why: the psychology channel's opening line, "If that sounds like
+     you, or someone you know, there's a reason for it, and somebody studied
+     it.", answers a cold open, but `withFixedLines` always made it the
+     film's first paragraph, so "that" pointed at nothing. The writer never
+     saw the line's words either: the outline only subtracted its word count.
+     (b) `ChannelFormatSchema.introLinePlacement`: `"start"` (default, and
+     what every stored format reads as) or `"after-opening"`. Settings,
+     Formats: a labelled select "Where the opening line is spoken" (The very
+     first words / At the end of the opening chapter) under the fixed opening
+     line; the read view lists it only when moved and a line is set.
+     (c) `withFixedLines` takes the opening line out of chapter 0 and places
+     it first or last; in a one-chapter script it sits just before the
+     closing line. Idempotent, and a line stored at the other end moves.
+     `splitFixedParagraphs` already reads a trailing fixed paragraph as
+     read-only, so Script Studio needs no change.
+     (d) The writer is told the line, for both placements: the outline gets a
+     rule after the opening rule (owner text through `literalBibleText`), and
+     the opening chapter's request (and so its craft revision) gets one
+     message before "Write ...". Without a line both requests are unchanged,
+     byte for byte; other chapters never see it.
+     (e) A stored script keeps its line where it was put. A re-run of the
+     script stage places it by the format; nothing rewrites stored chapters.
+     (f) Tests: placement both ways, idempotence, moving, the single-chapter
+     order, the editor split; the schema default and `formatIsDefault`; both
+     prompt rules and the chapter message; the runner sending the line and
+     storing it last; the settings select and read view.

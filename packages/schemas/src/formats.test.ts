@@ -30,10 +30,23 @@ describe('ChannelFormatSchema', () => {
       titleRequiredSlots: [],
       introRule: '',
       introLine: '',
+      introLinePlacement: 'start',
       outroLine: '',
       shorts: true,
       chapterMarking: 'inherit',
     })
+  })
+
+  test('introLinePlacement: a stored format without it reads as start; after-opening is kept', () => {
+    const { introLinePlacement: _p, ...stored } = defaultFormat()
+    expect(ChannelFormatSchema.parse(stored).introLinePlacement).toBe('start')
+    expect(
+      ChannelFormatSchema.parse({ ...stored, introLinePlacement: 'after-opening' })
+        .introLinePlacement,
+    ).toBe('after-opening')
+    expect(ChannelFormatSchema.safeParse({ ...stored, introLinePlacement: 'middle' }).success).toBe(
+      false,
+    )
   })
 
   test('chapterMarking: absent, "" and null read as inherit; the three values are kept', () => {
@@ -148,6 +161,10 @@ describe('helpers', () => {
 
 test('formatIsDefault is false once chapterMarking is set', () => {
   expect(formatIsDefault(base({ chapterMarking: 'none' }))).toBe(false)
+})
+
+test('formatIsDefault is false once the opening line moves after the opening', () => {
+  expect(formatIsDefault(base({ introLinePlacement: 'after-opening' }))).toBe(false)
 })
 
 test('resolveChapterMarking: the format wins unless it inherits', () => {

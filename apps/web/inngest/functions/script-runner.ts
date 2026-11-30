@@ -286,7 +286,8 @@ async function craftCheckStep(
 
 /**
  * One chapter's text with the format's fixed lines, as the whole script would
- * hold them: the opening line on chapter 0, the closing line on the last.
+ * hold them: the opening line on chapter 0 (first or last, as the format
+ * places it), the closing line on the last.
  */
 function placeFixedLines(
   contentMd: string,
@@ -447,6 +448,7 @@ export const scriptRunner = inngest.createFunction(
             intent: channel.format.intent,
             introLine: channel.format.introLine,
             outroLine: channel.format.outroLine,
+            introLinePlacement: channel.format.introLinePlacement,
           })
           // After parsing, in the step: a model that fills the tension fields of a
           // calm telling anyway must not leak them into the direction, Shorts or teaser prompts.
@@ -530,6 +532,8 @@ export const scriptRunner = inngest.createFunction(
                   claims: setup.claims,
                   intent: channel.format.intent,
                   scenes: await scenesForProject(projectId),
+                  introLine: channel.format.introLine,
+                  introLinePlacement: channel.format.introLinePlacement,
                 },
               )
             } catch (error) {
@@ -632,6 +636,8 @@ export const scriptRunner = inngest.createFunction(
                     claims: setup.claims,
                     intent: channel.format.intent,
                     scenes: await scenesForProject(projectId),
+                    introLine: channel.format.introLine,
+                    introLinePlacement: channel.format.introLinePlacement,
                     draft,
                     findings: first.findings,
                   },

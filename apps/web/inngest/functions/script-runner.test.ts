@@ -1271,6 +1271,28 @@ describeDb('the craft loop (decision 464)', () => {
     expect(sent.messages[0]!.content).toContain('Scenes:\n[S1]')
   })
 
+  it('tells the opening chapter where the fixed line is spoken, and stores it there', async () => {
+    live('A whole chapter.')
+    const restore = await withFormat({
+      introLine: FIXED_LINES[0],
+      introLinePlacement: 'after-opening',
+    })
+    try {
+      const { result } = await engine.executeStep('draft-chapter-0', {
+        events: approved(),
+        steps: withCraft().slice(0, 3),
+      })
+      const sent = callLlm.mock.calls[0]![0] as { messages: { content: string }[] }
+      const said = sent.messages.map((m) => m.content).join('\n')
+      expect(said).toContain('straight after your last sentence')
+      expect(said).toContain(FIXED_LINES[0])
+      const { contentMd } = result as { contentMd: string }
+      expect(contentMd.startsWith(`A whole chapter.\n\n${FIXED_LINES[0]}`)).toBe(true)
+    } finally {
+      restore()
+    }
+  })
+
   it('checks the chapter without its fixed lines', async () => {
     live({ findings: [] })
     const restore = await withFormat({ introLine: FIXED_LINES[0], outroLine: FIXED_LINES[1] })

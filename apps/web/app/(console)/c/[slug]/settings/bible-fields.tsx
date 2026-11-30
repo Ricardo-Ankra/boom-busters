@@ -778,6 +778,10 @@ function CategoriesEditor({
 }
 
 const INTENT_LABELS = { tension: 'Builds tension', calm: 'Calm' } as const
+const INTRO_LINE_PLACEMENT_LABELS = {
+  start: 'The very first words',
+  'after-opening': 'At the end of the opening chapter',
+} as const satisfies Record<ChannelFormat['introLinePlacement'], string>
 
 /** A key no other format uses, in the schema's slug shape. */
 function freeFormatKey(formats: ChannelFormat[]): string {
@@ -1089,6 +1093,31 @@ function FormatsEditor({
               <FieldIssues messages={issuesAt(issues, `${path}.introLine`)} />
             </div>
             <div className="flex flex-col gap-1.5">
+              <Label htmlFor={`${at}-intro-line-placement`}>Where the opening line is spoken</Label>
+              <Select
+                id={`${at}-intro-line-placement`}
+                value={format.introLinePlacement}
+                disabled={disabled}
+                className="w-80"
+                onChange={(event) =>
+                  setFormat(index, {
+                    introLinePlacement: event.target.value as ChannelFormat['introLinePlacement'],
+                  })
+                }
+              >
+                <option value="start">{INTRO_LINE_PLACEMENT_LABELS.start}</option>
+                <option value="after-opening">
+                  {INTRO_LINE_PLACEMENT_LABELS['after-opening']}
+                </option>
+              </Select>
+              <p className={mutedClass}>
+                At the end of the opening chapter suits a line that answers the cold open, such as
+                &ldquo;If that sounds like you&hellip;&rdquo;. The writer is told the line either
+                way and builds up to it.
+              </p>
+              <FieldIssues messages={issuesAt(issues, `${path}.introLinePlacement`)} />
+            </div>
+            <div className="flex flex-col gap-1.5">
               <Label htmlFor={`${at}-outro-line`}>Fixed closing line</Label>
               <textarea
                 id={`${at}-outro-line`}
@@ -1174,6 +1203,12 @@ function FormatsView({
           ['Required in every title', format.titleRequiredSlots.join(', ')],
           ['Intro rule', format.introRule],
           ['Fixed opening line', format.introLine],
+          [
+            'Opening line spoken',
+            format.introLine.trim() !== '' && format.introLinePlacement === 'after-opening'
+              ? INTRO_LINE_PLACEMENT_LABELS['after-opening']
+              : '',
+          ],
           ['Fixed closing line', format.outroLine],
           ['Shorts', format.shorts ? '' : 'Shorts off'],
           [

@@ -1,15 +1,35 @@
-import type { ChannelFormat } from './formats'
+import type { ChannelFormat, IntroLinePlacement } from './formats'
 
-/** The two lines of a format that code places verbatim in the narration. */
-export type FixedLines = Pick<ChannelFormat, 'introLine' | 'outroLine'>
+/**
+ * The two lines of a format that code places verbatim in the narration, and
+ * where the opening one goes; an absent placement is "start".
+ */
+export type FixedLines = Pick<ChannelFormat, 'introLine' | 'outroLine'> & {
+  introLinePlacement?: IntroLinePlacement
+}
 
 const PARAGRAPH_BREAK = /\n{2,}/
 
+/** The text without any paragraph that is exactly `line`, paragraphs rejoined by one blank line. */
+function withoutParagraph(text: string, line: string): string {
+  return text
+    .split(PARAGRAPH_BREAK)
+    .filter((paragraph) => paragraph.trim() !== line)
+    .join('\n\n')
+}
+
+/** `line` as a new last paragraph of `text`, or alone when the text is blank. */
+function appendParagraph(text: string, line: string): string {
+  return text.trim() === '' ? line : `${text.trimEnd()}\n\n${line}`
+}
+
 /**
  * The format's fixed lines placed in a script's chapters: the opening line as
- * the first paragraph of the first chapter, the closing line as the last
- * paragraph of the last. Each only when set and not already there, so a second
- * pass changes nothing. Chapters are paragraphs separated by blank lines.
+ * the first paragraph of the first chapter, or its last when the format places
+ * it after the opening; the closing line as the last paragraph of the last
+ * chapter. Each only when set. The opening line is taken out of chapter 0
+ * before it is placed, so a second pass changes nothing and a line stored at
+ * the other end moves. Chapters are paragraphs separated by blank lines.
  */
 export function withFixedLines(chapters: readonly string[], format: FixedLines): string[] {
   const out = [...chapters]
@@ -20,14 +40,29 @@ export function withFixedLines(chapters: readonly string[], format: FixedLines):
 
   if (intro !== '') {
     const first = out[0] ?? ''
-    const head = first.split(PARAGRAPH_BREAK)[0]?.trim()
-    if (head !== intro) out[0] = first.trim() === '' ? intro : `${intro}\n\n${first}`
+    const after = format.introLinePlacement === 'after-opening'
+    const paragraphs = first.split(PARAGRAPH_BREAK).map((p) => p.trim())
+    // A single chapter also ends on the closing line: after the opening, the
+    // opening line sits just before it, and it is taken out to place the line.
+    const closes = outro !== '' && last === 0 && paragraphs[paragraphs.length - 1] === outro
+    const end = paragraphs.length - (closes ? 2 : 1)
+    const placed =
+      paragraphs.filter((p) => p === intro).length === 1 &&
+      (after ? paragraphs[end] === intro : paragraphs[0] === intro)
+    if (!placed) {
+      const rest = withoutParagraph(closes ? withoutParagraph(first, outro) : first, intro)
+      out[0] = after
+        ? appendParagraph(rest, intro)
+        : rest.trim() === ''
+          ? intro
+          : `${intro}\n\n${rest}`
+    }
   }
   if (outro !== '') {
     const text = out[last] ?? ''
     const paragraphs = text.split(PARAGRAPH_BREAK)
     const tail = paragraphs[paragraphs.length - 1]?.trim()
-    if (tail !== outro) out[last] = text.trim() === '' ? outro : `${text.trimEnd()}\n\n${outro}`
+    if (tail !== outro) out[last] = appendParagraph(text, outro)
   }
   return out
 }

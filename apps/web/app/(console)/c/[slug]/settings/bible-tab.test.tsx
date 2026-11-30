@@ -642,6 +642,53 @@ describe('BibleTab', () => {
       expect(patch.formats[0]!.chapterMarking).toBe('title')
     })
 
+    it("moves a format's opening line to the end of the opening chapter, and saves it", async () => {
+      editBibleSectionAction.mockResolvedValue({ ok: true, draft: draftOf() })
+      renderTab(null)
+      await userEvent.click(screen.getByRole('button', { name: 'Edit Formats' }))
+      const format = screen.getByRole('group', { name: 'Documentary' })
+      const placement = within(format).getByLabelText('Where the opening line is spoken')
+      expect((placement as HTMLSelectElement).value).toBe('start')
+      await userEvent.selectOptions(placement, 'after-opening')
+
+      await userEvent.click(screen.getByRole('button', { name: 'Done editing Formats' }))
+      const patch = editBibleSectionAction.mock.calls[0]![2] as {
+        formats: { introLinePlacement: string }[]
+      }
+      expect(patch.formats[0]!.introLinePlacement).toBe('after-opening')
+    })
+
+    it('says where the opening line is spoken in the read view only when it moved', () => {
+      const base = FIRST_CHANNEL_BIBLE.formats[0]!
+      const bible = {
+        ...FIRST_CHANNEL_BIBLE,
+        formats: [
+          { ...base, introLine: 'Settle in.', introLinePlacement: 'start' as const },
+          {
+            ...base,
+            key: 'second-format',
+            name: 'Second',
+            primary: false,
+            introLine: 'If that sounds like you, somebody studied it.',
+            introLinePlacement: 'after-opening' as const,
+          },
+        ],
+      }
+      render(
+        <BibleTab
+          channel={CHANNEL}
+          draft={null}
+          versions={[]}
+          currentVersion={{ id: '01J00000000000000000000009', version: 3, bible }}
+          vidiqReady={false}
+          archived={false}
+          copySources={SOURCES}
+        />,
+      )
+      expect(screen.queryAllByText(/^Opening line spoken:/)).toHaveLength(1)
+      expect(screen.getByText('At the end of the opening chapter')).toBeInTheDocument()
+    })
+
     it('lists Chapter marking in the read view only when a format overrides the channel', () => {
       const base = FIRST_CHANNEL_BIBLE.formats[0]!
       const bible = {

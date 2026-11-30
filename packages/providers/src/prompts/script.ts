@@ -28,6 +28,7 @@ import {
 import type {
   BibleInUse,
   ChannelBible,
+  IntroLinePlacement,
   LegalStatus,
   Outline,
   OutlineChapter,
@@ -228,6 +229,39 @@ moment it glimpses: the chapter where the chronology returns to that moment
 owns them, opens with one line of callback, and narrates only the claims it
 owns.`
 
+/**
+ * The format's fixed opening line for the outline: where the narrator speaks
+ * it, so the opening is planned around it. Code places the line; the model
+ * never writes it. Empty, not even a blank line, without one.
+ */
+function fixedOpeningRule(
+  introLine: string | undefined,
+  placement: IntroLinePlacement | undefined,
+): string {
+  const line = introLine?.trim() ?? ''
+  if (line === '') return ''
+  const quoted = `"${literalBibleText(line)}"`
+  return placement === 'after-opening'
+    ? `\n\nThe opening chapter ends on a fixed line the channel wrote, spoken right after its last sentence: ${quoted}. Plan the opening so that this line follows it naturally, as the turn it leads to. The chapter itself never says the line or paraphrases it.`
+    : `\n\nThe film's first words are a fixed line the channel wrote, spoken before the opening chapter: ${quoted}. The opening chapter follows it and never says it again.`
+}
+
+/**
+ * The same line for the opening chapter's writer, as a message of its own;
+ * null for any other chapter and without a line, so their requests are unchanged.
+ */
+function fixedOpeningBrief(
+  chapterIndex: number,
+  introLine: string | undefined,
+  placement: IntroLinePlacement | undefined,
+): string | null {
+  const line = introLine?.trim() ?? ''
+  if (chapterIndex !== 0 || line === '') return null
+  return placement === 'after-opening'
+    ? `The narrator speaks this fixed line straight after your last sentence: "${line}". End the chapter so the line follows naturally: what you write is what it answers or points to. Never say the line yourself or paraphrase it.`
+    : `The narrator speaks this fixed line just before your first sentence: "${line}". Never say it again or paraphrase it.`
+}
+
 /** Third-party search text as one quoted line, literal to `fillSlots`: it can neither start a line nor a bible marker. */
 const quotedSearch = (text: string): string =>
   literalBibleText(JSON.stringify(searchBriefLine(text)))
@@ -314,6 +348,8 @@ export function buildOutlineRequest(input: {
   /** The format's fixed opening and closing lines: their words count inside the budget. */
   introLine?: string
   outroLine?: string
+  /** Where the fixed opening line is spoken; absent is "start". */
+  introLinePlacement?: IntroLinePlacement
 }): LLMTaskRequest {
   const calm = input.intent === 'calm'
   // The voice's words per minute, minus a little for pacing beats, minus the
@@ -401,7 +437,7 @@ ${
 The close is the one place the film says what it thinks. It is never a recap
 of the chapters.
 
-${openingRule(input.introRule, input.intent)}${openingExamples(input.bible)}`,
+${openingRule(input.introRule, input.intent)}${fixedOpeningRule(input.introLine, input.introLinePlacement)}${openingExamples(input.bible)}`,
       input.bible,
     ),
     messages: [
@@ -710,8 +746,16 @@ export function buildChapterRequest(input: {
   intent?: ScriptIntent
   /** The dossier's scenes as plain lines, shown beside the claims. */
   scenes?: readonly string[]
+  /** The format's fixed opening line and where it is spoken; told to the opening chapter only. */
+  introLine?: string
+  introLinePlacement?: IntroLinePlacement
 }): LLMTaskRequest {
   const chapter = input.outline.chapters[input.chapterIndex]!
+  const fixedOpening = fixedOpeningBrief(
+    input.chapterIndex,
+    input.introLine,
+    input.introLinePlacement,
+  )
   const outlineSummary = input.outline.chapters
     .map(
       (c, i) =>
@@ -752,6 +796,7 @@ Write between ${chapter.targetWords} and ${Math.round(chapter.targetWords * 1.1)
       { role: 'user', content: scriptSoFar(input.previousChapters, input.bible) },
       ...(ownership ? [{ role: 'user' as const, content: ownership }] : []),
       ...(contract ? [{ role: 'user' as const, content: contract }] : []),
+      ...(fixedOpening ? [{ role: 'user' as const, content: fixedOpening }] : []),
       { role: 'user', content: `Write "${chapter.title}". It must: ${chapter.beat}` },
     ],
     cacheablePrefixMessages: 1,
