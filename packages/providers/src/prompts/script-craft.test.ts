@@ -3,8 +3,8 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { FIRST_CHANNEL_IN_USE } from '@boom-busters/schemas'
 import { describe, expect, it } from 'vitest'
-import { buildChapterRequest } from './script'
-import { SCRIPT_CRAFT, SCRIPT_CRAFT_CALM } from './script-craft'
+import { buildChapterRequest, craftFor } from './script'
+import { SCRIPT_CRAFT, SCRIPT_CRAFT_CALM, SCRIPT_CRAFT_SCIENCE } from './script-craft'
 
 describe('SCRIPT_CRAFT', () => {
   it('is byte-identical to script-craft.md, the human-editable source', () => {
@@ -89,5 +89,73 @@ describe('SCRIPT_CRAFT_CALM', () => {
     expect(SCRIPT_CRAFT_CALM).not.toContain('## Withholding')
     expect(SCRIPT_CRAFT_CALM).not.toContain('## Escalation')
     expect(SCRIPT_CRAFT_CALM).not.toMatch(/Rome|Boom/i)
+  })
+})
+
+describe('SCRIPT_CRAFT_SCIENCE', () => {
+  it('is byte-identical to script-craft-science.md, the human-editable source', () => {
+    const markdown = readFileSync(
+      join(dirname(fileURLToPath(import.meta.url)), 'script-craft-science.md'),
+      'utf8',
+    )
+    expect(SCRIPT_CRAFT_SCIENCE.replace(/\r\n/g, '\n')).toBe(markdown.replace(/\r\n/g, '\n'))
+  })
+
+  it('keeps the hard rules and the tension mechanics', () => {
+    expect(SCRIPT_CRAFT_SCIENCE).toContain('claim list does not')
+    expect(SCRIPT_CRAFT_SCIENCE).toContain('[[example:script-hedge-kind]]')
+    expect(SCRIPT_CRAFT_SCIENCE).toContain('## One home per fact')
+    expect(SCRIPT_CRAFT_SCIENCE).toContain('## Callbacks, not recaps')
+    expect(SCRIPT_CRAFT_SCIENCE).toContain('## The question engine')
+    expect(SCRIPT_CRAFT_SCIENCE).toContain('## Withholding')
+    expect(SCRIPT_CRAFT_SCIENCE).toContain('## Escalation')
+    expect(SCRIPT_CRAFT_SCIENCE).toContain('## The close')
+  })
+
+  /**
+   * Decision 497: the embarrassing-moments script ran one study per chapter,
+   * in publication order, each told by its method and result and never by why
+   * it happens. The science craft makes the why the spine and a study its evidence.
+   */
+  it('builds on the explanation, not the order of the studies, and names no channel', () => {
+    expect(SCRIPT_CRAFT_SCIENCE).toContain('## The why is the spine')
+    expect(SCRIPT_CRAFT_SCIENCE).toContain('never the order the')
+    expect(SCRIPT_CRAFT_SCIENCE).toContain(
+      "A study is evidence for a step, never a chapter's subject.",
+    )
+    expect(SCRIPT_CRAFT_SCIENCE).toContain('Say the mechanism in plain words')
+    expect(SCRIPT_CRAFT_SCIENCE).not.toContain('Keep the chronological spine')
+    expect(SCRIPT_CRAFT_SCIENCE).not.toMatch(/Rome|Boom|spotlight/i)
+  })
+})
+
+describe('craftFor', () => {
+  it('picks the science craft for a tension format on a science channel, and only there', () => {
+    expect(craftFor(undefined, { researchProfile: 'science' })).toBe(SCRIPT_CRAFT_SCIENCE)
+    expect(craftFor('tension', { researchProfile: 'science' })).toBe(SCRIPT_CRAFT_SCIENCE)
+    expect(craftFor('calm', { researchProfile: 'science' })).toBe(SCRIPT_CRAFT_CALM)
+    expect(craftFor('tension', { researchProfile: 'investigation' })).toBe(SCRIPT_CRAFT)
+    expect(craftFor('tension', {})).toBe(SCRIPT_CRAFT)
+    expect(craftFor('tension')).toBe(SCRIPT_CRAFT)
+  })
+
+  it('reaches the chapter request through the bible', () => {
+    const science = {
+      ...FIRST_CHANNEL_IN_USE,
+      bible: { ...FIRST_CHANNEL_IN_USE.bible, researchProfile: 'science' as const },
+    }
+    const input = {
+      caseTitle: 'Case',
+      outline: { chapters: [{ title: 'One', beat: 'x'.repeat(30), targetWords: 300 }] },
+      chapterIndex: 0,
+      previousChapters: [],
+      claims: [],
+    }
+    expect(buildChapterRequest({ ...input, bible: science }).system).toContain(
+      '# Script craft: how an explanation builds',
+    )
+    expect(buildChapterRequest({ ...input, bible: FIRST_CHANNEL_IN_USE }).system).toContain(
+      '# Script craft: how the plot builds',
+    )
   })
 })

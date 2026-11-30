@@ -74,6 +74,21 @@ describe('the science profile on a psychology channel', () => {
     expect(system).toContain('never turn a finding into advice')
   })
 
+  /**
+   * Decision 497: the embarrassing-moments dossier held 70 claims, about six
+   * of them a cause, ten of them notes about the documents, and none about
+   * the memory its title asked after.
+   */
+  it.each(cases)(
+    '$name asks why, keeps to the title, and keeps record notes out of claims',
+    (c) => {
+      const { system } = c.build(inUse)
+      expect(system).toContain('WHY a finding happens')
+      expect(system).toContain('the question the case title asks')
+      expect(system).toContain('never a note about the documents')
+    },
+  )
+
   it('asks for the evidence axis in the claims and answers requests', () => {
     for (const name of ['dossier-claims-science', 'dossier-answers-science']) {
       const request = cases.find((c) => c.name === name)!.build(inUse)

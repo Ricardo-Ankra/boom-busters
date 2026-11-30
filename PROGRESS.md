@@ -13459,3 +13459,43 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      order, the editor split; the schema default and `formatIsDefault`; both
      prompt rules and the chapter message; the runner sending the line and
      storing it last; the settings select and read view.
+497. **A science film builds an explanation; its dossier looks for causes**
+     (2026-11-30, owner: "Please do all 3 for me"; branch
+     `worktree-science-explainer`, no migration: a Vercel deploy and
+     `PUT /api/inngest`).
+     (a) Why: a read-only look at production (owner's go-ahead) at "Why Do
+     We Remember Embarrassing Moments for Years?". Its format ran calm, so
+     every chapter's question and withhold were empty; the outline told one
+     study per chapter in publication order. The dossier held 70 claims:
+     about six named a cause, about ten were notes about the documents ("the
+     copy ends at the Study 4 method section", publication dates, funding),
+     and none covered memory, the title's question; the corpus was all
+     spotlight-effect papers. The tension craft also assumes a collapse
+     story ("Keep the chronological spine", stakes as "people, money, dates").
+     (b) `SCRIPT_CRAFT_SCIENCE` (`script-craft-science.md`, embedded and held
+     byte-identical): the why is the spine, built a step per chapter; a study
+     is evidence for a step, never a chapter's subject; the mechanism said in
+     plain words where a claim supports it, and "the record does not say
+     why" where none does; the question engine, withholding, escalation and
+     a middle turn where the explanation so far proves incomplete; record
+     notes never narrated unless they change the finding's meaning.
+     (c) `craftFor(intent, bible)`: calm stays calm; a tension format on a
+     bible whose `researchProfile` is science gets the science craft; every
+     other bible gets the documentary craft, byte for byte. All four callers
+     (outline, chapter and so its revision, regenerate, craft check) pass the
+     bible. The outline's "stakes" line and "centralQuestion" wording change
+     for science only. The craft check adds two lines for science: a study
+     narrated for its own sake, and a record note narrated for nothing.
+     (d) The science dossier profile gains three rules in every pass's
+     system prompt: look for WHY a finding happens, quoted; research the
+     question the case title asks, a nearby effect being evidence only where
+     it bears on it; a claim is never a note about the documents. The four
+     `dossier-*-science` lift fixtures change by exactly those three lines;
+     no script fixture changes.
+     (e) Not changed: what the gather searches for. Discovery is keyed on the
+     case's subject and source links, so a case whose subject names the
+     wrong effect still gathers the wrong papers; the fix for one case is its
+     subject.
+     (f) Tests: the craft byte-identity and selection, the chapter and
+     outline requests on a science bible, the craft check's science lines,
+     the dossier rules on every science pass.

@@ -31,7 +31,8 @@ describe('dossier profile prompts', () => {
     expect(PROFILE_PROMPTS.science.stakes(bible)).not.toBe(
       PROFILE_PROMPTS.investigation.stakes(bible),
     )
-    expect(PROFILE_PROMPTS.science.extraRules).toHaveLength(2)
+    // MEASURED versus claimed, no advice, then decision 497's why, title and record-note rules.
+    expect(PROFILE_PROMPTS.science.extraRules).toHaveLength(5)
     expect(PROFILE_PROMPTS.science.evidenceRules).not.toBe('')
   })
 })

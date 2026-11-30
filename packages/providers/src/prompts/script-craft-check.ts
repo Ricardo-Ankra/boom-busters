@@ -45,6 +45,17 @@ const TENSION_CHECKLIST = [
   'a figure, name or attribution the listener has already heard, repeated in full',
 ]
 
+/**
+ * The documentary list for a science channel's film (decision 497), with the
+ * two faults the embarrassing-moments script showed: studies told for their
+ * own sake, and notes about the record narrated as if they were findings.
+ */
+const SCIENCE_CHECKLIST = [
+  ...TENSION_CHECKLIST,
+  'a study narrated for its own sake: method detail the explanation does not need, or a finding left without what it means for the central why',
+  'a note about the record itself (a missing page, a publication date, who funded a study) narrated where it changes nothing the viewer should believe',
+]
+
 /** The same list for a calm telling: no planted question or withheld fact, and its own ending. */
 const CALM_CHECKLIST = [
   'opening by restating or paraphrasing where the script so far ended',
@@ -67,7 +78,13 @@ export function buildCraftCheckRequest(input: {
   intent?: ScriptIntent
 }): LLMTaskRequest {
   const chapter = input.outline.chapters[input.chapterIndex]!
-  const checklist = (input.intent === 'calm' ? CALM_CHECKLIST : TENSION_CHECKLIST)
+  const checklist = (
+    input.intent === 'calm'
+      ? CALM_CHECKLIST
+      : input.bible.bible.researchProfile === 'science'
+        ? SCIENCE_CHECKLIST
+        : TENSION_CHECKLIST
+  )
     .map((line) => `- ${line}`)
     .join('\n')
   const ownership = ownershipBrief(input.outline, input.chapterIndex, input.claimCount)
@@ -91,7 +108,7 @@ The rules the writer drafted under:
 
 ${houseStyle(input.bible.bible)}
 
-${craftFor(input.intent)}${scriptRules(input.bible)}
+${craftFor(input.intent, input.bible.bible)}${scriptRules(input.bible)}
 
 Look for:
 ${checklist}

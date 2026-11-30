@@ -45,6 +45,9 @@ videos already told.`,
   extraRules: [
     'Distinguish what a study MEASURED from what its authors or the press CLAIMED it shows.',
     'Say when a finding failed to replicate; never turn a finding into advice to the viewer.',
+    'Look for WHY a finding happens as well as what was found: the mechanism or cause its authors, a review or a textbook give, quoted from the document. A claim that explains a cause is worth more to the film than one more detail of method or sample.',
+    'Research the question the case title asks. A well-known effect near it is evidence only where it bears on that question; say in the open questions what the documents do not cover.',
+    'A claim is a fact about the subject, never a note about the documents: what a document lacks, where a copy ends, a name that does not appear, or when a paper was published or who funded it, unless that changes what the finding means. Notes about the record belong in the open questions.',
   ],
   evidenceRules: `\`established\` needs at least two distinct scholarly documents among the claim's \`supports\`, or one scholarly support whose \`quote\` includes the words "meta-analysis" or "systematic review". One study is \`single_study\`. Use \`contested\` for a finding that other studies failed to replicate or dispute. A press report of a study never makes it established.`,
 }
