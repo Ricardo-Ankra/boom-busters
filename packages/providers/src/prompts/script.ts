@@ -33,6 +33,7 @@ import type {
   Outline,
   OutlineChapter,
   ResearchProfile,
+  ResearchProfileKey,
   SearchBrief,
   SelfCheck,
   ShortsCandidate,
@@ -43,7 +44,7 @@ import { channelRulesBlock, exampleEntriesBlock, fillSlots, literalBibleText, no
 import { formatIssues, parseJsonCompletion } from './json'
 import { capList, dropItems, ignoreRepairs, overLimit, trimField } from './repair'
 import type { Note } from './repair'
-import { SCRIPT_CRAFT, SCRIPT_CRAFT_CALM } from './script-craft'
+import { SCRIPT_CRAFT, SCRIPT_CRAFT_CALM, SCRIPT_CRAFT_SCIENCE } from './script-craft'
 import { sceneList } from './script-scenes'
 import { outputBudget, SCRIPT_THINKING_TOKENS } from '../llm/types'
 import type { LLMTaskRequest } from '../llm/types'
@@ -212,9 +213,19 @@ const openingExamples = (inUse: BibleInUse): string =>
 /** A format's script playbook: tension (documentary craft) or calm (a telling to relax or sleep to). */
 export type ScriptIntent = 'tension' | 'calm'
 
-/** The craft file an intent selects; absent is tension. */
-export const craftFor = (intent: ScriptIntent | undefined): string =>
-  intent === 'calm' ? SCRIPT_CRAFT_CALM : SCRIPT_CRAFT
+/** Whether a tension film on this bible builds an explanation rather than a plot (decision 497). */
+const explains = (bible: { researchProfile?: ResearchProfileKey } | undefined): boolean =>
+  bible?.researchProfile === 'science'
+
+/**
+ * The craft file an intent selects; absent is tension. A tension format on a
+ * science channel gets the science craft, whose spine is the explanation.
+ */
+export const craftFor = (
+  intent: ScriptIntent | undefined,
+  bible?: { researchProfile?: ResearchProfileKey },
+): string =>
+  intent === 'calm' ? SCRIPT_CRAFT_CALM : explains(bible) ? SCRIPT_CRAFT_SCIENCE : SCRIPT_CRAFT
 
 /** The opening chapter's rule: the format's own when it has one, else the intent's default. */
 const openingRule = (introRule: string | undefined, intent?: ScriptIntent): string =>
@@ -361,7 +372,7 @@ export function buildOutlineRequest(input: {
     system: fillSlots(
       `${houseStyle(input.bible.bible)}
 
-${craftFor(input.intent)}${scriptRules(input.bible)}
+${craftFor(input.intent, input.bible.bible)}${scriptRules(input.bible)}
 
 Produce a chapter plan totalling about ${targetWords} words${chapterSizeRule(targetWords)}:
 {"centralQuestion": string,
@@ -412,9 +423,15 @@ and rests; none is larger or more urgent than the last.`
   next chapter answers it.
 - "withhold": the fact this chapter deliberately does not say, and which later
   chapter reveals it.
-- "stakes": what is concretely at risk while this chapter runs: people,
+${
+  explains(input.bible.bible)
+    ? `- "stakes": what this chapter's step of the explanation changes for the
+  viewer: the part of their own experience it accounts for, or still cannot.
+"centralQuestion" is the why the whole film exists to answer; only`
+    : `- "stakes": what is concretely at risk while this chapter runs: people,
   money, dates.
-"centralQuestion" is the one question the whole film exists to answer; only
+"centralQuestion" is the one question the whole film exists to answer; only`
+}
 the final chapter answers it. Design the arc so each chapter's stakes are
 larger or more personal than the last.`
 }${outlineSearchRules(input.searchBrief)}
@@ -774,7 +791,7 @@ export function buildChapterRequest(input: {
     system: fillSlots(
       `${houseStyle(input.bible.bible)}
 
-${craftFor(input.intent)}${scriptRules(input.bible)}
+${craftFor(input.intent, input.bible.bible)}${scriptRules(input.bible)}
 
 Write ONE chapter of narration as plain prose paragraphs. No headings, no
 bullet points, no lists — the words are read aloud exactly as written, and
@@ -1314,7 +1331,7 @@ export function buildRegenerateRequest(input: {
     system: fillSlots(
       `${houseStyle(input.bible.bible)}
 
-${craftFor(input.intent)}${scriptRules(input.bible)}
+${craftFor(input.intent, input.bible.bible)}${scriptRules(input.bible)}
 
 You are rewriting ONE passage of an existing chapter.
 

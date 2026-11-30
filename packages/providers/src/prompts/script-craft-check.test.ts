@@ -11,7 +11,7 @@ import { outputBudget } from '../llm/types'
 import { FINANCE_WORDS, PSYCHOLOGY_TEST_BIBLE } from './lift/psychology-bible'
 import type { Repair } from './repair'
 import { buildChapterRequest } from './script'
-import { SCRIPT_CRAFT, SCRIPT_CRAFT_CALM } from './script-craft'
+import { SCRIPT_CRAFT, SCRIPT_CRAFT_CALM, SCRIPT_CRAFT_SCIENCE } from './script-craft'
 import {
   CRAFT_OUTPUT_TOKENS,
   CRAFT_THINKING_TOKENS,
@@ -75,6 +75,22 @@ describe('buildCraftCheckRequest', () => {
     expect(calm.system).not.toContain('a withheld fact leaked')
     expect(tension.system).toContain('planted question answered')
     expect(tension.system).toContain('a withheld fact leaked')
+  })
+
+  it("judges a science channel's chapter by the science craft and its own checklist", () => {
+    const science = buildCraftCheckRequest({
+      ...checkInput,
+      bible: {
+        ...FIRST_CHANNEL_IN_USE,
+        bible: { ...FIRST_CHANNEL_IN_USE.bible, researchProfile: 'science' },
+      },
+    })
+    expect(science.system).toContain(firstLine(SCRIPT_CRAFT_SCIENCE))
+    expect(science.system).toContain('planted question answered')
+    expect(science.system).toContain('a study narrated for its own sake')
+    expect(science.system).toContain('a note about the record itself')
+    const tension = buildCraftCheckRequest(checkInput)
+    expect(tension.system).not.toContain('a study narrated for its own sake')
   })
 
   it('runs on the scripting route with thinking room', () => {

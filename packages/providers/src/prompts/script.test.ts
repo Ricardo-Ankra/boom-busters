@@ -139,6 +139,29 @@ describe('buildOutlineRequest', () => {
     expect(fixed).toMatch(/about 2123 words/)
   })
 
+  it("asks a science channel's outline for a why, and stakes the viewer can feel", () => {
+    const base = {
+      caseTitle: 'Embarrassing moments',
+      dossierMd: '# Embarrassing moments',
+      claims,
+      targetRuntimeMin: 13,
+    }
+    const science = buildOutlineRequest({
+      ...base,
+      bible: {
+        ...FIRST_CHANNEL_IN_USE,
+        bible: { ...FIRST_CHANNEL_IN_USE.bible, researchProfile: 'science' },
+      },
+    }).system
+    expect(science).toContain('# Script craft: how an explanation builds')
+    expect(science).toContain('"centralQuestion" is the why the whole film exists to answer')
+    expect(science).toContain("what this chapter's step of the explanation changes for the")
+    expect(science).not.toContain('people,\n  money, dates.')
+    const documentary = buildOutlineRequest({ ...base, bible: FIRST_CHANNEL_IN_USE }).system
+    expect(documentary).toContain('people,\n  money, dates.')
+    expect(documentary).not.toContain('step of the explanation')
+  })
+
   describe("the format's fixed opening line", () => {
     const base = {
       bible: FIRST_CHANNEL_IN_USE,
