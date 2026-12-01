@@ -7,7 +7,10 @@ import {
   briefHasFullChecks,
   caseResearchJobIsRunning,
   isOpenDoor,
+  newsRush,
   openDoors,
+  paceNow,
+  viewsNow,
 } from '@boom-busters/schemas'
 import type { FieldCheck, FieldResult, ResearchThresholds } from '@boom-busters/schemas'
 import * as React from 'react'
@@ -88,12 +91,27 @@ function ResultRow({
 
 function Field({ check, thresholds }: { check: FieldCheck; thresholds: ResearchThresholds }) {
   const doors = openDoors(check, thresholds)
+  const views = viewsNow(check)
+  const pace = paceNow(check)
+  const rush = newsRush(check)
+  const count = check.results.length
   return (
     <div className="flex flex-col gap-1">
       <p className="text-[12px] text-[var(--color-text-muted)]">
         Top {check.results.length} for <span className="font-mono">{check.keyword}</span>
         {` · ${doors} ${doors === 1 ? 'open door' : 'open doors'}`}
       </p>
+      {views === null ? null : (
+        <p className="text-[13px] text-[var(--color-text-secondary)]">
+          {`Views now: about ${fmt(Math.round(views))} an hour across the top ${count}`}
+          {pace === null ? '' : `, ${Math.round(pace * 100)}% of their average pace`}
+        </p>
+      )}
+      {rush > 0 ? (
+        <p className="text-[13px] text-[var(--color-text-secondary)]">
+          {`${rush} of the top ${count} are from the last three weeks`}
+        </p>
+      ) : null}
       {check.results.length === 0 ? (
         <p className="text-[13px] text-[var(--color-text-secondary)]">No videos came back.</p>
       ) : (
