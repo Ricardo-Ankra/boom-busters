@@ -20,6 +20,7 @@ import {
   claimCarriesArticle,
   claimCarriesPost,
   countWords,
+  readingTarget,
   researchProfileOf,
   scriptTargetWords,
   searchBriefLine,
@@ -33,6 +34,7 @@ import type {
   Outline,
   OutlineChapter,
   ResearchProfile,
+  ReadingLevel,
   ResearchProfileKey,
   SearchBrief,
   SelfCheck,
@@ -197,6 +199,29 @@ ${literalBibleText(bible.hedgingRules)}`
 /** The channel's own script rules, protected so `fillSlots` leaves their text as typed. */
 export const scriptRules = (inUse: BibleInUse): string =>
   literalBibleText(channelRulesBlock(inUse.bible, 'script'))
+
+/**
+ * The format's reading level as rules a writer can follow (decision 498):
+ * sentence length, one idea a sentence, plain words, the point before its
+ * source, no packed lists or asides. Empty without a level, so every request
+ * of a format with none is unchanged. The app measures the result.
+ */
+export function readingRule(level: ReadingLevel | undefined): string {
+  const target = readingTarget(level)
+  if (!target) return ''
+  const [low, high] = target.averageWords
+  return `
+
+## Reading level
+
+Write for a ${target.grade} reader: a Flesch Reading Ease of ${target.easeMin} to ${target.easeMax}. The app measures every chapter and sends back any sentence over ${target.sentenceCap} words.
+- Sentences average ${low} to ${high} words, and none runs past ${target.sentenceCap}. Mix in short ones.
+- One idea per sentence. Where a sentence would go on to a second idea after "and", "which" or a colon, end it and start a new one.
+- Everyday words: the short word over the long one. A technical term is said once, then explained in plain words in the next sentence.
+- The point first, then who found it. Never open a sentence with a source, a year and a list of names stacked before the verb.
+- No list of three or more inside one sentence. Give each item its own sentence, or keep the strongest.
+- No aside dropped between commas in the middle of a sentence. Give it a sentence of its own, or cut it.`
+}
 
 /** The channel's drafted hooks and openings, for the opening chapter's rules; empty when it has none. */
 const openingExamples = (inUse: BibleInUse): string =>
@@ -766,6 +791,8 @@ export function buildChapterRequest(input: {
   /** The format's fixed opening line and where it is spoken; told to the opening chapter only. */
   introLine?: string
   introLinePlacement?: IntroLinePlacement
+  /** The format's reading level (decision 498); absent or "off" adds nothing. */
+  readingLevel?: ReadingLevel
 }): LLMTaskRequest {
   const chapter = input.outline.chapters[input.chapterIndex]!
   const fixedOpening = fixedOpeningBrief(
@@ -791,7 +818,7 @@ export function buildChapterRequest(input: {
     system: fillSlots(
       `${houseStyle(input.bible.bible)}
 
-${craftFor(input.intent, input.bible.bible)}${scriptRules(input.bible)}
+${craftFor(input.intent, input.bible.bible)}${scriptRules(input.bible)}${readingRule(input.readingLevel)}
 
 Write ONE chapter of narration as plain prose paragraphs. No headings, no
 bullet points, no lists — the words are read aloud exactly as written, and
@@ -1325,13 +1352,15 @@ export function buildRegenerateRequest(input: {
   scenes?: readonly string[]
   /** The format's intent; absent or 'tension' is the documentary playbook. */
   intent?: ScriptIntent
+  /** The format's reading level (decision 498); absent or "off" adds nothing. */
+  readingLevel?: ReadingLevel
 }): LLMTaskRequest {
   return {
     task: 'editing',
     system: fillSlots(
       `${houseStyle(input.bible.bible)}
 
-${craftFor(input.intent, input.bible.bible)}${scriptRules(input.bible)}
+${craftFor(input.intent, input.bible.bible)}${scriptRules(input.bible)}${readingRule(input.readingLevel)}
 
 You are rewriting ONE passage of an existing chapter.
 

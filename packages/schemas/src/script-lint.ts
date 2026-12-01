@@ -1,3 +1,6 @@
+import { readability, spokenWords } from './readability'
+import { readingTarget } from './reading-levels'
+import type { ReadingLevel } from './reading-levels'
 import { countWords, narrationTags, splitSentences, stripNarrationMarkup } from './script'
 import type { GutterWarning } from './script'
 
@@ -138,6 +141,43 @@ function sentenceRuns(sentences: readonly string[]): Found {
   return found
 }
 
+/**
+ * The format's reading level, measured (decision 498): every sentence over the
+ * level's cap, and the chapter's score when it reads harder than the band,
+ * pinned to its longest sentence. Nothing without a level.
+ */
+function readingLevelWarnings(
+  contentMd: string,
+  sentences: readonly string[],
+  level: ReadingLevel | undefined,
+): Found {
+  const target = readingTarget(level)
+  if (!target) return []
+  const found: Found = []
+  for (const sentence of sentences) {
+    const words = spokenWords(sentence)
+    if (words > target.sentenceCap) {
+      found.push(
+        style(
+          sentence,
+          `${words} words. Over the ${target.sentenceCap}-word limit for ${target.grade} reading: split it, one idea to a sentence.`,
+        ),
+      )
+    }
+  }
+  const { ease, grade } = readability(contentMd)
+  if (ease < target.easeMin) {
+    const longest = [...sentences].sort((a, b) => spokenWords(b) - spokenWords(a))[0]!
+    found.push(
+      style(
+        longest,
+        `This chapter reads at Flesch ${ease} (about grade ${grade}), against ${target.easeMin} to ${target.easeMax} for ${target.grade}. Shorter sentences and everyday words lift it.`,
+      ),
+    )
+  }
+  return found
+}
+
 /** Paragraphs as the narrator would see them, tag-only ones included. */
 function tagOnlyParagraphs(contentMd: string): Found {
   return contentMd
@@ -232,6 +272,8 @@ export function scriptLint(
   chapters: readonly LintChapter[],
   outline: { chapters: readonly { targetWords: number }[] },
   targetWords: number,
+  /** The format's reading level; absent or "off" checks none (decision 498). */
+  readingLevel?: ReadingLevel,
 ): LintWarning[] {
   const found: LintWarning[] = []
   const push = (chapterIndex: number, warnings: Found) => {
@@ -250,6 +292,7 @@ export function scriptLint(
     push(chapter.index, tagBudget(chapter.contentMd, sentences))
     push(chapter.index, longPauses(sentences))
     push(chapter.index, digits(sentences))
+    push(chapter.index, readingLevelWarnings(chapter.contentMd, sentences, readingLevel))
     push(
       chapter.index,
       chapterLength(words, outline.chapters[chapter.index]?.targetWords, sentences.at(-1)!),

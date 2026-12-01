@@ -34,7 +34,19 @@ describe('ChannelFormatSchema', () => {
       outroLine: '',
       shorts: true,
       chapterMarking: 'inherit',
+      readingLevel: 'off',
     })
+  })
+
+  test('readingLevel: a stored format without it reads as off; each level is kept', () => {
+    const { readingLevel: _r, ...stored } = defaultFormat()
+    expect(ChannelFormatSchema.parse(stored).readingLevel).toBe('off')
+    for (const level of ['grade-5', 'grade-6-7', 'grade-8-9'] as const) {
+      expect(ChannelFormatSchema.parse({ ...stored, readingLevel: level }).readingLevel).toBe(level)
+    }
+    expect(ChannelFormatSchema.safeParse({ ...stored, readingLevel: 'college' }).success).toBe(
+      false,
+    )
   })
 
   test('introLinePlacement: a stored format without it reads as start; after-opening is kept', () => {
@@ -165,6 +177,10 @@ test('formatIsDefault is false once chapterMarking is set', () => {
 
 test('formatIsDefault is false once the opening line moves after the opening', () => {
   expect(formatIsDefault(base({ introLinePlacement: 'after-opening' }))).toBe(false)
+})
+
+test('formatIsDefault is false once a reading level is set', () => {
+  expect(formatIsDefault(base({ readingLevel: 'grade-6-7' }))).toBe(false)
 })
 
 test('resolveChapterMarking: the format wins unless it inherits', () => {

@@ -1559,6 +1559,44 @@ describe("the channel's drafted hooks and openings", () => {
     expect(openings).toBeGreaterThan(hooks)
   })
 
+  it("gives the writer the format's reading level, and adds nothing without one", () => {
+    const base = {
+      bible: FIRST_CHANNEL_IN_USE,
+      caseTitle: 'Enron',
+      outline,
+      previousChapters: [],
+      claims,
+      chapterIndex: 1,
+    }
+    const { system } = buildChapterRequest({ ...base, readingLevel: 'grade-6-7' })
+    expect(system).toContain('## Reading level')
+    expect(system).toContain(
+      'Write for a 6th to 7th grade reader: a Flesch Reading Ease of 70 to 80.',
+    )
+    expect(system).toContain('Sentences average 12 to 15 words, and none runs past 25.')
+    expect(system).toContain('One idea per sentence.')
+    expect(system).toContain('The point first, then who found it.')
+    expect(buildChapterRequest({ ...base, readingLevel: 'off' })).toEqual(buildChapterRequest(base))
+    expect(buildChapterRequest(base).system).not.toContain('## Reading level')
+  })
+
+  it('gives the passage rewrite the reading level too', () => {
+    const input = {
+      bible: FIRST_CHANNEL_IN_USE,
+      chapterTitle: 'One',
+      contentMd: 'A. B.',
+      selection: 'A.',
+      note: 'Shorter.',
+      claims,
+    }
+    expect(buildRegenerateRequest({ ...input, readingLevel: 'grade-5' }).system).toContain(
+      'Write for a 5th grade reader: a Flesch Reading Ease of 80 to 90.',
+    )
+    expect(buildRegenerateRequest({ ...input, readingLevel: 'off' })).toEqual(
+      buildRegenerateRequest(input),
+    )
+  })
+
   it("tells the opening chapter where the format's fixed line is spoken, and no other", () => {
     const base = {
       bible: FIRST_CHANNEL_IN_USE,

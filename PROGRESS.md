@@ -13499,3 +13499,43 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      (f) Tests: the craft byte-identity and selection, the chapter and
      outline requests on a science bible, the craft check's science lines,
      the dossier rules on every science pass.
+498. **A format's reading level, told and measured** (2026-12-01, owner: "The
+     script needs to be at a 6th- to 7th-grade reading level (roughly a
+     Flesch Reading Ease score of 70 to 80). This is more of a bible
+     setting"; branch `worktree-reading-level`, no migration: a Vercel deploy
+     and `PUT /api/inngest`).
+     (a) Why: the embarrassing-moments script v6, read only, scored Flesch
+     69.7 (grade 7.0) overall, yet chapters 4 and 6 scored 60.7, and every
+     chapter had sentences over 25 words, up to 53. An average hides the
+     long sentence that loses the listener, so a target in the prompt alone
+     would not do: the app measures.
+     (b) `ChannelFormatSchema.readingLevel`: "off" (default, and what every
+     stored format reads as), "grade-5" (Flesch 80 to 90, cap 20 words),
+     "grade-6-7" (70 to 80, cap 25), "grade-8-9" (60 to 70, cap 30). The
+     table is `reading-levels.ts`, a file with no imports, because
+     `formats.ts` must stay a leaf (`settings.ts` reads it while the script
+     modules load; importing the measuring module from it broke every test
+     file at load).
+     (c) `readability.ts`: Flesch Reading Ease and Flesch-Kincaid grade over
+     the spoken words (tags stripped, `splitSentences`), syllables by the
+     vowel-group rule. On v6 it gives exactly the scores above.
+     `hardestSentences` picks every sentence over the cap, always, and, when
+     the chapter reads under its band, the longest others over the average.
+     (d) The writer: `readingRule` adds a "## Reading level" block (band,
+     average, cap, one idea a sentence, everyday words, the point before its
+     source, no packed list, no mid-sentence aside) to the chapter request
+     and so its revision, the Script Studio passage rewrite, and the craft
+     check, which also gets a checklist line. Empty without a level, so no
+     captured prompt changed.
+     (e) The loop: the first craft check adds `readingFindings` (same shape
+     as the editor's notes, fixed problem wording so the strip groups them)
+     for sentences the editor did not name, so the existing revise step
+     splits them; the recheck does not, because the lint flags what is left.
+     Computed inside the step from the format, so a parked run replays as it
+     did. `scriptLint` takes the level: a style warning on every sentence
+     over the cap, and one with the chapter's score when it reads under the
+     band.
+     (f) Settings, Formats: a labelled "Reading level" select under the two
+     paces; the read view lists it when set.
+     (g) Not changed: the outline (it writes no narration), the teaser and
+     the point Short scripts.

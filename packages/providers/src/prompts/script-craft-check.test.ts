@@ -77,6 +77,17 @@ describe('buildCraftCheckRequest', () => {
     expect(tension.system).toContain('a withheld fact leaked')
   })
 
+  it("checks the format's reading level when it has one", () => {
+    const leveled = buildCraftCheckRequest({ ...checkInput, readingLevel: 'grade-6-7' })
+    expect(leveled.system).toContain('## Reading level')
+    expect(leveled.system).toContain(
+      '- a sentence over 25 words, or one that carries two ideas, where this format reads at 6th to 7th grade',
+    )
+    expect(buildCraftCheckRequest({ ...checkInput, readingLevel: 'off' })).toEqual(
+      buildCraftCheckRequest(checkInput),
+    )
+  })
+
   it("judges a science channel's chapter by the science craft and its own checklist", () => {
     const science = buildCraftCheckRequest({
       ...checkInput,

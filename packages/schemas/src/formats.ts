@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { READING_LEVELS } from './reading-levels'
 
 /** The pieces a title template can name, as `{topic}`. */
 export const TITLE_SLOTS = ['topic', 'formatKeyword', 'pillar', 'runtime'] as const
@@ -88,6 +89,12 @@ export const ChannelFormatSchema = z
       (v) => (v === '' || v === null || v === undefined ? 'inherit' : v),
       z.enum(['inherit', ...CHAPTER_MARKINGS]),
     ),
+    /**
+     * How easy the narration must read (decision 498): the writer is told the
+     * level and every chapter is measured against it. A format stored before
+     * the setting existed reads as "off".
+     */
+    readingLevel: z.enum(READING_LEVELS).default('off'),
   })
   .refine((f) => f.titleRequiredSlots.every((slot) => f.titleTemplate.includes(`{${slot}}`)), {
     message: 'Every required title slot must appear in the template as {slot}',
@@ -126,6 +133,7 @@ export function defaultFormat(name = 'Main'): ChannelFormat {
     outroLine: '',
     shorts: true,
     chapterMarking: 'inherit',
+    readingLevel: 'off',
   }
 }
 
@@ -161,7 +169,8 @@ export function formatIsDefault(format: ChannelFormat): boolean {
     format.introLinePlacement === d.introLinePlacement &&
     format.outroLine === d.outroLine &&
     format.shorts === d.shorts &&
-    format.chapterMarking === d.chapterMarking
+    format.chapterMarking === d.chapterMarking &&
+    format.readingLevel === d.readingLevel
   )
 }
 
