@@ -38,6 +38,7 @@ import type {
   SearchBrief,
   SearchReport,
   CaseResearchJob,
+  DemandCheck,
   RenderPart,
   Series,
   Settings,
@@ -651,6 +652,8 @@ export const projects = pgTable(
      * when there was no frozen brief.
      */
     researchVerdict: jsonb('research_verdict').$type<Record<string, unknown>>(),
+    /** The last ten demand re-checks, newest first; null until the first. */
+    demandChecks: jsonb('demand_checks').$type<DemandCheck[]>(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

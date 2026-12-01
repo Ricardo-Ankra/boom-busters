@@ -1,0 +1,1 @@
+ALTER TABLE "projects" ADD COLUMN "demand_checks" jsonb;

@@ -228,12 +228,9 @@ suite('the line-up migrations together', () => {
     const journal = JSON.parse(readFileSync(`${DRIZZLE_DIR}meta/_journal.json`, 'utf8')) as Journal
     // The migrator finished: every journal entry is recorded as applied.
     expect(applied).toBe(journal.entries.length)
-    expect(journal.entries.slice(-4).map((e) => e.tag.slice(0, 4))).toEqual([
-      '0060',
-      '0061',
-      '0062',
-      '0063',
-    ])
+    expect(
+      journal.entries.map((e) => e.tag.slice(0, 4)).filter((n) => n >= '0060' && n <= '0063'),
+    ).toEqual(['0060', '0061', '0062', '0063'])
 
     // The three tables hold what the legacy rows become.
     const tables = await q(
