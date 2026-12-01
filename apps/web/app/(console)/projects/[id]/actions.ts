@@ -264,6 +264,7 @@ export async function regenerateSection(
         claims,
         scenes,
         intent: channel.format.intent,
+        readingLevel: channel.format.readingLevel,
       }),
       complete: completeForProject(projectId),
     })

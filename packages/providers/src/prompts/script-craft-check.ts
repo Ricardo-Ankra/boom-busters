@@ -1,5 +1,16 @@
-import { CRAFT_FINDINGS_MAX, CraftCheckSchema, ValidationError } from '@boom-busters/schemas'
-import type { BibleInUse, CraftCheck, ScriptCraftFinding, Outline } from '@boom-busters/schemas'
+import {
+  CRAFT_FINDINGS_MAX,
+  CraftCheckSchema,
+  ValidationError,
+  readingTarget,
+} from '@boom-busters/schemas'
+import type {
+  BibleInUse,
+  CraftCheck,
+  Outline,
+  ReadingLevel,
+  ScriptCraftFinding,
+} from '@boom-busters/schemas'
 import { z } from 'zod'
 import { outputBudget } from '../llm/types'
 import type { LLMTaskRequest } from '../llm/types'
@@ -12,6 +23,7 @@ import {
   craftFor,
   houseStyle,
   ownershipBrief,
+  readingRule,
   scriptRules,
   tensionContract,
 } from './script'
@@ -76,15 +88,23 @@ export function buildCraftCheckRequest(input: {
   previousChapters: readonly { title: string; contentMd: string }[]
   contentMd: string
   intent?: ScriptIntent
+  /** The format's reading level (decision 498); absent or "off" checks none. */
+  readingLevel?: ReadingLevel
 }): LLMTaskRequest {
   const chapter = input.outline.chapters[input.chapterIndex]!
-  const checklist = (
-    input.intent === 'calm'
+  const reading = readingTarget(input.readingLevel)
+  const checklist = [
+    ...(input.intent === 'calm'
       ? CALM_CHECKLIST
       : input.bible.bible.researchProfile === 'science'
         ? SCIENCE_CHECKLIST
-        : TENSION_CHECKLIST
-  )
+        : TENSION_CHECKLIST),
+    ...(reading
+      ? [
+          `a sentence over ${reading.sentenceCap} words, or one that carries two ideas, where this format reads at ${reading.grade}`,
+        ]
+      : []),
+  ]
     .map((line) => `- ${line}`)
     .join('\n')
   const ownership = ownershipBrief(input.outline, input.chapterIndex, input.claimCount)
@@ -108,7 +128,7 @@ The rules the writer drafted under:
 
 ${houseStyle(input.bible.bible)}
 
-${craftFor(input.intent, input.bible.bible)}${scriptRules(input.bible)}
+${craftFor(input.intent, input.bible.bible)}${scriptRules(input.bible)}${readingRule(input.readingLevel)}
 
 Look for:
 ${checklist}

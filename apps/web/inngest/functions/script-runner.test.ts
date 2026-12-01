@@ -1293,6 +1293,47 @@ describeDb('the craft loop (decision 464)', () => {
     }
   })
 
+  it("adds the format's measured reading notes to the editor's, so the chapter is revised", async () => {
+    live({ findings: [finding] })
+    const long =
+      'In 2001 three researchers handed students a list of social disasters, from setting off a library alarm on the way out to arriving at a party as the only guest without a gift, and asked them how harshly they expected to be judged.'
+    const contentMd = `${text} ${long}`
+    const restore = await withFormat({ readingLevel: 'grade-6-7' })
+    try {
+      const { result } = await engine.executeStep('craft-check-0', {
+        events: approved(),
+        steps: upTo(await savedChapter(contentMd), contentMd),
+      })
+      expect(result).toEqual({
+        ok: true,
+        findings: [
+          finding,
+          {
+            sentence: long,
+            problem: 'Too long for 6th to 7th grade reading: over 25 words.',
+            fix: 'Split it into short sentences, one idea each, in everyday words. Keep every fact, name and figure.',
+          },
+        ],
+      })
+      const sent = callLlm.mock.calls[0]![0] as { system: string }
+      expect(sent.system).toContain('## Reading level')
+    } finally {
+      restore()
+    }
+  })
+
+  it('measures nothing on a format without a reading level', async () => {
+    live({ findings: [] })
+    const long =
+      'In 2001 three researchers handed students a list of social disasters, from setting off a library alarm on the way out to arriving at a party as the only guest without a gift, and asked them how harshly they expected to be judged.'
+    const contentMd = `${text} ${long}`
+    const { result } = await engine.executeStep('craft-check-0', {
+      events: approved(),
+      steps: upTo(await savedChapter(contentMd), contentMd),
+    })
+    expect(result).toEqual({ ok: true, findings: [] })
+  })
+
   it('checks the chapter without its fixed lines', async () => {
     live({ findings: [] })
     const restore = await withFormat({ introLine: FIXED_LINES[0], outroLine: FIXED_LINES[1] })

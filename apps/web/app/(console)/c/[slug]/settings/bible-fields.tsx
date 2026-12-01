@@ -3,6 +3,7 @@
 import {
   BIBLE_SECTIONS,
   ChannelBibleSchema,
+  READING_TARGETS,
   RESEARCH_PROFILE_KEYS,
   RESEARCH_PROFILE_LABELS,
   RUNTIME_OUTER_MAX,
@@ -1009,6 +1010,31 @@ function FormatsEditor({
             </div>
 
             <div className="flex flex-col gap-1.5">
+              <Label htmlFor={`${at}-reading-level`}>Reading level</Label>
+              <Select
+                id={`${at}-reading-level`}
+                value={format.readingLevel}
+                disabled={disabled}
+                className="w-80"
+                onChange={(event) =>
+                  setFormat(index, {
+                    readingLevel: event.target.value as ChannelFormat['readingLevel'],
+                  })
+                }
+              >
+                <option value="off">Off</option>
+                <option value="grade-5">{READING_TARGETS['grade-5'].label}</option>
+                <option value="grade-6-7">{READING_TARGETS['grade-6-7'].label}</option>
+                <option value="grade-8-9">{READING_TARGETS['grade-8-9'].label}</option>
+              </Select>
+              <p className={mutedClass}>
+                The writer is told the level, and every chapter is scored. Sentences over the
+                level&rsquo;s limit go back to be split, and what is left shows in the gutter.
+              </p>
+              <FieldIssues messages={issuesAt(issues, `${path}.readingLevel`)} />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
               <Label htmlFor={`${at}-title`}>Title pattern</Label>
               <Input
                 id={`${at}-title`}
@@ -1198,6 +1224,10 @@ function FormatsView({
             `${format.runtime.default} min (${format.runtime.min} to ${format.runtime.max})`,
           ],
           ['Narration pace', `${format.wordsPerMinute} words a minute`],
+          [
+            'Reading level',
+            format.readingLevel === 'off' ? '' : READING_TARGETS[format.readingLevel].label,
+          ],
           ['Picture pace', `${format.shotHold}x`],
           ['Title pattern', format.titleTemplate],
           ['Required in every title', format.titleRequiredSlots.join(', ')],

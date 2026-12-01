@@ -28,6 +28,7 @@ import {
   countWords,
   evidenceLabel,
   hedgeDensity,
+  readingFindings,
   researchProfileOf,
   scriptLint,
   scriptTargetWords,
@@ -36,6 +37,7 @@ import {
   type NewNotice,
   type NoticeTarget,
   type Outline,
+  type ReadingLevel,
   type ScriptCraftFinding,
   type ShortsCandidate,
 } from '@boom-busters/schemas'
@@ -251,6 +253,11 @@ async function craftCheckStep(
     claimCount: number
     previousChapters: { title: string; contentMd: string }[]
     contentMd: string
+    /**
+     * The first pass also carries the measured reading notes (decision 498);
+     * the recheck does not, since the lint already flags what is left.
+     */
+    measureReading?: boolean
   },
   second: { firstOnly: true } | { resume: AnswerRetry },
   /** The step's bridge job (decision 494). */
@@ -259,7 +266,12 @@ async function craftCheckStep(
   const channel = await channelForProject(db, projectId)
   const frozen = requireCompleteBible(channel)
   const contentMd = dropFixedParagraphs(input.contentMd, channel.format)
-  if (mocked) return { ok: true, findings: mockCraftCheck(contentMd).findings }
+  // Read inside the step, from the format, so a run parked before this deploy replays as it did.
+  const reading = input.measureReading
+    ? readingFindings(contentMd, channel.format.readingLevel)
+    : []
+  if (mocked)
+    return { ok: true, findings: withReading(mockCraftCheck(contentMd).findings, reading) }
   try {
     const answer = await craftCheckWith(
       completeForProject(projectId, {}, job),
@@ -271,10 +283,11 @@ async function craftCheckStep(
         previousChapters: input.previousChapters,
         contentMd,
         intent: channel.format.intent,
+        readingLevel: channel.format.readingLevel,
       },
       second,
     )
-    if (answer.ok) return { ok: true, findings: answer.value.findings }
+    if (answer.ok) return { ok: true, findings: withReading(answer.value.findings, reading) }
     // A retry is still due: no `stopped`, so the caller makes it in its own step.
     if (answer.retry) return { ok: true, findings: [], retry: answer.retry }
     return { ok: true, findings: [], stopped: answer.issue }
@@ -282,6 +295,15 @@ async function craftCheckStep(
     if (error instanceof BudgetExceededError) return { ok: false, gate: budgetGateData(error) }
     throw error
   }
+}
+
+/** The editor's notes, then the measured reading notes for sentences it did not already name. */
+function withReading(
+  findings: ScriptCraftFinding[],
+  reading: ScriptCraftFinding[],
+): ScriptCraftFinding[] {
+  const named = new Set(findings.map((finding) => finding.sentence.trim()))
+  return [...findings, ...reading.filter((finding) => !named.has(finding.sentence.trim()))]
 }
 
 /**
@@ -319,8 +341,9 @@ function lintOf(
   outline: Parameters<typeof scriptLint>[1],
   targetWords: number,
   chapterIndex: number,
+  readingLevel?: ReadingLevel,
 ) {
-  return scriptLint(written, outline, targetWords)
+  return scriptLint(written, outline, targetWords, readingLevel)
     .filter((found) => found.chapterIndex === chapterIndex)
     .map((found) => found.warning)
 }
@@ -534,6 +557,7 @@ export const scriptRunner = inngest.createFunction(
                   scenes: await scenesForProject(projectId),
                   introLine: channel.format.introLine,
                   introLinePlacement: channel.format.introLinePlacement,
+                  readingLevel: channel.format.readingLevel,
                 },
               )
             } catch (error) {
@@ -576,13 +600,18 @@ export const scriptRunner = inngest.createFunction(
       if (setup.craftLoop === true) {
         const previousChapters = written.map(({ title, contentMd }) => ({ title, contentMd }))
         // A check and its retry, each in a step of its own with a fresh deadline.
-        const craftPass = async (name: string, text: string): Promise<CraftStepResult> => {
+        const craftPass = async (
+          name: string,
+          text: string,
+          measureReading = false,
+        ): Promise<CraftStepResult> => {
           const request = {
             outline,
             chapterIndex: index,
             claimCount: setup.claims.length,
             previousChapters,
             contentMd: text,
+            measureReading,
           }
           const what = `Chapter ${index + 1}'s craft check`
           const firstCall: CraftStepResult = await answered(name, what, (job) =>
@@ -594,7 +623,7 @@ export const scriptRunner = inngest.createFunction(
             craftCheckStep(projectId, mocked, request, { resume: due }, job),
           )
         }
-        const check = await craftPass(`craft-check-${index}`, drafted.contentMd)
+        const check = await craftPass(`craft-check-${index}`, drafted.contentMd, true)
         if (!check.ok) {
           await step.run(`craft-${index}-over-budget`, () => markStageFailed(ctx, check.gate))
           return { projectId, outcome: 'over-budget' as const, chaptersWritten: written.length }
@@ -638,6 +667,7 @@ export const scriptRunner = inngest.createFunction(
                     scenes: await scenesForProject(projectId),
                     introLine: channel.format.introLine,
                     introLinePlacement: channel.format.introLinePlacement,
+                    readingLevel: channel.format.readingLevel,
                     draft,
                     findings: first.findings,
                   },
@@ -769,6 +799,7 @@ export const scriptRunner = inngest.createFunction(
             outline,
             scriptTargetWords(setup.targetRuntimeMin, channel.format),
             chapter.index,
+            channel.format.readingLevel,
           )
           const all = [...modelWarnings, ...own, ...(chapter.craft ?? []), ...coded]
           await setChapterWarnings(db, chapter.chapterId, all)

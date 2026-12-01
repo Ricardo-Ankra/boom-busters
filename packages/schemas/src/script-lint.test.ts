@@ -397,3 +397,52 @@ describe('scriptLint', () => {
     expect(Object.keys(lint[0]!.warning).sort()).toEqual(['kind', 'message', 'sentence'])
   })
 })
+
+/** Decision 498: a format's reading level, measured. */
+describe('scriptLint reading level', () => {
+  const long =
+    'In 2001 three researchers handed students a list of social disasters, from setting off a library alarm on the way out to arriving at a party as the only guest without a gift, and asked them how harshly they expected to be judged.'
+  const easy = 'You walk in. Nobody looks up. You sit down.'
+
+  it('flags a sentence over the cap, even in a chapter whose average reads easy', () => {
+    const lint = scriptLint([{ index: 0, contentMd: `${easy} ${long}` }], noTarget, 0, 'grade-6-7')
+    const reading = lint.filter((l) => l.warning.message.includes('-word limit'))
+    expect(reading).toEqual([
+      {
+        chapterIndex: 0,
+        warning: {
+          kind: 'style',
+          sentence: long,
+          message:
+            '43 words. Over the 25-word limit for 6th to 7th grade reading: split it, one idea to a sentence.',
+        },
+      },
+    ])
+    expect(lint.some((l) => l.warning.message.startsWith('This chapter reads at Flesch'))).toBe(
+      false,
+    )
+  })
+
+  it('says what the chapter scores when it reads harder than its band', () => {
+    const hard =
+      'Psychologists consistently demonstrate that individuals overestimate observational attention. Researchers subsequently identified considerable variability.'
+    const lint = scriptLint([{ index: 0, contentMd: hard }], noTarget, 0, 'grade-6-7')
+    const score = lint.find((l) => l.warning.message.startsWith('This chapter reads at Flesch'))
+    expect(score?.warning.message).toMatch(
+      /^This chapter reads at Flesch -?\d+(\.\d)? \(about grade \d+(\.\d)?\), against 70 to 80 for 6th to 7th grade\. Shorter sentences and everyday words lift it\.$/,
+    )
+    expect(splitSentences(hard)).toContain(score?.warning.sentence)
+  })
+
+  it('checks nothing without a level', () => {
+    const contentMd = `${easy} ${long}`
+    expect(scriptLint([{ index: 0, contentMd }], noTarget, 0, 'off')).toEqual(
+      scriptLint([{ index: 0, contentMd }], noTarget, 0),
+    )
+    expect(
+      scriptLint([{ index: 0, contentMd }], noTarget, 0).some((l) =>
+        l.warning.message.includes('-word limit'),
+      ),
+    ).toBe(false)
+  })
+})

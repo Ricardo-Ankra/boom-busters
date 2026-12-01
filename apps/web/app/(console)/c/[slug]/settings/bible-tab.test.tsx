@@ -642,6 +642,52 @@ describe('BibleTab', () => {
       expect(patch.formats[0]!.chapterMarking).toBe('title')
     })
 
+    it("sets a format's reading level, and saves it", async () => {
+      editBibleSectionAction.mockResolvedValue({ ok: true, draft: draftOf() })
+      renderTab(null)
+      await userEvent.click(screen.getByRole('button', { name: 'Edit Formats' }))
+      const format = screen.getByRole('group', { name: 'Documentary' })
+      const level = within(format).getByLabelText('Reading level')
+      expect((level as HTMLSelectElement).value).toBe('off')
+      await userEvent.selectOptions(level, 'grade-6-7')
+
+      await userEvent.click(screen.getByRole('button', { name: 'Done editing Formats' }))
+      const patch = editBibleSectionAction.mock.calls[0]![2] as {
+        formats: { readingLevel: string }[]
+      }
+      expect(patch.formats[0]!.readingLevel).toBe('grade-6-7')
+    })
+
+    it('shows the reading level in the read view only when one is set', () => {
+      const base = FIRST_CHANNEL_BIBLE.formats[0]!
+      const bible = {
+        ...FIRST_CHANNEL_BIBLE,
+        formats: [
+          { ...base, readingLevel: 'off' as const },
+          {
+            ...base,
+            key: 'second-format',
+            name: 'Second',
+            primary: false,
+            readingLevel: 'grade-6-7' as const,
+          },
+        ],
+      }
+      render(
+        <BibleTab
+          channel={CHANNEL}
+          draft={null}
+          versions={[]}
+          currentVersion={{ id: '01J00000000000000000000009', version: 3, bible }}
+          vidiqReady={false}
+          archived={false}
+          copySources={SOURCES}
+        />,
+      )
+      expect(screen.queryAllByText(/^Reading level:/)).toHaveLength(1)
+      expect(screen.getByText('Grade 6 to 7 (Flesch 70 to 80)')).toBeInTheDocument()
+    })
+
     it("moves a format's opening line to the end of the opening chapter, and saves it", async () => {
       editBibleSectionAction.mockResolvedValue({ ok: true, draft: draftOf() })
       renderTab(null)
