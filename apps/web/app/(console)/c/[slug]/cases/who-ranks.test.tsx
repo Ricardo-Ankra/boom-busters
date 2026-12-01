@@ -112,7 +112,7 @@ describe('WhoRanks', () => {
     })
     render(<WhoRanks item={kase(checked)} run={run} />)
     expect(screen.queryByText(/Views now/)).not.toBeInTheDocument()
-    expect(screen.getByText('1 of the top 1 are from the last three weeks')).toBeInTheDocument()
+    expect(screen.getByText('1 of the top 1 is from the last three weeks')).toBeInTheDocument()
   })
 
   it('marks open doors and offers a check for an unchecked target', async () => {

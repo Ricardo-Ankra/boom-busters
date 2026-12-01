@@ -13588,9 +13588,15 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      a later change.
      (e) The limit: a US figure exists only for phrases measured exactly
      (the subject, the seed keywords and Add keyword). A target picked from
-     VidIQ's related terms has no US figure at research, and the case page
-     and the card say so rather than show a zero. The re-check always
-     measures the target, so the card shows it from then on.
+     VidIQ's related terms has no US figure at research. When any row in the
+     brief carries a market, a target without one reads, on read and never
+     stored (`targetWithMarket`), as the US not measured: the case page shows
+     "US searches a month: not measured" and the demand reason ends "(US not
+     measured)". A brief with no market anywhere stays silent, as an old
+     brief does. Matching-terms calls were not changed to pass a country. The
+     re-check always measures the target, so the card shows it from then on.
+     The re-check measures the target alone, so when research judged a topic
+     total the card notes the topic's terms and total beside the verdict.
      (f) Tests: parsing, the signals, the verdict rules, case research,
      the migration and queries, the action with its spend and cap handling,
      the card and the case page, and `demand-now.spec.ts` (an old-style brief

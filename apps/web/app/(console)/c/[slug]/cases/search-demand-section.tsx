@@ -8,6 +8,7 @@ import {
   keywordHasFigure,
   marketShare,
   marketsLabel,
+  targetWithMarket,
   topicDemand,
 } from '@boom-busters/schemas'
 import type { ResearchThresholds, SearchBrief, SearchKeyword } from '@boom-busters/schemas'
@@ -91,6 +92,8 @@ function usFigure(target: SearchKeyword): string {
 function TargetCard({ target, brief }: { target: SearchKeyword; brief: SearchBrief }) {
   const full = briefHasFullChecks(brief)
   const { topic, searches } = topicDemand(brief)
+  // A related-term target has no US figure of its own: it reads as not measured, not as an old brief.
+  const market = targetWithMarket(brief) ?? target
   return (
     <div
       id="evidence-intent"
@@ -125,12 +128,12 @@ function TargetCard({ target, brief }: { target: SearchKeyword; brief: SearchBri
             ~{fmt(target.estimatedMonthlySearch)}
           </Figure>
         )}
-        {target.market === undefined ? null : (
-          <Figure label={`${target.market} searches a month`} hint="VidIQ estimate">
-            {target.marketMonthlySearch == null ? (
+        {market.market === undefined ? null : (
+          <Figure label={`${market.market} searches a month`} hint="VidIQ estimate">
+            {market.marketMonthlySearch == null ? (
               <span className="text-[14px] font-normal">not measured</span>
             ) : (
-              usFigure(target)
+              usFigure(market)
             )}
           </Figure>
         )}

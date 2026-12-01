@@ -109,7 +109,7 @@ function Field({ check, thresholds }: { check: FieldCheck; thresholds: ResearchT
       )}
       {rush > 0 ? (
         <p className="text-[13px] text-[var(--color-text-secondary)]">
-          {`${rush} of the top ${count} are from the last three weeks`}
+          {`${rush} of the top ${count} ${rush === 1 ? 'is' : 'are'} from the last three weeks`}
         </p>
       ) : null}
       {check.results.length === 0 ? (

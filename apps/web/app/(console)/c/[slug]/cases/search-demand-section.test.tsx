@@ -173,6 +173,25 @@ describe('SearchDemandSection', () => {
     expect(within(card).getByText('not measured')).toBeInTheDocument()
   })
 
+  it('says not measured for a related-term target when another row has a market', () => {
+    render(
+      <SearchDemandSection
+        item={kase({
+          searchBrief: brief({
+            targetKeyword: keyword({}),
+            secondaryKeywords: [
+              keyword({ keyword: 'stellantis news', market: 'US', marketMonthlySearch: 300 }),
+            ],
+          }),
+        })}
+        run={run}
+      />,
+    )
+    const card = screen.getByTestId('target-card')
+    expect(within(card).getByText('US searches a month')).toBeInTheDocument()
+    expect(within(card).getByText('not measured')).toBeInTheDocument()
+  })
+
   it('shows neither the US figure nor the countries for an old target', () => {
     render(<SearchDemandSection item={kase()} run={run} />)
     const card = screen.getByTestId('target-card')
