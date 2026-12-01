@@ -2,9 +2,13 @@
 
 import {
   archiveChannel,
+  cases,
+  channelBibles,
+  channels,
   createCase,
   createChannel,
   createProjectFromCase,
+  deleteProject,
   listDemandChecks,
   projects,
   requireTestDatabase,
@@ -18,7 +22,7 @@ import {
 } from '@boom-busters/schemas'
 import type { FieldCheck, SearchBrief, SearchKeyword } from '@boom-busters/schemas'
 import { eq } from 'drizzle-orm'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@/lib/db'
 import { recheckDemandAction } from './demand-actions'
 
@@ -78,6 +82,7 @@ const BRIEF: SearchBrief = SearchBriefSchema.parse({
 describeDb('recheckDemandAction', () => {
   let channelId = ''
   let projectId = ''
+  let caseId = ''
 
   beforeEach(async () => {
     seam.measureKeyword.mockReset()
@@ -92,8 +97,21 @@ describeDb('recheckDemandAction', () => {
     })
     channelId = channel.id
     const kase = await createCase(db, { title: 'WeWork', category: 'collapse', channelId })
+    caseId = kase.id
     projectId = (await createProjectFromCase(db, { caseId: kase.id, title: 'WeWork' })).id
   })
+
+  // This file's own rows go in the order the db suites use; the shared fixture is never touched.
+  afterEach(async () => {
+    vi.restoreAllMocks()
+    await deleteProject(db, projectId)
+    await db.delete(cases).where(eq(cases.id, caseId))
+    await db.update(channels).set({ currentBibleId: null }).where(eq(channels.id, channelId))
+    await db.delete(channelBibles).where(eq(channelBibles.channelId, channelId))
+    await db.delete(channels).where(eq(channels.id, channelId))
+  })
+
+  const quietErrors = () => vi.spyOn(console, 'error').mockImplementation(() => {})
 
   const setBrief = (value: SearchBrief | null) =>
     db.update(projects).set({ searchBrief: value }).where(eq(projects.id, projectId))
@@ -144,6 +162,7 @@ describeDb('recheckDemandAction', () => {
   it('says the field check was skipped when only that one failed', async () => {
     await setBrief(BRIEF)
     seam.measureKeyword.mockResolvedValue(KEYWORD)
+    quietErrors()
     seam.searchField.mockRejectedValue(new Error('boom'))
 
     expect(await recheckDemandAction(projectId)).toEqual({
@@ -157,8 +176,25 @@ describeDb('recheckDemandAction', () => {
     })
   })
 
+  it('does not claim success when VidIQ has no row for the keyword', async () => {
+    await setBrief(BRIEF)
+    seam.measureKeyword.mockResolvedValue(null)
+    seam.searchField.mockResolvedValue(FIELD)
+
+    expect(await recheckDemandAction(projectId)).toEqual({
+      ok: true,
+      message: 'Re-checked, but VidIQ had no figures for this keyword.',
+    })
+    expect((await listDemandChecks(db, projectId))[0]).toMatchObject({
+      keyword: null,
+      field: FIELD,
+      skipped: [],
+    })
+  })
+
   it('stores both skips and fails when both calls fail', async () => {
     await setBrief(BRIEF)
+    quietErrors()
     seam.measureKeyword.mockRejectedValue(new Error('down'))
     seam.searchField.mockRejectedValue(new seam.CapReached('cap'))
 

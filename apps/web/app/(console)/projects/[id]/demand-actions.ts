@@ -27,6 +27,7 @@ async function requireOwner(): Promise<void> {
 
 /** The skip text the verdict reads: it takes what follows the label and colon. */
 function skipReason(error: unknown, label: 'demand' | 'field check'): string {
+  if (!(error instanceof CapReached)) console.error(`[demand-recheck] ${label} failed`, error)
   return `${label}: ${error instanceof CapReached ? 'credit cap' : 'VidIQ failed'}`
 }
 
@@ -82,7 +83,12 @@ export async function recheckDemandAction(projectId: string): Promise<DemandRech
   revalidatePath(`/projects/${projectId}`)
 
   const reason = (text: string) => text.slice(text.indexOf(': ') + 2)
-  if (skipped.length === 0) return { ok: true, message: 'Demand re-checked.' }
+  if (skipped.length === 0) {
+    if (keyword === null) {
+      return { ok: true, message: 'Re-checked, but VidIQ had no figures for this keyword.' }
+    }
+    return { ok: true, message: 'Demand re-checked.' }
+  }
   if (skipped.length === 2) {
     return { ok: false, error: `Nothing was re-checked: ${reason(skipped[0]!)}.` }
   }
