@@ -241,6 +241,7 @@ describeDb('case-researcher (mock mode)', () => {
       mode: 'research',
       limit: 1,
       includeRelated: false,
+      country: 'US',
     })
   })
 

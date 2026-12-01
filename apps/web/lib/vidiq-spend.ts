@@ -92,6 +92,7 @@ export interface VidiqSpendInput {
   purpose:
     | 'bible-research'
     | 'case-research'
+    | 'demand-recheck'
     | 'keyword-measure'
     | 'search-report'
     | 'search-space'
