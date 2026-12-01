@@ -8,6 +8,30 @@ import { VIDIQ_CREDIT_COST } from './costs'
 import { mockVidiqClient } from './mock'
 
 describe('the VidIQ mock client', () => {
+  it('sends country only when given, and the mock answers with US figures', async () => {
+    const c = mockVidiqClient()
+    const call = await c.keywordResearch('Ueno Bank', {
+      mode: 'research',
+      includeRelated: false,
+      limit: 1,
+      country: 'US',
+    })
+    expect(call.args).toMatchObject({ country: 'US' })
+    expect(call.data[0]).toMatchObject({
+      keyword: 'ueno bank',
+      estimatedMonthlySearch: 24000,
+      countryVolume: 9600,
+      topMarkets: [
+        { country: 'US', sharePct: 40 },
+        { country: 'GB', sharePct: 8 },
+        { country: 'CA', sharePct: 6 },
+      ],
+    })
+    const plain = await c.keywordResearch('Ueno Bank', { mode: 'research', limit: 1 })
+    expect(plain.args).not.toHaveProperty('country')
+    expect(plain.data[0]).toMatchObject({ countryVolume: null, topMarkets: [] })
+  })
+
   it('parses every fixture into its shape, nulls kept', async () => {
     const c = mockVidiqClient()
     expect((await c.balance()).totalCredits).toBe(1443)
@@ -59,6 +83,8 @@ describe('the widened VidIQ calls', () => {
         overall: 68,
         estimatedMonthlySearch: 24000,
         growthPct: null,
+        countryVolume: null,
+        topMarkets: [],
       },
     ])
     expect(call.credits).toBe(VIDIQ_CREDIT_COST.keywordResearch)

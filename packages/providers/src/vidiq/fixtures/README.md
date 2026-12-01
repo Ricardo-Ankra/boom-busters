@@ -61,3 +61,5 @@ viewCount, duration (ISO 8601), subscriberCount, vph, outlierScore, ... }], _cre
 - **video_comments** is JSON `{ videoId, comments: [{ commentId, topComment: { text, likeCount,
 byChannelOwner, ... }, replies: [{ text, likeCount, byChannelOwner, ... }], videoTitle }],
 nextPageToken, _credits }`. Text carries `&#39;`, `&quot;` and `<br>`.
+
+- **keyword-research-country.ts** exports `UENO_US_MARKDOWN` and `WEWORK_DOC_US_MARKDOWN`: live probes of 2026-12-01, `vidiq_keyword_research` mode research with `country: US`, recorded verbatim. They add the `countryVolume` and `topMarkets (top 3)` columns.

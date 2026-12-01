@@ -60,6 +60,8 @@ export interface VidiqClient {
       limit?: number
       /** Research only: false returns the phrase's own row and no related keywords. */
       includeRelated?: boolean
+      /** Two-letter market, e.g. `US`; adds `countryVolume` and `topMarkets` to the rows. */
+      country?: string
     },
   ): Promise<VidiqCall<VidiqKeywordRow[]>>
   scoreTitle(args: {
@@ -176,6 +178,7 @@ export function clientOver(call: VidiqCaller, close: () => Promise<void>): Vidiq
           ...(options?.includeRelated === undefined
             ? {}
             : { includeRelated: options.includeRelated }),
+          ...(options?.country ? { country: options.country } : {}),
         },
         VIDIQ_CREDIT_COST.keywordResearch,
         (raw) => parseKeywordTable(typeof raw === 'string' ? raw : ''),

@@ -38,8 +38,19 @@ const JSON_FIXTURES: Partial<Record<VidiqTool, unknown>> = {
  * that phrase back (lower case, as VidIQ does) with fixed figures: a mock run
  * then shows the subject and seed keywords measured (decision 468).
  */
-export function researchSeedMarkdown(keyword: string): string {
+export function researchSeedMarkdown(keyword: string, country?: string): string {
   const phrase = keyword.trim().replace(/\s+/g, ' ').toLowerCase()
+  if (country) {
+    return [
+      `## Keyword research — mode: research · country: ${country}`,
+      '',
+      '### seedKeyword (1)',
+      '| keyword | volume | competition | overall | estimatedMonthlySearch | searchDemandGrowthPct | countryVolume | topMarkets (top 3) |',
+      '|---|---|---|---|---|---|---|---|',
+      `| ${phrase} | 66 | 30 | 68 | 24000 | null | 9600 | US 40%, GB 8%, CA 6% |`,
+      '',
+    ].join('\n')
+  }
   return [
     `## Keyword research — mode: research`,
     '',
@@ -55,7 +66,10 @@ const serve: VidiqCaller = async (tool, args): Promise<VidiqRawResult> => {
   if (tool === 'vidiq_keyword_research') {
     const text =
       args['mode'] === 'research'
-        ? researchSeedMarkdown(String(args['keyword'] ?? ''))
+        ? researchSeedMarkdown(
+            String(args['keyword'] ?? ''),
+            typeof args['country'] === 'string' ? args['country'] : undefined,
+          )
         : args['mode'] === 'questions'
           ? KEYWORD_QUESTIONS_MARKDOWN
           : KEYWORD_RESEARCH_MARKDOWN
