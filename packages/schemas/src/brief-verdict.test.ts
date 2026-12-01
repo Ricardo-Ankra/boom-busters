@@ -15,8 +15,10 @@ import {
   isStaleField,
   openDoors,
   shortCount,
+  recheckVerdict,
   topicDemand,
 } from './brief-verdict'
+import { UENO_FIELD, UENO_TARGET } from './demand-fixtures'
 
 const NOW = new Date('2026-11-05T00:00:00.000Z')
 
@@ -566,5 +568,194 @@ describe('lines for checks that never ran', () => {
       frozenAt: '2026-11-01T00:00:00.000Z',
     }
     expect(frozenVerdictFor({ stored, brief: quick, caseCategory: null })).toEqual(stored)
+  })
+})
+
+describe('demand now: market, falling, news rush and fading pace', () => {
+  const nowCtx = { caseCategory: null, checkedAngle: null }
+  const ueno = () =>
+    brief({
+      targetKeyword: { ...UENO_TARGET, fit: 'fits' },
+      fieldChecks: [UENO_FIELD],
+      angleOptions: [],
+      fit: null,
+    })
+
+  it('shows every warning for the Ueno field, in order', () => {
+    const lines = briefVerdict(ueno(), nowCtx)
+    const demand = lines[3]!
+    const competition = lines[4]!
+    expect(demand).toEqual({
+      check: 'demand',
+      state: 'warn',
+      reason:
+        '152,522 searches a month for "ueno bank paraguay" (8,319 in the US, 5%); only 5% are in the US and most come from BR, AR, MX; searches down 87%: the peak may have passed',
+    })
+    expect(competition.state).toBe('warn')
+    expect(competition.reason).toContain(
+      '; 7 of the top 10 are from the last three weeks: a news rush',
+    )
+    expect(competition.reason).toMatch(
+      /; the top videos draw \d+ views an hour now, \d+% of their average pace$/,
+    )
+  })
+
+  it('keeps ok for a target with a real US share', () => {
+    const neumann = brief({
+      targetKeyword: kw('adam neumann', {
+        fit: 'fits',
+        estimatedMonthlySearch: 83289,
+        growthPct: 37.8,
+        market: 'US',
+        marketMonthlySearch: 23797,
+        topMarkets: [
+          { country: 'US', sharePct: 29 },
+          { country: 'IN', sharePct: 12 },
+          { country: 'DE', sharePct: 6 },
+        ],
+      }),
+      fieldChecks: [
+        {
+          keyword: 'adam neumann',
+          checkedAt: NOW.toISOString(),
+          results: [
+            result(1, 5_000, 20_000, '2024-01-01', 600),
+            result(2, 8_000, 30_000, '2024-02-01', 600),
+            result(3, 9_000, 40_000, '2024-03-01', 600),
+          ],
+        },
+      ],
+    })
+    const demand = line(neumann, 'demand')
+    expect(demand.state).toBe('ok')
+    expect(demand.reason).toBe('83,289 searches a month for "adam neumann" (23,797 in the US, 29%)')
+    expect(line(neumann, 'competition').state).toBe('ok')
+  })
+
+  it('says the US was not measured and warns of nothing', () => {
+    const b = brief({
+      targetKeyword: kw('wework documentary', {
+        estimatedMonthlySearch: 6000,
+        market: 'US',
+        marketMonthlySearch: null,
+        topMarkets: [],
+      }),
+    })
+    const l = line(b, 'demand')
+    expect(l.state).toBe('ok')
+    expect(l.reason.endsWith(' (US not measured)')).toBe(true)
+    expect(l.reason).not.toContain(';')
+  })
+
+  it('keeps an old brief exactly as before, spike included', () => {
+    const spike = brief({
+      targetKeyword: kw('wework documentary', {
+        topic: 'wework',
+        estimatedMonthlySearch: 9000,
+        growthPct: 250,
+      }),
+    })
+    expect(line(spike, 'demand')).toEqual({
+      check: 'demand',
+      state: 'warn',
+      reason: '9,000 searches a month for wework, up 250%: may be a news spike',
+    })
+    expect(line(brief(), 'demand')).toEqual({
+      check: 'demand',
+      state: 'ok',
+      reason: '6,000 searches a month for wework',
+    })
+    const thin = brief({
+      targetKeyword: kw('wework documentary', { topic: 'wework', estimatedMonthlySearch: 100 }),
+    })
+    expect(line(thin, 'demand')).toEqual({
+      check: 'demand',
+      state: 'bad',
+      reason: 'Only 100 searches a month for wework',
+    })
+  })
+
+  it('appends the US clause to a bad demand line', () => {
+    const b = brief({
+      targetKeyword: kw('wework documentary', {
+        estimatedMonthlySearch: 100,
+        market: 'US',
+        marketMonthlySearch: 40,
+      }),
+    })
+    expect(line(b, 'demand')).toEqual({
+      check: 'demand',
+      state: 'bad',
+      reason: 'Only 100 searches a month for "wework documentary" (40 in the US, 40%)',
+    })
+  })
+
+  describe('recheckVerdict', () => {
+    const at = '2026-12-01T12:00:00.000Z'
+    it('returns the demand line then the competition line', () => {
+      const [demand, competition] = recheckVerdict({
+        checkedAt: at,
+        keyword: UENO_TARGET,
+        field: UENO_FIELD,
+        skipped: [],
+      })
+      expect(demand.check).toBe('demand')
+      expect(demand.state).toBe('warn')
+      expect(competition.check).toBe('competition')
+      expect(competition.state).toBe('warn')
+    })
+
+    it('says not re-checked when demand was skipped', () => {
+      const [demand] = recheckVerdict({
+        checkedAt: at,
+        keyword: null,
+        field: UENO_FIELD,
+        skipped: ['demand: credit cap'],
+      })
+      expect(demand).toEqual({
+        check: 'demand',
+        state: 'warn',
+        reason: 'Not re-checked: credit cap',
+        measured: false,
+      })
+      const [failed] = recheckVerdict({
+        checkedAt: at,
+        keyword: null,
+        field: null,
+        skipped: ['demand: VidIQ failed'],
+      })
+      expect(failed.reason).toBe('Not re-checked: VidIQ failed')
+      const [bare] = recheckVerdict({ checkedAt: at, keyword: null, field: null, skipped: [] })
+      expect(bare.reason).toBe('Not re-checked: VidIQ failed')
+    })
+
+    it('says not checked when the field was skipped', () => {
+      const [, cap] = recheckVerdict({
+        checkedAt: at,
+        keyword: UENO_TARGET,
+        field: null,
+        skipped: ['field check: credit cap'],
+      })
+      expect(cap).toEqual({
+        check: 'competition',
+        state: 'warn',
+        reason: 'Not checked: credit cap',
+        measured: false,
+      })
+      const [, failed] = recheckVerdict({
+        checkedAt: at,
+        keyword: UENO_TARGET,
+        field: null,
+        skipped: ['field check: VidIQ failed'],
+      })
+      expect(failed.reason).toBe('Not checked: VidIQ failed')
+      const [, bare] = recheckVerdict({
+        checkedAt: at,
+        keyword: UENO_TARGET,
+        field: null,
+        skipped: [],
+      })
+      expect(bare.reason).toBe('Not checked: VidIQ failed')
+    })
   })
 })
