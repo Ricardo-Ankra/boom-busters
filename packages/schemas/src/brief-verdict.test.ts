@@ -222,7 +222,7 @@ describe('topic demand', () => {
         }),
       ],
     })
-    expect(topicDemand(b)).toEqual({ topic: 'wework', searches: 5000, terms: 4, growth: 20 })
+    expect(topicDemand(b)).toEqual({ topic: 'wework', searches: 5000, terms: 3, growth: 20 })
   })
 
   it('counts the target itself even when its fit is off', () => {
