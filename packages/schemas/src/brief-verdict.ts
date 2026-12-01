@@ -373,13 +373,25 @@ export function recheckVerdict(
   thresholds: ResearchThresholds = DEFAULT_RESEARCH_THRESHOLDS,
 ): [VerdictLine, VerdictLine] {
   const why = (group: string) => {
-    const entry = check.skipped.find((s) => keyOf(s).startsWith(`${group}: `))
+    const entry = check.skipped.map((s) => s.trim()).find((s) => keyOf(s).startsWith(`${group}: `))
     return entry === undefined ? 'VidIQ failed' : entry.slice(group.length + 2).trim()
   }
   const brief: SearchBrief = {
-    subject: check.keyword?.keyword ?? '',
+    subject: check.keyword?.keyword ?? check.field?.keyword ?? '',
     measuredAt: check.checkedAt,
-    targetKeyword: check.keyword,
+    // Without a measured keyword the field is still judged, through a bare target of its own keyword.
+    targetKeyword:
+      check.keyword ??
+      (check.field
+        ? {
+            keyword: check.field.keyword,
+            volume: null,
+            competition: null,
+            overall: null,
+            estimatedMonthlySearch: null,
+            growthPct: null,
+          }
+        : null),
     secondaryKeywords: [],
     searchedQuestions: [],
     outliers: [],

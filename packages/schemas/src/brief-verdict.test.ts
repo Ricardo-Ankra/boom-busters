@@ -705,6 +705,36 @@ describe('demand now: market, falling, news rush and fading pace', () => {
       expect(competition.state).toBe('warn')
     })
 
+    it('still judges a measured field when only demand was skipped', () => {
+      const [demand, competition] = recheckVerdict({
+        checkedAt: at,
+        keyword: null,
+        field: UENO_FIELD,
+        skipped: ['demand: credit cap'],
+      })
+      expect(demand).toEqual({
+        check: 'demand',
+        state: 'warn',
+        reason: 'Not re-checked: credit cap',
+        measured: false,
+      })
+      expect(competition.state).toBe('warn')
+      expect(competition.measured).toBeUndefined()
+      expect(competition.reason).toContain(
+        '7 of the top 10 are from the last three weeks: a news rush',
+      )
+    })
+
+    it('reads a padded skipped entry', () => {
+      const [demand] = recheckVerdict({
+        checkedAt: at,
+        keyword: null,
+        field: null,
+        skipped: ['  demand:  credit cap '],
+      })
+      expect(demand.reason).toBe('Not re-checked: credit cap')
+    })
+
     it('says not re-checked when demand was skipped', () => {
       const [demand] = recheckVerdict({
         checkedAt: at,
