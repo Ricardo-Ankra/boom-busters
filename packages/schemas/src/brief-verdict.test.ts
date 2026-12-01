@@ -16,6 +16,7 @@ import {
   openDoors,
   shortCount,
   recheckVerdict,
+  targetWithMarket,
   topicDemand,
 } from './brief-verdict'
 import { UENO_FIELD, UENO_TARGET } from './demand-fixtures'
@@ -690,6 +691,64 @@ describe('demand now: market, falling, news rush and fading pace', () => {
     })
   })
 
+  describe('a target picked from related terms', () => {
+    const measuredRow = kw('wework news', {
+      estimatedMonthlySearch: 900,
+      market: 'US',
+      marketMonthlySearch: 300,
+    })
+
+    it('reads as the US not measured when another row carries a market', () => {
+      const b = brief({
+        targetKeyword: kw('wework documentary', { estimatedMonthlySearch: 6000 }),
+        secondaryKeywords: [measuredRow],
+      })
+      expect(targetWithMarket(b)).toMatchObject({ market: 'US', marketMonthlySearch: null })
+      expect(line(b, 'demand').reason).toBe(
+        '6,000 searches a month for "wework documentary" (US not measured)',
+      )
+    })
+
+    it('stays silent for a brief with no market anywhere', () => {
+      const b = brief({
+        targetKeyword: kw('wework documentary', { estimatedMonthlySearch: 6000 }),
+        secondaryKeywords: [kw('wework news', { estimatedMonthlySearch: 900 })],
+      })
+      expect(targetWithMarket(b)?.market).toBeUndefined()
+      expect(line(b, 'demand').reason).toBe('6,000 searches a month for "wework documentary"')
+    })
+  })
+
+  it('prints a measured US figure with no share without saying not measured', () => {
+    const b = brief({
+      targetKeyword: kw('wework documentary', {
+        estimatedMonthlySearch: 0,
+        market: 'US',
+        marketMonthlySearch: 8319,
+      }),
+    })
+    const reason = line(b, 'demand').reason
+    expect(reason).toContain('(8,319 in the US)')
+    expect(reason).not.toContain('not measured')
+  })
+
+  it('names the target in the US clause when the figure is the topic total', () => {
+    const b = brief({
+      targetKeyword: {
+        ...UENO_TARGET,
+        topic: 'ueno bank',
+        fit: 'fits',
+        estimatedMonthlySearch: 152522,
+      },
+      secondaryKeywords: [
+        kw('ueno bank news', { topic: 'ueno bank', estimatedMonthlySearch: 100000 }),
+      ],
+    })
+    expect(line(b, 'demand').reason).toContain(
+      '252,522 searches a month for ueno bank ("ueno bank paraguay": 8,319 in the US, 5%)',
+    )
+  })
+
   describe('recheckVerdict', () => {
     const at = '2026-12-01T12:00:00.000Z'
     it('returns the demand line then the competition line', () => {
@@ -723,6 +782,17 @@ describe('demand now: market, falling, news rush and fading pace', () => {
       expect(competition.reason).toContain(
         '7 of the top 10 are from the last three weeks: a news rush',
       )
+    })
+
+    it('finds the field when its keyword is spelled differently from the target', () => {
+      const [, competition] = recheckVerdict({
+        checkedAt: at,
+        keyword: UENO_TARGET,
+        field: { ...UENO_FIELD, keyword: 'Ueno Bank, Paraguay' },
+        skipped: [],
+      })
+      expect(competition.measured).toBeUndefined()
+      expect(competition.reason).toContain('"ueno bank paraguay"')
     })
 
     it('reads a padded skipped entry', () => {

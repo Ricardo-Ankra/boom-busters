@@ -317,7 +317,8 @@ function cellMarkets(value: string | undefined): VidiqMarketShare[] | null {
     const m = entry.trim().match(MARKET_ENTRY)
     if (m?.[1] && m[2]) markets.push({ country: m[1], sharePct: Number(m[2]) })
   }
-  return markets
+  // The brief keeps three, so a longer answer cannot fail its schema.
+  return markets.slice(0, 3)
 }
 
 /** The pipe table of a keyword research answer; the header row names the columns. */

@@ -6,6 +6,7 @@ import {
 } from './research-thresholds'
 import { classifySearchTerms } from './search-terms'
 import {
+  DEMAND_MARKET,
   FADING_PACE,
   FALLING_GROWTH,
   MIN_MARKET_SHARE,
@@ -248,13 +249,31 @@ function fitLine(
 
 const fmt = (n: number) => n.toLocaleString('en-US')
 
-/** The market's own figure after the demand figure; nothing for a brief saved before markets. */
-function marketClause(target: SearchKeyword): string {
+/**
+ * The target as the market clause should read it. A brief whose rows carry a
+ * market was written by research that measures one; a related-term target
+ * never gets a figure of its own, so it reads as that market, not measured,
+ * rather than as a brief saved before markets. Applied on read, never stored.
+ */
+export function targetWithMarket(brief: SearchBrief): SearchKeyword | null {
+  const target = brief.targetKeyword
+  if (target === null || target.market !== undefined) return target
+  const measured = [target, ...brief.secondaryKeywords].some((r) => r.market !== undefined)
+  return measured ? { ...target, market: DEMAND_MARKET, marketMonthlySearch: null } : target
+}
+
+/**
+ * The market's own figure after the demand figure; nothing for a brief saved
+ * before markets. `named` is the target's phrase, given when the figure
+ * before the clause is a topic total and the clause is the target's alone.
+ */
+function marketClause(target: SearchKeyword, named: string | null): string {
   if (target.market === undefined) return ''
+  if (target.marketMonthlySearch == null) return ` (${target.market} not measured)`
   const share = marketShare(target)
-  if (target.marketMonthlySearch == null || share === null)
-    return ` (${target.market} not measured)`
-  return ` (${fmt(target.marketMonthlySearch)} in the ${target.market}, ${Math.round(share * 100)}%)`
+  const who = named === null ? '' : `"${named}": `
+  const own = `${fmt(target.marketMonthlySearch)} in the ${target.market}`
+  return share === null ? ` (${who}${own})` : ` (${who}${own}, ${Math.round(share * 100)}%)`
 }
 
 function demandLine(
@@ -271,7 +290,9 @@ function demandLine(
       measured: false,
     }
   const name = topic ?? `"${target.keyword}"`
-  const clause = marketClause(target)
+  const marketTarget = targetWithMarket(brief) ?? target
+  const topicTotal = topic !== null && searches !== target.estimatedMonthlySearch
+  const clause = marketClause(marketTarget, topicTotal ? target.keyword : null)
   if (searches === null || searches < t.demandWarn) {
     return {
       check: 'demand',
@@ -284,10 +305,10 @@ function demandLine(
     }
   }
   const figure = `${fmt(searches)} searches a month for ${name}${clause}`
-  const share = marketShare(target)
-  const outside = outsideLanguage(target)
+  const share = marketShare(marketTarget)
+  const outside = outsideLanguage(marketTarget)
   const warnings: string[] = []
-  const markets = (target.topMarkets ?? []).map((m) => m.country).join(', ')
+  const markets = (marketTarget.topMarkets ?? []).map((m) => m.country).join(', ')
   if (share !== null && share < MIN_MARKET_SHARE && outside === true) {
     warnings.push(`only ${Math.round(share * 100)}% are in the US and most come from ${markets}`)
   } else if (share !== null && share < MIN_MARKET_SHARE) {
@@ -406,7 +427,10 @@ export function recheckVerdict(
     recommendedAngle: null,
     recommendationReason: null,
     ownAngle: false,
-    fieldChecks: check.field ? [check.field] : [],
+    // A re-check has one field, and a single row in another spelling can stand in for the target.
+    fieldChecks: check.field
+      ? [{ ...check.field, keyword: check.keyword?.keyword ?? check.field.keyword }]
+      : [],
     skipped: check.skipped,
   }
   const demand: VerdictLine =

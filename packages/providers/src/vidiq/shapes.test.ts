@@ -149,6 +149,16 @@ describe('the VidIQ parsers', () => {
     ])
   })
 
+  it('keeps at most three markets', () => {
+    const md =
+      '| keyword | topMarkets (top 3) |\n|---|---|\n| a | US 29%, BR 15%, IN 14%, DE 6% |\n'
+    expect(parseKeywordTable(md)[0]?.topMarkets).toEqual([
+      { country: 'US', sharePct: 29 },
+      { country: 'BR', sharePct: 15 },
+      { country: 'IN', sharePct: 14 },
+    ])
+  })
+
   it('reads the balance', () => {
     expect(parseBalance(balance)).toEqual({
       totalCredits: 1443,

@@ -99,4 +99,15 @@ suite('demand checks', () => {
       expect(await listDemandChecks(db, id)).toEqual([check(1)])
     })
   })
+
+  it('hides only an unreadable entry, and the next add reads back exactly the new check', async () => {
+    await withProject(async (id) => {
+      await sql`update projects set demand_checks = '[{"bad":1}]'::jsonb where id = ${id}`
+      expect(await listDemandChecks(db, id)).toEqual([])
+      await addDemandCheck(db, id, check(1))
+      expect(await listDemandChecks(db, id)).toEqual([check(1)])
+      await addDemandCheck(db, id, check(2))
+      expect(await listDemandChecks(db, id)).toEqual([check(2), check(1)])
+    })
+  })
 })

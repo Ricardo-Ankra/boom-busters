@@ -4,13 +4,11 @@ import { eq, sql } from 'drizzle-orm'
 import type { Database } from './client'
 import { projects } from './schema'
 
-/** The re-checks a project keeps, newest first. */
-const DemandChecksSchema = DemandCheckSchema.array().catch([])
-
 /**
  * Puts a re-check at the front of the project's list and keeps the newest
  * `DEMAND_CHECKS_MAX`. One statement, so concurrent clicks cannot lose a check.
- * A stored value that is not a list starts a fresh one.
+ * A stored value that is not a list starts a fresh one; an entry that no longer
+ * reads is skipped when listing and falls off the end as new checks arrive.
  */
 export async function addDemandCheck(
   db: Database,
@@ -36,5 +34,10 @@ export async function listDemandChecks(db: Database, projectId: string): Promise
     .select({ demandChecks: projects.demandChecks })
     .from(projects)
     .where(eq(projects.id, projectId))
-  return DemandChecksSchema.parse(row?.demandChecks ?? [])
+  // Element by element, so one unreadable check hides only itself.
+  const stored: unknown = row?.demandChecks
+  return (Array.isArray(stored) ? stored : []).flatMap((entry: unknown) => {
+    const parsed = DemandCheckSchema.safeParse(entry)
+    return parsed.success ? [parsed.data] : []
+  })
 }
