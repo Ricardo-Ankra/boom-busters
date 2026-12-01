@@ -49,6 +49,7 @@ import {
   stripNarrationMarkup,
   TimelineSchema,
   timelineDurationMs,
+  topicDemand,
 } from '@boom-busters/schemas'
 import type {
   BriefFit,
@@ -1064,7 +1065,14 @@ export async function publishModel(
     masterDurationMs,
     analytics,
     searchReports,
-    demandNow: demandNowModel(project.searchBrief, demandChecks, demandThresholds),
+    demandNow: demandNowModel(
+      project.searchBrief,
+      demandChecks,
+      demandThresholds,
+      masterRecord !== undefined &&
+        masterRecord.status !== 'draft' &&
+        masterRecord.status !== 'failed',
+    ),
   }
 }
 
@@ -1073,9 +1081,12 @@ function demandNowModel(
   brief: SearchBrief | null,
   checks: DemandNowModel['checks'],
   thresholds: DemandNowModel['thresholds'],
+  published: boolean,
 ): DemandNowModel | null {
   if (!brief) return null
   const key = brief.targetKeyword?.keyword.trim().toLowerCase()
+  const total = topicDemand(brief)
+  const own = brief.targetKeyword?.estimatedMonthlySearch ?? null
   return {
     target: brief.targetKeyword?.keyword ?? null,
     then: {
@@ -1086,6 +1097,11 @@ function demandNowModel(
           ? null
           : ((brief.fieldChecks ?? []).find((f) => f.keyword.trim().toLowerCase() === key) ?? null),
     },
+    topic:
+      total.searches !== null && total.searches !== own
+        ? { searches: total.searches, terms: total.terms }
+        : null,
+    published,
     checks,
     thresholds,
   }

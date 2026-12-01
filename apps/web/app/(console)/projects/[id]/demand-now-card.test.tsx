@@ -42,6 +42,8 @@ const model = (overrides: Partial<DemandNowModel> = {}): DemandNowModel => ({
     },
     field: null,
   },
+  topic: null,
+  published: false,
   checks: [],
   thresholds: DEFAULT_RESEARCH_THRESHOLDS,
   ...overrides,
@@ -71,11 +73,55 @@ describe('DemandNowCard', () => {
     expect(screen.getAllByRole('listitem').length).toBe(2)
   })
 
-  it('disables the button with a title when there is no target', () => {
+  it('with no target disables the button, says why in visible text and shows no nudge', () => {
     render(<DemandNowCard projectId={PROJECT} model={model({ target: null })} />)
-    const button = screen.getByRole('button', { name: 'Re-check demand' })
-    expect(button).toBeDisabled()
-    expect(button).toHaveAttribute('title', "This project's research has no target keyword.")
+    expect(screen.getByRole('button', { name: 'Re-check demand' })).toBeDisabled()
+    expect(screen.getByText("This project's research has no target keyword.")).toBeVisible()
+    expect(screen.queryByText(/Re-check before you publish/)).not.toBeInTheDocument()
+  })
+
+  it('shows no nudge once the video is published, and keeps the button', () => {
+    render(<DemandNowCard projectId={PROJECT} model={model({ published: true })} />)
+    expect(screen.queryByText(/Re-check before you publish/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Re-check demand' })).toBeEnabled()
+  })
+
+  it('notes that research judged the topic total when the model carries one', () => {
+    render(
+      <DemandNowCard
+        projectId={PROJECT}
+        model={model({ checks: [CHECK], topic: { searches: 300_000, terms: 4 } })}
+      />,
+    )
+    expect(
+      screen.getByText(
+        "Research judged demand on the topic's 4 terms (~300,000 a month); the re-check measures the target keyword alone.",
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('says VidIQ had no figures, not that it failed', () => {
+    const none: DemandCheck = {
+      checkedAt: '2026-12-01T12:00:00Z',
+      keyword: null,
+      field: UENO_FIELD,
+      skipped: ['demand: VidIQ had no figures'],
+    }
+    render(<DemandNowCard projectId={PROJECT} model={model({ checks: [none] })} />)
+    expect(screen.getByText('Not re-checked: VidIQ had no figures')).toBeInTheDocument()
+    expect(screen.queryByText(/VidIQ failed/)).not.toBeInTheDocument()
+  })
+
+  it('tells the owner when the action throws', async () => {
+    recheckDemandAction.mockRejectedValue(new Error('network'))
+    const user = userEvent.setup()
+    render(<DemandNowCard projectId={PROJECT} model={model()} />)
+    await user.click(screen.getByRole('button', { name: 'Re-check demand' }))
+    await user.click(screen.getByRole('button', { name: 'Re-check now' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The re-check did not finish. Reload to see whether it was saved before trying again.',
+    )
+    expect(refresh).not.toHaveBeenCalled()
   })
 
   it('shows both skips and the not-checked lines', () => {

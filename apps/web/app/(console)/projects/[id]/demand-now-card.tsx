@@ -40,11 +40,15 @@ export function DemandNowCard({ projectId, model }: { projectId: string; model: 
   const [note, setNote] = React.useState<{ text: string; error: boolean } | null>(null)
 
   const latest = model.checks[0] ?? null
-  const nudge = recheckNudge({
-    researchedAt: model.then.researchedAt,
-    latestCheckAt: latest?.checkedAt ?? null,
-    now,
-  })
+  // A published video, or a project with nothing to re-check, has nothing to be nudged toward.
+  const nudge =
+    model.published || model.target === null
+      ? null
+      : recheckNudge({
+          researchedAt: model.then.researchedAt,
+          latestCheckAt: latest?.checkedAt ?? null,
+          now,
+        })
 
   const run = async () => {
     setBusy(true)
@@ -56,6 +60,11 @@ export function DemandNowCard({ projectId, model }: { projectId: string; model: 
       } else {
         setNote({ text: result.error ?? 'That did not work.', error: true })
       }
+    } catch {
+      setNote({
+        text: 'The re-check did not finish. Reload to see whether it was saved before trying again.',
+        error: true,
+      })
     } finally {
       setBusy(false)
     }
@@ -77,11 +86,13 @@ export function DemandNowCard({ projectId, model }: { projectId: string; model: 
             confirmVariant="primary"
             busy={busy}
             disabled={busy || model.target === null}
-            {...(model.target === null
-              ? { title: "This project's research has no target keyword." }
-              : {})}
             onConfirm={run}
           />
+          {model.target === null ? (
+            <p className="mt-1.5 text-[13px] text-[var(--color-text-secondary)]">
+              This project&apos;s research has no target keyword.
+            </p>
+          ) : null}
         </div>
 
         {note ? (
@@ -140,6 +151,12 @@ export function DemandNowCard({ projectId, model }: { projectId: string; model: 
                 )
               })}
             </ul>
+
+            {model.topic ? (
+              <p className="text-[12px] text-[var(--color-text-muted)]">
+                {`Research judged demand on the topic's ${model.topic.terms} ${model.topic.terms === 1 ? 'term' : 'terms'} (~${Math.round(model.topic.searches).toLocaleString('en-US')} a month); the re-check measures the target keyword alone.`}
+              </p>
+            ) : null}
 
             {latest.skipped.map((entry) => (
               <p key={entry} className="text-[13px] text-[var(--color-text-secondary)]">

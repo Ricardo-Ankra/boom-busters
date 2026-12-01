@@ -176,19 +176,19 @@ describeDb('recheckDemandAction', () => {
     })
   })
 
-  it('does not claim success when VidIQ has no row for the keyword', async () => {
+  it('records no figures as a skip of its own, not as a failure', async () => {
     await setBrief(BRIEF)
     seam.measureKeyword.mockResolvedValue(null)
     seam.searchField.mockResolvedValue(FIELD)
 
     expect(await recheckDemandAction(projectId)).toEqual({
       ok: true,
-      message: 'Re-checked, but VidIQ had no figures for this keyword.',
+      message: 'Re-checked, but the demand was skipped: VidIQ had no figures.',
     })
     expect((await listDemandChecks(db, projectId))[0]).toMatchObject({
       keyword: null,
       field: FIELD,
-      skipped: [],
+      skipped: ['demand: VidIQ had no figures'],
     })
   })
 

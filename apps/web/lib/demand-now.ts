@@ -21,6 +21,13 @@ export interface DemandNowModel {
     keyword: SearchKeyword | null
     field: FieldCheck | null
   }
+  /**
+   * Set when research judged demand on the topic's total, which differs from the
+   * target's own figure: the re-check measures the target alone.
+   */
+  topic: { searches: number; terms: number } | null
+  /** The master is scheduled, uploading or live, so the nudge has nothing to nudge toward. */
+  published: boolean
   /** Re-checks, newest first. */
   checks: DemandCheck[]
   thresholds: ResearchThresholds
@@ -85,7 +92,7 @@ function recentWords(field: FieldCheck | null): string {
 export function demandNowRows(then: DemandNowModel['then'], now: DemandCheck): DemandNowRow[] {
   return [
     {
-      label: 'Searches a month',
+      label: 'Searches a month, worldwide',
       then: searchesWords(then.keyword),
       now: searchesWords(now.keyword),
     },

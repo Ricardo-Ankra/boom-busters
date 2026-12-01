@@ -38,14 +38,14 @@ describe('demandNowRows', () => {
     }
     const rows = demandNowRows(THEN, now)
     expect(rows.map((r) => r.label)).toEqual([
-      'Searches a month',
+      'Searches a month, worldwide',
       'US searches a month',
       'Trend',
       'Top search countries',
       'Views now, top 10',
       'From the last 3 weeks',
     ])
-    expect(byLabel(rows, 'Searches a month')).toMatchObject({
+    expect(byLabel(rows, 'Searches a month, worldwide')).toMatchObject({
       then: '~79,000',
       now: '~152,522',
     })
@@ -75,7 +75,7 @@ describe('demandNowRows', () => {
       skipped: [],
     }
     const rows = demandNowRows(THEN, now)
-    expect(byLabel(rows, 'Searches a month').now).toBe('not measured')
+    expect(byLabel(rows, 'Searches a month, worldwide').now).toBe('not measured')
     expect(byLabel(rows, 'Trend').now).toBe('not measured')
     expect(byLabel(rows, 'Views now, top 10').now).toBe('not checked')
     expect(byLabel(rows, 'From the last 3 weeks').now).toBe('not checked')

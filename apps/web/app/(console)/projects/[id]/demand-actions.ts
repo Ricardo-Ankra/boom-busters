@@ -58,6 +58,8 @@ export async function recheckDemandAction(projectId: string): Promise<DemandRech
   let field: FieldCheck | null = null
   try {
     keyword = await measureKeyword(target, channelId, 'demand-recheck', projectId)
+    // The call worked and was paid for, but VidIQ sent no row: not a failure.
+    if (keyword === null) skipped.push('demand: VidIQ had no figures')
   } catch (error) {
     skipped.push(skipReason(error, 'demand'))
   }
@@ -83,12 +85,7 @@ export async function recheckDemandAction(projectId: string): Promise<DemandRech
   revalidatePath(`/projects/${projectId}`)
 
   const reason = (text: string) => text.slice(text.indexOf(': ') + 2)
-  if (skipped.length === 0) {
-    if (keyword === null) {
-      return { ok: true, message: 'Re-checked, but VidIQ had no figures for this keyword.' }
-    }
-    return { ok: true, message: 'Demand re-checked.' }
-  }
+  if (skipped.length === 0) return { ok: true, message: 'Demand re-checked.' }
   if (skipped.length === 2) {
     return { ok: false, error: `Nothing was re-checked: ${reason(skipped[0]!)}.` }
   }

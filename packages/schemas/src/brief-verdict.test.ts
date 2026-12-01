@@ -222,7 +222,7 @@ describe('topic demand', () => {
         }),
       ],
     })
-    expect(topicDemand(b)).toEqual({ topic: 'wework', searches: 5000, growth: 20 })
+    expect(topicDemand(b)).toEqual({ topic: 'wework', searches: 5000, terms: 4, growth: 20 })
   })
 
   it('counts the target itself even when its fit is off', () => {
@@ -241,6 +241,7 @@ describe('topic demand', () => {
     expect(topicDemand(brief({ targetKeyword: null }))).toEqual({
       topic: null,
       searches: null,
+      terms: 0,
       growth: null,
     })
     const bare = brief({ targetKeyword: kw('wework documentary') })

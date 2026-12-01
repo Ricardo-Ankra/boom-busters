@@ -275,6 +275,8 @@ describe("the Publish card is the master's panel and the Short's editor", () => 
       demandNow: {
         target: 'enron collapse',
         then: { researchedAt: '2026-11-13T12:00:00Z', keyword: null, field: null },
+        topic: null,
+        published: false,
         checks: [],
         thresholds: DEFAULT_RESEARCH_THRESHOLDS,
       },

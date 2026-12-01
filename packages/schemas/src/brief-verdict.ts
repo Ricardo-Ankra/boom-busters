@@ -67,10 +67,12 @@ export function briefHasFullChecks(brief: SearchBrief): boolean {
 export function topicDemand(brief: SearchBrief): {
   topic: string | null
   searches: number | null
+  /** How many rows put a figure into the total. */
+  terms: number
   growth: number | null
 } {
   const target = brief.targetKeyword
-  if (target === null) return { topic: null, searches: null, growth: null }
+  if (target === null) return { topic: null, searches: null, terms: 0, growth: null }
   const topic = target.topic ?? null
   const rows: SearchKeyword[] = [target, ...brief.secondaryKeywords]
   const kinds = classifySearchTerms(
@@ -87,10 +89,14 @@ export function topicDemand(brief: SearchBrief): {
             (r.topic === topic && r.fit !== 'off' && kinds.get(keyOf(r.keyword)) === 'keyword'),
         )
   let searches: number | null = null
+  let terms = 0
   for (const r of counted) {
-    if (r.estimatedMonthlySearch !== null) searches = (searches ?? 0) + r.estimatedMonthlySearch
+    if (r.estimatedMonthlySearch !== null) {
+      searches = (searches ?? 0) + r.estimatedMonthlySearch
+      terms += 1
+    }
   }
-  return { topic, searches, growth: target.growthPct }
+  return { topic, searches, terms, growth: target.growthPct }
 }
 
 export function isOpenDoor(
