@@ -105,6 +105,7 @@ function model(over: Partial<PublishModel> = {}): PublishModel {
     masterDurationMs: 900_000,
     analytics: null,
     searchReports: { frozen: [], live: null, rankChecks: [], dismissed: [] },
+    demandNow: null,
     ...over,
   }
 }

@@ -1,5 +1,5 @@
-import { PUBLISH_DISCLAIMER } from '@boom-busters/schemas'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { DEFAULT_RESEARCH_THRESHOLDS, PUBLISH_DISCLAIMER } from '@boom-busters/schemas'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PublishItemModel, PublishModel } from '@/lib/publish-review'
@@ -88,6 +88,9 @@ vi.mock('./search-report-actions', () => ({
   checkRankAction: vi.fn(),
   dismissTermAction: vi.fn(),
 }))
+
+// The Demand now card's button runs this; the screen tests never press it.
+vi.mock('./demand-actions', () => ({ recheckDemandAction: vi.fn() }))
 
 const refresh = vi.fn()
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }))
@@ -183,6 +186,7 @@ function model(overrides: Partial<PublishModel> = {}): PublishModel {
     masterDurationMs: 900_000,
     analytics: null,
     searchReports: { frozen: [], live: null, rankChecks: [], dismissed: [] },
+    demandNow: null,
     ...overrides,
   }
 }
@@ -262,6 +266,21 @@ describe("the Publish card is the master's panel and the Short's editor", () => 
         lineUp: null,
       }),
     })
+
+  it('shows the Demand now card only when the project has a brief', () => {
+    renderScreen()
+    expect(screen.queryByText('Demand now')).not.toBeInTheDocument()
+    cleanup()
+    renderScreen({
+      demandNow: {
+        target: 'enron collapse',
+        then: { researchedAt: '2026-11-13T12:00:00Z', keyword: null, field: null },
+        checks: [],
+        thresholds: DEFAULT_RESEARCH_THRESHOLDS,
+      },
+    })
+    expect(screen.getByText('Demand now')).toBeInTheDocument()
+  })
 
   it("a published project opens on the master's test kit", () => {
     renderScreen({ items: [liveMaster(), liveShort()] })
