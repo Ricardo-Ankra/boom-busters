@@ -781,7 +781,8 @@ function CategoriesEditor({
 const INTENT_LABELS = { tension: 'Builds tension', calm: 'Calm' } as const
 // A tension format's fixed opening line is always spoken at the handover (the
 // writer plans it so); only a calm format chooses where it goes.
-const INTRO_LINE_AT_HANDOVER = "Spoken at the handover, straight after the opening's question."
+const INTRO_LINE_AT_HANDOVER =
+  "Spoken at the handover, straight after the opening's question, or where this format places it when the opening asks no question."
 const INTRO_LINE_PLACEMENT_LABELS = {
   start: 'The very first words',
   'after-opening': 'At the end of the opening chapter',

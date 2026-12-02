@@ -711,7 +711,9 @@ describe('BibleTab', () => {
       const format = screen.getByRole('group', { name: 'Documentary' })
       expect(within(format).getByLabelText('Intent')).toHaveValue('tension')
       expect(
-        within(format).getByText("Spoken at the handover, straight after the opening's question."),
+        within(format).getByText(
+          "Spoken at the handover, straight after the opening's question, or where this format places it when the opening asks no question.",
+        ),
       ).toBeInTheDocument()
       expect(within(format).queryByLabelText('Where the opening line is spoken')).toBeNull()
       await userEvent.selectOptions(within(format).getByLabelText('Intent'), 'calm')
@@ -757,7 +759,9 @@ describe('BibleTab', () => {
       expect(screen.queryAllByText(/^Opening line spoken:/)).toHaveLength(2)
       expect(screen.getByText('At the end of the opening chapter')).toBeInTheDocument()
       expect(
-        screen.getByText("Spoken at the handover, straight after the opening's question."),
+        screen.getByText(
+          "Spoken at the handover, straight after the opening's question, or where this format places it when the opening asks no question.",
+        ),
       ).toBeInTheDocument()
     })
 
