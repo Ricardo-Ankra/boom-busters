@@ -56,6 +56,7 @@ import { requireCompleteBible } from '@/inngest/lib/channel'
 import { callForAnswer } from '@/lib/answer'
 import { completeForProject } from '@/lib/answer-call'
 import { db } from '@/lib/db'
+import { narrationEndMs, overShortLength, shortLengthMessage } from '@/lib/short-length'
 import { inngest } from '@/inngest/client'
 import { events } from '@/inngest/events'
 import {
@@ -607,7 +608,10 @@ export async function generatePointStill(
  * when a render is already moving, the voice is behind the script, or a shot
  * still waits for its picture.
  */
-export async function assemblePoint(shortId: string): Promise<ActionResult> {
+export async function assemblePoint(
+  shortId: string,
+  options: { overLength?: boolean } = {},
+): Promise<ActionResult> {
   await requireOwner()
   const loaded = await loadPoint(shortId)
   if ('error' in loaded) return { ok: false, error: loaded.error }
@@ -629,6 +633,7 @@ export async function assemblePoint(shortId: string): Promise<ActionResult> {
   const claim = await win(shortId, 'assemble')
   if (!claim.ok) return claim
 
+  let runtimeMs: number
   try {
     const channel = await channelForProject(db, short.projectId)
     const fetches = PointFetchesRecordSchema.safeParse((await getShort(db, shortId))?.pointFetches)
@@ -647,12 +652,21 @@ export async function assemblePoint(shortId: string): Promise<ActionResult> {
       // The old render is a render of the old cut.
       renderId: null,
     })
+    runtimeMs = narrationEndMs(timeline)
   } catch (error) {
     await settlePointWork(db, shortId, null)
     if (error instanceof ValidationError) {
       return { ok: false, error: `The Short could not be assembled: ${error.message}` }
     }
     throw error
+  }
+  // Decision 499: a cut over the longest runtime is kept but not rendered
+  // without the owner's "Render anyway"; the claim is given back here, as no
+  // render runner will.
+  if (!options.overLength && overShortLength(runtimeMs)) {
+    await settlePointWork(db, shortId, null)
+    revalidatePath(`/projects/${short.projectId}`)
+    return { ok: false, error: `The cut is saved. ${shortLengthMessage(runtimeMs)}` }
   }
   // The `assemble` claim stays held through the send: the render runner gives
   // it back once the render is recorded (a stale one is released by the

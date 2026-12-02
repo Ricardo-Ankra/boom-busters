@@ -239,6 +239,71 @@ describeDb('shorts action guards (decision 234)', () => {
     expect(result.ok).toBe(true)
     expect(send).toHaveBeenCalledTimes(1)
   })
+
+  describe('the point Short length gate (decision 499)', () => {
+    /** A point Short whose compiled narration ends at `endMs`. */
+    async function insertPoint(endMs: number) {
+      const short = await insertShort(db, {
+        projectId: FIXTURE_PROJECT_ID,
+        title: 'A point Short',
+        segmentRef: { chapterId: TEASER_CHAPTER_ID, fromParagraph: 0, toParagraph: 0 },
+        kind: 'point',
+      })
+      await updateShort(db, short.id, {
+        sourceTimeline: {
+          version: 1,
+          fps: 30,
+          width: 1080,
+          height: 1920,
+          brand: resolveBrandKit(DEFAULT_SETTINGS),
+          narration: [
+            {
+              r2Key: 'mock://voice/point-0.wav',
+              startMs: 0,
+              durationMs: endMs,
+              chapterId: TEASER_CHAPTER_ID,
+              paragraphIndex: 0,
+            },
+          ],
+          music: null,
+          captions: { words: [], style: 'karaoke' },
+          slots: [
+            {
+              type: 'still',
+              startMs: 0,
+              durationMs: endMs,
+              transition: 'cut',
+              motion: { kind: 'static' },
+              payload: { kind: 'image', src: { r2Key: 'boom-busters/stills/x.png' } },
+            },
+          ],
+          overlays: [],
+        },
+      })
+      return short
+    }
+
+    it('refuses a point Short over 55 s on a plain Render, in words', async () => {
+      const short = await insertPoint(61_000)
+
+      const result = await requestShortRender(short.id)
+
+      expect(result).toEqual({
+        ok: false,
+        error:
+          'This Short runs 61 s, over the 55 s a Short may run. Tighten the script in the studio, or press Render anyway to render it as it is.',
+      })
+      expect(send).not.toHaveBeenCalled()
+    })
+
+    it('renders it on Render anyway, and one at 55 s on a plain Render', async () => {
+      const long = await insertPoint(61_000)
+      expect(await requestShortRender(long.id, { overLength: true })).toEqual({ ok: true })
+      const edge = await insertPoint(55_000)
+      expect(await requestShortRender(edge.id)).toEqual({ ok: true })
+      expect(send).toHaveBeenCalledTimes(2)
+    })
+  })
 })
 
 describeDb('rewriteTeaserScript (decision 478)', () => {

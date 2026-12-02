@@ -477,7 +477,33 @@ describe('ShortsScreen', () => {
     expect(screen.getByText(/Renders this Short on Remotion Lambda/)).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Start the render' }))
-    expect(requestShortRender).toHaveBeenCalledWith('01HQ00000000000000000000S1')
+    expect(requestShortRender).toHaveBeenCalledWith('01HQ00000000000000000000S1', {})
+  })
+
+  it('a point Short over 55 s offers only Render anyway, with the reason (decision 499)', async () => {
+    const user = userEvent.setup()
+    renderScreen([card({ kind: 'point', durationMs: 71_400 })], true)
+
+    expect(
+      screen.getByText(
+        'This Short runs 71 s, over the 55 s a Short may run. Tighten the script in the studio, or press Render anyway to render it as it is.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Render · est. $0.01' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Render anyway · est. $0.01' }))
+    expect(
+      screen.getByText(/Renders it at 71 s, longer than a Short should run/),
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Start the render' }))
+    expect(requestShortRender).toHaveBeenCalledWith('01HQ00000000000000000000S1', {
+      overLength: true,
+    })
+  })
+
+  it('holds only point Shorts to the length: a long excerpt renders as before', () => {
+    renderScreen([card({ kind: 'excerpt', durationMs: 71_400 })], true)
+    expect(screen.getByRole('button', { name: 'Render · est. $0.01' })).toBeInTheDocument()
+    expect(screen.queryByText(/over the 55 s a Short may run/)).toBeNull()
   })
 
   it('an unrendered card switches its ending without ceremony', async () => {

@@ -10,6 +10,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import { overShortLength, shortLengthMessage } from '@/lib/short-length'
 import type { ShortCardModel } from '@/lib/shorts-review'
 import {
   requestShortRender,
@@ -325,6 +326,8 @@ function ShortCard({
   const [title, setTitle] = React.useState(short.title)
   const [description, setDescription] = React.useState(short.description)
   const { current, poll, inFlight } = useShortRenderPoll(short.render)
+  // Decision 499: the same number requestShortRender checks.
+  const overLength = short.kind === 'point' && overShortLength(short.durationMs)
 
   const dirty = title !== short.title || description !== short.description
   const failed = current?.status === 'failed'
@@ -566,28 +569,40 @@ function ShortCard({
           </p>
         ) : null}
 
+        {/* A point Short over the rule book's longest runtime (decision 499):
+            the plain Render gives way to Render anyway, the owner's word. */}
+        {overLength && short.durationMs !== null && !inFlight ? (
+          <p className="text-[13px] text-[var(--color-warning)]">
+            {shortLengthMessage(short.durationMs)}
+          </p>
+        ) : null}
+
         {/* Render / re-render — the card's spend decision. */}
         {!inFlight && !short.stale ? (
           <ConfirmButton
             label={
-              short.render === null
-                ? live
-                  ? `Render · est. $${short.estimatedCostUsd.toFixed(2)}`
-                  : 'Render (mock)'
-                : live
-                  ? `Render again · est. $${short.estimatedCostUsd.toFixed(2)}`
-                  : 'Render again (mock)'
+              (overLength ? 'Render anyway' : short.render === null ? 'Render' : 'Render again') +
+              (live ? ` · est. $${short.estimatedCostUsd.toFixed(2)}` : ' (mock)')
             }
             confirmLabel="Start the render"
             consequence={
-              live
+              (overLength && short.durationMs !== null
+                ? `Renders it at ${Math.round(short.durationMs / 1000)} s, longer than a Short should run. `
+                : '') +
+              (live
                 ? `Renders this Short on Remotion Lambda for about $${short.estimatedCostUsd.toFixed(2)}.`
-                : 'Mock mode: the bookkeeping runs; no Lambda is invoked and nothing is spent.'
+                : 'Mock mode: the bookkeeping runs; no Lambda is invoked and nothing is spent.')
             }
             confirmVariant="primary"
             busy={pressed === 'render'}
             disabled={busy}
-            onConfirm={() => act(() => requestShortRender(short.id), 'Render requested', 'render')}
+            onConfirm={() =>
+              act(
+                () => requestShortRender(short.id, overLength ? { overLength: true } : {}),
+                'Render requested',
+                'render',
+              )
+            }
           />
         ) : null}
 

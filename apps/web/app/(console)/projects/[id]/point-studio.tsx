@@ -144,9 +144,8 @@ export function PointStudio({
     studio.estimatedRuntimeSec * 1000 <= SHORT_RULES.runtimeMaxMs
   // Decision 499: a stored script over the rule book's words or runtime is
   // offered Tighten, one press to a reviewed proposal at about 45 s.
-  const runsLong =
-    studio.words > SHORT_RULES.wordsMax ||
-    studio.estimatedRuntimeSec * 1000 > SHORT_RULES.runtimeMaxMs
+  const overLength = studio.estimatedRuntimeSec * 1000 > SHORT_RULES.runtimeMaxMs
+  const runsLong = studio.words > SHORT_RULES.wordsMax || overLength
 
   return (
     <Card aria-label="Point Short studio">
@@ -229,8 +228,9 @@ export function PointStudio({
               }
             >
               {words} words
-              {dirty ? ' (save to see the runtime)' : `, about ${studio.estimatedRuntimeSec} s`};{' '}
-              {RUNTIME_AIM}
+              {dirty
+                ? ' (save to see the runtime)'
+                : `, about ${studio.estimatedRuntimeSec} s`}; {RUNTIME_AIM}
             </p>
           </div>
           {studio.phases.map((block) => (
@@ -453,20 +453,30 @@ export function PointStudio({
         {/* Assemble and render: free compile, then the render's spend. */}
         <div className="flex flex-wrap items-center gap-2">
           <ConfirmButton
-            label={live ? 'Assemble and render' : 'Assemble and render (mock)'}
+            label={
+              (overLength ? 'Assemble and render anyway' : 'Assemble and render') +
+              (live ? '' : ' (mock)')
+            }
             confirmLabel="Cut it and start the render"
             consequence={
-              staleCount > 0
+              (overLength
+                ? `The voice runs about ${studio.estimatedRuntimeSec} s, over the ${SHORT_RULES.runtimeMaxMs / 1000} s a Short may run; Tighten is the way to 45 s. `
+                : '') +
+              (staleCount > 0
                 ? 'Some paragraphs are not voiced for the current words yet, so the assemble will refuse until Re-voice has run.'
                 : live
                   ? `Compiles the cut from your script, voice and shots (free), then renders on Remotion Lambda for about $${short.estimatedCostUsd.toFixed(2)}.`
-                  : 'Mock mode: the cut is compiled and stored; no Lambda is invoked and nothing is spent.'
+                  : 'Mock mode: the cut is compiled and stored; no Lambda is invoked and nothing is spent.')
             }
             confirmVariant="primary"
             busy={pressed === 'assemble'}
             disabled={busy || dirty}
             onConfirm={() =>
-              act(() => assemblePoint(short.id), 'Assembled, the render starts now', 'assemble')
+              act(
+                () => assemblePoint(short.id, overLength ? { overLength: true } : {}),
+                'Assembled, the render starts now',
+                'assemble',
+              )
             }
           />
           {dirty ? (

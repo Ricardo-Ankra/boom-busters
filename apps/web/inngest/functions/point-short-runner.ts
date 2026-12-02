@@ -28,6 +28,7 @@ import type { Repair } from '@boom-busters/providers'
 import { NonRetriableError } from 'inngest'
 import { db } from '@/lib/db'
 import { recordRepairs, recordSkip } from '@/lib/notices'
+import { narrationEndMs, overShortLength } from '@/lib/short-length'
 import { inngest } from '../client'
 import { events } from '../events'
 import { markStageFailed, type GateContext } from '../lib/gates'
@@ -323,12 +324,22 @@ export const pointShortRunner = inngest.createFunction(
         designed.kept.map((message) => ({ kind: 'stopped' as const, message })),
       )
       await recordRepairs(target, [])
-      return { shortId: saved.shortId, findings: findings.length }
+      return {
+        shortId: saved.shortId,
+        findings: findings.length,
+        runtimeMs: narrationEndMs(timeline),
+      }
     })
 
-    await step.sendEvent('request-render', [
-      events.shortsRenderRequested.create({ projectId, shortId: assembled.shortId }),
-    ])
+    // Decision 499: a Short over the rule book's longest runtime is built but
+    // not rendered; its card offers Tighten and "Render anyway". A run parked
+    // before this field existed replays without it and renders as it did.
+    const renderHeld = overShortLength(assembled.runtimeMs ?? null)
+    if (!renderHeld) {
+      await step.sendEvent('request-render', [
+        events.shortsRenderRequested.create({ projectId, shortId: assembled.shortId }),
+      ])
+    }
 
     const ready = await step.run('settle-stage', () => settleStage(projectId))
 
@@ -338,6 +349,7 @@ export const pointShortRunner = inngest.createFunction(
       outcome: 'built' as const,
       shortId: assembled.shortId,
       findings: assembled.findings,
+      renderHeld,
       stageReady: ready,
     }
   },

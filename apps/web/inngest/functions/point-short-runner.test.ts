@@ -332,6 +332,34 @@ describeDb('point-short-runner', () => {
           data: { projectId: FIXTURE_PROJECT_ID, shortId: row.id },
         },
       ])
+      expect(result).toMatchObject({ renderHeld: false })
+    },
+  )
+
+  it(
+    'builds a Short over 55 s but holds its render for the owner (decision 499)',
+    { timeout: 180_000 },
+    async () => {
+      const points = await storeApprovedSet()
+      // The mock writer's script with every phase padded: about 200 words.
+      const actual = await vi.importActual<typeof Providers>('@boom-busters/providers')
+      const padded = actual.mockPointScript(points[0]!)
+      spies.mockPointScript.mockReturnValueOnce({
+        ...padded,
+        paragraphs: padded.paragraphs.map((p) => ({
+          ...p,
+          text: `${p.text} ${Array(18).fill('more words').join(' ')}`.slice(0, 400),
+        })),
+      })
+
+      const { result } = await engine.execute({ events: buildEvent(POINT_IDS[0]!) })
+
+      expect(result).toMatchObject({ outcome: 'built', renderHeld: true })
+      const [row] = await listShorts(db, FIXTURE_PROJECT_ID)
+      const timeline = TimelineSchema.parse(row!.sourceTimeline)
+      const end = Math.max(...timeline.narration.map((s) => s.startMs + s.durationMs))
+      expect(end).toBeGreaterThan(55_000)
+      expect(sentEvents().filter((event) => event.name === 'shorts/render.requested')).toEqual([])
     },
   )
 

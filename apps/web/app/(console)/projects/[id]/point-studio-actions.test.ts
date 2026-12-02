@@ -28,7 +28,7 @@ import {
 } from '@boom-busters/schemas'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@/lib/db'
-import { seedPointShort } from '@/lib/point-studio.fixture'
+import { seedPointShort, voiceFor } from '@/lib/point-studio.fixture'
 import {
   assemblePoint,
   fetchPointShotOptions,
@@ -571,6 +571,33 @@ describeDb('point studio actions', () => {
           name: 'shorts/render.requested',
           data: { projectId: FIXTURE_PROJECT_ID, shortId },
         },
+      ])
+    })
+
+    it('keeps a cut over 55 s but renders it only on Render anyway (decision 499)', async () => {
+      // Five paragraphs of 12 s each: about 60.6 s with the gaps.
+      const script = PointScriptRecordSchema.parse((await stored()).pointScript)
+      await updateShort(db, shortId, {
+        pointVoice: voiceFor(script.paragraphs, script.scriptVersion, 12_000),
+        sourceTimeline: null,
+      })
+
+      const held = await assemblePoint(shortId)
+
+      expect(held).toEqual({
+        ok: false,
+        error:
+          'The cut is saved. This Short runs 61 s, over the 55 s a Short may run. Tighten the script in the studio, or press Render anyway to render it as it is.',
+      })
+      const row = await stored()
+      expect(TimelineSchema.safeParse(row.sourceTimeline).success).toBe(true)
+      // The claim is given back: no render runner will.
+      expect(PointFetchesRecordSchema.parse(row.pointFetches).state).toBeNull()
+      expect(send).not.toHaveBeenCalled()
+
+      expect(await assemblePoint(shortId, { overLength: true })).toEqual({ ok: true })
+      expect(sent()).toEqual([
+        { name: 'shorts/render.requested', data: { projectId: FIXTURE_PROJECT_ID, shortId } },
       ])
     })
 

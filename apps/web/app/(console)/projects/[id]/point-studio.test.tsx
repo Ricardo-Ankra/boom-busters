@@ -329,7 +329,20 @@ describe('PointStudio', () => {
     await user.click(screen.getByRole('button', { name: 'Assemble and render' }))
     expect(actions.assemblePoint).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: 'Cut it and start the render' }))
-    expect(actions.assemblePoint).toHaveBeenCalledWith(SHORT_ID)
+    expect(actions.assemblePoint).toHaveBeenCalledWith(SHORT_ID, {})
+  })
+
+  it('a voice over 55 s assembles only as "anyway", and says so first (decision 499)', async () => {
+    const user = userEvent.setup()
+    renderStudio(studioModel({ words: 150, estimatedRuntimeSec: 62 }))
+
+    expect(screen.queryByRole('button', { name: 'Assemble and render' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Assemble and render anyway' }))
+    expect(
+      screen.getByText(/The voice runs about 62 s, over the 55 s a Short may run/),
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Cut it and start the render' }))
+    expect(actions.assemblePoint).toHaveBeenCalledWith(SHORT_ID, { overLength: true })
   })
 
   it('an edit offers Save the script, sends every paragraph in phase order, and holds the spends', async () => {

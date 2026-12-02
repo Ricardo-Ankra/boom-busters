@@ -50,6 +50,7 @@ import { requireCompleteBible } from '@/inngest/lib/channel'
 import { callForAnswer } from '@/lib/answer'
 import { completeForProject } from '@/lib/answer-call'
 import { db } from '@/lib/db'
+import { narrationEndMs, overShortLength, shortLengthMessage } from '@/lib/short-length'
 import { inngest } from '@/inngest/client'
 import { events } from '@/inngest/events'
 
@@ -566,13 +567,29 @@ export async function pickFetchedTeaserShot(
   return requestTeaserFetch(shortId, beatIndex, { op: 'ingest', candidateId })
 }
 
-export async function requestShortRender(shortId: string): Promise<ActionResult> {
+/**
+ * Ask for a Short's (re-)render. A point Short over the rule book's longest
+ * runtime is refused in words unless the owner pressed "Render anyway"
+ * (`overLength`, decision 499).
+ */
+export async function requestShortRender(
+  shortId: string,
+  options: { overLength?: boolean } = {},
+): Promise<ActionResult> {
   await requireOwner()
   const short = await loadShort(shortId)
   if (!short) return { ok: false, error: 'Unknown Short' }
 
   if (await renderStillMoving(short)) {
     return { ok: false, error: 'This Short is already rendering. The card updates as it moves.' }
+  }
+
+  if (short.kind === 'point' && options.overLength !== true) {
+    const source = TimelineSchema.safeParse(short.sourceTimeline)
+    const runtimeMs = source.success ? narrationEndMs(source.data) : null
+    if (runtimeMs !== null && overShortLength(runtimeMs)) {
+      return { ok: false, error: shortLengthMessage(runtimeMs) }
+    }
   }
 
   // An excerpt cut from an earlier script (decision 300): the master was
