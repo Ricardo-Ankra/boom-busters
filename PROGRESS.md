@@ -13585,7 +13585,12 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      step, so a run parked before the deploy replays without it and renders
      as it did. Excerpt and teaser Shorts are not held: the Shorts stage
      builds only point Shorts now, so the excerpt warning first proposed
-     had nothing to attach to.
+     had nothing to attach to. The card, the studio and the server read
+     one number: where the compiled narration ends, to the millisecond. A
+     point card no longer measures over its stored segment, which a rewrite
+     that splits the script leaves behind, and runtimes print to one
+     decimal rounded up, so 55.3 s never reads "55 s" (both found by the
+     branch review).
      (g) Fixtures: the point fixture is 108 words, 40.8 s, 12 shots of 2.6
      to 4.24 s, a 3.72 s bridge (golden regenerated); the mock script is
      110 words (7, 18, 52, 23, 10 a phase).
