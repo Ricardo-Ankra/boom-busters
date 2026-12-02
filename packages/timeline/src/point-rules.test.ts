@@ -61,7 +61,7 @@ describe('checkShortRules', () => {
 
   it('flags a runtime over the limit', () => {
     const base = clean()
-    // A Short that ends past 55 s (decision 499); its bridge runs long too.
+    // A Short that ends past 55 s (decision 500); its bridge runs long too.
     const findings = checkShortRules({ ...base, timeline: stretch(base.timeline, 4, 15_000) })
     const runtime = findings.filter((f) => f.rule === 'runtime')
     expect(runtime).toHaveLength(1)

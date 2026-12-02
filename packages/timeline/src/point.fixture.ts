@@ -8,7 +8,7 @@ import type { PointParagraphAudio, ResolvedPointShot } from './point'
  * must find nothing in the timeline it compiles to:
  *
  * - 108 words over five phases, voiced at 161 words a minute;
- * - 40.8 s end to end (decision 499's 45 s Short); phases end at 2.6, 9.45,
+ * - 40.8 s end to end (decision 500's 45 s Short); phases end at 2.6, 9.45,
  *   28.6, 36.9 and 40.8 s;
  * - a 3.72 s bridge, one sentence;
  * - 12 shots of 2.6 to 4.24 s (decision 475's 2.5 s least and 5 s most), every

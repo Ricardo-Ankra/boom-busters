@@ -481,7 +481,7 @@ describe('ShortsScreen', () => {
     expect(requestShortRender).toHaveBeenCalledWith('01HQ00000000000000000000S1', {})
   })
 
-  it('a point Short over 55 s offers only Render anyway, with the reason (decision 499)', async () => {
+  it('a point Short over 55 s offers only Render anyway, with the reason (decision 500)', async () => {
     const user = userEvent.setup()
     renderScreen([card({ kind: 'point', durationMs: 71_400 })], true)
 

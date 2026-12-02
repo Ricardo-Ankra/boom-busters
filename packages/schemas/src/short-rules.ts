@@ -30,7 +30,7 @@ export type PointShotMotion = z.infer<typeof PointShotMotionSchema>
 
 export const SHORT_RULES = {
   /**
-   * About 45 s at the voice's pace (decision 499, the owner: "reduce our
+   * About 45 s at the voice's pace (decision 500, the owner: "reduce our
    * Shorts length to be ~45 seconds"). Viewers who stayed watched 25 to 50 s
    * whatever the length, so a shorter Short is watched to its end.
    */
@@ -44,7 +44,7 @@ export const SHORT_RULES = {
   wordsRefuseAbove: 140,
   runtimeMinMs: 35_000,
   runtimeTargetMs: 45_000,
-  /** A point Short over this renders only on the owner's "Render anyway" (decision 499). */
+  /** A point Short over this renders only on the owner's "Render anyway" (decision 500). */
   runtimeMaxMs: 55_000,
   wpmMin: 150,
   wpmMax: 170,
@@ -55,7 +55,7 @@ export const SHORT_RULES = {
     resolution: 41_000,
     bridge: 45_000,
   } satisfies Record<ShortPhase, number>,
-  /** The bridge is one sentence, the ask (decision 499): feed viewers leave during a long one. */
+  /** The bridge is one sentence, the ask (decision 500): feed viewers leave during a long one. */
   bridgeMinMs: 1_500,
   bridgeMaxMs: 4_000,
   /**

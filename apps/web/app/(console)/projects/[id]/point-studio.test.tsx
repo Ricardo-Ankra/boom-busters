@@ -215,7 +215,7 @@ describe('PointStudio', () => {
       expect(screen.getByRole('group', { name: `${label} phase` })).toBeInTheDocument()
     }
     expect(screen.getByText('112 words, about 43 s; aim for 45 s, 35 to 55 s')).toBeInTheDocument()
-    // The phase windows are the rule book's (decision 499).
+    // The phase windows are the rule book's (decision 500).
     const stakes = screen.getByRole('group', { name: 'Stakes phase' })
     expect(within(stakes).getByText('3 to 10 s')).toBeInTheDocument()
     const hook = screen.getByRole('group', { name: 'Hook phase' })
@@ -333,7 +333,7 @@ describe('PointStudio', () => {
     expect(actions.assemblePoint).toHaveBeenCalledWith(SHORT_ID, {})
   })
 
-  it('a voice over 55 s assembles only as "anyway", and says so first (decision 499)', async () => {
+  it('a voice over 55 s assembles only as "anyway", and says so first (decision 500)', async () => {
     const user = userEvent.setup()
     renderStudio(studioModel({ words: 150, estimatedRuntimeSec: 62, estimatedRuntimeMs: 61_800 }))
 
@@ -506,7 +506,7 @@ describe('Rewrite with AI (decision 478)', () => {
   })
 })
 
-describe('Tighten to 45 s (decision 499)', () => {
+describe('Tighten to 45 s (decision 500)', () => {
   it('is not offered while the script is inside the rule book', () => {
     renderStudio()
     expect(screen.queryByRole('button', { name: /Tighten to 45 s/ })).toBeNull()

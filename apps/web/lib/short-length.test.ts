@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { formatRuntime, narrationEndMs, overShortLength, shortLengthMessage } from './short-length'
 
-describe('the point Short length gate (decision 499)', () => {
+describe('the point Short length gate (decision 500)', () => {
   it('measures the runtime where the narration ends, whatever the order', () => {
     expect(
       narrationEndMs({

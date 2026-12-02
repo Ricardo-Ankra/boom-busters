@@ -46,7 +46,7 @@ export function ShortRewrite<P extends { text: string }>({
   rewrite: (note: string, target: number | null) => Promise<Rewritten<P>>
   accept: (paragraphs: P[]) => Promise<{ ok: boolean; error?: string }>
   /**
-   * A one-press rewrite down to the rule book's length (decision 499), offered
+   * A one-press rewrite down to the rule book's length (decision 500), offered
    * only while the script runs long. Its proposal is reviewed like any other.
    */
   tighten?: { label: string; why: string; run: () => Promise<Rewritten<P>> }

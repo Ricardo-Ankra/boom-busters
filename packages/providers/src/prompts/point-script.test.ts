@@ -71,7 +71,7 @@ describe('the point script request', () => {
     expect(text).toContain('is in the linked video below')
   })
 
-  it('aims at a 45 s Short with the phase windows the checks use (decision 499)', () => {
+  it('aims at a 45 s Short with the phase windows the checks use (decision 500)', () => {
     const text = flat(null)
     expect(text).toContain('vertical Short of about 45 seconds')
     expect(text).toContain('leave a beat out of the delivery')
@@ -160,7 +160,7 @@ describe('parsePointScript', () => {
     expect(fullVideoSentences('Tap the linked video below.')).toBe(0)
   })
 
-  it('refuses a script too long to voice in 55 s, unless told not to measure it (decision 499)', () => {
+  it('refuses a script too long to voice in 55 s, unless told not to measure it (decision 500)', () => {
     // 5 phases of 29 words: 145 in all, over the 140-word ceiling.
     const long = paragraphs().map((p) => ({ ...p, text: Array(29).fill('word').join(' ') }))
     expect(() => parsePointScript(script(long), 3)).toThrow(

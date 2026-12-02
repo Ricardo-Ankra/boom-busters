@@ -2,7 +2,7 @@ import { SHORT_RULES } from '@boom-busters/schemas'
 import type { Timeline } from '@boom-busters/schemas'
 
 /**
- * The point Short length gate (decision 499): a point Short whose narration
+ * The point Short length gate (decision 500): a point Short whose narration
  * runs past the rule book's longest runtime does not render on a plain press.
  * The card and the studio offer "Render anyway", which is the owner's word to
  * render it as it is; every way a render is requested checks the same number.

@@ -119,7 +119,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  * twelve paragraphs kept. A missing phase, a wrong order or a chapter the
  * film does not have is refused: each changes what the Short says or shows.
  * So is a script too long to voice inside the rule book's longest runtime
- * (decision 499), unless `checkLength` is false: a one-paragraph rewrite
+ * (decision 500), unless `checkLength` is false: a one-paragraph rewrite
  * measures the script it splices, not the model's whole answer.
  */
 export function parsePointScript(
@@ -178,7 +178,7 @@ export function parsePointScript(
 
 /**
  * Each mock phase's words: 110 in all, a Short of about 41 s at 160 a minute
- * whose phases end inside the rule book's windows (decision 499).
+ * whose phases end inside the rule book's windows (decision 500).
  */
 const MOCK_PHASE_WORDS = [7, 18, 52, 23, 10] as const
 

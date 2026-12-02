@@ -287,7 +287,7 @@ export async function rewritePointScript(
 }
 
 /**
- * Tighten (decision 499): the whole stored script rewritten down to the rule
+ * Tighten (decision 500): the whole stored script rewritten down to the rule
  * book's length, on a note that carries its word count now. A proposal like
  * any rewrite: nothing is saved until the owner uses it.
  */

@@ -337,7 +337,7 @@ describeDb('point-short-runner', () => {
   )
 
   it(
-    'builds a Short over 55 s but holds its render for the owner (decision 499)',
+    'builds a Short over 55 s but holds its render for the owner (decision 500)',
     { timeout: 180_000 },
     async () => {
       const points = await storeApprovedSet()

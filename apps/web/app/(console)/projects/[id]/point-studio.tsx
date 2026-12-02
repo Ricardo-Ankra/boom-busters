@@ -35,7 +35,7 @@ import { ShortRewrite } from './short-rewrite'
  * changed; Re-plan shots buys one plan call and any new pictures; assembling
  * compiles for free and spends only on the render. Findings tell the owner
  * what the rule book would flag; they never block a render. Only a cut over
- * the rule book's longest runtime asks for "Render anyway" (decision 499).
+ * the rule book's longest runtime asks for "Render anyway" (decision 500).
  */
 
 const PHASE_LABELS: Record<ShortPhase, string> = {

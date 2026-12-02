@@ -569,7 +569,7 @@ function ShortCard({
           </p>
         ) : null}
 
-        {/* A point Short over the rule book's longest runtime (decision 499):
+        {/* A point Short over the rule book's longest runtime (decision 500):
             the plain Render gives way to Render anyway, the owner's word. */}
         {overLength && short.durationMs !== null && !inFlight ? (
           <p className="text-[13px] text-[var(--color-warning)]">

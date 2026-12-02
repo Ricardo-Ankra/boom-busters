@@ -13539,7 +13539,7 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      paces; the read view lists it when set.
      (g) Not changed: the outline (it writes no narration), the teaser and
      the point Short scripts.
-499. **A point Short aims at 45 s; over 55 s it renders only on "Render
+500. **A point Short aims at 45 s; over 55 s it renders only on "Render
      anyway"** (2026-12-02, owner: "reduce our Shorts length to be ~45
      seconds ... to try improve the avg. watch time and retention", then
      "I agree with all your conclusions and recommendations, proceed";

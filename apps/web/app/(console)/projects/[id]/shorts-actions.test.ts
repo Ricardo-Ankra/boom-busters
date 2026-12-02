@@ -240,7 +240,7 @@ describeDb('shorts action guards (decision 234)', () => {
     expect(send).toHaveBeenCalledTimes(1)
   })
 
-  describe('the point Short length gate (decision 499)', () => {
+  describe('the point Short length gate (decision 500)', () => {
     /** A point Short whose compiled narration ends at `endMs`. */
     async function insertPoint(endMs: number) {
       const short = await insertShort(db, {

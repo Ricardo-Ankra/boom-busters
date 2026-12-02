@@ -126,7 +126,7 @@ export function pointScriptWords(paragraphs: readonly { text: string }[]): numbe
 
 /**
  * Why a written script is too long to voice inside the rule book's longest
- * runtime, or null (decision 499). Thrown from a parse, so the writer is told
+ * runtime, or null (decision 500). Thrown from a parse, so the writer is told
  * and asked once more; the owner's own edits are never refused for it.
  */
 export function pointScriptLengthIssue(paragraphs: readonly { text: string }[]): string | null {

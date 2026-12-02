@@ -570,7 +570,7 @@ export async function pickFetchedTeaserShot(
 /**
  * Ask for a Short's (re-)render. A point Short over the rule book's longest
  * runtime is refused in words unless the owner pressed "Render anyway"
- * (`overLength`, decision 499).
+ * (`overLength`, decision 500).
  */
 export async function requestShortRender(
   shortId: string,

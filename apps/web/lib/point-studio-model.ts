@@ -105,7 +105,7 @@ export interface PointStudioModel {
   words: number
   /** Rounded, for the meter. */
   estimatedRuntimeSec: number
-  /** Exact, for the 55 s gate, which the server checks to the millisecond (decision 499). */
+  /** Exact, for the 55 s gate, which the server checks to the millisecond (decision 500). */
   estimatedRuntimeMs: number
   shots: PointStudioShot[]
   /** The long form's slots, in master order: a library entry's index is its `ref`. */

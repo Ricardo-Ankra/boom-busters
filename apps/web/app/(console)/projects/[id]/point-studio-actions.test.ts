@@ -232,7 +232,7 @@ describeDb('point studio actions', () => {
     })
   })
 
-  describe('tightenPointScript (decision 499)', () => {
+  describe('tightenPointScript (decision 500)', () => {
     it('proposes the whole script rewritten and stores nothing', async () => {
       const before = PointScriptRecordSchema.parse((await stored()).pointScript).paragraphs
 
@@ -574,7 +574,7 @@ describeDb('point studio actions', () => {
       ])
     })
 
-    it('keeps a cut over 55 s but renders it only on Render anyway (decision 499)', async () => {
+    it('keeps a cut over 55 s but renders it only on Render anyway (decision 500)', async () => {
       // Five paragraphs of 12 s each: about 60.6 s with the gaps.
       const script = PointScriptRecordSchema.parse((await stored()).pointScript)
       await updateShort(db, shortId, {

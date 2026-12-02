@@ -91,7 +91,7 @@ describeDb('pointStudioModel', () => {
     // Every paragraph is 10 s, 150 ms apart.
     const expected = script.paragraphs.length * 10 + (script.paragraphs.length - 1) * 0.15
     expect(model.estimatedRuntimeSec).toBe(Math.round(expected))
-    // The gate's number is exact (decision 499): 50.6 s, not 51.
+    // The gate's number is exact (decision 500): 50.6 s, not 51.
     expect(model.estimatedRuntimeMs).toBe(Math.round(expected * 1000))
   })
 
@@ -208,7 +208,7 @@ describeDb('pointStudioModel', () => {
     })
   })
 
-  it('measures a point card to where its narration ends, past a stale segment (decision 499)', async () => {
+  it('measures a point card to where its narration ends, past a stale segment (decision 500)', async () => {
     // A rewrite that split the script left the stored segment at 0 to 2 of 5
     // paragraphs; the card and the length gate still read the whole narration.
     const row = (await getShort(db, shortId))!

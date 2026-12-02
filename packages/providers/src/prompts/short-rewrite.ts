@@ -159,7 +159,7 @@ export function parsePointRewrite(
 }
 
 /**
- * The note "Tighten" sends (decision 499): the owner's one-press ask to bring
+ * The note "Tighten" sends (decision 500): the owner's one-press ask to bring
  * a long point Short down to the rule book's length, with its count now.
  */
 export function tightenNote(paragraphs: readonly { text: string }[]): string {

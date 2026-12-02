@@ -390,7 +390,7 @@ export async function shortsModel(
         : null
     // A point Short is its whole compiled narration: a rewrite can change
     // the paragraph count without moving the stored segment, and the length
-    // gate reads where the narration ends (decision 499).
+    // gate reads where the narration ends (decision 500).
     const durationMs =
       row.kind === 'point' && sourceParsed?.success
         ? narrationEndMs(sourceParsed.data)

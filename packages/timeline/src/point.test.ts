@@ -178,7 +178,7 @@ describe('the point fixture', () => {
       expect(slot.durationMs).toBeLessThanOrEqual(SHORT_RULES.shotMaxMs)
       expect(slot.transition).toBe('cut')
     }
-    // A 45 s Short at a cut every 2.5 to 5 s (decision 499).
+    // A 45 s Short at a cut every 2.5 to 5 s (decision 500).
     expect(timeline.slots.length).toBeGreaterThanOrEqual(10)
     expect(timeline.slots.length).toBeLessThanOrEqual(18)
     const punch = timeline.slots.find((slot) => slot.motion.kind === 'punch')!

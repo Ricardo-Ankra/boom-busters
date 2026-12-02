@@ -176,7 +176,7 @@ describe('PointPlanShotSchema', () => {
   })
 })
 
-describe('pointScriptLengthIssue (decision 499)', () => {
+describe('pointScriptLengthIssue (decision 500)', () => {
   const words = (n: number) => [{ text: Array.from({ length: n }, () => 'word').join(' ') }]
 
   it('lets a script up to the refusal ceiling through', () => {

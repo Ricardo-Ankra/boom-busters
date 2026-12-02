@@ -141,7 +141,7 @@ describe('parsePointRewrite', () => {
     ).toThrow(ValidationError)
   })
 
-  describe('length (decision 499)', () => {
+  describe('length (decision 500)', () => {
     /** Every paragraph `n` words long: 5n words in all. */
     const sized = (n: number): PointScript['paragraphs'] =>
       pointParagraphs('x').map((p) => ({ ...p, text: Array(n).fill('word').join(' ') }))
@@ -185,7 +185,7 @@ describe('parsePointRewrite', () => {
   })
 })
 
-describe('tightenNote (decision 499)', () => {
+describe('tightenNote (decision 500)', () => {
   it('asks for the rule book length and says the count now', () => {
     const note = tightenNote([{ text: 'one two three' }, { text: 'four' }])
     expect(note).toBe(
