@@ -1066,6 +1066,36 @@ describe('parseOutline and parseShortsCandidates', () => {
       return { repairs, note }
     }
 
+    it("blanks the opening chapter's question when the outline plans an opening, and says so", () => {
+      const { repairs, note } = collect()
+      const parsed = parseOutline(
+        JSON.stringify({
+          opening: { hook: 'H', contradiction: 'C', claims: [] },
+          chapters: [chapter({ question: 'Q?' }), chapter({ question: 'R?' })],
+        }),
+        note,
+      )
+      expect(parsed.chapters[0]!.question ?? '').toBe('')
+      expect(parsed.chapters[1]!.question).toBe('R?')
+      expect(repairs).toEqual([
+        {
+          action: 'dropped',
+          field: "chapter 1's question",
+          reason: 'the opening asks the central question',
+        },
+      ])
+    })
+
+    it("keeps the opening chapter's question as written when there is no opening", () => {
+      const { repairs, note } = collect()
+      const parsed = parseOutline(
+        JSON.stringify({ chapters: [chapter({ question: 'Q?' }), chapter({})] }),
+        note,
+      )
+      expect(parsed.chapters[0]!.question).toBe('Q?')
+      expect(repairs).toEqual([])
+    })
+
     it('trims a beat over the limit at a sentence and names the chapter', () => {
       const { repairs, note } = collect()
       const long = `${'A sentence of purpose. '.repeat(40)}The tail.`

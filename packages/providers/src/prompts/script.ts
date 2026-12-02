@@ -631,6 +631,12 @@ function repairOutline(
       ),
     }
   }
+  const hasOpening =
+    isRecord(planned) &&
+    typeof planned['hook'] === 'string' &&
+    planned['hook'].trim() !== '' &&
+    typeof planned['contradiction'] === 'string' &&
+    planned['contradiction'].trim() !== ''
   return {
     ...answer,
     ...(planned === undefined ? {} : { opening: repairedOpening }),
@@ -640,6 +646,20 @@ function repairOutline(
       const repaired: Record<string, unknown> = {
         ...chapter,
         beat: trimField(chapter['beat'], OUTLINE_BEAT_MAX, `${label}'s beat`, note),
+      }
+      // A planned opening ends on the central question, so the first chapter plants none of its own.
+      if (
+        at === 0 &&
+        hasOpening &&
+        typeof chapter['question'] === 'string' &&
+        chapter['question'] !== ''
+      ) {
+        repaired['question'] = ''
+        note({
+          action: 'dropped',
+          field: `${label}'s question`,
+          reason: 'the opening asks the central question',
+        })
       }
       if (Array.isArray(chapter['claims'])) {
         repaired['claims'] = dropItems(
