@@ -120,6 +120,22 @@ describe('buildCraftCheckRequest', () => {
     expect(opening.messages[0]!.content).toBe('This is the opening chapter.')
   })
 
+  it('lets the question that ends the opening through the tension checklist, and only there', () => {
+    const line = '- a rhetorical question, other than the one that ends the opening'
+    expect(buildCraftCheckRequest(checkInput).system).toContain(line)
+    const science = buildCraftCheckRequest({
+      ...checkInput,
+      bible: {
+        ...FIRST_CHANNEL_IN_USE,
+        bible: { ...FIRST_CHANNEL_IN_USE.bible, researchProfile: 'science' },
+      },
+    })
+    expect(science.system).toContain(line)
+    expect(buildCraftCheckRequest({ ...checkInput, intent: 'calm' }).system).not.toContain(
+      'other than the one that ends the opening',
+    )
+  })
+
   it("names the close as the final chapter's one exception", () => {
     expect(buildCraftCheckRequest(checkInput).system).toContain("the final chapter's close")
   })

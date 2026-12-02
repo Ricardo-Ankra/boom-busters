@@ -1842,6 +1842,23 @@ describe('the writer reads the audience, the language and the scenes (decision 4
     ).toBe(true)
   })
 
+  it('keeps the rhetorical-question ban whole unless the opening question is allowed', () => {
+    const plain = houseStyle(bible)
+    expect(houseStyle(bible, {})).toBe(plain)
+    expect(houseStyle(bible, { openingQuestion: false })).toBe(plain)
+    expect(plain).toContain('No rhetorical questions, no "buckle up"')
+    const allowed = houseStyle(bible, { openingQuestion: true })
+    expect(allowed.replace(/\s+/g, ' ')).toContain(
+      'No rhetorical questions, except the one that ends a documentary\'s opening and asks its central question; no "buckle up"',
+    )
+    expect(
+      allowed.replace(
+        "except the one that ends a documentary's opening and asks its central question; ",
+        '',
+      ),
+    ).toBe(plain)
+  })
+
   it('keeps the old opening when the audience is empty', () => {
     expect(
       houseStyle({ ...bible, audience: '' }).startsWith(

@@ -132,7 +132,10 @@ export function claimList(claims: readonly ScriptClaim[]): string {
  * ("alleged", "reportedly") are mandatory here, not filler — a humanizer
  * that deleted them would walk defamation into a script.
  */
-export function houseStyle(bible: ChannelBible): string {
+export function houseStyle(
+  bible: ChannelBible,
+  options: { openingQuestion?: boolean } = {},
+): string {
   const audience = bible.audience.trim()
   const language = languageName(bible.language)
   return `You write narration for ${audience ? `${literalBibleText(audience)}, for ` : ''}a documentary channel about
@@ -145,7 +148,11 @@ Write every word of the narration in ${language}, whatever language the claims a
 `
     : ''
 }
-Voice: ${literalBibleText(bible.narrationRegister)}. No rhetorical questions, no "buckle up", no
+Voice: ${literalBibleText(bible.narrationRegister)}. No rhetorical questions, ${
+    options.openingQuestion
+      ? "except the one that ends a documentary's opening and asks its central question; "
+      : ''
+  }no "buckle up", no
 addressing the audience as "guys". Let the facts carry it.
 
 Sound like a person, not a language model:

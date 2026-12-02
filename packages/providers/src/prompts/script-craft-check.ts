@@ -48,7 +48,7 @@ const TENSION_CHECKLIST = [
   'opening by restating or paraphrasing where the script so far ended',
   "ending on resolution, a moral, a summary or a formulaic tease, where a chapter should end on a turn (the final chapter's close, as its contract describes, is the one exception)",
   'a recap in the middle',
-  'a rhetorical question',
+  'a rhetorical question, other than the one that ends the opening',
   "the chapter's planted question answered in the same chapter",
   'a withheld fact leaked',
   'a stand-alone caveat sentence',
