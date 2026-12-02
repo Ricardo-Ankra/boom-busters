@@ -13723,8 +13723,9 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      every other question, and every question in a calm script, is.
      (g) `withFixedLines(..., intent)`: under tension the intro line goes
      straight after the first question paragraph of chapter 0, first when
-     there is none, and a line already present is left alone, so stored
-     scripts and a second pass are unchanged. Script Studio shows a fixed
+     there is none, and a line stored elsewhere moves to the handover, so a
+     second pass changes nothing. Saved scripts are never re-placed outside
+     a fresh draft or revision. Script Studio shows a fixed
      line in the middle read-only, with an editor either side
      (`splitFixedParagraphs` now returns head, lead, middle, body, tail).
      Settings hides "Where the opening line is spoken" for tension formats
@@ -13769,7 +13770,15 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      format's rate.
      (m) Not changed: the calm intent, Shorts, the teaser, the self-check,
      the bible's hook and opening examples, visuals and title cards, the
-     fixed closing line. Known and open: the question-engine bullet still
-     says "that ban holds" one bullet above its exception, and an old
-     outline without `opening` still gets the opening question allowed on
-     chapter 0.
+     fixed closing line. Known and open: an old outline without `opening`
+     still gets the opening question allowed on chapter 0.
+     (n) The final review's fixes. F1: the opening's figures keep their
+     hedge (an ALLEGED claim), their standing (a study) and never include
+     an UNVERIFIED figure, in the contract, the ownership brief, the outline
+     guard and both craft files; the question-engine bullet now says "with
+     the one exception below" and a lead-in line stops a rule reading as a
+     fifth beat. F2: chapter 0's question is blanked only when the opening
+     survives the schema. F3: `resolveCandidateSegment` takes an optional
+     fixed-line test and ends a segment before a fixed line. F4: the
+     Settings copy says where the line goes when the opening asks no
+     question. The 15 tension script lift cases were re-captured again.
