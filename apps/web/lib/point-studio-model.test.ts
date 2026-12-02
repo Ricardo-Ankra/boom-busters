@@ -91,6 +91,8 @@ describeDb('pointStudioModel', () => {
     // Every paragraph is 10 s, 150 ms apart.
     const expected = script.paragraphs.length * 10 + (script.paragraphs.length - 1) * 0.15
     expect(model.estimatedRuntimeSec).toBe(Math.round(expected))
+    // The gate's number is exact (decision 499): 50.6 s, not 51.
+    expect(model.estimatedRuntimeMs).toBe(Math.round(expected * 1000))
   })
 
   it('estimates the runtime from the pace when a paragraph is no longer voiced', async () => {
@@ -204,6 +206,19 @@ describeDb('pointStudioModel', () => {
       findings: studio.findings.length,
       scriptBehind: false,
     })
+  })
+
+  it('measures a point card to where its narration ends, past a stale segment (decision 499)', async () => {
+    // A rewrite that split the script left the stored segment at 0 to 2 of 5
+    // paragraphs; the card and the length gate still read the whole narration.
+    const row = (await getShort(db, shortId))!
+    await updateShort(db, shortId, { segmentRef: { ...row.segmentRef, toParagraph: 2 } })
+    const timeline = TimelineSchema.parse(row.sourceTimeline)
+    const end = Math.max(...timeline.narration.map((s) => s.startMs + s.durationMs))
+
+    const { shorts: cards } = await shortsModel(db, FIXTURE_PROJECT_ID, { presign })
+
+    expect(cards.find((candidate) => candidate.id === shortId)!.durationMs).toBe(end)
   })
 
   it('builds the full studio only for the open Short; the card is light', async () => {

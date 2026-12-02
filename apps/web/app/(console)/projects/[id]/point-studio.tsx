@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import type { PointStudioModel, PointStudioShot } from '@/lib/point-studio-model'
+import { formatRuntime, overShortLength } from '@/lib/short-length'
 import type { ShortCardModel } from '@/lib/shorts-review'
 import {
   assemblePoint,
@@ -144,7 +145,8 @@ export function PointStudio({
     studio.estimatedRuntimeSec * 1000 <= SHORT_RULES.runtimeMaxMs
   // Decision 499: a stored script over the rule book's words or runtime is
   // offered Tighten, one press to a reviewed proposal at about 45 s.
-  const overLength = studio.estimatedRuntimeSec * 1000 > SHORT_RULES.runtimeMaxMs
+  // Exact milliseconds, the number the server's gate reads.
+  const overLength = overShortLength(studio.estimatedRuntimeMs)
   const runsLong = studio.words > SHORT_RULES.wordsMax || overLength
 
   return (
@@ -460,7 +462,7 @@ export function PointStudio({
             confirmLabel="Cut it and start the render"
             consequence={
               (overLength
-                ? `The voice runs about ${studio.estimatedRuntimeSec} s, over the ${SHORT_RULES.runtimeMaxMs / 1000} s a Short may run; Tighten is the way to 45 s. `
+                ? `The voice runs ${formatRuntime(studio.estimatedRuntimeMs)}, over the ${SHORT_RULES.runtimeMaxMs / 1000} s a Short may run; Tighten is the way to 45 s. `
                 : '') +
               (staleCount > 0
                 ? 'Some paragraphs are not voiced for the current words yet, so the assemble will refuse until Re-voice has run.'

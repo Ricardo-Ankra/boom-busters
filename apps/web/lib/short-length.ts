@@ -22,10 +22,18 @@ export function overShortLength(runtimeMs: number | null): boolean {
   return runtimeMs !== null && runtimeMs > SHORT_RULES.runtimeMaxMs
 }
 
+/**
+ * A runtime to one decimal, whole seconds without one: "61 s", "55.3 s". Never
+ * rounded to whole seconds, so a Short just over 55 s is not called "55 s".
+ */
+export function formatRuntime(runtimeMs: number): string {
+  return `${Math.ceil(runtimeMs / 100) / 10} s`
+}
+
 /** What the owner reads when a render is held for length. */
 export function shortLengthMessage(runtimeMs: number): string {
   return (
-    `This Short runs ${Math.round(runtimeMs / 1000)} s, over the ` +
+    `This Short runs ${formatRuntime(runtimeMs)}, over the ` +
     `${SHORT_RULES.runtimeMaxMs / 1000} s a Short may run. Tighten the script in the studio, ` +
     'or press Render anyway to render it as it is.'
   )

@@ -270,6 +270,7 @@ describe('ShortsScreen', () => {
       })),
       words: 120,
       estimatedRuntimeSec: 50,
+      estimatedRuntimeMs: 50_000,
       shots: [],
       library: [],
       fetched: [],
@@ -486,13 +487,13 @@ describe('ShortsScreen', () => {
 
     expect(
       screen.getByText(
-        'This Short runs 71 s, over the 55 s a Short may run. Tighten the script in the studio, or press Render anyway to render it as it is.',
+        'This Short runs 71.4 s, over the 55 s a Short may run. Tighten the script in the studio, or press Render anyway to render it as it is.',
       ),
     ).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Render · est. $0.01' })).toBeNull()
     await user.click(screen.getByRole('button', { name: 'Render anyway · est. $0.01' }))
     expect(
-      screen.getByText(/Renders it at 71 s, longer than a Short should run/),
+      screen.getByText(/Renders it at 71.4 s, longer than a Short should run/),
     ).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Start the render' }))
     expect(requestShortRender).toHaveBeenCalledWith('01HQ00000000000000000000S1', {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { narrationEndMs, overShortLength, shortLengthMessage } from './short-length'
+import { formatRuntime, narrationEndMs, overShortLength, shortLengthMessage } from './short-length'
 
 describe('the point Short length gate (decision 499)', () => {
   it('measures the runtime where the narration ends, whatever the order', () => {
@@ -22,7 +22,13 @@ describe('the point Short length gate (decision 499)', () => {
 
   it('says the runtime, the limit and both ways on', () => {
     expect(shortLengthMessage(71_400)).toBe(
-      'This Short runs 71 s, over the 55 s a Short may run. Tighten the script in the studio, or press Render anyway to render it as it is.',
+      'This Short runs 71.4 s, over the 55 s a Short may run. Tighten the script in the studio, or press Render anyway to render it as it is.',
     )
+  })
+
+  it('never calls a Short just over the limit "55 s"', () => {
+    expect(formatRuntime(55_001)).toBe('55.1 s')
+    expect(formatRuntime(61_000)).toBe('61 s')
+    expect(formatRuntime(60_600)).toBe('60.6 s')
   })
 })

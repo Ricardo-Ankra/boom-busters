@@ -10,7 +10,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
-import { overShortLength, shortLengthMessage } from '@/lib/short-length'
+import { formatRuntime, overShortLength, shortLengthMessage } from '@/lib/short-length'
 import type { ShortCardModel } from '@/lib/shorts-review'
 import {
   requestShortRender,
@@ -587,7 +587,7 @@ function ShortCard({
             confirmLabel="Start the render"
             consequence={
               (overLength && short.durationMs !== null
-                ? `Renders it at ${Math.round(short.durationMs / 1000)} s, longer than a Short should run. `
+                ? `Renders it at ${formatRuntime(short.durationMs)}, longer than a Short should run. `
                 : '') +
               (live
                 ? `Renders this Short on Remotion Lambda for about $${short.estimatedCostUsd.toFixed(2)}.`

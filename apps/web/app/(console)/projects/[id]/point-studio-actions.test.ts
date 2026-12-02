@@ -587,7 +587,7 @@ describeDb('point studio actions', () => {
       expect(held).toEqual({
         ok: false,
         error:
-          'The cut is saved. This Short runs 61 s, over the 55 s a Short may run. Tighten the script in the studio, or press Render anyway to render it as it is.',
+          'The cut is saved. This Short runs 60.6 s, over the 55 s a Short may run. Tighten the script in the studio, or press Render anyway to render it as it is.',
       })
       const row = await stored()
       expect(TimelineSchema.safeParse(row.sourceTimeline).success).toBe(true)

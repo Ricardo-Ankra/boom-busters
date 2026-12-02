@@ -103,7 +103,10 @@ export interface PointStudioParagraph {
 export interface PointStudioModel {
   phases: { phase: ShortPhase; paragraphs: PointStudioParagraph[] }[]
   words: number
+  /** Rounded, for the meter. */
   estimatedRuntimeSec: number
+  /** Exact, for the 55 s gate, which the server checks to the millisecond (decision 499). */
+  estimatedRuntimeMs: number
   shots: PointStudioShot[]
   /** The long form's slots, in master order: a library entry's index is its `ref`. */
   library: TeaserShotOption[]
@@ -221,11 +224,12 @@ export async function pointStudioModel(
       layout = null
     }
   }
-  const estimatedRuntimeSec = Math.round(
+  const estimatedRuntimeMs = Math.round(
     layout
-      ? layout.narrationEndMs / 1000
-      : (words / ((SHORT_RULES.wpmMin + SHORT_RULES.wpmMax) / 2)) * 60,
+      ? layout.narrationEndMs
+      : (words / ((SHORT_RULES.wpmMin + SHORT_RULES.wpmMax) / 2)) * 60_000,
   )
+  const estimatedRuntimeSec = Math.round(estimatedRuntimeMs / 1000)
 
   // Shots.
   const poolKeys = new Set<string>()
@@ -314,6 +318,7 @@ export async function pointStudioModel(
     phases,
     words,
     estimatedRuntimeSec,
+    estimatedRuntimeMs,
     shots,
     library,
     fetched,

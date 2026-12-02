@@ -83,6 +83,7 @@ function studioModel(overrides: Partial<PointStudioModel> = {}): PointStudioMode
     ],
     words: 112,
     estimatedRuntimeSec: 43,
+    estimatedRuntimeMs: 43_200,
     shots: [
       {
         index: 0,
@@ -334,15 +335,21 @@ describe('PointStudio', () => {
 
   it('a voice over 55 s assembles only as "anyway", and says so first (decision 499)', async () => {
     const user = userEvent.setup()
-    renderStudio(studioModel({ words: 150, estimatedRuntimeSec: 62 }))
+    renderStudio(studioModel({ words: 150, estimatedRuntimeSec: 62, estimatedRuntimeMs: 61_800 }))
 
     expect(screen.queryByRole('button', { name: 'Assemble and render' })).toBeNull()
     await user.click(screen.getByRole('button', { name: 'Assemble and render anyway' }))
     expect(
-      screen.getByText(/The voice runs about 62 s, over the 55 s a Short may run/),
+      screen.getByText(/The voice runs 61.8 s, over the 55 s a Short may run/),
     ).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Cut it and start the render' }))
     expect(actions.assemblePoint).toHaveBeenCalledWith(SHORT_ID, { overLength: true })
+  })
+
+  it('reads the gate to the millisecond: 55.3 s, shown as about 55 s, is over', () => {
+    renderStudio(studioModel({ words: 120, estimatedRuntimeSec: 55, estimatedRuntimeMs: 55_300 }))
+    expect(screen.getByRole('button', { name: 'Assemble and render anyway' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Tighten to 45 s' })).toBeInTheDocument()
   })
 
   it('an edit offers Save the script, sends every paragraph in phase order, and holds the spends', async () => {
@@ -515,7 +522,7 @@ describe('Tighten to 45 s (decision 499)', () => {
       })),
     )
     actions.tightenPointScript.mockResolvedValue({ ok: true, paragraphs: proposal })
-    renderStudio(studioModel({ words: 160, estimatedRuntimeSec: 64 }))
+    renderStudio(studioModel({ words: 160, estimatedRuntimeSec: 64, estimatedRuntimeMs: 64_000 }))
 
     const box = screen.getByRole('region', { name: 'Rewrite with AI' })
     expect(
@@ -531,7 +538,10 @@ describe('Tighten to 45 s (decision 499)', () => {
 
   it('is offered on runtime alone, and held while edits are unsaved', async () => {
     const user = userEvent.setup()
-    renderStudio(studioModel({ words: 120, estimatedRuntimeSec: 58 }), false)
+    renderStudio(
+      studioModel({ words: 120, estimatedRuntimeSec: 58, estimatedRuntimeMs: 58_000 }),
+      false,
+    )
 
     expect(screen.getByRole('button', { name: 'Tighten to 45 s (mock)' })).toBeEnabled()
     const [hook] = screen.getAllByRole('textbox')
