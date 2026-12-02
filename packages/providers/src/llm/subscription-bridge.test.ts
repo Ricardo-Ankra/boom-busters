@@ -76,7 +76,12 @@ function fakeFetch(handlers: {
 function bridged(fetchImpl: typeof fetch, base = createMockLLM({}, 'anthropic')) {
   return {
     base,
-    adapter: withSubscriptionBridge(base, { url: URL_BASE, secret: SECRET, fetchImpl }),
+    adapter: withSubscriptionBridge(base, {
+      url: URL_BASE,
+      secret: SECRET,
+      fetchImpl,
+      healthRetryDelayMs: 0,
+    }),
   }
 }
 
@@ -143,24 +148,116 @@ describe('withSubscriptionBridge (decision 469)', () => {
     // must not walk on to another provider's paid model.
     expect(isGated(error)).toBe(true)
     expect(isRetriable(error)).toBe(false)
-    expect(seen.map((s) => s.url)).toEqual([`${URL_BASE}/health`])
+    // Asked twice (decision 501): one slow answer is not a PC that is off.
+    expect(seen.map((s) => s.url)).toEqual([`${URL_BASE}/health`, `${URL_BASE}/health`])
     expect(base.calls).toHaveLength(0)
   })
 
-  it('parks when the health check answers with an error status', async () => {
-    const { impl } = fakeFetch({ health: () => new Response('bad gateway', { status: 502 }) })
+  it('parks when the health check answers with an error status twice', async () => {
+    const { impl, seen } = fakeFetch({
+      health: () => new Response('bad gateway', { status: 502 }),
+    })
     const { adapter } = bridged(impl)
 
     await expect(adapter.complete(request, options)).rejects.toMatchObject({ reason: 'offline' })
+    expect(seen.filter((s) => s.url.endsWith('/health'))).toHaveLength(2)
   })
 
-  it('parks with a fix-the-secret message when the PC refuses the signature', async () => {
-    const { impl } = fakeFetch({ health: () => new Response('', { status: 401 }) })
+  it('asks the PC once more when the health check times out, and goes on if it answers (decision 501)', async () => {
+    let healthCalls = 0
+    const { impl, seen } = fakeFetch({
+      health: () => {
+        healthCalls += 1
+        if (healthCalls === 1) throw new DOMException('timed out', 'TimeoutError')
+        return Response.json({ ok: true })
+      },
+    })
+    const { adapter } = bridged(impl)
+
+    const result = await adapter.complete(request, options)
+
+    expect(result.billing).toBe('subscription')
+    expect(seen.map((s) => s.url)).toEqual([
+      `${URL_BASE}/health`,
+      `${URL_BASE}/health`,
+      `${URL_BASE}/complete`,
+    ])
+  })
+
+  it('asks once more after an error status too, and goes on if it answers', async () => {
+    let healthCalls = 0
+    const { impl } = fakeFetch({
+      health: () => {
+        healthCalls += 1
+        return healthCalls === 1
+          ? new Response('bad gateway', { status: 502 })
+          : Response.json({ ok: true })
+      },
+    })
+    const { adapter } = bridged(impl)
+
+    await expect(adapter.complete(request, options)).resolves.toMatchObject({
+      billing: 'subscription',
+    })
+    expect(healthCalls).toBe(2)
+  })
+
+  it('waits between the two health checks', async () => {
+    vi.useFakeTimers()
+    try {
+      let healthCalls = 0
+      const { impl } = fakeFetch({
+        health: () => {
+          healthCalls += 1
+          if (healthCalls === 1) throw new TypeError('fetch failed')
+          return Response.json({ ok: true })
+        },
+      })
+      const adapter = withSubscriptionBridge(createMockLLM({}, 'anthropic'), {
+        url: URL_BASE,
+        secret: SECRET,
+        fetchImpl: impl,
+        healthRetryDelayMs: 1_000,
+      })
+
+      const pending = adapter.complete(request, options)
+      await vi.advanceTimersByTimeAsync(999)
+      expect(healthCalls).toBe(1)
+      await vi.advanceTimersByTimeAsync(1)
+      await expect(pending).resolves.toMatchObject({ billing: 'subscription' })
+      expect(healthCalls).toBe(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('parks with a fix-the-secret message when the PC refuses the signature, without asking again', async () => {
+    const { impl, seen } = fakeFetch({ health: () => new Response('', { status: 401 }) })
     const { adapter } = bridged(impl)
 
     const error = await adapter.complete(request, options).catch((e: unknown) => e)
     expect(error).toMatchObject({ reason: 'auth' })
     expect((error as Error).message).toContain('LLM_BRIDGE_SECRET')
+    // A wrong secret stays wrong a second later.
+    expect(seen.filter((s) => s.url.endsWith('/health'))).toHaveLength(1)
+  })
+
+  it('stops at once when the caller aborts, without the second health check', async () => {
+    const controller = new AbortController()
+    const { impl, seen } = fakeFetch({
+      health: () => {
+        controller.abort()
+        throw new DOMException('aborted', 'AbortError')
+      },
+    })
+    const { adapter } = bridged(impl)
+
+    const error = await adapter
+      .complete(request, { ...options, signal: controller.signal })
+      .catch((e: unknown) => e)
+
+    expect(error).not.toBeInstanceOf(SubscriptionBridgeUnavailableError)
+    expect(seen.filter((s) => s.url.endsWith('/health'))).toHaveLength(1)
   })
 
   it('parks when the Claude plan limit is spent', async () => {
