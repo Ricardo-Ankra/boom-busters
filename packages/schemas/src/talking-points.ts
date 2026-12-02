@@ -8,6 +8,7 @@ import {
   ShortPhaseSchema,
   ShortTypeSchema,
 } from './short-rules'
+import { countWords } from './script'
 import { TimelineSlotSchema } from './timeline'
 import { SlotCandidateSchema } from './visuals'
 import { WordTimingSchema } from './voice'
@@ -116,6 +117,26 @@ export function pointScriptIssues(script: PointScript, chapterCount: number): st
     issues.push(`a paragraph cites a chapter past the last chapter (${chapterCount} chapters)`)
   }
   return issues
+}
+
+/** A point script's words, counted as `checkShortRules` counts them. */
+export function pointScriptWords(paragraphs: readonly { text: string }[]): number {
+  return paragraphs.reduce((sum, paragraph) => sum + countWords(paragraph.text), 0)
+}
+
+/**
+ * Why a written script is too long to voice inside the rule book's longest
+ * runtime, or null (decision 500). Thrown from a parse, so the writer is told
+ * and asked once more; the owner's own edits are never refused for it.
+ */
+export function pointScriptLengthIssue(paragraphs: readonly { text: string }[]): string | null {
+  const words = pointScriptWords(paragraphs)
+  if (words <= SHORT_RULES.wordsRefuseAbove) return null
+  return (
+    `the script is ${words} words, too long for a Short of about ` +
+    `${Math.round(SHORT_RULES.runtimeTargetMs / 1000)} s: write ${SHORT_RULES.wordsMin} to ` +
+    `${SHORT_RULES.wordsMax} words by cutting a beat from the delivery, not by squeezing every sentence`
+  )
 }
 
 export const PointScriptRecordSchema = PointScriptSchema.extend({

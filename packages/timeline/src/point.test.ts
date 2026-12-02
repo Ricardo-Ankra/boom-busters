@@ -159,7 +159,7 @@ describe('the point fixture', () => {
     expect(runtime).toBeLessThanOrEqual(SHORT_RULES.runtimeMaxMs)
   })
 
-  it('ends each phase inside its limit and keeps the bridge 5 to 8 s', () => {
+  it('ends each phase inside its limit and keeps the bridge 1.5 to 4 s', () => {
     const input = pointFixtureInput()
     input.paragraphs.forEach((paragraph, index) => {
       const segment = timeline.narration[index]!
@@ -178,8 +178,9 @@ describe('the point fixture', () => {
       expect(slot.durationMs).toBeLessThanOrEqual(SHORT_RULES.shotMaxMs)
       expect(slot.transition).toBe('cut')
     }
-    expect(timeline.slots.length).toBeGreaterThanOrEqual(14)
-    expect(timeline.slots.length).toBeLessThanOrEqual(20)
+    // A 45 s Short at a cut every 2.5 to 5 s (decision 500).
+    expect(timeline.slots.length).toBeGreaterThanOrEqual(10)
+    expect(timeline.slots.length).toBeLessThanOrEqual(18)
     const punch = timeline.slots.find((slot) => slot.motion.kind === 'punch')!
     expect(punch.startMs).toBeLessThanOrEqual(SHORT_RULES.hookPunchByMs)
   })

@@ -34,6 +34,7 @@ import {
 } from '@boom-busters/timeline'
 import { pointFindings, pointStudioModel } from '@/lib/point-studio-model'
 import type { PointStudioModel } from '@/lib/point-studio-model'
+import { narrationEndMs } from '@/lib/short-length'
 import { slotFromTeaserCandidate, teaserCandidateReady } from '@/lib/teaser-fetch'
 import { stillSlotEstimateUsd } from '@/lib/visual-assets'
 
@@ -387,10 +388,13 @@ export async function shortsModel(
       (row.kind === 'teaser' || row.kind === 'point') && row.sourceTimeline
         ? TimelineSchema.safeParse(row.sourceTimeline)
         : null
-    const durationMs = segmentDurationMs(
-      sourceParsed?.success ? sourceParsed.data : master,
-      row.segmentRef,
-    )
+    // A point Short is its whole compiled narration: a rewrite can change
+    // the paragraph count without moving the stored segment, and the length
+    // gate reads where the narration ends (decision 500).
+    const durationMs =
+      row.kind === 'point' && sourceParsed?.success
+        ? narrationEndMs(sourceParsed.data)
+        : segmentDurationMs(sourceParsed?.success ? sourceParsed.data : master, row.segmentRef)
     const stale =
       row.kind === 'excerpt' && master !== null && !segmentInMaster(master, row.segmentRef)
     const studio =

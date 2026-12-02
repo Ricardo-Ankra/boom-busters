@@ -3,13 +3,14 @@
 import * as React from 'react'
 import { useRouter } from 'next/navigation'
 import { Loader2, RefreshCw, Save, Search, X } from 'lucide-react'
-import { SHORT_RULES } from '@boom-busters/schemas'
+import { SHORT_PHASE_WINDOWS, SHORT_RULES } from '@boom-busters/schemas'
 import type { CropFocus, PointShotMotion, ShortPhase } from '@boom-busters/schemas'
 import { ConfirmButton } from '@/components/confirm-button'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import type { PointStudioModel, PointStudioShot } from '@/lib/point-studio-model'
+import { formatRuntime, overShortLength } from '@/lib/short-length'
 import type { ShortCardModel } from '@/lib/shorts-review'
 import {
   assemblePoint,
@@ -21,6 +22,7 @@ import {
   rewritePointScript,
   savePointScript,
   savePointShot,
+  tightenPointScript,
 } from './point-studio-actions'
 import { useAction } from './project-controls'
 import { ShortRewrite } from './short-rewrite'
@@ -32,7 +34,8 @@ import { ShortRewrite } from './short-rewrite'
  * free and take effect at Assemble; Re-voice buys only paragraphs whose words
  * changed; Re-plan shots buys one plan call and any new pictures; assembling
  * compiles for free and spends only on the render. Findings tell the owner
- * what the rule book would flag; they never block a render.
+ * what the rule book would flag; they never block a render. Only a cut over
+ * the rule book's longest runtime asks for "Render anyway" (decision 500).
  */
 
 const PHASE_LABELS: Record<ShortPhase, string> = {
@@ -43,13 +46,10 @@ const PHASE_LABELS: Record<ShortPhase, string> = {
   bridge: 'Bridge',
 }
 
-const PHASE_WINDOWS: Record<ShortPhase, string> = {
-  hook: '0 to 3 s',
-  stakes: '3 to 15 s',
-  delivery: '15 to 42 s',
-  resolution: '42 to 52 s',
-  bridge: '52 to 60 s',
-}
+/** The rule book's runtime, said once for the meter: "aim for 45 s, 35 to 55 s". */
+const RUNTIME_AIM =
+  `aim for ${SHORT_RULES.runtimeTargetMs / 1000} s, ` +
+  `${SHORT_RULES.runtimeMinMs / 1000} to ${SHORT_RULES.runtimeMaxMs / 1000} s`
 
 const CROPS: { value: CropFocus; label: string }[] = [
   { value: 'left', label: 'Left' },
@@ -143,6 +143,11 @@ export function PointStudio({
   const inWindow =
     studio.estimatedRuntimeSec * 1000 >= SHORT_RULES.runtimeMinMs &&
     studio.estimatedRuntimeSec * 1000 <= SHORT_RULES.runtimeMaxMs
+  // Decision 499: a stored script over the rule book's words or runtime is
+  // offered Tighten, one press to a reviewed proposal at about 45 s.
+  // Exact milliseconds, the number the server's gate reads.
+  const overLength = overShortLength(studio.estimatedRuntimeMs)
+  const runsLong = studio.words > SHORT_RULES.wordsMax || overLength
 
   return (
     <Card aria-label="Point Short studio">
@@ -227,8 +232,7 @@ export function PointStudio({
               {words} words
               {dirty
                 ? ' (save to see the runtime)'
-                : `, about ${studio.estimatedRuntimeSec} s`}{' '}
-              against 45 to 60 s
+                : `, about ${studio.estimatedRuntimeSec} s`}; {RUNTIME_AIM}
             </p>
           </div>
           {studio.phases.map((block) => (
@@ -242,7 +246,7 @@ export function PointStudio({
                 <span className="font-semibold text-[var(--color-text-secondary)]">
                   {PHASE_LABELS[block.phase]}
                 </span>
-                <span>{PHASE_WINDOWS[block.phase]}</span>
+                <span>{SHORT_PHASE_WINDOWS[block.phase]}</span>
               </div>
               {block.paragraphs.length === 0 ? (
                 <p className="text-[12px] text-[var(--color-text-muted)]">
@@ -326,6 +330,15 @@ export function PointStudio({
             }
             rewrite={(rewriteNote, target) => rewritePointScript(short.id, rewriteNote, target)}
             accept={(paragraphs) => savePointScript(short.id, paragraphs)}
+            tighten={
+              runsLong
+                ? {
+                    label: `Tighten to ${SHORT_RULES.runtimeTargetMs / 1000} s`,
+                    why: `The saved script is ${studio.words} words, about ${studio.estimatedRuntimeSec} s. Shorts aim for ${SHORT_RULES.wordsMin} to ${SHORT_RULES.wordsMax} words, about ${SHORT_RULES.runtimeTargetMs / 1000} s.`,
+                    run: () => tightenPointScript(short.id),
+                  }
+                : undefined
+            }
           />
         </section>
 
@@ -442,20 +455,30 @@ export function PointStudio({
         {/* Assemble and render: free compile, then the render's spend. */}
         <div className="flex flex-wrap items-center gap-2">
           <ConfirmButton
-            label={live ? 'Assemble and render' : 'Assemble and render (mock)'}
+            label={
+              (overLength ? 'Assemble and render anyway' : 'Assemble and render') +
+              (live ? '' : ' (mock)')
+            }
             confirmLabel="Cut it and start the render"
             consequence={
-              staleCount > 0
+              (overLength
+                ? `The voice runs ${formatRuntime(studio.estimatedRuntimeMs)}, over the ${SHORT_RULES.runtimeMaxMs / 1000} s a Short may run; Tighten is the way to 45 s. `
+                : '') +
+              (staleCount > 0
                 ? 'Some paragraphs are not voiced for the current words yet, so the assemble will refuse until Re-voice has run.'
                 : live
                   ? `Compiles the cut from your script, voice and shots (free), then renders on Remotion Lambda for about $${short.estimatedCostUsd.toFixed(2)}.`
-                  : 'Mock mode: the cut is compiled and stored; no Lambda is invoked and nothing is spent.'
+                  : 'Mock mode: the cut is compiled and stored; no Lambda is invoked and nothing is spent.')
             }
             confirmVariant="primary"
             busy={pressed === 'assemble'}
             disabled={busy || dirty}
             onConfirm={() =>
-              act(() => assemblePoint(short.id), 'Assembled, the render starts now', 'assemble')
+              act(
+                () => assemblePoint(short.id, overLength ? { overLength: true } : {}),
+                'Assembled, the render starts now',
+                'assemble',
+              )
             }
           />
           {dirty ? (

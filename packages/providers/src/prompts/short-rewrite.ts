@@ -1,4 +1,9 @@
-import { ValidationError } from '@boom-busters/schemas'
+import {
+  SHORT_RULES,
+  ValidationError,
+  pointScriptLengthIssue,
+  pointScriptWords,
+} from '@boom-busters/schemas'
 import type { PointScript, TeaserScript } from '@boom-busters/schemas'
 import type { LLMTaskRequest } from '../llm/types'
 import { parsePointScript } from './point-script'
@@ -136,10 +141,35 @@ export function parsePointRewrite(
   note: Note = ignoreRepairs,
 ): PointScript['paragraphs'] {
   checkTarget(input.target, input.current.length)
-  const script = parsePointScript(text, input.chapterCount, note)
+  const script = parsePointScript(text, input.chapterCount, note, { checkLength: false })
   const issue = rewriteShapeIssue(input.current, script.paragraphs, input.target, false)
   if (issue) throw new ValidationError(issue, { field: 'point rewrite' })
-  return spliceRewrite(input.current, script.paragraphs, input.target, false)
+  const spliced = spliceRewrite(input.current, script.paragraphs, input.target, false)
+  // Decision 499: a whole rewrite is held to the length a first draft is; a
+  // one-paragraph rewrite only when it makes an already long script longer,
+  // so an old Short's single paragraph can still be reworded.
+  const tooLong = pointScriptLengthIssue(spliced)
+  if (
+    tooLong &&
+    (input.target === null || pointScriptWords(spliced) > pointScriptWords(input.current))
+  ) {
+    throw new ValidationError(tooLong, { field: 'point rewrite' })
+  }
+  return spliced
+}
+
+/**
+ * The note "Tighten" sends (decision 500): the owner's one-press ask to bring
+ * a long point Short down to the rule book's length, with its count now.
+ */
+export function tightenNote(paragraphs: readonly { text: string }[]): string {
+  const words = pointScriptWords(paragraphs)
+  return (
+    `Tighten this script to ${SHORT_RULES.wordsMin} to ${SHORT_RULES.wordsMax} words, so it runs ` +
+    `about ${Math.round(SHORT_RULES.runtimeTargetMs / 1000)} seconds; it is ${words} words now. ` +
+    'Cut a whole beat from the delivery rather than trimming every sentence. Keep the hook, ' +
+    'the payoff and the one-sentence ask, and keep every fact as the chapters give it.'
+  )
 }
 
 /** A teaser's rewrite: the same beats on the same chapters, new words. */

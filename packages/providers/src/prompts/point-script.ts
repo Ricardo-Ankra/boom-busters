@@ -1,9 +1,11 @@
 import {
   PointScriptSchema,
+  SHORT_PHASE_WINDOWS,
   SHORT_PHASES,
   SHORT_RULES,
   ValidationError,
   pointScriptIssues,
+  pointScriptLengthIssue,
 } from '@boom-busters/schemas'
 import type { BibleInUse, PointScript, TalkingPoint } from '@boom-busters/schemas'
 import { z } from 'zod'
@@ -24,6 +26,9 @@ const TITLE_MAX = 90
 const PARAGRAPH_MAX = 400
 const PARAGRAPHS_MAX = 12
 
+/** A rule-book time as the prompt says it: 45000 as "45". */
+const seconds = (ms: number): string => String(Math.round(ms / 100) / 10)
+
 export function buildPointScriptRequest(input: {
   bible: BibleInUse
   caseTitle: string
@@ -41,16 +46,18 @@ export function buildPointScriptRequest(input: {
   return {
     task: 'scripting',
     system: fillSlots(
-      `Write the narration for one 45 to 60 second vertical Short, ${SHORT_RULES.wordsMin} to ${SHORT_RULES.wordsMax} words in all,
+      `Write the narration for one vertical Short of about ${seconds(SHORT_RULES.runtimeTargetMs)} seconds, ${SHORT_RULES.wordsMin} to ${SHORT_RULES.wordsMax} words in all,
 about the talking point below. It pays off its own question and then points
-at the deeper material only the full video has.
+at the deeper material only the full video has. A Short this length holds one
+point and one turn: when the material runs long, leave a beat out of the
+delivery rather than squeezing every sentence.
 
 One paragraph per phase, in this order:
-1. HOOK (0 to 3 s): the question or the most arresting fact, mid-action. No greeting, no channel name, no "in this video".
-2. STAKES (3 to 15 s): why it matters: the cost, the paradox, who stood to lose.
-3. DELIVERY (15 to 42 s): the substance, at speed, with "but" and "then" turns rather than "and".
-4. RESOLUTION (42 to 52 s): the answer to the hook's question, in plain words. Pay it off; do not withhold it.
-5. BRIDGE (52 to 60 s): what the full video has that this Short does not, then asking once to tap the linked video below. Point at the full video once only: say what is still untold as the story itself ("Why the losses never stopped comes down to decades of fixed rent."), never as "the full video shows" or "the long version shows", and let the one ask be the only sentence that names the full video, the full story or the channel.
+1. HOOK (${SHORT_PHASE_WINDOWS.hook}): the question or the most arresting fact, mid-action, with the name and the number that make it concrete. No greeting, no channel name, no "in this video".
+2. STAKES (${SHORT_PHASE_WINDOWS.stakes}): why it matters: the cost, the paradox, who stood to lose.
+3. DELIVERY (${SHORT_PHASE_WINDOWS.delivery}): the substance, at speed, with "but" and "then" turns rather than "and".
+4. RESOLUTION (${SHORT_PHASE_WINDOWS.resolution}): the answer to the hook's question, in plain words. Pay it off; do not withhold it.
+5. BRIDGE (${SHORT_PHASE_WINDOWS.bridge}): one sentence, the only ask: what is still untold, said as the story itself, and where to find it ("Why the losses never stopped is in the linked video below."). Never "the full video shows" or "the long version shows"; it is the only sentence that names the full video, the full story or the channel.
 
 Rules:
 - Every fact comes from the chapters below. Invent nothing: no leaks, no documents, no sources the chapters do not name.
@@ -111,11 +118,15 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  * the title trimmed at a word, each paragraph at a sentence, no more than
  * twelve paragraphs kept. A missing phase, a wrong order or a chapter the
  * film does not have is refused: each changes what the Short says or shows.
+ * So is a script too long to voice inside the rule book's longest runtime
+ * (decision 500), unless `checkLength` is false: a one-paragraph rewrite
+ * measures the script it splices, not the model's whole answer.
  */
 export function parsePointScript(
   text: string,
   chapterCount: number,
   note: Note = ignoreRepairs,
+  options: { checkLength?: boolean } = {},
 ): PointScript {
   const raw = parseJsonCompletion(text, z.looseObject({}), 'point script')
   const paragraphs = capList(raw['paragraphs'], PARAGRAPHS_MAX, 'paragraphs', note)
@@ -154,6 +165,9 @@ export function parsePointScript(
       `the bridge points at the full video in ${pointers} sentences; say what is untold as the story, and name the full video or the channel only in the one ask`,
     )
   }
+  const tooLong =
+    options.checkLength === false ? null : pointScriptLengthIssue(parsed.data.paragraphs)
+  if (tooLong) issues.push(tooLong)
   if (issues.length > 0) {
     throw new ValidationError(`The point script is not usable: ${issues.join('; ')}`, {
       field: 'point script',
@@ -162,14 +176,20 @@ export function parsePointScript(
   return parsed.data
 }
 
-/** Deterministic, so mock runs and the E2E suite get a stable script: 26 words a phase, 130 in all. */
+/**
+ * Each mock phase's words: 110 in all, a Short of about 41 s at 160 a minute
+ * whose phases end inside the rule book's windows (decision 500).
+ */
+const MOCK_PHASE_WORDS = [7, 18, 52, 23, 10] as const
+
+/** Deterministic, so mock runs and the E2E suite get a stable script. */
 export function mockPointScript(point: TalkingPoint): PointScript {
   const filler =
     'a stand-in line that fills the time and must never be published or voiced for real'.split(' ')
-  const paragraph = (lead: string): string => {
+  const paragraph = (lead: string, length: number): string => {
     const words = lead.split(' ')
-    for (let i = 0; words.length < 26; i++) words.push(filler[i % filler.length]!)
-    return words.join(' ')
+    for (let i = 0; words.length < length; i++) words.push(filler[i % filler.length]!)
+    return words.slice(0, length).join(' ')
   }
   const leads = [
     'MOCK SHORT hook:',
@@ -182,7 +202,7 @@ export function mockPointScript(point: TalkingPoint): PointScript {
     title: `MOCK SHORT: ${point.title}`.slice(0, TITLE_MAX),
     paragraphs: SHORT_PHASES.map((phase, i) => ({
       phase,
-      text: paragraph(leads[i]!),
+      text: paragraph(leads[i]!, MOCK_PHASE_WORDS[i]!),
       chapterIndex:
         phase === 'bridge' ? (point.bridgeChapters[0] ?? 0) : (point.sourceChapters[0] ?? 0),
     })),

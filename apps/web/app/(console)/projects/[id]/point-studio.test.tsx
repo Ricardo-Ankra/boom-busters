@@ -7,7 +7,7 @@ import { PointStudio } from './point-studio'
 
 /**
  * The point Short studio (design 6): every action a visible, labelled button;
- * Script as five phase blocks against the 45 to 60 s window; Shots as a list
+ * Script as five phase blocks against the rule book's 45 s aim; Shots as a list
  * of rows with Swap, crop and motion; Re-plan with a note; Findings; Assemble
  * and render; and the earlier-script notice with its Rebuild button.
  */
@@ -30,8 +30,10 @@ const actions = vi.hoisted(() => ({
   assemblePoint: vi.fn(),
   rebuildPointFromScript: vi.fn(),
   rewritePointScript: vi.fn(),
+  tightenPointScript: vi.fn(),
 }))
 vi.mock('./point-studio-actions', () => ({
+  tightenPointScript: (...args: unknown[]) => actions.tightenPointScript(...args),
   savePointScript: (...args: unknown[]) => actions.savePointScript(...args),
   revoicePoint: (...args: unknown[]) => actions.revoicePoint(...args),
   replanPoint: (...args: unknown[]) => actions.replanPoint(...args),
@@ -79,8 +81,9 @@ function studioModel(overrides: Partial<PointStudioModel> = {}): PointStudioMode
         paragraphs: [paragraph('The full video walks through how it unravelled.')],
       },
     ],
-    words: 148,
-    estimatedRuntimeSec: 52,
+    words: 112,
+    estimatedRuntimeSec: 43,
+    estimatedRuntimeMs: 43_200,
     shots: [
       {
         index: 0,
@@ -211,7 +214,10 @@ describe('PointStudio', () => {
     for (const label of ['Hook', 'Stakes', 'Delivery', 'Resolution', 'Bridge']) {
       expect(screen.getByRole('group', { name: `${label} phase` })).toBeInTheDocument()
     }
-    expect(screen.getByText(/148 words, about 52 s against 45 to 60 s/)).toBeInTheDocument()
+    expect(screen.getByText('112 words, about 43 s; aim for 45 s, 35 to 55 s')).toBeInTheDocument()
+    // The phase windows are the rule book's (decision 500).
+    const stakes = screen.getByRole('group', { name: 'Stakes phase' })
+    expect(within(stakes).getByText('3 to 10 s')).toBeInTheDocument()
     const hook = screen.getByRole('group', { name: 'Hook phase' })
     expect(
       within(hook).getByDisplayValue('Nobody checked the one number that mattered.'),
@@ -324,7 +330,26 @@ describe('PointStudio', () => {
     await user.click(screen.getByRole('button', { name: 'Assemble and render' }))
     expect(actions.assemblePoint).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: 'Cut it and start the render' }))
-    expect(actions.assemblePoint).toHaveBeenCalledWith(SHORT_ID)
+    expect(actions.assemblePoint).toHaveBeenCalledWith(SHORT_ID, {})
+  })
+
+  it('a voice over 55 s assembles only as "anyway", and says so first (decision 500)', async () => {
+    const user = userEvent.setup()
+    renderStudio(studioModel({ words: 150, estimatedRuntimeSec: 62, estimatedRuntimeMs: 61_800 }))
+
+    expect(screen.queryByRole('button', { name: 'Assemble and render' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Assemble and render anyway' }))
+    expect(
+      screen.getByText(/The voice runs 61.8 s, over the 55 s a Short may run/),
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Cut it and start the render' }))
+    expect(actions.assemblePoint).toHaveBeenCalledWith(SHORT_ID, { overLength: true })
+  })
+
+  it('reads the gate to the millisecond: 55.3 s, shown as about 55 s, is over', () => {
+    renderStudio(studioModel({ words: 120, estimatedRuntimeSec: 55, estimatedRuntimeMs: 55_300 }))
+    expect(screen.getByRole('button', { name: 'Assemble and render anyway' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Tighten to 45 s' })).toBeInTheDocument()
   })
 
   it('an edit offers Save the script, sends every paragraph in phase order, and holds the spends', async () => {
@@ -478,5 +503,49 @@ describe('Rewrite with AI (decision 478)', () => {
     const box = screen.getByRole('region', { name: 'Rewrite with AI' })
     expect(within(box).getByRole('button', { name: 'Rewrite with AI' })).toBeDisabled()
     expect(within(box).getByText(/Save or undo your edits first/)).toBeInTheDocument()
+  })
+})
+
+describe('Tighten to 45 s (decision 500)', () => {
+  it('is not offered while the script is inside the rule book', () => {
+    renderStudio()
+    expect(screen.queryByRole('button', { name: /Tighten to 45 s/ })).toBeNull()
+  })
+
+  it('is offered for a long script, says why, and shows its proposal unsaved', async () => {
+    const user = userEvent.setup()
+    const proposal = studioModel().phases.flatMap((block) =>
+      block.paragraphs.map(({ text, chapterIndex }) => ({
+        phase: block.phase,
+        text,
+        chapterIndex,
+      })),
+    )
+    actions.tightenPointScript.mockResolvedValue({ ok: true, paragraphs: proposal })
+    renderStudio(studioModel({ words: 160, estimatedRuntimeSec: 64, estimatedRuntimeMs: 64_000 }))
+
+    const box = screen.getByRole('region', { name: 'Rewrite with AI' })
+    expect(
+      within(box).getByText(
+        'The saved script is 160 words, about 64 s. Shorts aim for 95 to 125 words, about 45 s.',
+      ),
+    ).toBeInTheDocument()
+    await user.click(within(box).getByRole('button', { name: 'Tighten to 45 s' }))
+    expect(actions.tightenPointScript).toHaveBeenCalledWith(SHORT_ID)
+    expect(within(box).getByRole('button', { name: 'Use this rewrite' })).toBeInTheDocument()
+    expect(actions.savePointScript).not.toHaveBeenCalled()
+  })
+
+  it('is offered on runtime alone, and held while edits are unsaved', async () => {
+    const user = userEvent.setup()
+    renderStudio(
+      studioModel({ words: 120, estimatedRuntimeSec: 58, estimatedRuntimeMs: 58_000 }),
+      false,
+    )
+
+    expect(screen.getByRole('button', { name: 'Tighten to 45 s (mock)' })).toBeEnabled()
+    const [hook] = screen.getAllByRole('textbox')
+    await user.type(hook!, ' Really.')
+    expect(screen.getByRole('button', { name: 'Tighten to 45 s (mock)' })).toBeDisabled()
   })
 })
