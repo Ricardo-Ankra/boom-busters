@@ -693,6 +693,7 @@ describe('BibleTab', () => {
       renderTab(null)
       await userEvent.click(screen.getByRole('button', { name: 'Edit Formats' }))
       const format = screen.getByRole('group', { name: 'Documentary' })
+      await userEvent.selectOptions(within(format).getByLabelText('Intent'), 'calm')
       const placement = within(format).getByLabelText('Where the opening line is spoken')
       expect((placement as HTMLSelectElement).value).toBe('start')
       await userEvent.selectOptions(placement, 'after-opening')
@@ -704,8 +705,21 @@ describe('BibleTab', () => {
       expect(patch.formats[0]!.introLinePlacement).toBe('after-opening')
     })
 
+    it('says a tension format speaks its opening line at the handover, with no select', async () => {
+      renderTab(null)
+      await userEvent.click(screen.getByRole('button', { name: 'Edit Formats' }))
+      const format = screen.getByRole('group', { name: 'Documentary' })
+      expect(within(format).getByLabelText('Intent')).toHaveValue('tension')
+      expect(
+        within(format).getByText("Spoken at the handover, straight after the opening's question."),
+      ).toBeInTheDocument()
+      expect(within(format).queryByLabelText('Where the opening line is spoken')).toBeNull()
+      await userEvent.selectOptions(within(format).getByLabelText('Intent'), 'calm')
+      expect(within(format).getByLabelText('Where the opening line is spoken')).toBeInTheDocument()
+    })
+
     it('says where the opening line is spoken in the read view only when it moved', () => {
-      const base = FIRST_CHANNEL_BIBLE.formats[0]!
+      const base = { ...FIRST_CHANNEL_BIBLE.formats[0]!, intent: 'calm' as const }
       const bible = {
         ...FIRST_CHANNEL_BIBLE,
         formats: [
@@ -717,6 +731,15 @@ describe('BibleTab', () => {
             primary: false,
             introLine: 'If that sounds like you, somebody studied it.',
             introLinePlacement: 'after-opening' as const,
+          },
+          {
+            ...base,
+            key: 'third-format',
+            name: 'Third',
+            primary: false,
+            intent: 'tension' as const,
+            introLine: 'Settle in.',
+            introLinePlacement: 'start' as const,
           },
         ],
       }
@@ -731,8 +754,11 @@ describe('BibleTab', () => {
           copySources={SOURCES}
         />,
       )
-      expect(screen.queryAllByText(/^Opening line spoken:/)).toHaveLength(1)
+      expect(screen.queryAllByText(/^Opening line spoken:/)).toHaveLength(2)
       expect(screen.getByText('At the end of the opening chapter')).toBeInTheDocument()
+      expect(
+        screen.getByText("Spoken at the handover, straight after the opening's question."),
+      ).toBeInTheDocument()
     })
 
     it('lists Chapter marking in the read view only when a format overrides the channel', () => {
