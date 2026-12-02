@@ -48,6 +48,10 @@ narration, wherever the chapter cut falls. It has four beats, in this order.
   unannounced. When the format has a fixed opening line,
   the app places it here, straight after the question. The writer never
   writes, quotes or paraphrases it.
+- The cold open is a glimpse, not the chapter: it states the outcome and its
+  figures, and withholds how it happened. When the chronology reaches
+  that moment again, one line of callback and then only new material.
+  The opening is never told twice.
 - Every figure in the opening comes from the claims. Nothing is rounded up,
   guessed or borrowed to sound bigger. State the figure without attribution;
   the chapter that owns the claim tells it in full.
