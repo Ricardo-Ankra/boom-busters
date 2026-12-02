@@ -13539,3 +13539,66 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      paces; the read view lists it when set.
      (g) Not changed: the outline (it writes no narration), the teaser and
      the point Short scripts.
+499. **Demand now: today's demand, and the English market, before the money
+     goes in** (2026-12-01, owner: option 2 of the three offered; branch
+     `worktree-demand-now`, migration 0064: the production build applies it,
+     so a Vercel deploy and `PUT /api/inngest`, no broker or Remotion
+     redeploy).
+     (a) Why: the Ueno Bank Paraguay long-form had 1 view after a day and a
+     half. Research had read about 152,500 searches a month, competition 50.
+     The bank was shut on 3 November, so the monthly figure averaged the
+     spike in (growth had fallen to -87% by publish day); about 20 English
+     explainers went up from 3 to 19 November, and the small channels among
+     them looked like open doors; and only about 5% of the searches were in
+     the US, the rest from Brazil, Argentina and Mexico.
+     (b) What shipped: VidIQ parsing of the country volume, the top three
+     markets and views an hour (`vph`); `market`, `marketMonthlySearch` and
+     `topMarkets` on a brief's keywords and `vph` on a field result, all
+     optional, so a stored brief reads as "not measured then"; the signals in
+     `demand-signals.ts` (market share, outside the channel's language, views
+     now, pace now, news rush, the re-check nudge); the new warnings in the
+     demand and competition verdict lines; case research measuring the US on
+     the exact calls it already paid for; `projects.demand_checks` (the last
+     ten re-checks); `recheckDemandAction`; the Demand now card on the
+     publish screen; and the US figure, top countries and field pace on the
+     case page. In mock mode a re-check measures the target at 24,000
+     worldwide and 9,600 US (US 40%, GB 8%, CA 6%).
+     (c) The owner's two decisions. Option 2: research plus a re-check
+     before publishing, not research alone and not a weekly re-measure (that
+     stays possible later, on top of the stored re-checks). Searches are
+     still judged against the thresholds on the worldwide figure, since the
+     thresholds were set on worldwide numbers and VidIQ often has no US
+     figure; the English-market concern is a separate warning.
+     (d) The calls made: a US share under 15% warns (`MIN_MARKET_SHARE`).
+     Six markets count as English (US, GB, CA, AU, NZ, IE), and when none of
+     the top three is one of them that warns too; a missing or empty list is
+     "unknown", never a warning and never zero. Searches at or below -50%
+     growth warn that the peak may have passed. Competition caps at warn when
+     5 of the top 10 are from the last 21 days, and when the pace now is under
+     10% of the videos' lifetime average; pace is the median, over results at
+     least 2 days old, of current `vph` against views per hour since
+     publishing, and needs at least 3 such results. The nudge reads "Research
+     is N days old. Re-check before you publish." once the research is over 7
+     days old and no re-check is under 3 days old, and never blocks anything.
+     `DemandCheck.keyword` is nullable: a cap refusal or failure on the
+     measuring half is recorded in `skipped` and the field half is kept, and
+     the other way round. Every warning that fires is shown, so a line
+     carries all of its reasons rather than the first one to match. The
+     market is one constant, `DEMAND_MARKET = 'US'`; a per-channel market is
+     a later change.
+     (e) The limit: a US figure exists only for phrases measured exactly
+     (the subject, the seed keywords and Add keyword). A target picked from
+     VidIQ's related terms has no US figure at research. When any row in the
+     brief carries a market, a target without one reads, on read and never
+     stored (`targetWithMarket`), as the US not measured: the case page shows
+     "US searches a month: not measured" and the demand reason ends "(US not
+     measured)". A brief with no market anywhere stays silent, as an old
+     brief does. Matching-terms calls were not changed to pass a country. The
+     re-check always measures the target, so the card shows it from then on.
+     The re-check measures the target alone, so when research judged a topic
+     total the card notes the topic's terms and total beside the verdict.
+     (f) Tests: parsing, the signals, the verdict rules, case research,
+     the migration and queries, the action with its spend and cap handling,
+     the card and the case page, and `demand-now.spec.ts` (an old-style brief
+     20 days old, one re-check, the Now column, the US share and the nudge
+     gone).

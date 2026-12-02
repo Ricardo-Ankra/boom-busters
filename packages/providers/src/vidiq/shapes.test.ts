@@ -7,6 +7,7 @@ import search from './fixtures/youtube_search.json'
 import insights from './fixtures/comment_insights.json'
 import poll from './fixtures/job_poll.json'
 import transcript from './fixtures/video_transcript.json'
+import { UENO_US_MARKDOWN, WEWORK_DOC_US_MARKDOWN } from './fixtures/keyword-research-country'
 import {
   VidiqError,
   parseBalance,
@@ -109,7 +110,52 @@ describe('the VidIQ parsers', () => {
         overall: 63,
         estimatedMonthlySearch: null,
         growthPct: null,
+        countryVolume: null,
+        topMarkets: null,
       },
+    ])
+  })
+
+  it('reads the US volume and top markets of a country probe', () => {
+    expect(parseKeywordTable(UENO_US_MARKDOWN)[0]).toEqual({
+      keyword: 'ueno bank paraguay',
+      volume: 77,
+      competition: 50,
+      overall: 66,
+      estimatedMonthlySearch: 152522,
+      growthPct: -87.2,
+      countryVolume: 8319,
+      topMarkets: [
+        { country: 'BR', sharePct: 15 },
+        { country: 'AR', sharePct: 12 },
+        { country: 'MX', sharePct: 10 },
+      ],
+    })
+  })
+
+  it('keeps a missing US volume null and reads none as no markets', () => {
+    expect(parseKeywordTable(WEWORK_DOC_US_MARKDOWN)[0]).toMatchObject({
+      countryVolume: null,
+      topMarkets: [],
+    })
+  })
+
+  it('drops malformed market entries and keeps the good ones', () => {
+    const md =
+      '| keyword | topMarkets (top 3) |\n|---|---|\n| a | US 29%, BR15%, unknown, IN 14% |\n'
+    expect(parseKeywordTable(md)[0]?.topMarkets).toEqual([
+      { country: 'US', sharePct: 29 },
+      { country: 'IN', sharePct: 14 },
+    ])
+  })
+
+  it('keeps at most three markets', () => {
+    const md =
+      '| keyword | topMarkets (top 3) |\n|---|---|\n| a | US 29%, BR 15%, IN 14%, DE 6% |\n'
+    expect(parseKeywordTable(md)[0]?.topMarkets).toEqual([
+      { country: 'US', sharePct: 29 },
+      { country: 'BR', sharePct: 15 },
+      { country: 'IN', sharePct: 14 },
     ])
   })
 
@@ -158,6 +204,7 @@ describe('the search, comment and niche test parsers', () => {
       views: 2015621,
       publishedAt: '2025-03-15T16:48:00Z',
       seconds: 7506,
+      vph: 17,
     })
     expect(rows[0]?.seconds).toBe(809)
     expect(parseYoutubeSearch({ results: [{ title: 'no id' }, { id: 'abc' }] })).toEqual([
@@ -169,6 +216,7 @@ describe('the search, comment and niche test parsers', () => {
         views: null,
         publishedAt: null,
         seconds: null,
+        vph: null,
       },
     ])
     expect(parseYoutubeSearch({})).toEqual([])

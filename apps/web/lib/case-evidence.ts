@@ -1,6 +1,6 @@
 import { VIDIQ_CREDIT_COST, VidiqError } from '@boom-busters/providers/vidiq'
 import type { VidiqComment } from '@boom-busters/providers/vidiq'
-import { phraseKey } from '@boom-busters/schemas'
+import { DEMAND_MARKET, phraseKey } from '@boom-busters/schemas'
 import type { FieldCheck, NicheTest, SearchKeyword } from '@boom-busters/schemas'
 import { spendVidiq, VidiqCapReached, withVidiqClient } from '@/lib/vidiq-spend'
 
@@ -17,14 +17,23 @@ export const CAP_REACHED = 'credit cap'
 /** The spend path's cap refusal, exported for the run to catch and record as a skip. */
 export { VidiqCapReached as CapReached }
 
+/** What a purchase is for, as the ledger names it. */
+export type EvidencePurpose = 'case-research' | 'demand-recheck'
+
 const PURPOSE = 'case-research' as const
 const FIELD_MAX = 10
 
-export async function searchField(keyword: string, channelId: string): Promise<FieldCheck> {
+export async function searchField(
+  keyword: string,
+  channelId: string,
+  purpose: EvidencePurpose = PURPOSE,
+  projectId?: string,
+): Promise<FieldCheck> {
   const { data } = await spendVidiq(
     {
       channelId,
-      purpose: PURPOSE,
+      projectId,
+      purpose,
       tool: 'vidiq_youtube_search',
       cost: VIDIQ_CREDIT_COST.youtubeSearch,
     },
@@ -41,6 +50,7 @@ export async function searchField(keyword: string, channelId: string): Promise<F
       views: r.views,
       publishedAt: r.publishedAt,
       seconds: r.seconds,
+      vph: r.vph,
     })),
   }
 }
@@ -54,17 +64,24 @@ export async function searchField(keyword: string, channelId: string): Promise<F
 export async function measureKeyword(
   phrase: string,
   channelId: string,
-  purpose: 'case-research' = PURPOSE,
+  purpose: EvidencePurpose = PURPOSE,
+  projectId?: string,
 ): Promise<SearchKeyword | null> {
   const { data } = await spendVidiq(
     {
       channelId,
+      projectId,
       purpose,
       tool: 'vidiq_keyword_research',
       cost: VIDIQ_CREDIT_COST.keywordResearch,
     },
     (client) =>
-      client.keywordResearch(phrase, { mode: 'research', includeRelated: false, limit: 1 }),
+      client.keywordResearch(phrase, {
+        mode: 'research',
+        includeRelated: false,
+        limit: 1,
+        country: DEMAND_MARKET,
+      }),
   )
   const wanted = phraseKey(phrase)
   const row =
@@ -77,6 +94,9 @@ export async function measureKeyword(
     overall: row.overall,
     estimatedMonthlySearch: row.estimatedMonthlySearch,
     growthPct: row.growthPct,
+    market: DEMAND_MARKET,
+    marketMonthlySearch: row.countryVolume,
+    topMarkets: row.topMarkets,
   }
 }
 

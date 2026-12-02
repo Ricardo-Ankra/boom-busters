@@ -1,7 +1,7 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { CaseSummary } from '@boom-busters/db'
-import { DEFAULT_RESEARCH_THRESHOLDS } from '@boom-busters/schemas'
+import { DEFAULT_RESEARCH_THRESHOLDS, UENO_FIELD, UENO_TARGET } from '@boom-busters/schemas'
 import type { FieldResult, SearchBrief } from '@boom-busters/schemas'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { WhoRanks } from './who-ranks'
@@ -94,6 +94,27 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('WhoRanks', () => {
+  it('shows the field pace and the news rush', () => {
+    const checked = brief({ targetKeyword: UENO_TARGET, fieldChecks: [UENO_FIELD] })
+    render(<WhoRanks item={kase(checked)} run={run} />)
+    expect(
+      screen.getByText(
+        /^Views now: about 40 an hour across the top 10, \d+% of their average pace$/,
+      ),
+    ).toBeInTheDocument()
+    expect(screen.getByText('7 of the top 10 are from the last three weeks')).toBeInTheDocument()
+  })
+
+  it('shows no views line for an old check but keeps the last-three-weeks line', () => {
+    const fresh = result({ videoId: 'x', publishedAt: '2026-11-01T10:00:00.000Z' })
+    const checked = brief({
+      fieldChecks: [{ keyword: 'wirecard documentary', checkedAt: CHECKED_AT, results: [fresh] }],
+    })
+    render(<WhoRanks item={kase(checked)} run={run} />)
+    expect(screen.queryByText(/Views now/)).not.toBeInTheDocument()
+    expect(screen.getByText('1 of the top 1 is from the last three weeks')).toBeInTheDocument()
+  })
+
   it('marks open doors and offers a check for an unchecked target', async () => {
     const { rerender } = render(<WhoRanks item={kase(brief())} run={run} />)
     await userEvent.click(screen.getByRole('button', { name: 'Check who ranks now' }))

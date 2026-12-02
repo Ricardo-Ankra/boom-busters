@@ -6,6 +6,9 @@ import {
   briefHasFullChecks,
   caseResearchJobIsRunning,
   keywordHasFigure,
+  marketShare,
+  marketsLabel,
+  targetWithMarket,
   topicDemand,
 } from '@boom-busters/schemas'
 import type { ResearchThresholds, SearchBrief, SearchKeyword } from '@boom-busters/schemas'
@@ -80,9 +83,17 @@ const FIT_WORDS: Record<NonNullable<SearchKeyword['fit']>, string> = {
   off: "Doesn't fit this channel",
 }
 
+/** `~8,319 (5%)`: the market's searches and its share of the worldwide figure. */
+function usFigure(target: SearchKeyword): string {
+  const share = marketShare(target)
+  return `~${fmt(target.marketMonthlySearch ?? 0)}${share === null ? '' : ` (${Math.round(share * 100)}%)`}`
+}
+
 function TargetCard({ target, brief }: { target: SearchKeyword; brief: SearchBrief }) {
   const full = briefHasFullChecks(brief)
   const { topic, searches } = topicDemand(brief)
+  // A related-term target has no US figure of its own: it reads as not measured, not as an old brief.
+  const market = targetWithMarket(brief) ?? target
   return (
     <div
       id="evidence-intent"
@@ -113,8 +124,17 @@ function TargetCard({ target, brief }: { target: SearchKeyword; brief: SearchBri
       ) : null}
       <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 md:grid-cols-4">
         {target.estimatedMonthlySearch === null ? null : (
-          <Figure label="Searches a month" hint="VidIQ estimate">
+          <Figure label="Searches a month" hint="worldwide">
             ~{fmt(target.estimatedMonthlySearch)}
+          </Figure>
+        )}
+        {market.market === undefined ? null : (
+          <Figure label={`${market.market} searches a month`} hint="VidIQ estimate">
+            {market.marketMonthlySearch == null ? (
+              <span className="text-[14px] font-normal">not measured</span>
+            ) : (
+              usFigure(market)
+            )}
           </Figure>
         )}
         {target.volume === null ? null : (
@@ -142,6 +162,11 @@ function TargetCard({ target, brief }: { target: SearchKeyword; brief: SearchBri
           </Figure>
         )}
       </div>
+      {target.topMarkets && target.topMarkets.length > 0 ? (
+        <p className="mt-3 text-[13px] text-[var(--color-text-secondary)]">
+          {`Top search countries: ${marketsLabel(target.topMarkets)}`}
+        </p>
+      ) : null}
     </div>
   )
 }

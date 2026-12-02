@@ -8,6 +8,13 @@ import {
   termWords,
 } from './search-terms'
 
+/** One country's share of a keyword's searches, in percent. */
+export const MarketShareSchema = z.object({
+  country: z.string().length(2),
+  sharePct: z.number(),
+})
+export type MarketShare = z.infer<typeof MarketShareSchema>
+
 /** One measured keyword row; every measure is null when VidIQ gave none. */
 export const SearchKeywordSchema = z.object({
   keyword: z.string(),
@@ -16,6 +23,12 @@ export const SearchKeywordSchema = z.object({
   overall: z.number().nullable(),
   estimatedMonthlySearch: z.number().nullable(),
   growthPct: z.number().nullable(),
+  /** The market the demand check measured (a country code); absent in a brief saved before it. */
+  market: z.string().length(2).optional(),
+  /** Monthly searches in that market. */
+  marketMonthlySearch: z.number().nullable().optional(),
+  /** The countries that search for it most, three at most. */
+  topMarkets: z.array(MarketShareSchema).max(3).nullable().optional(),
   /** What the searcher wants, in plain words; set by the research run's understanding step. */
   intent: z.string().max(80).optional(),
   /** Whether a video in the case's format on this channel would satisfy that searcher. */
@@ -78,6 +91,8 @@ export const FieldResultSchema = z.object({
   publishedAt: z.string().nullable(),
   /** Length in seconds, parsed from the ISO 8601 duration by the provider. */
   seconds: z.number().nullable(),
+  /** Views an hour right now; absent in a check saved before it. */
+  vph: z.number().nullable().optional(),
 })
 export type FieldResult = z.infer<typeof FieldResultSchema>
 

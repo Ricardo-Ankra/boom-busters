@@ -6,6 +6,19 @@ import {
 } from './research-thresholds'
 import { classifySearchTerms } from './search-terms'
 import {
+  DEMAND_MARKET,
+  FADING_PACE,
+  FALLING_GROWTH,
+  MIN_MARKET_SHARE,
+  NEWS_RUSH_MIN,
+  marketShare,
+  newsRush,
+  outsideLanguage,
+  paceNow,
+  viewsNow,
+  type DemandCheck,
+} from './demand-signals'
+import {
   type FieldCheck,
   type FieldResult,
   type SearchBrief,
@@ -54,10 +67,12 @@ export function briefHasFullChecks(brief: SearchBrief): boolean {
 export function topicDemand(brief: SearchBrief): {
   topic: string | null
   searches: number | null
+  /** How many rows put a figure into the total. */
+  terms: number
   growth: number | null
 } {
   const target = brief.targetKeyword
-  if (target === null) return { topic: null, searches: null, growth: null }
+  if (target === null) return { topic: null, searches: null, terms: 0, growth: null }
   const topic = target.topic ?? null
   const rows: SearchKeyword[] = [target, ...brief.secondaryKeywords]
   const kinds = classifySearchTerms(
@@ -74,10 +89,14 @@ export function topicDemand(brief: SearchBrief): {
             (r.topic === topic && r.fit !== 'off' && kinds.get(keyOf(r.keyword)) === 'keyword'),
         )
   let searches: number | null = null
+  let terms = 0
   for (const r of counted) {
-    if (r.estimatedMonthlySearch !== null) searches = (searches ?? 0) + r.estimatedMonthlySearch
+    if (r.estimatedMonthlySearch !== null) {
+      searches = (searches ?? 0) + r.estimatedMonthlySearch
+      terms += 1
+    }
   }
-  return { topic, searches, growth: target.growthPct }
+  return { topic, searches, terms, growth: target.growthPct }
 }
 
 export function isOpenDoor(
@@ -234,6 +253,35 @@ function fitLine(
   }
 }
 
+const fmt = (n: number) => n.toLocaleString('en-US')
+
+/**
+ * The target as the market clause should read it. A brief whose rows carry a
+ * market was written by research that measures one; a related-term target
+ * never gets a figure of its own, so it reads as that market, not measured,
+ * rather than as a brief saved before markets. Applied on read, never stored.
+ */
+export function targetWithMarket(brief: SearchBrief): SearchKeyword | null {
+  const target = brief.targetKeyword
+  if (target === null || target.market !== undefined) return target
+  const measured = [target, ...brief.secondaryKeywords].some((r) => r.market !== undefined)
+  return measured ? { ...target, market: DEMAND_MARKET, marketMonthlySearch: null } : target
+}
+
+/**
+ * The market's own figure after the demand figure; nothing for a brief saved
+ * before markets. `named` is the target's phrase, given when the figure
+ * before the clause is a topic total and the clause is the target's alone.
+ */
+function marketClause(target: SearchKeyword, named: string | null): string {
+  if (target.market === undefined) return ''
+  if (target.marketMonthlySearch == null) return ` (${target.market} not measured)`
+  const share = marketShare(target)
+  const who = named === null ? '' : `"${named}": `
+  const own = `${fmt(target.marketMonthlySearch)} in the ${target.market}`
+  return share === null ? ` (${who}${own})` : ` (${who}${own}, ${Math.round(share * 100)}%)`
+}
+
 function demandLine(
   brief: SearchBrief,
   t: ResearchThresholds = DEFAULT_RESEARCH_THRESHOLDS,
@@ -248,6 +296,9 @@ function demandLine(
       measured: false,
     }
   const name = topic ?? `"${target.keyword}"`
+  const marketTarget = targetWithMarket(brief) ?? target
+  const topicTotal = topic !== null && searches !== target.estimatedMonthlySearch
+  const clause = marketClause(marketTarget, topicTotal ? target.keyword : null)
   if (searches === null || searches < t.demandWarn) {
     return {
       check: 'demand',
@@ -255,19 +306,32 @@ function demandLine(
       reason:
         searches === null
           ? `Demand for ${name} was not measured`
-          : `Only ${searches.toLocaleString('en-US')} searches a month for ${name}`,
+          : `Only ${fmt(searches)} searches a month for ${name}${clause}`,
       ...(searches === null ? { measured: false as const } : {}),
     }
   }
-  const figure = `${searches.toLocaleString('en-US')} searches a month for ${name}`
-  if (growth !== null && growth >= SPIKE_GROWTH) {
-    return {
-      check: 'demand',
-      state: 'warn',
-      reason: `${figure}, up ${Math.round(growth)}%: may be a news spike`,
-    }
+  const figure = `${fmt(searches)} searches a month for ${name}${clause}`
+  const share = marketShare(marketTarget)
+  const outside = outsideLanguage(marketTarget)
+  const warnings: string[] = []
+  const markets = (marketTarget.topMarkets ?? []).map((m) => m.country).join(', ')
+  if (share !== null && share < MIN_MARKET_SHARE && outside === true) {
+    warnings.push(`only ${Math.round(share * 100)}% are in the US and most come from ${markets}`)
+  } else if (share !== null && share < MIN_MARKET_SHARE) {
+    warnings.push(`only ${Math.round(share * 100)}% are in the US`)
+  } else if (outside === true) {
+    warnings.push(`most come from ${markets}`)
   }
-  return { check: 'demand', state: searches >= t.demandOk ? 'ok' : 'warn', reason: figure }
+  if (growth !== null && growth <= FALLING_GROWTH) {
+    warnings.push(`searches down ${Math.abs(Math.round(growth))}%: the peak may have passed`)
+  }
+  const spike =
+    growth !== null && growth >= SPIKE_GROWTH
+      ? `, up ${Math.round(growth)}%: may be a news spike`
+      : ''
+  const reason = `${figure}${spike}${warnings.map((w) => `; ${w}`).join('')}`
+  if (spike !== '' || warnings.length > 0) return { check: 'demand', state: 'warn', reason }
+  return { check: 'demand', state: searches >= t.demandOk ? 'ok' : 'warn', reason }
 }
 
 function competitionLine(
@@ -306,7 +370,94 @@ function competitionLine(
         : isStaleField(found, new Date(found.checkedAt))
           ? `No open doors for ${name}, but most of the field is old`
           : `No open doors for ${name} and the field is recent`
-  return { check: 'competition', state, reason }
+  const extras: string[] = []
+  const rush = newsRush(found)
+  if (rush >= NEWS_RUSH_MIN) {
+    extras.push(
+      `${rush} of the top ${found.results.length} are from the last three weeks: a news rush`,
+    )
+  }
+  const pace = paceNow(found)
+  const views = viewsNow(found)
+  if (pace !== null && pace < FADING_PACE && views !== null) {
+    extras.push(
+      `the top videos draw ${fmt(Math.round(views))} views an hour now, ${Math.round(pace * 100)}% of their average pace`,
+    )
+  }
+  return {
+    check: 'competition',
+    state: extras.length > 0 && state === 'ok' ? 'warn' : state,
+    reason: `${reason}${extras.map((e) => `; ${e}`).join('')}`,
+  }
+}
+
+/**
+ * The demand and competition lines for one re-check. A part the check could
+ * not measure reads as not checked, with the reason the check recorded.
+ */
+export function recheckVerdict(
+  check: DemandCheck,
+  thresholds: ResearchThresholds = DEFAULT_RESEARCH_THRESHOLDS,
+): [VerdictLine, VerdictLine] {
+  const why = (group: string) => {
+    const entry = check.skipped.map((s) => s.trim()).find((s) => keyOf(s).startsWith(`${group}: `))
+    return entry === undefined ? 'VidIQ failed' : entry.slice(group.length + 2).trim()
+  }
+  const brief: SearchBrief = {
+    subject: check.keyword?.keyword ?? check.field?.keyword ?? '',
+    measuredAt: check.checkedAt,
+    // Without a measured keyword the field is still judged, through a bare target of its own keyword.
+    targetKeyword:
+      check.keyword ??
+      (check.field
+        ? {
+            keyword: check.field.keyword,
+            volume: null,
+            competition: null,
+            overall: null,
+            estimatedMonthlySearch: null,
+            growthPct: null,
+          }
+        : null),
+    secondaryKeywords: [],
+    searchedQuestions: [],
+    outliers: [],
+    titlePatterns: [],
+    toldAlready: [],
+    angleOptions: [],
+    chosenAngle: null,
+    formatKey: null,
+    fit: null,
+    searchedTitles: [],
+    otherLanguages: [],
+    recommendedAngle: null,
+    recommendationReason: null,
+    ownAngle: false,
+    // A re-check has one field, and a single row in another spelling can stand in for the target.
+    fieldChecks: check.field
+      ? [{ ...check.field, keyword: check.keyword?.keyword ?? check.field.keyword }]
+      : [],
+    skipped: check.skipped,
+  }
+  const demand: VerdictLine =
+    check.keyword === null
+      ? {
+          check: 'demand',
+          state: 'warn',
+          reason: `Not re-checked: ${why('demand')}`,
+          measured: false,
+        }
+      : demandLine(brief, thresholds)
+  const competition: VerdictLine =
+    check.field === null
+      ? {
+          check: 'competition',
+          state: 'warn',
+          reason: `Not checked: ${why('field check')}`,
+          measured: false,
+        }
+      : competitionLine(brief, thresholds)
+  return [demand, competition]
 }
 
 /**

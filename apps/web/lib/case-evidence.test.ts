@@ -20,13 +20,18 @@ import {
  * the cap and the ledger), so no database is needed.
  */
 
-const spend = vi.hoisted(() => ({ cap: false, client: null as VidiqClient | null }))
+const spend = vi.hoisted(() => ({
+  cap: false,
+  client: null as VidiqClient | null,
+  inputs: [] as Array<Record<string, unknown>>,
+}))
 
 vi.mock('@/lib/vidiq-spend', () => {
   class VidiqCapReached extends Error {}
   return {
     VidiqCapReached,
-    spendVidiq: (_input: unknown, call: (c: VidiqClient) => Promise<unknown>) => {
+    spendVidiq: (input: Record<string, unknown>, call: (c: VidiqClient) => Promise<unknown>) => {
+      spend.inputs.push(input)
       if (spend.cap) return Promise.reject(new VidiqCapReached('The VidIQ cap is reached'))
       return call(spend.client as VidiqClient)
     },
@@ -38,6 +43,7 @@ const CHANNEL = 'channel-1'
 
 beforeEach(() => {
   spend.cap = false
+  spend.inputs = []
   spend.client = mockVidiqClient()
 })
 
@@ -60,7 +66,13 @@ describe('searchField', () => {
       views: expect.anything(),
       publishedAt: expect.any(String),
       seconds: expect.anything(),
+      vph: expect.any(Number),
     })
+  })
+
+  it('names the purpose and the project on the ledger row', async () => {
+    await searchField('x', CHANNEL, 'demand-recheck', 'p1')
+    expect(spend.inputs[0]).toMatchObject({ purpose: 'demand-recheck', projectId: 'p1' })
   })
 
   it('turns a cap refusal into CapReached', async () => {
@@ -78,6 +90,7 @@ describe('measureKeyword (decision 468)', () => {
       mode: 'research',
       includeRelated: false,
       limit: 1,
+      country: 'US',
     })
     expect(row).toEqual({
       keyword: 'ueno bank paraguay',
@@ -86,6 +99,13 @@ describe('measureKeyword (decision 468)', () => {
       overall: 68,
       estimatedMonthlySearch: 24000,
       growthPct: null,
+      market: 'US',
+      marketMonthlySearch: 9600,
+      topMarkets: [
+        { country: 'US', sharePct: 40 },
+        { country: 'GB', sharePct: 8 },
+        { country: 'CA', sharePct: 6 },
+      ],
     })
   })
 

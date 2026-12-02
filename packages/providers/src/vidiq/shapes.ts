@@ -58,6 +58,16 @@ export interface VidiqKeywordRow {
   estimatedMonthlySearch: number | null
   /** `searchDemandGrowthPct` as a number: "-39.1%" is -39.1. */
   growthPct: number | null
+  /** US searches a month, from a call made with `country: 'US'`; null when the column is absent. */
+  countryVolume: number | null
+  /** The top markets by share of searches. null: column absent or `null`; `[]`: `none`. */
+  topMarkets: VidiqMarketShare[] | null
+}
+
+export interface VidiqMarketShare {
+  /** Two-letter country code. */
+  country: string
+  sharePct: number
 }
 
 export interface VidiqBalance {
@@ -73,6 +83,8 @@ export interface VidiqSearchResult {
   views: number | null
   publishedAt: string | null
   seconds: number | null
+  /** Views an hour right now, as VidIQ measures it; null when absent. */
+  vph: number | null
 }
 
 export interface VidiqComment {
@@ -294,6 +306,21 @@ function cellPercent(value: string | undefined): number | null {
   return cellNumber(value.replace(/%$/, ''))
 }
 
+const MARKET_ENTRY = /^([A-Z]{2})\s+(\d+(?:\.\d+)?)%$/
+
+/** "BR 15%, AR 12%" as shares; `none` is no markets, a missing cell or `null` is unknown. */
+function cellMarkets(value: string | undefined): VidiqMarketShare[] | null {
+  if (value === undefined || value === '' || value === 'null') return null
+  if (value === 'none') return []
+  const markets: VidiqMarketShare[] = []
+  for (const entry of value.split(',')) {
+    const m = entry.trim().match(MARKET_ENTRY)
+    if (m?.[1] && m[2]) markets.push({ country: m[1], sharePct: Number(m[2]) })
+  }
+  // The brief keeps three, so a longer answer cannot fail its schema.
+  return markets.slice(0, 3)
+}
+
 /** The pipe table of a keyword research answer; the header row names the columns. */
 export function parseKeywordTable(markdown: string): VidiqKeywordRow[] {
   const lines = markdown.split(/\r?\n/)
@@ -313,6 +340,7 @@ export function parseKeywordTable(markdown: string): VidiqKeywordRow[] {
     }
     if (!header) return
     const at = (name: string) => row[header?.indexOf(name) ?? -1]
+    const marketsAt = header.findIndex((h) => h.startsWith('topMarkets'))
     const keyword = at('keyword')
     if (!keyword || keyword === 'null') return
     rows.push({
@@ -322,6 +350,8 @@ export function parseKeywordTable(markdown: string): VidiqKeywordRow[] {
       overall: cellNumber(at('overall')),
       estimatedMonthlySearch: cellNumber(at('estimatedMonthlySearch')),
       growthPct: cellPercent(at('searchDemandGrowthPct')),
+      countryVolume: cellNumber(at('countryVolume')),
+      topMarkets: marketsAt < 0 ? null : cellMarkets(row[marketsAt]),
     })
   })
   return rows
@@ -368,6 +398,7 @@ export function parseYoutubeSearch(raw: unknown): VidiqSearchResult[] {
       views: num(v['viewCount']),
       publishedAt: str(v['publishedAt']),
       seconds: isoDurationSeconds(str(v['duration'])),
+      vph: num(v['vph']),
     })
   }
   return rows

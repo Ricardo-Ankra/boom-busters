@@ -1,6 +1,7 @@
 import {
   approvedTalkingPointSet,
   channelForProject,
+  channelResearchThresholds,
   lineUpDepicts,
   listThumbnails,
   listTitleCandidates,
@@ -17,6 +18,7 @@ import {
   latestSnapshotForVideo,
   latestTimeline,
   listCastMembers,
+  listDemandChecks,
   listDismissedCastNames,
   listPublishRecords,
   listShorts,
@@ -47,6 +49,7 @@ import {
   stripNarrationMarkup,
   TimelineSchema,
   timelineDurationMs,
+  topicDemand,
 } from '@boom-busters/schemas'
 import type {
   BriefFit,
@@ -62,6 +65,7 @@ import type {
   TitleSlotValues,
 } from '@boom-busters/schemas'
 import { VIDIQ_CREDIT_COST } from '@boom-busters/providers/vidiq'
+import type { DemandNowModel } from './demand-now'
 import { z } from 'zod'
 import { toLineUpProps } from './line-up-model'
 import type { LineUpProp, TitleCandidateProp } from './line-up-model'
@@ -403,6 +407,8 @@ export interface PublishModel {
   analytics: MasterAnalytics | null
   /** The search report card's data; empty before the master has a video. */
   searchReports: SearchReportsModel
+  /** The Demand now card's data; null when the project has no brief. */
+  demandNow: DemandNowModel | null
 }
 
 export function emptyPublishModel(): PublishModel {
@@ -424,6 +430,7 @@ export function emptyPublishModel(): PublishModel {
     masterDurationMs: null,
     analytics: null,
     searchReports: emptySearchReports(),
+    demandNow: null,
   }
 }
 
@@ -764,9 +771,13 @@ export async function publishModel(
       listCastMembers(db, projectId),
     ])
 
-  const [records, uploadsToday] = await Promise.all([
+  const [records, uploadsToday, demandChecks, demandThresholds] = await Promise.all([
     listPublishRecords(db, { projectId, shortIds: shorts.map((short) => short.id) }),
     countUploadsSince(db, channel.channelId, quotaDayStartUtc(new Date())),
+    project.searchBrief ? listDemandChecks(db, projectId) : Promise.resolve([]),
+    project.searchBrief
+      ? channelResearchThresholds(db, channel.channelId)
+      : Promise.resolve(DEFAULT_RESEARCH_THRESHOLDS),
   ])
   const recordFor = (targetType: 'master' | 'short', targetId: string) =>
     records.find((row) => row.targetType === targetType && row.targetId === targetId)
@@ -1054,6 +1065,45 @@ export async function publishModel(
     masterDurationMs,
     analytics,
     searchReports,
+    demandNow: demandNowModel(
+      project.searchBrief,
+      demandChecks,
+      demandThresholds,
+      masterRecord !== undefined &&
+        masterRecord.status !== 'draft' &&
+        masterRecord.status !== 'failed',
+    ),
+  }
+}
+
+/** The Demand now card's data from the frozen brief; null when there is no brief. */
+function demandNowModel(
+  brief: SearchBrief | null,
+  checks: DemandNowModel['checks'],
+  thresholds: DemandNowModel['thresholds'],
+  published: boolean,
+): DemandNowModel | null {
+  if (!brief) return null
+  const key = brief.targetKeyword?.keyword.trim().toLowerCase()
+  const total = topicDemand(brief)
+  const own = brief.targetKeyword?.estimatedMonthlySearch ?? null
+  return {
+    target: brief.targetKeyword?.keyword ?? null,
+    then: {
+      researchedAt: brief.measuredAt,
+      keyword: brief.targetKeyword,
+      field:
+        key === undefined
+          ? null
+          : ((brief.fieldChecks ?? []).find((f) => f.keyword.trim().toLowerCase() === key) ?? null),
+    },
+    topic:
+      total.searches !== null && total.searches !== own
+        ? { searches: total.searches, terms: total.terms }
+        : null,
+    published,
+    checks,
+    thresholds,
   }
 }
 

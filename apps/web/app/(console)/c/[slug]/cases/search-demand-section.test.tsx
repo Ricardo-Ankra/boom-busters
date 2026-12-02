@@ -1,6 +1,7 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { CaseSummary } from '@boom-busters/db'
+import { UENO_TARGET } from '@boom-busters/schemas'
 import type { SearchBrief, SearchKeyword } from '@boom-busters/schemas'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SearchDemandSection } from './search-demand-section'
@@ -131,13 +132,71 @@ describe('SearchDemandSection', () => {
     const card = screen.getByTestId('target-card')
     expect(within(card).getByText('Searches a month')).toBeInTheDocument()
     expect(within(card).getByText('~12,400')).toBeInTheDocument()
-    expect(within(card).getByText('VidIQ estimate')).toBeInTheDocument()
+    expect(within(card).getByText('worldwide')).toBeInTheDocument()
     expect(within(card).getByText('Search volume')).toBeInTheDocument()
     expect(within(card).getByTestId('volume')).toHaveTextContent('61/100')
     expect(within(card).getByText('moderate')).toBeInTheDocument()
     expect(within(card).getByTestId('competition')).toHaveTextContent('29/100')
     expect(within(card).getByText('low')).toBeInTheDocument()
     expect(within(card).getByText('+38%')).toBeInTheDocument()
+  })
+
+  it('shows the US figure, its share and the top search countries', () => {
+    render(
+      <SearchDemandSection
+        item={kase({ searchBrief: brief({ targetKeyword: UENO_TARGET }) })}
+        run={run}
+      />,
+    )
+    const card = screen.getByTestId('target-card')
+    expect(within(card).getByText('US searches a month')).toBeInTheDocument()
+    expect(within(card).getByText('~8,319 (5%)')).toBeInTheDocument()
+    expect(within(card).getByText('VidIQ estimate')).toBeInTheDocument()
+    expect(
+      within(card).getByText('Top search countries: Brazil 15% · Argentina 12% · Mexico 10%'),
+    ).toBeInTheDocument()
+  })
+
+  it('says not measured when the market has no figure', () => {
+    render(
+      <SearchDemandSection
+        item={kase({
+          searchBrief: brief({
+            targetKeyword: keyword({ market: 'US', marketMonthlySearch: null }),
+          }),
+        })}
+        run={run}
+      />,
+    )
+    const card = screen.getByTestId('target-card')
+    expect(within(card).getByText('US searches a month')).toBeInTheDocument()
+    expect(within(card).getByText('not measured')).toBeInTheDocument()
+  })
+
+  it('says not measured for a related-term target when another row has a market', () => {
+    render(
+      <SearchDemandSection
+        item={kase({
+          searchBrief: brief({
+            targetKeyword: keyword({}),
+            secondaryKeywords: [
+              keyword({ keyword: 'stellantis news', market: 'US', marketMonthlySearch: 300 }),
+            ],
+          }),
+        })}
+        run={run}
+      />,
+    )
+    const card = screen.getByTestId('target-card')
+    expect(within(card).getByText('US searches a month')).toBeInTheDocument()
+    expect(within(card).getByText('not measured')).toBeInTheDocument()
+  })
+
+  it('shows neither the US figure nor the countries for an old target', () => {
+    render(<SearchDemandSection item={kase()} run={run} />)
+    const card = screen.getByTestId('target-card')
+    expect(within(card).queryByText('US searches a month')).not.toBeInTheDocument()
+    expect(within(card).queryByText(/Top search countries/)).not.toBeInTheDocument()
   })
 
   it('omits a figure that was not measured', () => {

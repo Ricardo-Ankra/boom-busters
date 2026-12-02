@@ -130,6 +130,7 @@ const model: PublishModel = {
   masterDurationMs: null,
   analytics: null,
   searchReports: { frozen: [], live: null, rankChecks: [], dismissed: [] },
+  demandNow: null,
 }
 
 function renderEditor(props: { item?: PublishItemModel; live?: boolean } = {}) {

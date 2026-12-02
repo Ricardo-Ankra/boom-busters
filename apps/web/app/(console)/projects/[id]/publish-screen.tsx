@@ -17,6 +17,7 @@ import {
 } from '@/lib/publish-status'
 import { CohesionPanel } from './cohesion-panel'
 import { RetentionOverlay } from './retention-overlay'
+import { DemandNowCard } from './demand-now-card'
 import { SearchReportCard } from './search-report-card'
 import {
   markProjectDone,
@@ -229,6 +230,10 @@ export function PublishScreen({
       ) : null}
 
       <SearchReportCard projectId={projectId} reports={model.searchReports} />
+
+      {model.demandNow !== null ? (
+        <DemandNowCard projectId={projectId} model={model.demandNow} />
+      ) : null}
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-[12px] text-[var(--color-text-muted)]">
