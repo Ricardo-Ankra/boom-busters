@@ -134,11 +134,33 @@ const closeFields = z
   .optional()
   .catch(undefined)
 
+const openingLine = z
+  .string()
+  .transform((value) => value.trim().slice(0, 500))
+  .pipe(z.string().min(1))
+
+/**
+ * The film's opening, planned apart from its chapters: the hook line, the
+ * contradiction the first minute turns on, and up to three claim numbers the
+ * opening may use. A hint like `close`; a shape the model got wrong folds to
+ * absent and the opening is written without a plan.
+ */
+const openingFields = z
+  .object({
+    hook: openingLine,
+    contradiction: openingLine,
+    claims: z.array(z.number().int().min(1)).max(3).default([]),
+  })
+  .optional()
+  .catch(undefined)
+export type OutlineOpening = NonNullable<z.infer<typeof openingFields>>
+
 export const OutlineSchema = z.object({
   /** The one question the whole film answers, only in its final chapter. */
   centralQuestion: tensionField,
   storylines,
   close: closeFields,
+  opening: openingFields,
   chapters: z.array(OutlineChapterSchema).min(2).max(OUTLINE_MAX_CHAPTERS),
 })
 export type Outline = z.infer<typeof OutlineSchema>
@@ -732,6 +754,23 @@ export function countWords(text: string): number {
   // app is built on this number.
   const words = stripNarrationMarkup(text)
   return words === '' ? 0 : words.split(/\s+/).length
+}
+
+/**
+ * The opening's word budget at a speaking rate: the hook is half a minute
+ * (N words), the whole opening one minute (2N).
+ */
+export function openingBudget(wordsPerMinute?: number): {
+  hookWords: number
+  openingWords: number
+} {
+  const hookWords = Math.round((wordsPerMinute ?? NARRATION_WPM) / 2)
+  return { hookWords, openingWords: hookWords * 2 }
+}
+
+/** A question ends a sentence when its spoken text ends in a question mark. */
+export function endsOnQuestion(sentence: string): boolean {
+  return stripNarrationMarkup(sentence).trim().endsWith('?')
 }
 
 /**

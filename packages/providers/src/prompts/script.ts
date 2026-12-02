@@ -543,8 +543,32 @@ function repairOutline(
       }
     })
   }
+  // The opening's own claims only need to be real claim numbers; they never
+  // take a claim from, or give one to, a chapter.
+  const planned = answer['opening']
+  let repairedOpening: unknown = planned
+  if (isRecord(planned) && Array.isArray(planned['claims'])) {
+    repairedOpening = {
+      ...planned,
+      claims: dropItems(
+        planned['claims'],
+        (item) => {
+          if (typeof item !== 'number' || !Number.isInteger(item) || item < 1) {
+            return 'not a claim number'
+          }
+          if (claimCount !== undefined && item > claimCount) {
+            return `the claim list ends at ${claimCount}`
+          }
+          return null
+        },
+        (item) => `the opening's claim ${String(item)}`,
+        note,
+      ),
+    }
+  }
   return {
     ...answer,
+    ...(planned === undefined ? {} : { opening: repairedOpening }),
     chapters: chapters.map((chapter, at) => {
       if (!isRecord(chapter)) return chapter
       const label = `chapter ${at + 1}`

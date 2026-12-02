@@ -9,7 +9,9 @@ import {
   WARNING_KINDS,
   countBySeverity,
   countWords,
+  endsOnQuestion,
   estimateRuntimeSec,
+  openingBudget,
   narrationTags,
   scriptTargetWords,
   sentenceHash,
@@ -294,6 +296,46 @@ describe('OutlineSchema', () => {
     it('names the beat limit the outline parser trims at', () => {
       expect(OUTLINE_BEAT_MAX).toBe(600)
     })
+  })
+
+  describe('the opening plan', () => {
+    it('reads an outline without one', () => {
+      expect(OutlineSchema.parse({ chapters: [chapter, chapter] }).opening).toBeUndefined()
+    })
+
+    it('reads a planned opening with its claims', () => {
+      const opening = {
+        hook: 'A $47 billion bet.',
+        contradiction: 'It was a loss.',
+        claims: [2, 5],
+      }
+      expect(OutlineSchema.parse({ opening, chapters: [chapter, chapter] }).opening).toEqual(
+        opening,
+      )
+    })
+
+    it('folds a malformed opening to absent instead of failing', () => {
+      const parsed = OutlineSchema.safeParse({ opening: { hook: 3 }, chapters: [chapter, chapter] })
+      expect(parsed.success).toBe(true)
+      expect(parsed.success && parsed.data.opening).toBeUndefined()
+    })
+  })
+})
+
+describe('openingBudget', () => {
+  it('is half a minute for the hook and a minute for the opening', () => {
+    expect(openingBudget()).toEqual({ hookWords: 75, openingWords: 150 })
+    expect(openingBudget(160)).toEqual({ hookWords: 80, openingWords: 160 })
+  })
+})
+
+describe('endsOnQuestion', () => {
+  it('sees a question through trailing narration markup', () => {
+    expect(endsOnQuestion('A $47 billion bet? [pause]')).toBe(true)
+  })
+
+  it('is false for a statement', () => {
+    expect(endsOnQuestion('It failed.')).toBe(false)
   })
 })
 
