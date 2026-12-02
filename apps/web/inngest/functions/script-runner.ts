@@ -558,6 +558,7 @@ export const scriptRunner = inngest.createFunction(
                   scenes: await scenesForProject(projectId),
                   introLine: channel.format.introLine,
                   introLinePlacement: channel.format.introLinePlacement,
+                  wordsPerMinute: channel.format.wordsPerMinute,
                   readingLevel: channel.format.readingLevel,
                 },
               )
@@ -668,6 +669,7 @@ export const scriptRunner = inngest.createFunction(
                     scenes: await scenesForProject(projectId),
                     introLine: channel.format.introLine,
                     introLinePlacement: channel.format.introLinePlacement,
+                    wordsPerMinute: channel.format.wordsPerMinute,
                     readingLevel: channel.format.readingLevel,
                     draft,
                     findings: first.findings,

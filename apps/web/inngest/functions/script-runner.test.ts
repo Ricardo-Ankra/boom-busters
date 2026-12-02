@@ -536,8 +536,12 @@ describeDb('script-runner around the Shorts marking (decision 293)', () => {
           .executeStep('outline', { events: approved(), steps: throughSelfCheck().slice(0, 1) })
           .catch(() => undefined)
         const sent = callLlm.mock.calls[0]![0] as { system: string }
-        expect(sent.system).toContain('The opening names tonight and settles in.')
-        expect(sent.system).not.toContain('glimpse of the consequence')
+        expect(sent.system).toContain(
+          "This format's opening, which decides voice and form inside the beats: The opening names tonight and settles in.",
+        )
+        expect(sent.system).toContain(
+          "The opening chapter is the film's first minute, in four beats",
+        )
       } finally {
         restore()
       }
@@ -1271,7 +1275,7 @@ describeDb('the craft loop (decision 464)', () => {
     expect(sent.messages[0]!.content).toContain('Scenes:\n[S1]')
   })
 
-  it('tells the opening chapter where the fixed line is spoken, and stores it there', async () => {
+  it("tells a tension format's opening chapter the fixed line follows its question, and stores it there", async () => {
     live('A whole chapter.')
     const restore = await withFormat({
       introLine: FIXED_LINES[0],
@@ -1284,10 +1288,33 @@ describeDb('the craft loop (decision 464)', () => {
       })
       const sent = callLlm.mock.calls[0]![0] as { messages: { content: string }[] }
       const said = sent.messages.map((m) => m.content).join('\n')
-      expect(said).toContain('straight after your last sentence')
+      expect(said).toContain(
+        "The narrator speaks this fixed line straight after the opening's question",
+      )
       expect(said).toContain(FIXED_LINES[0])
+      expect(said).not.toContain('straight after your last sentence')
       const { contentMd } = result as { contentMd: string }
       expect(contentMd.startsWith(`A whole chapter.\n\n${FIXED_LINES[0]}`)).toBe(true)
+    } finally {
+      restore()
+    }
+  })
+
+  it("tells a calm format's opening chapter where its fixed line is spoken (decision 496)", async () => {
+    live('A whole chapter.')
+    const restore = await withFormat({
+      intent: 'calm',
+      introLine: FIXED_LINES[0],
+      introLinePlacement: 'after-opening',
+    })
+    try {
+      await engine.executeStep('draft-chapter-0', {
+        events: approved(),
+        steps: withCraft().slice(0, 3),
+      })
+      const sent = callLlm.mock.calls[0]![0] as { messages: { content: string }[] }
+      const said = sent.messages.map((m) => m.content).join('\n')
+      expect(said).toContain('straight after your last sentence')
     } finally {
       restore()
     }

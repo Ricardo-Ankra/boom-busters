@@ -20,6 +20,7 @@ import {
   claimCarriesArticle,
   claimCarriesPost,
   countWords,
+  openingBudget,
   readingTarget,
   researchProfileOf,
   scriptTargetWords,
@@ -259,18 +260,35 @@ export const craftFor = (
 ): string =>
   intent === 'calm' ? SCRIPT_CRAFT_CALM : explains(bible) ? SCRIPT_CRAFT_SCIENCE : SCRIPT_CRAFT
 
-/** The opening chapter's rule: the format's own when it has one, else the intent's default. */
-const openingRule = (introRule: string | undefined, intent?: ScriptIntent): string =>
-  introRule && introRule.trim() !== ''
-    ? literalBibleText(introRule.trim())
-    : intent === 'calm'
-      ? `The opening chapter sets the scene: where and when the telling begins and who is
+/**
+ * The opening chapter's rule. A tension film opens in four beats whatever its
+ * format; the format's intro rule only decides voice and form inside them. A
+ * calm telling lets the intro rule replace the default.
+ */
+const openingRule = (introRule: string | undefined, intent?: ScriptIntent): string => {
+  const rule = introRule?.trim() ?? ''
+  if (intent === 'calm') {
+    return rule !== ''
+      ? literalBibleText(rule)
+      : `The opening chapter sets the scene: where and when the telling begins and who is
 there, in plain, unhurried words. It glimpses no later moment and holds nothing back.`
-      : `The opening chapter is a glimpse of the consequence in a few sentences, most
-of its detail withheld. The opening chapter owns none of the claims of the
+  }
+  const beats = `The opening chapter is the film's first minute, in four beats, counted from its
+first word wherever the chapter cut falls: a short first sentence that confirms
+the click (the subject and what is at stake, with one concrete figure or
+consequence from the claims); within the first half minute the tension, two
+claims set against each other; then the film's central question in plain
+spoken words, which ends the opening at the end of a paragraph inside its first
+minute; then the handover, where the story starts unannounced. The cold open
+is a glimpse of the consequence, not the chapter: it states the outcome and its
+figures and withholds how it happened. The opening chapter owns none of the claims of the
 moment it glimpses: the chapter where the chronology returns to that moment
 owns them, opens with one line of callback, and narrates only the claims it
 owns.`
+  return rule !== ''
+    ? `${beats}\n\nThis format's opening, which decides voice and form inside the beats: ${literalBibleText(rule)}`
+    : beats
+}
 
 /**
  * The format's fixed opening line for the outline: where the narrator speaks
@@ -280,10 +298,15 @@ owns.`
 function fixedOpeningRule(
   introLine: string | undefined,
   placement: IntroLinePlacement | undefined,
+  intent?: ScriptIntent,
 ): string {
   const line = introLine?.trim() ?? ''
   if (line === '') return ''
   const quoted = `"${literalBibleText(line)}"`
+  // A tension film speaks the line at the handover, after the opening's question, wherever it is placed.
+  if (intent !== 'calm') {
+    return `\n\nThe opening ends on the film's central question, and a fixed line the channel wrote is spoken straight after it, before the story starts: ${quoted}. Plan the question so that this line follows it naturally. The script itself never says the line or paraphrases it.`
+  }
   return placement === 'after-opening'
     ? `\n\nThe opening chapter ends on a fixed line the channel wrote, spoken right after its last sentence: ${quoted}. Plan the opening so that this line follows it naturally, as the turn it leads to. The chapter itself never says the line or paraphrases it.`
     : `\n\nThe film's first words are a fixed line the channel wrote, spoken before the opening chapter: ${quoted}. The opening chapter follows it and never says it again.`
@@ -297,9 +320,13 @@ function fixedOpeningBrief(
   chapterIndex: number,
   introLine: string | undefined,
   placement: IntroLinePlacement | undefined,
+  intent?: ScriptIntent,
 ): string | null {
   const line = introLine?.trim() ?? ''
   if (chapterIndex !== 0 || line === '') return null
+  if (intent !== 'calm') {
+    return `The narrator speaks this fixed line straight after the opening's question: "${line}". Write the question so the line follows it naturally, and start the story after it. Never say the line yourself or paraphrase it.`
+  }
   return placement === 'after-opening'
     ? `The narrator speaks this fixed line straight after your last sentence: "${line}". End the chapter so the line follows naturally: what you write is what it answers or points to. Never say the line yourself or paraphrase it.`
     : `The narrator speaks this fixed line just before your first sentence: "${line}". Never say it again or paraphrase it.`
@@ -374,6 +401,28 @@ export function outlineAnswerTokens(targetWords: number): number {
   )
 }
 
+/**
+ * What a tension outline plans for the film's first minute: the hook, the
+ * tension and the claims behind the opening's figures. The opening is the
+ * first `openingWords` words of the film, wherever the chapter cut falls.
+ */
+function openingPlanRules(wordsPerMinute?: number): string {
+  const { openingWords } = openingBudget(wordsPerMinute)
+  return `"opening" plans the film's first minute, the first ${openingWords} words, and is not a chapter:
+- "hook": the first sentence's content: the subject and what is at stake, with
+  one concrete figure or consequence from the claims. Never a date, a
+  mechanism or background.
+- "contradiction": the tension in one sentence: two claims set against each
+  other, the height against the fall or what people believe against what the
+  record shows.
+- "claims": the numbers of the at most three claims the opening's figures come
+  from. They stay owned by the chapters that list them.
+  The opening's claims carry no ALLEGED or UNVERIFIED marker: choose claims that need no hedge.
+The opening ends on "centralQuestion", asked aloud once, at the end of a paragraph.
+
+`
+}
+
 export function buildOutlineRequest(input: {
   bible: BibleInUse
   caseTitle: string
@@ -384,7 +433,7 @@ export function buildOutlineRequest(input: {
   searchBrief?: SearchBrief | null
   /** The rate the channel's voice speaks at (the project's format); 150 when absent. */
   wordsPerMinute?: number
-  /** The format's intro rule; when non-empty it replaces the opening chapter's rule. */
+  /** The format's intro rule: a calm telling's replaces the opening chapter's rule; a tension film's decides voice and form inside the four beats. */
   introRule?: string
   /** The format's intent; absent or 'tension' is the documentary playbook. */
   intent?: ScriptIntent
@@ -402,14 +451,16 @@ export function buildOutlineRequest(input: {
   return {
     task: 'scripting',
     system: fillSlots(
-      `${houseStyle(input.bible.bible)}
+      `${houseStyle(input.bible.bible, { openingQuestion: !calm })}
 
 ${craftFor(input.intent, input.bible.bible)}${scriptRules(input.bible)}
 
 Produce a chapter plan totalling about ${targetWords} words${chapterSizeRule(targetWords)}:
 {"centralQuestion": string,
  "storylines": [string],
- "close": {"answer": string, "echo": string, "openThread": string},
+ "close": {"answer": string, "echo": string, "openThread": string},${
+   calm ? '' : '\n "opening": {"hook": string, "contradiction": string, "claims": [number]},'
+ }
  "chapters": [{"title": string, "storyline": string, "beat": string,
    "claims": [number], "question": string, "withhold": string,
    "reveals": string, "stakes": string, "constraints": string,
@@ -450,9 +501,11 @@ ${
 "centralQuestion" is one plain sentence saying what the whole telling is
 about: a subject, not a puzzle. Each chapter takes up one thread, settles it
 and rests; none is larger or more urgent than the last.`
-    : `The tension contract, per chapter:
+    : `${openingPlanRules(input.wordsPerMinute)}The tension contract, per chapter:
 - "question": the open question this chapter plants and must NOT answer; the
-  next chapter answers it.
+  next chapter answers it. The opening chapter's "question" is an empty string:
+  the opening ends on "centralQuestion" itself, so the second chapter is never
+  told to answer a question of the first.
 - "withhold": the fact this chapter deliberately does not say, and which later
   chapter reveals it.
 ${
@@ -486,7 +539,7 @@ ${
 The close is the one place the film says what it thinks. It is never a recap
 of the chapters.
 
-${openingRule(input.introRule, input.intent)}${fixedOpeningRule(input.introLine, input.introLinePlacement)}${openingExamples(input.bible)}`,
+${openingRule(input.introRule, input.intent)}${fixedOpeningRule(input.introLine, input.introLinePlacement, input.intent)}${openingExamples(input.bible)}`,
       input.bible,
     ),
     messages: [
@@ -638,6 +691,7 @@ export function tensionContract(
   outline: Outline,
   chapterIndex: number,
   intent?: ScriptIntent,
+  options: { wordsPerMinute?: number } = {},
 ): string {
   if (intent === 'calm') return calmContract(outline, chapterIndex)
   const chapter = outline.chapters[chapterIndex]!
@@ -648,6 +702,19 @@ export function tensionContract(
     lines.push(
       `- The film's central question, answered only in the final chapter: ` +
         outline.centralQuestion,
+    )
+  }
+  const opening = chapterIndex === 0 ? outline.opening : undefined
+  if (opening) {
+    const { hookWords, openingWords } = openingBudget(options.wordsPerMinute)
+    const figures =
+      opening.claims.length > 0
+        ? ` The opening's figures come from claims ${opening.claims.map((claim) => `[${claim}]`).join(', ')}: state each figure, with no attribution; the chapter that owns the claim tells it in full.`
+        : ''
+    lines.push(
+      `- The opening: first sentence: ${opening.hook}; then, inside the first ${hookWords} words: ${opening.contradiction}. ` +
+        `The opening ends, inside the first ${openingWords} words and at the end of a paragraph, on the central question asked aloud; ` +
+        `the next sentence starts the story without announcing it.${figures}`,
     )
   }
   if (chapter.stakes) lines.push(`- At stake in this chapter: ${chapter.stakes}`)
@@ -755,7 +822,11 @@ export function ownershipBrief(
     claims.length > 0 ? claims.map((claim) => `[${claim}]`).join(', ') : 'none'
   const own = outline.chapters[chapterIndex]?.claims ?? []
   const told = numbers(outline.chapters.slice(0, chapterIndex))
-  const later = numbers(outline.chapters.slice(chapterIndex + 1))
+  const opening = chapterIndex === 0 ? (outline.opening?.claims ?? []) : []
+  // The opening's figures are stated in the opening, so the later-chapter line does not hold them back.
+  const later = numbers(outline.chapters.slice(chapterIndex + 1)).filter(
+    (claim) => !opening.includes(claim),
+  )
   const placed = new Set(numbers(outline.chapters))
   const unplaced = Array.from({ length: claimCount }, (_, at) => at + 1).filter(
     (claim) => !placed.has(claim),
@@ -767,6 +838,12 @@ export function ownershipBrief(
       `repeating no figure, date or attribution: ${list(told)}`,
     `- Owned by a later chapter. A glimpse or a hint in a few words at most; ` +
       `that chapter tells them in full: ${list(later)}`,
+    ...(opening.length > 0
+      ? [
+          `- The opening's figures, from ${list(opening)}: state each figure in the opening with no attribution; ` +
+            `the chapter that owns the claim tells it in full.`,
+        ]
+      : []),
     ...(unplaced.length > 0
       ? [
           `- Not placed by the outline. Free to any chapter that needs them, ` +
@@ -827,6 +904,8 @@ export function buildChapterRequest(input: {
   /** The format's fixed opening line and where it is spoken; told to the opening chapter only. */
   introLine?: string
   introLinePlacement?: IntroLinePlacement
+  /** The rate the channel's voice speaks at (the format's); 150 when absent. It sizes the opening's minute. */
+  wordsPerMinute?: number
   /** The format's reading level (decision 498); absent or "off" adds nothing. */
   readingLevel?: ReadingLevel
 }): LLMTaskRequest {
@@ -835,6 +914,7 @@ export function buildChapterRequest(input: {
     input.chapterIndex,
     input.introLine,
     input.introLinePlacement,
+    input.intent,
   )
   const outlineSummary = input.outline.chapters
     .map(
@@ -847,12 +927,16 @@ export function buildChapterRequest(input: {
     ? `Storylines: ${input.outline.storylines.join('; ')}\n\n`
     : ''
   const ownership = ownershipBrief(input.outline, input.chapterIndex, input.claims.length)
-  const contract = tensionContract(input.outline, input.chapterIndex, input.intent)
+  const contract = tensionContract(input.outline, input.chapterIndex, input.intent, {
+    wordsPerMinute: input.wordsPerMinute,
+  })
+  // Only a tension film's opening chapter may ask the question that ends the opening.
+  const openingQuestion = input.chapterIndex === 0 && input.intent !== 'calm'
 
   return {
     task: 'scripting',
     system: fillSlots(
-      `${houseStyle(input.bible.bible)}
+      `${houseStyle(input.bible.bible, { openingQuestion })}
 
 ${craftFor(input.intent, input.bible.bible)}${scriptRules(input.bible)}${readingRule(input.readingLevel)}
 
