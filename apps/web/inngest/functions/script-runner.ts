@@ -82,6 +82,7 @@ import { requireCompleteBible } from '../lib/channel'
 import {
   autoCloseReviewGate,
   budgetGateData,
+  budgetStopStepId,
   closeReviewGate,
   markStageFailed,
   openReviewGate,
@@ -490,7 +491,9 @@ export const scriptRunner = inngest.createFunction(
     )
 
     if (!outlineStep.ok) {
-      await step.run('outline-over-budget', () => markStageFailed(ctx, outlineStep.gate))
+      await step.run(budgetStopStepId('outline', outlineStep.gate), () =>
+        markStageFailed(ctx, outlineStep.gate),
+      )
       return { projectId, outcome: 'over-budget' as const }
     }
 
@@ -587,7 +590,9 @@ export const scriptRunner = inngest.createFunction(
       if (!drafted.ok) {
         // Chapters already written are kept: they cost money and a human can
         // still work with a partial script.
-        await step.run(`chapter-${index}-over-budget`, () => markStageFailed(ctx, drafted.gate))
+        await step.run(budgetStopStepId(`chapter-${index}`, drafted.gate), () =>
+          markStageFailed(ctx, drafted.gate),
+        )
         return { projectId, outcome: 'over-budget' as const, chaptersWritten: written.length }
       }
 
@@ -625,7 +630,9 @@ export const scriptRunner = inngest.createFunction(
         }
         const check = await craftPass(`craft-check-${index}`, drafted.contentMd, true)
         if (!check.ok) {
-          await step.run(`craft-${index}-over-budget`, () => markStageFailed(ctx, check.gate))
+          await step.run(budgetStopStepId(`craft-${index}`, check.gate), () =>
+            markStageFailed(ctx, check.gate),
+          )
           return { projectId, outcome: 'over-budget' as const, chaptersWritten: written.length }
         }
         const first: CraftPass = {
@@ -704,7 +711,9 @@ export const scriptRunner = inngest.createFunction(
             },
           )
           if (!revision.ok) {
-            await step.run(`craft-${index}-over-budget`, () => markStageFailed(ctx, revision.gate))
+            await step.run(budgetStopStepId(`craft-${index}`, revision.gate), () =>
+              markStageFailed(ctx, revision.gate),
+            )
             return { projectId, outcome: 'over-budget' as const, chaptersWritten: written.length }
           }
           if (revision.contentMd !== undefined) {
@@ -712,7 +721,9 @@ export const scriptRunner = inngest.createFunction(
             const landed = revisedMd
             const again = await craftPass(`craft-recheck-${index}`, landed)
             if (!again.ok) {
-              await step.run(`craft-${index}-over-budget`, () => markStageFailed(ctx, again.gate))
+              await step.run(budgetStopStepId(`craft-${index}`, again.gate), () =>
+                markStageFailed(ctx, again.gate),
+              )
               return { projectId, outcome: 'over-budget' as const, chaptersWritten: written.length }
             }
             recheck = {
@@ -849,7 +860,9 @@ export const scriptRunner = inngest.createFunction(
     // decision 293 replays the bare list this step used to return.
     const marked = readMarkedShorts(settledMarking)
     if (!marked.ok) {
-      await step.run('shorts-over-budget', () => markStageFailed(ctx, marked.gate))
+      await step.run(budgetStopStepId('shorts', marked.gate), () =>
+        markStageFailed(ctx, marked.gate),
+      )
       return { projectId, outcome: 'over-budget' as const, chaptersWritten: written.length }
     }
     const shorts = marked.candidates

@@ -46,10 +46,29 @@ export interface SubscriptionBridgeConfig {
   healthTimeoutMs?: number
   /** How long a good health check is trusted before the next call asks again. */
   healthTrustMs?: number
+  /** The pause before a failed health check is asked once more (decision 501). */
+  healthRetryDelayMs?: number
 }
 
 const DEFAULT_HEALTH_TIMEOUT_MS = 5_000
 const DEFAULT_HEALTH_TRUST_MS = 30_000
+const DEFAULT_HEALTH_RETRY_DELAY_MS = 1_000
+
+/** A pause that ends early, with the abort, when the caller gives up. */
+function pause(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0) return Promise.resolve()
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer)
+      reject(signal?.reason)
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}
 
 /**
  * Module-level, keyed by URL, so the trust outlives the per-call wrapper the
@@ -71,6 +90,7 @@ export function withSubscriptionBridge(
   const now = config.now ?? Date.now
   const healthTimeoutMs = config.healthTimeoutMs ?? DEFAULT_HEALTH_TIMEOUT_MS
   const healthTrustMs = config.healthTrustMs ?? DEFAULT_HEALTH_TRUST_MS
+  const healthRetryDelayMs = config.healthRetryDelayMs ?? DEFAULT_HEALTH_RETRY_DELAY_MS
 
   const park = (request: LLMTaskRequest, reason: BridgeParkReason, message: string) =>
     new SubscriptionBridgeUnavailableError({
@@ -80,9 +100,27 @@ export function withSubscriptionBridge(
       message,
     })
 
+  /**
+   * One slow or failed health check is not a PC that is off (decision 501):
+   * on 2026-12-02 a chapter parked on a single 5 s timeout seconds after the
+   * outline had come back through the same bridge. So a check that fails is
+   * asked once more after a short pause, and only a second failure parks. A
+   * refused signature is not asked again: a wrong secret stays wrong.
+   */
   async function ensureReachable(request: LLMTaskRequest, signal?: AbortSignal): Promise<void> {
     if ((trustedUntil.get(config.url) ?? 0) > now()) return
+    try {
+      await checkHealth(request, signal)
+    } catch (error) {
+      if (!(error instanceof SubscriptionBridgeUnavailableError) || error.reason === 'auth') {
+        throw error
+      }
+      await pause(healthRetryDelayMs, signal)
+      await checkHealth(request, signal)
+    }
+  }
 
+  async function checkHealth(request: LLMTaskRequest, signal?: AbortSignal): Promise<void> {
     const headers = signBridgeRequest(
       config.secret,
       { method: 'GET', path: BRIDGE_HEALTH_PATH, body: '' },

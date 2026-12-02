@@ -33,6 +33,7 @@ import { forgetRunRows } from '../middleware/run-mirror'
 import {
   autoCloseReviewGate,
   budgetGateData,
+  budgetStopStepId,
   closeBudgetGate,
   closeReviewGate,
   grantOverage,
@@ -511,6 +512,33 @@ describeDb('gate helpers', () => {
         'The monthly spend ceiling would be crossed by pexels stock-search: ' +
           '$29.50 spent + $1.2345 estimated > $30.00 ceiling.',
       )
+    })
+  })
+
+  describe('budgetStopStepId (decision 501)', () => {
+    it('names a spend stop over-budget', () => {
+      const gate = budgetGateData(
+        new BudgetExceededError({
+          provider: 'anthropic',
+          operation: 'llm.scripting',
+          budgetUsd: 150,
+          monthSpendUsd: 149.9,
+          estimateUsd: 0.5,
+        }),
+      )
+      expect(budgetStopStepId('chapter-0', gate)).toBe('chapter-0-over-budget')
+    })
+
+    it('names a bridge park for what it is', () => {
+      const gate = budgetGateData(
+        new SubscriptionBridgeUnavailableError({
+          provider: 'anthropic',
+          operation: 'llm.scripting',
+          reason: 'offline',
+          message: 'Your PC did not answer, so this Claude call is parked.',
+        }),
+      )
+      expect(budgetStopStepId('chapter-0', gate)).toBe('chapter-0-bridge-parked')
     })
   })
 })

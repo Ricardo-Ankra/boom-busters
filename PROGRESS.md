@@ -13661,3 +13661,31 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      Assemble. To judge the change, compare the next 6 to 8 point Shorts
      with the three WeWork ones on stayed-to-watch (needs the vidIQ browser
      extension connected) and engaged views, not on share viewed alone.
+501. **A failed bridge health check is asked once more; a bridge park is
+     named for what it is** (2026-12-02, owner: "do both: retry the health
+     check and rename the step"; branch `worktree-bridge-health-retry`, no
+     migration, no timeline schema change: a Vercel deploy and
+     `PUT /api/inngest`; the bridge on the PC is untouched).
+     (a) Why: the Inflection AI script stopped at `chapter-0-over-budget`
+     with $2.03 of a $150 ceiling spent. The Vercel log's `[notify]` line
+     said "Your PC did not answer". The outline had come back through the
+     bridge at 18:35:03 UTC; the chapter's draft step ran 5.08 s, the health
+     check's timeout is 5 s, and `bridge.log` has no line for the call. The
+     bridge answered in about 40 ms minutes later. One slow check failed
+     the stage.
+     (b) Retry (`subscription-bridge.ts`, `ensureReachable`): a health check
+     that times out, cannot connect or answers an error status is asked
+     once more after `healthRetryDelayMs` (1 s), and only a second failure
+     parks. A 401 parks at once (a wrong secret stays wrong), and a call the
+     caller aborted stops without the second check. Worst case adds about
+     6 s to a step, well inside Vercel's 300 s.
+     (c) Names (`gates.ts`, `budgetStopStepId`): the script runner's six
+     stop steps (outline, chapter, three craft, Shorts) are named
+     `<prefix>-bridge-parked` when the gate carries `bridgeReason`, and
+     `<prefix>-over-budget` otherwise. The gate is memoised step output, so
+     a replay picks the same id. The runner's returned `outcome` is still
+     `over-budget`, and the other runners keep their step names.
+     (d) Tests: the retry after a timeout and after an error status, the
+     pause between the two, two failures park, a 401 is asked once, an
+     abort is asked once; `budgetStopStepId` both ways; a chapter whose
+     gate carries `bridgeReason` stops in `chapter-0-bridge-parked`.

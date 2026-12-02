@@ -846,6 +846,31 @@ describeDb('script-runner around the Shorts marking (decision 293)', () => {
     expect((await getProject(db, FIXTURE_PROJECT_ID))?.stageStatus).toBe('failed')
   })
 
+  it('names the stop for the bridge when the PC did not answer a chapter (decision 501)', async () => {
+    const { result, ctx } = await engine.execute({
+      events: approved(),
+      steps: [
+        ...throughSelfCheck().slice(0, 3),
+        {
+          id: 'draft-chapter-0',
+          handler: () => ({
+            ok: false,
+            gate: {
+              gate: 'budget',
+              bridgeReason: 'offline',
+              message: 'Your PC did not answer, so this Claude call is parked.',
+            },
+          }),
+        },
+      ],
+    })
+
+    expect(result).toMatchObject({ outcome: 'over-budget' })
+    expect(ctx.step.run).toHaveBeenCalledWith('chapter-0-bridge-parked', expect.any(Function))
+    expect(ctx.step.run).not.toHaveBeenCalledWith('chapter-0-over-budget', expect.any(Function))
+    expect((await getProject(db, FIXTURE_PROJECT_ID))?.stageStatus).toBe('failed')
+  })
+
   describe('a format with Shorts off (ruling 18)', () => {
     const off = () => shortsEnabledForProject.mockResolvedValue(false)
     afterEach(() => {
