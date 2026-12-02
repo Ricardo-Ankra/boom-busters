@@ -170,6 +170,38 @@ describe('the format fixed lines in the chapter editor', () => {
     )
   })
 
+  it('keeps a fixed line in the middle of a chapter read-only between two editors', async () => {
+    vi.mocked(saveChapterText).mockResolvedValue({ ok: true } as never)
+    const midChapter = {
+      ...(chapter as object),
+      contentMd: 'Hook?\n\nSettle in.\n\nStory.',
+    } as never
+    render(
+      <ScriptStudio
+        hedgingRules=""
+        channelId="01J000000000000000000000H1"
+        projectId="01J0000000000000000000000P"
+        scriptId="01J000000000000000000000S1"
+        chapters={[midChapter]}
+        targetRuntimeMin={10}
+        shorts={[]}
+        usedFallbackModel={false}
+        fixedLines={{ introLine: 'Settle in.', outroLine: '' }}
+      />,
+    )
+    await screen.findByLabelText('The audit narration before the fixed line')
+    expect(screen.getAllByText('Fixed line from the bible')).toHaveLength(1)
+    expect(editorHooks.length).toBeGreaterThanOrEqual(2)
+    act(() => editorHooks.at(-1)!.onUpdate({ editor: { getText: () => 'Story, edited.' } }))
+    await waitFor(
+      () => {
+        const text = vi.mocked(saveChapterText).mock.calls.at(-1)![2]
+        expect(text).toBe('Hook?\n\nSettle in.\n\nStory, edited.')
+      },
+      { timeout: 3000 },
+    )
+  })
+
   it('shows none for a format without fixed lines', () => {
     render(studio())
     expect(screen.queryByText('Fixed line from the bible')).toBeNull()
