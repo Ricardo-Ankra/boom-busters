@@ -342,8 +342,9 @@ function lintOf(
   targetWords: number,
   chapterIndex: number,
   readingLevel?: ReadingLevel,
+  opening?: Parameters<typeof scriptLint>[4],
 ) {
-  return scriptLint(written, outline, targetWords, readingLevel)
+  return scriptLint(written, outline, targetWords, readingLevel, opening)
     .filter((found) => found.chapterIndex === chapterIndex)
     .map((found) => found.warning)
 }
@@ -800,6 +801,7 @@ export const scriptRunner = inngest.createFunction(
             scriptTargetWords(setup.targetRuntimeMin, channel.format),
             chapter.index,
             channel.format.readingLevel,
+            { intent: channel.format.intent, wordsPerMinute: channel.format.wordsPerMinute },
           )
           const all = [...modelWarnings, ...own, ...(chapter.craft ?? []), ...coded]
           await setChapterWarnings(db, chapter.chapterId, all)

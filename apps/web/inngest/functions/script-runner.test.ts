@@ -1000,7 +1000,7 @@ describeDb('script-runner around the Shorts marking (decision 293)', () => {
 
     it("stores the style and length checks as advisory beside the model's warnings", async () => {
       live({ warnings: [] })
-      const asking = `${text} Who knew?`
+      const asking = `${text} This is crucial.`
       const chapterId = await savedChapter(asking)
       await engine.executeStep('self-check-0', {
         events: approved(),
