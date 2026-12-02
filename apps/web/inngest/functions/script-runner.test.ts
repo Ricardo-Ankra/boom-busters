@@ -1293,6 +1293,23 @@ describeDb('the craft loop (decision 464)', () => {
     }
   })
 
+  it("stores a tension format's fixed line straight after the opening's question", async () => {
+    live('The hook.\n\nSo how did it happen?\n\nIn 2017 it began.')
+    const restore = await withFormat({ introLine: FIXED_LINES[0] })
+    try {
+      const { result } = await engine.executeStep('draft-chapter-0', {
+        events: approved(),
+        steps: withCraft().slice(0, 3),
+      })
+      const { contentMd } = result as { contentMd: string }
+      expect(contentMd).toContain(
+        `The hook.\n\nSo how did it happen?\n\n${FIXED_LINES[0]}\n\nIn 2017 it began.`,
+      )
+    } finally {
+      restore()
+    }
+  })
+
   it("adds the format's measured reading notes to the editor's, so the chapter is revised", async () => {
     live({ findings: [finding] })
     const long =
