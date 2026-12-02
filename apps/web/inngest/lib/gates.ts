@@ -163,6 +163,17 @@ export function budgetGateData(error: BudgetExceededError): Record<string, unkno
   }
 }
 
+/**
+ * The id of the step a runner fails its stage in after a budget stop, named
+ * for what stopped it (decision 501). A bridge park travels as a budget error,
+ * so `chapter-0-over-budget` once sent the diagnosis to a $150 ceiling with
+ * $2 spent while the real cause was a PC that did not answer in time. The
+ * gate is memoised step output, so a replay names the step the same way.
+ */
+export function budgetStopStepId(prefix: string, gate: Record<string, unknown>): string {
+  return `${prefix}-${gate['bridgeReason'] !== undefined ? 'bridge-parked' : 'over-budget'}`
+}
+
 export async function openBudgetGate(
   ctx: GateContext,
   gate: Record<string, unknown>,
