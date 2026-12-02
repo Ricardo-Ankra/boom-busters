@@ -23,6 +23,7 @@ import {
   mockShortRewrite,
   parsePointRewrite,
   REWRITE_NOTE_MAX,
+  tightenNote,
 } from '@boom-busters/providers'
 import {
   BudgetExceededError,
@@ -282,6 +283,20 @@ export async function rewritePointScript(
       error: error instanceof Error ? error.message : 'The rewrite call failed.',
     }
   }
+}
+
+/**
+ * Tighten (decision 499): the whole stored script rewritten down to the rule
+ * book's length, on a note that carries its word count now. A proposal like
+ * any rewrite: nothing is saved until the owner uses it.
+ */
+export async function tightenPointScript(shortId: string): Promise<RewriteResult> {
+  await requireOwner()
+  const loaded = await loadPoint(shortId)
+  if ('error' in loaded) return { ok: false, error: loaded.error }
+  const stored = PointScriptRecordSchema.safeParse(loaded.short.pointScript)
+  if (!stored.success) return { ok: false, error: 'This Short has no stored script to tighten.' }
+  return rewritePointScript(shortId, tightenNote(stored.data.paragraphs), null)
 }
 
 // ---------------------------------------------------------------------------

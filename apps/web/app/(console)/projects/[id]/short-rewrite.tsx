@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { Check, Sparkles, X } from 'lucide-react'
+import { Check, Scissors, Sparkles, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useAction } from './project-controls'
 
@@ -32,6 +32,7 @@ export function ShortRewrite<P extends { text: string }>({
   held,
   rewrite,
   accept,
+  tighten,
 }: {
   /** The stored paragraphs, in order. */
   current: readonly P[]
@@ -44,6 +45,11 @@ export function ShortRewrite<P extends { text: string }>({
   held: string | null
   rewrite: (note: string, target: number | null) => Promise<Rewritten<P>>
   accept: (paragraphs: P[]) => Promise<{ ok: boolean; error?: string }>
+  /**
+   * A one-press rewrite down to the rule book's length (decision 499), offered
+   * only while the script runs long. Its proposal is reviewed like any other.
+   */
+  tighten?: { label: string; why: string; run: () => Promise<Rewritten<P>> }
 }) {
   const { act, busy, pressed } = useAction()
   const [note, setNote] = React.useState('')
@@ -62,6 +68,30 @@ export function ShortRewrite<P extends { text: string }>({
         <Sparkles aria-hidden className="h-4 w-4" />
         Rewrite with AI
       </h4>
+      {tighten ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-[8px] border border-[var(--color-warning)] p-2">
+          <p className="text-[12px] text-[var(--color-warning)]">{tighten.why}</p>
+          <Button
+            variant="outline"
+            busy={pressed === 'tighten'}
+            disabled={busy || held !== null}
+            onClick={() =>
+              void act(
+                async () => {
+                  const result = await tighten.run()
+                  if (result.ok) setProposal(result.paragraphs)
+                  return result
+                },
+                'The tightened script is ready to review',
+                'tighten',
+              )
+            }
+          >
+            <Scissors aria-hidden className="h-4 w-4" />
+            {live ? tighten.label : `${tighten.label} (mock)`}
+          </Button>
+        </div>
+      ) : null}
       <p className="text-[12px] text-[var(--color-text-muted)]">
         Tell the writer what to change. It answers with a proposal from the same chapters and rules;
         nothing is saved until you use it.{' '}

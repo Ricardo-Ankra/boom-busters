@@ -39,6 +39,7 @@ import {
   rewritePointScript,
   savePointScript,
   savePointShot,
+  tightenPointScript,
 } from './point-studio-actions'
 
 /**
@@ -227,6 +228,31 @@ describeDb('point studio actions', () => {
       expect(await rewritePointScript(shortId, '', null)).toMatchObject({
         ok: false,
         error: expect.stringMatching(/no longer approved/),
+      })
+    })
+  })
+
+  describe('tightenPointScript (decision 499)', () => {
+    it('proposes the whole script rewritten and stores nothing', async () => {
+      const before = PointScriptRecordSchema.parse((await stored()).pointScript).paragraphs
+
+      const result = await tightenPointScript(shortId)
+
+      expect(result.ok).toBe(true)
+      if (!result.ok) return
+      expect(result.paragraphs).toHaveLength(before.length)
+      expect(
+        result.paragraphs.every((paragraph) => paragraph.text.startsWith('MOCK REWRITE')),
+      ).toBe(true)
+      expect(PointScriptRecordSchema.parse((await stored()).pointScript).paragraphs).toEqual(before)
+      expect(send).not.toHaveBeenCalled()
+    })
+
+    it('refuses a Short with no stored script', async () => {
+      await updateShort(db, shortId, { pointScript: null })
+      expect(await tightenPointScript(shortId)).toEqual({
+        ok: false,
+        error: 'This Short has no stored script to tighten.',
       })
     })
   })
