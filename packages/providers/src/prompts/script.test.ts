@@ -977,6 +977,20 @@ describe('parseOutline and parseShortsCandidates', () => {
       ])
     })
 
+    it('keeps the first three opening claims and the opening itself when more are listed', () => {
+      const { repairs, note } = collect()
+      const parsed = parseOutline(
+        JSON.stringify({
+          opening: { hook: 'A bet.', contradiction: 'It lost.', claims: [1, 2, 3, 4, 5] },
+          chapters: [chapter({}), chapter({})],
+        }),
+        note,
+        10,
+      )
+      expect(parsed.opening?.claims).toEqual([1, 2, 3])
+      expect(repairs).toEqual([{ action: 'capped', field: "the opening's claims", kept: 3 }])
+    })
+
     it('drops an opening claim that is not a real claim number and leaves chapter ownership alone', () => {
       const { repairs, note } = collect()
       const parsed = parseOutline(

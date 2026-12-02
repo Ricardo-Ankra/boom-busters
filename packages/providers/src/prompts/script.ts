@@ -550,18 +550,23 @@ function repairOutline(
   if (isRecord(planned) && Array.isArray(planned['claims'])) {
     repairedOpening = {
       ...planned,
-      claims: dropItems(
-        planned['claims'],
-        (item) => {
-          if (typeof item !== 'number' || !Number.isInteger(item) || item < 1) {
-            return 'not a claim number'
-          }
-          if (claimCount !== undefined && item > claimCount) {
-            return `the claim list ends at ${claimCount}`
-          }
-          return null
-        },
-        (item) => `the opening's claim ${String(item)}`,
+      claims: capList(
+        dropItems(
+          planned['claims'],
+          (item) => {
+            if (typeof item !== 'number' || !Number.isInteger(item) || item < 1) {
+              return 'not a claim number'
+            }
+            if (claimCount !== undefined && item > claimCount) {
+              return `the claim list ends at ${claimCount}`
+            }
+            return null
+          },
+          (item) => `the opening's claim ${String(item)}`,
+          note,
+        ),
+        3,
+        "the opening's claims",
         note,
       ),
     }
