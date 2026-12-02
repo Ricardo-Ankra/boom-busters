@@ -613,6 +613,64 @@ describe('resolveCandidateSegment', () => {
     ).toEqual({ chapterId: CHAPTER_ONE, fromParagraph: 1, toParagraph: 1 })
   })
 
+  describe("with the format's fixed lines", () => {
+    // Under tension the intro line sits mid chapter 0, straight after the opening's question.
+    const INTRO = 'Welcome to the channel.'
+    const opening = [
+      {
+        id: CHAPTER_ONE,
+        contentMd:
+          'Forty billion vanished in a week.\n\n' +
+          'How does a fund lose that much?\n\n' +
+          `${INTRO}\n\n` +
+          'It started in a small office in Manila.',
+      },
+    ]
+    const isFixed = (paragraph: string) => paragraph.trim() === INTRO
+
+    it('ends the Short before the fixed line a segment would cross', () => {
+      const candidate = {
+        chapterIndex: 0,
+        startSentence: 'Forty billion vanished in a week.',
+        endSentence: 'It started in a small office in Manila.',
+      }
+      expect(resolveCandidateSegment(candidate, opening)).toEqual({
+        chapterId: CHAPTER_ONE,
+        fromParagraph: 0,
+        toParagraph: 3,
+      })
+      expect(resolveCandidateSegment(candidate, opening, isFixed)).toEqual({
+        chapterId: CHAPTER_ONE,
+        fromParagraph: 0,
+        toParagraph: 1,
+      })
+    })
+
+    it('never places a segment on the fixed line itself', () => {
+      expect(
+        resolveCandidateSegment(
+          { chapterIndex: 0, startSentence: INTRO, endSentence: INTRO },
+          opening,
+          isFixed,
+        ),
+      ).toBeNull()
+    })
+
+    it('still places a segment that starts after the fixed line', () => {
+      expect(
+        resolveCandidateSegment(
+          {
+            chapterIndex: 0,
+            startSentence: 'It started in a small office in Manila.',
+            endSentence: 'It started in a small office in Manila.',
+          },
+          opening,
+          isFixed,
+        ),
+      ).toEqual({ chapterId: CHAPTER_ONE, fromParagraph: 3, toParagraph: 3 })
+    })
+  })
+
   it('returns null for an unknown chapter or unplaceable sentences', () => {
     expect(
       resolveCandidateSegment(

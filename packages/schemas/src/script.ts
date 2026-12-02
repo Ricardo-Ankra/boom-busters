@@ -718,28 +718,43 @@ export interface SegmentRef {
  * segment. `null` means "could not place it": the caller skips the candidate
  * and says so, because guessing a paragraph range would put someone else's
  * words in a Short.
+ *
+ * `isFixed` recognises the format's fixed lines. A Short is never cut from
+ * those, and under tension the intro line sits mid chapter 0, so a segment
+ * ends before the first fixed paragraph after its start, and one that would
+ * start on a fixed paragraph is not placed.
  */
 export function resolveCandidateSegment(
   candidate: Pick<ShortsCandidate, 'chapterIndex' | 'startSentence' | 'endSentence'>,
   chapters: readonly { id: string; contentMd: string }[],
+  isFixed: (paragraph: string) => boolean = () => false,
 ): SegmentRef | null {
   const chapter = chapters[candidate.chapterIndex]
   if (!chapter) return null
 
-  const paragraphs = splitParagraphs(chapter.contentMd).map(normaliseForMatch)
+  const raw = splitParagraphs(chapter.contentMd)
+  const paragraphs = raw.map(normaliseForMatch)
   const start = normaliseForMatch(candidate.startSentence)
   const end = normaliseForMatch(candidate.endSentence)
   if (start === '' || end === '') return null
 
   const fromParagraph = paragraphs.findIndex((paragraph) => paragraph.includes(start))
   if (fromParagraph === -1) return null
+  if (isFixed(raw[fromParagraph] ?? '')) return null
 
   // The end anchor only counts from the start's paragraph onward — a segment
   // cannot run backwards, so an earlier match is a different sentence.
   const relative = paragraphs.slice(fromParagraph).findIndex((paragraph) => paragraph.includes(end))
   if (relative === -1) return null
 
-  return { chapterId: chapter.id, fromParagraph, toParagraph: fromParagraph + relative }
+  let toParagraph = fromParagraph + relative
+  for (let at = fromParagraph + 1; at <= toParagraph; at += 1) {
+    if (isFixed(raw[at] ?? '')) {
+      toParagraph = at - 1
+      break
+    }
+  }
+  return { chapterId: chapter.id, fromParagraph, toParagraph }
 }
 
 /**
