@@ -47,6 +47,7 @@ import {
   dropFixedParagraphs,
   estimateRuntimeSec,
   findRepeats,
+  paragraphAsks,
   parseEventData,
   serialiseError,
   withFixedLines,
@@ -284,6 +285,14 @@ async function craftCheckStep(
         contentMd,
         intent: channel.format.intent,
         readingLevel: channel.format.readingLevel,
+        wordsPerMinute: channel.format.wordsPerMinute,
+        introRule: channel.format.introRule,
+        hasIntroLine: channel.format.introLine.trim() !== '',
+        // Chapter 1 starts the story when chapter 0 ended on the opening's question.
+        openingEndsChapter:
+          input.chapterIndex === 1 &&
+          input.previousChapters[0] !== undefined &&
+          paragraphAsks(dropFixedParagraphs(input.previousChapters[0].contentMd, channel.format)),
       },
       second,
     )

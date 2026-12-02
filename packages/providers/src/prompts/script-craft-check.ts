@@ -2,6 +2,7 @@ import {
   CRAFT_FINDINGS_MAX,
   CraftCheckSchema,
   ValidationError,
+  openingBudget,
   readingTarget,
 } from '@boom-busters/schemas'
 import type {
@@ -80,6 +81,28 @@ const CALM_CHECKLIST = [
   'a figure, name or attribution the listener has already heard, repeated in full',
 ]
 
+/** The one opening check chapter 1 also gets, when chapter 0 ended on the opening's question. */
+const REWIND_ITEM = 'announces the rewind or restates the hook instead of starting the story'
+
+/**
+ * What the editor checks in a tension film's opening (design section 6), about
+ * the chapter's first minute: `half` words for the tension, `minute` for the
+ * central question. The fixed opening line item only for a format that has one.
+ */
+function openingItems(half: number, minute: number, hasIntroLine: boolean): string[] {
+  return [
+    'the first sentence does not put the subject and what is at stake in front of the viewer',
+    'a date, a mechanism or background before the stakes are stated',
+    `no tension (two supported facts set against each other) inside the first ${half} words`,
+    `the opening does not end on the central question inside the first ${minute} words, or the question does not end its paragraph`,
+    `the sentence after the question ${REWIND_ITEM}`,
+    '"in this video", a welcome, or a summary of what the film will cover',
+    ...(hasIntroLine
+      ? ["a sentence that repeats or paraphrases the format's fixed opening line"]
+      : []),
+  ]
+}
+
 export function buildCraftCheckRequest(input: {
   bible: BibleInUse
   outline: Outline
@@ -90,15 +113,30 @@ export function buildCraftCheckRequest(input: {
   intent?: ScriptIntent
   /** The format's reading level (decision 498); absent or "off" checks none. */
   readingLevel?: ReadingLevel
+  /** The format's speaking rate; 150 when absent. It sizes the opening's minute. */
+  wordsPerMinute?: number
+  /** The format's intro rule, shown so the editor never flags what it asks for. */
+  introRule?: string
+  /** Whether the format has a fixed opening line (already dropped from the text). */
+  hasIntroLine?: boolean
+  /** Chapter 0 ended on the opening's question, so chapter 1 starts the story. */
+  openingEndsChapter?: boolean
 }): LLMTaskRequest {
   const chapter = input.outline.chapters[input.chapterIndex]!
   const reading = readingTarget(input.readingLevel)
+  const tension = input.intent !== 'calm'
+  const { hookWords, openingWords } = openingBudget(input.wordsPerMinute)
+  const opening = tension && input.chapterIndex === 0
+  const rewind = tension && input.chapterIndex === 1 && input.openingEndsChapter === true
+  const rule = input.introRule?.trim() ?? ''
   const checklist = [
     ...(input.intent === 'calm'
       ? CALM_CHECKLIST
       : input.bible.bible.researchProfile === 'science'
         ? SCIENCE_CHECKLIST
         : TENSION_CHECKLIST),
+    ...(opening ? openingItems(hookWords, openingWords, input.hasIntroLine === true) : []),
+    ...(rewind ? [`the first sentence ${REWIND_ITEM}`] : []),
     ...(reading
       ? [
           `a sentence over ${reading.sentenceCap} words, or one that carries two ideas, where this format reads at ${reading.grade}`,
@@ -108,8 +146,17 @@ export function buildCraftCheckRequest(input: {
     .map((line) => `- ${line}`)
     .join('\n')
   const ownership = ownershipBrief(input.outline, input.chapterIndex, input.claimCount)
-  const contract = tensionContract(input.outline, input.chapterIndex, input.intent)
-  const brief = [ownership, contract].filter((part) => part !== '').join('\n\n')
+  const contract = tensionContract(input.outline, input.chapterIndex, input.intent, {
+    wordsPerMinute: input.wordsPerMinute,
+  })
+  const ruleBrief =
+    opening && rule !== ''
+      ? `This format's opening rule, which decides voice and form inside the opening: ${rule}\nIt is the rule the writer drafted under, so flag nothing the rule asks for.`
+      : ''
+  const openingNote = opening
+    ? `\n\nThe first minute is ${openingWords} words, its first half ${hookWords}. Report the opening findings first when you must choose, since the opening items count against the eight. The format's fixed lines are already taken out of the text you read.`
+    : ''
+  const brief = [ownership, contract, ruleBrief].filter((part) => part !== '').join('\n\n')
   // The chapters are joined as the writer's own "script so far" joins them,
   // without its instruction to the writer.
   const soFar =
@@ -126,14 +173,14 @@ export function buildCraftCheckRequest(input: {
 
 The rules the writer drafted under:
 
-${houseStyle(input.bible.bible)}
+${houseStyle(input.bible.bible, { openingQuestion: opening })}
 
 ${craftFor(input.intent, input.bible.bible)}${scriptRules(input.bible)}${readingRule(input.readingLevel)}
 
 Look for:
 ${checklist}
 
-Report at most eight findings, and only what you would make the writer fix. A chapter with nothing worth fixing gets an empty list. A fix never adds a fact, a figure, a name or a quote: it cuts, moves or rewords.
+Report at most eight findings, and only what you would make the writer fix. A chapter with nothing worth fixing gets an empty list. A fix never adds a fact, a figure, a name or a quote: it cuts, moves or rewords.${openingNote}
 
 The text may contain bracketed narration tags — [pause], [long pause], [sighs] and the like: direction for the narrator, not words. Never quote one in a sentence, and flag them only under the tag line above.
 

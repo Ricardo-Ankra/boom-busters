@@ -141,6 +141,113 @@ describe('buildCraftCheckRequest', () => {
   })
 })
 
+describe('the opening checks', () => {
+  const first = { ...checkInput, chapterIndex: 0, previousChapters: [] }
+  const science = {
+    ...FIRST_CHANNEL_IN_USE,
+    bible: { ...FIRST_CHANNEL_IN_USE.bible, researchProfile: 'science' as const },
+  }
+  const KEY_PHRASES = [
+    'what is at stake in front of the viewer',
+    'a date, a mechanism or background before the stakes',
+    'inside the first 75 words',
+    'end on the central question inside the first 150 words',
+    'announces the rewind or restates the hook',
+    '"in this video"',
+  ]
+  const INTRO_ITEM = "repeats or paraphrases the format's fixed opening line"
+
+  it("holds the six opening items on a tension film's first chapter, with the budget in words", () => {
+    const { system } = buildCraftCheckRequest(first)
+    for (const phrase of KEY_PHRASES) expect(system).toContain(phrase)
+    expect(system).toContain('Report the opening findings first')
+    expect(system).toContain('The first minute is 150 words, its first half 75.')
+  })
+
+  it("sizes the budget to the format's speaking rate", () => {
+    const { system } = buildCraftCheckRequest({ ...first, wordsPerMinute: 160 })
+    expect(system).toContain('inside the first 80 words')
+    expect(system).toContain('end on the central question inside the first 160 words')
+    expect(system).toContain('The first minute is 160 words, its first half 80.')
+    expect(system).not.toContain('inside the first 75 words')
+  })
+
+  it('adds the fixed-line item only for a format that has one', () => {
+    expect(buildCraftCheckRequest({ ...first, hasIntroLine: true }).system).toContain(INTRO_ITEM)
+    expect(buildCraftCheckRequest(first).system).not.toContain(INTRO_ITEM)
+  })
+
+  it('appends them to the science checklist too', () => {
+    const { system } = buildCraftCheckRequest({ ...first, bible: science })
+    expect(system).toContain('a study narrated for its own sake')
+    for (const phrase of KEY_PHRASES) expect(system).toContain(phrase)
+  })
+
+  it("shows the editor the format's opening rule and keeps the items", () => {
+    const request = buildCraftCheckRequest({ ...first, introRule: 'Opens in the second person.' })
+    const brief = request.messages.map((m) => m.content).join('\n')
+    expect(brief).toContain("This format's opening rule")
+    expect(brief).toContain('Opens in the second person.')
+    expect(request.system).toContain('inside the first 75 words')
+    expect(brief).toContain('flag nothing the rule asks for')
+    expect(
+      buildCraftCheckRequest(first)
+        .messages.map((m) => m.content)
+        .join('\n'),
+    ).not.toContain("This format's opening rule")
+  })
+
+  it('gives chapter 1 only the rewind item, and only when chapter 0 ended on the question', () => {
+    const rewind = buildCraftCheckRequest({ ...checkInput, openingEndsChapter: true }).system
+    expect(rewind).toContain('announces the rewind or restates the hook')
+    expect(rewind).not.toContain('inside the first 75 words')
+    expect(rewind).not.toContain('a welcome, or a summary of what the film will cover')
+    expect(buildCraftCheckRequest({ ...checkInput, openingEndsChapter: false })).toEqual(
+      buildCraftCheckRequest(checkInput),
+    )
+    expect(buildCraftCheckRequest(checkInput).system).not.toContain(
+      'announces the rewind or restates',
+    )
+  })
+
+  it('leaves chapter 2 and every calm chapter on exactly the usual checklist', () => {
+    const extra = {
+      wordsPerMinute: 160,
+      introRule: 'Opens in the second person.',
+      hasIntroLine: true,
+      openingEndsChapter: true,
+    }
+    const third = { ...checkInput, chapterIndex: 2 }
+    const bigOutline = OutlineSchema.parse({
+      ...outline,
+      chapters: [...outline.chapters, { title: 'The end', beat: 'z'.repeat(30), targetWords: 700 }],
+    })
+    const chapterTwo = { ...third, outline: bigOutline }
+    expect(buildCraftCheckRequest({ ...chapterTwo, ...extra })).toEqual(
+      buildCraftCheckRequest(chapterTwo),
+    )
+    for (const chapterIndex of [0, 1]) {
+      const calm = { ...checkInput, chapterIndex, intent: 'calm' as const }
+      expect(buildCraftCheckRequest({ ...calm, ...extra })).toEqual(buildCraftCheckRequest(calm))
+    }
+  })
+
+  it("passes the speaking rate to the revision, as the writer's own request", () => {
+    const chapterInput = {
+      bible: FIRST_CHANNEL_IN_USE,
+      caseTitle: 'Wirecard',
+      outline,
+      chapterIndex: 0,
+      previousChapters: [],
+      claims: [],
+      wordsPerMinute: 160,
+    }
+    const revised = buildChapterRevisionRequest({ ...chapterInput, draft: 'D.', findings: [] })
+    expect(revised.system).toBe(buildChapterRequest(chapterInput).system)
+    expect(revised.messages.slice(0, -1)).toEqual(buildChapterRequest(chapterInput).messages)
+  })
+})
+
 describe('parseCraftCheck', () => {
   const finding = (n: number) => ({
     sentence: `Sentence ${n}.`,

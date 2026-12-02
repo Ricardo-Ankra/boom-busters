@@ -27,8 +27,8 @@ function appendParagraph(text: string, line: string): string {
   return text.trim() === '' ? line : `${text.trimEnd()}\n\n${line}`
 }
 
-/** Whether a paragraph's last spoken sentence is a question; a trailing `[pause]` is not a sentence. */
-function paragraphAsks(paragraph: string): boolean {
+/** Whether a text's last spoken sentence is a question; a trailing `[pause]` is not a sentence. */
+export function paragraphAsks(paragraph: string): boolean {
   const spoken = splitSentences(paragraph).filter((s) => stripNarrationMarkup(s).trim() !== '')
   const last = spoken[spoken.length - 1]
   return last !== undefined && endsOnQuestion(last)
