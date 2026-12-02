@@ -7,10 +7,11 @@ import type { PointParagraphAudio, ResolvedPointShot } from './point'
  * 4). Its numbers are chosen to sit inside every limit, so `checkShortRules`
  * must find nothing in the timeline it compiles to:
  *
- * - 140 words over five phases, voiced at 161 words a minute;
- * - 52.7 s end to end; phases end at 2.6, 13.9, 38.2, 46.6 and 52.7 s;
- * - a 5.95 s bridge;
- * - 16 shots of 2.6 to 4.84 s (decision 475's 2.5 s least and 5 s most), every
+ * - 108 words over five phases, voiced at 161 words a minute;
+ * - 40.8 s end to end (decision 499's 45 s Short); phases end at 2.6, 9.45,
+ *   28.6, 36.9 and 40.8 s;
+ * - a 3.72 s bridge, one sentence;
+ * - 12 shots of 2.6 to 4.24 s (decision 475's 2.5 s least and 5 s most), every
  *   cut on a phrase start or four words or more from one, so pacing keeps
  *   them all, and a punch from frame one;
  * - one video, one chart and one map among the pictures.
@@ -30,7 +31,7 @@ const PARAGRAPHS: ReadonlyArray<{
     phase: 'stakes',
     text:
       'One point nine billion euros was supposed to sit in two Philippine bank accounts. ' +
-      'If it was missing, every investor in a company worth twenty billion euros held a promise.',
+      'Investors held a promise.',
   },
   {
     phase: 'delivery',
@@ -38,8 +39,7 @@ const PARAGRAPHS: ReadonlyArray<{
       'So the auditors asked the banks directly. The banks said the accounts never existed. ' +
       'But the company had a trustee, and the trustee had documents. ' +
       'Then the documents turned out to be forged. Nobody noticed at first. ' +
-      'The trustee had never held the money, and nobody could show where it went. ' +
-      'Then the shares fell ninety percent in nine days, and regulators opened a case.',
+      'Then the shares fell ninety percent in nine days and regulators opened a case.',
   },
   {
     phase: 'resolution',
@@ -49,7 +49,7 @@ const PARAGRAPHS: ReadonlyArray<{
   },
   {
     phase: 'bridge',
-    text: 'Tap the video linked below for the full story, and the people who signed it off.',
+    text: 'Who signed it off is in the linked video below.',
   },
 ]
 
@@ -187,33 +187,29 @@ function map(): TimelineSlot {
   }
 }
 
-/** Each shot's first word, of 140: a fixed point of `pacePointShots`. */
-const SHOT_STARTS = [0, 7, 14, 21, 29, 37, 44, 57, 66, 74, 81, 88, 97, 107, 119, 128]
+/** Each shot's first word, of 108: a fixed point of `pacePointShots`. */
+const SHOT_STARTS = [0, 7, 14, 25, 32, 39, 50, 58, 67, 76, 87, 98]
 
 const SHOT_SLOTS: TimelineSlot[] = [
   still('hook'),
   video('office'),
   archival('bank'),
-  still('ledger'),
   map(),
   still('auditor'),
   video('server-room'),
   archival('trustee'),
   still('contract'),
-  archival('letter'),
   chart(),
-  still('shares'),
-  still('regulator'),
-  still('balance'),
   still('empty-vault'),
+  still('balance'),
   still('closing'),
 ]
 
 const SHOT_CROPS: CropFocus[] = ['centre', 'left', 'right']
 
-/** Index 0 punches from frame one; every other picture gets a Ken Burns move. */
+/** Index 0 punches from frame one, 9 on the resolution's question; the rest get a Ken Burns move. */
 function shotMotion(index: number): PointShotMotion {
-  if (index === 0 || index === 12) return 'punch'
+  if (index === 0 || index === 9) return 'punch'
   return index % 2 === 0 ? 'kenburns-in' : 'kenburns-out'
 }
 

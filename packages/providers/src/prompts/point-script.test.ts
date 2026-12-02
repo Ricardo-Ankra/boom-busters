@@ -68,7 +68,19 @@ describe('the point script request', () => {
     expect(text).toContain('Every fact')
     expect(text).toContain('only what')
     expect(text).toContain('never ask')
-    expect(text).toContain('tap the linked video below')
+    expect(text).toContain('is in the linked video below')
+  })
+
+  it('aims at a 45 s Short with the phase windows the checks use (decision 499)', () => {
+    const text = flat(null)
+    expect(text).toContain('vertical Short of about 45 seconds')
+    expect(text).toContain('leave a beat out of the delivery')
+    expect(text).toContain('HOOK (0 to 3 s)')
+    expect(text).toContain('STAKES (3 to 10 s)')
+    expect(text).toContain('DELIVERY (10 to 32 s)')
+    expect(text).toContain('RESOLUTION (32 to 41 s)')
+    expect(text).toContain('BRIDGE (41 to 45 s): one sentence, the only ask')
+    expect(text).not.toContain('60 second')
   })
 
   it('carries the point and its chapters', () => {
@@ -86,8 +98,8 @@ describe('the point script request', () => {
 
   it('asks the bridge to point at the full video once only (decision 475)', () => {
     const text = flat('The full story is on the channel')
-    expect(text).toContain('Point at the full video once only')
-    expect(text).toContain('never as "the full video shows"')
+    expect(text).toContain('it is the only sentence that names the full video')
+    expect(text).toContain('Never "the full video shows"')
     expect(text).toContain(
       'no other sentence in the bridge points at the full video or the channel',
     )
@@ -148,6 +160,20 @@ describe('parsePointScript', () => {
     expect(fullVideoSentences('Tap the linked video below.')).toBe(0)
   })
 
+  it('refuses a script too long to voice in 55 s, unless told not to measure it (decision 499)', () => {
+    // 5 phases of 29 words: 145 in all, over the 140-word ceiling.
+    const long = paragraphs().map((p) => ({ ...p, text: Array(29).fill('word').join(' ') }))
+    expect(() => parsePointScript(script(long), 3)).toThrow(
+      /the script is 145 words, too long for a Short of about 45 s/,
+    )
+    expect(
+      parsePointScript(script(long), 3, undefined, { checkLength: false }).paragraphs,
+    ).toHaveLength(5)
+    // 28 a phase is 140: on the ceiling, so kept.
+    const edge = paragraphs().map((p) => ({ ...p, text: Array(28).fill('word').join(' ') }))
+    expect(parsePointScript(script(edge), 3).paragraphs).toHaveLength(5)
+  })
+
   it('refuses a chapter the film does not have', () => {
     expect(() => parsePointScript(script(paragraphs({ chapterIndex: 5 })), 3)).toThrow(
       /past the last chapter/,
@@ -166,12 +192,16 @@ describe('parsePointScript', () => {
 })
 
 describe('mockPointScript', () => {
-  it('has one paragraph per phase, 130 words, starting MOCK SHORT', () => {
+  it('has one paragraph per phase, 110 words, starting MOCK SHORT', () => {
     const mock = mockPointScript(point)
     expect(mock).toEqual(mockPointScript(point))
     expect(mock.paragraphs.map((p) => p.phase)).toEqual([...SHORT_PHASES])
     expect(mock.paragraphs[0]!.text.startsWith('MOCK SHORT')).toBe(true)
-    expect(mock.paragraphs.reduce((n, p) => n + countWords(p.text), 0)).toBe(130)
+    expect(mock.paragraphs.map((p) => countWords(p.text))).toEqual([7, 18, 52, 23, 10])
+    const words = mock.paragraphs.reduce((n, p) => n + countWords(p.text), 0)
+    expect(words).toBe(110)
+    expect(words).toBeGreaterThanOrEqual(SHORT_RULES.wordsMin)
+    expect(words).toBeLessThanOrEqual(SHORT_RULES.wordsMax)
     expect(pointScriptIssues(mock, 3)).toEqual([])
     expect(parsePointScript(JSON.stringify(mock), 3)).toEqual(mock)
   })

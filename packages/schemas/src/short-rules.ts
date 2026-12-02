@@ -29,22 +29,35 @@ export const PointShotMotionSchema = z.enum(['static', 'kenburns-in', 'kenburns-
 export type PointShotMotion = z.infer<typeof PointShotMotionSchema>
 
 export const SHORT_RULES = {
-  wordsMin: 110,
-  wordsMax: 160,
-  runtimeMinMs: 45_000,
-  /** The owner accepts a Short up to 90 s (decision 474); the script still aims at 45 to 60. */
-  runtimeMaxMs: 90_000,
+  /**
+   * About 45 s at the voice's pace (decision 499, the owner: "reduce our
+   * Shorts length to be ~45 seconds"). Viewers who stayed watched 25 to 50 s
+   * whatever the length, so a shorter Short is watched to its end.
+   */
+  wordsMin: 95,
+  wordsMax: 125,
+  /**
+   * A written script (a first draft or a whole rewrite) over this many words
+   * is refused and asked for once more: it cannot be voiced under
+   * `runtimeMaxMs` (140 words at 150 a minute is 56 s).
+   */
+  wordsRefuseAbove: 140,
+  runtimeMinMs: 35_000,
+  runtimeTargetMs: 45_000,
+  /** A point Short over this renders only on the owner's "Render anyway" (decision 499). */
+  runtimeMaxMs: 55_000,
   wpmMin: 150,
   wpmMax: 170,
   phaseEndMs: {
     hook: 3_000,
-    stakes: 15_000,
-    delivery: 42_000,
-    resolution: 52_000,
-    bridge: 60_000,
+    stakes: 10_000,
+    delivery: 32_000,
+    resolution: 41_000,
+    bridge: 45_000,
   } satisfies Record<ShortPhase, number>,
-  bridgeMinMs: 5_000,
-  bridgeMaxMs: 8_000,
+  /** The bridge is one sentence, the ask (decision 499): feed viewers leave during a long one. */
+  bridgeMinMs: 1_500,
+  bridgeMaxMs: 4_000,
   /**
    * A picture's time on screen (decision 475, the owner: 2.5 s at least, 2.5
    * to 4 s, faster than the long form's 3 s but never a flash). A shorter
@@ -75,3 +88,19 @@ export const SHORT_RULES = {
   paragraphGapMs: 150,
   kenburnsIntensity: 0.3,
 } as const
+
+/** Milliseconds as the whole or one-decimal seconds the rule book speaks in: 2500 as "2.5". */
+function ruleSeconds(ms: number): string {
+  return String(Math.round(ms / 100) / 10)
+}
+
+/**
+ * Each phase's window as the writer's prompt and the studio say it ("3 to 10
+ * s"), read from `phaseEndMs` so neither can drift from the checks.
+ */
+export const SHORT_PHASE_WINDOWS = Object.fromEntries(
+  SHORT_PHASES.map((phase, index) => {
+    const from = index === 0 ? 0 : SHORT_RULES.phaseEndMs[SHORT_PHASES[index - 1]!]
+    return [phase, `${ruleSeconds(from)} to ${ruleSeconds(SHORT_RULES.phaseEndMs[phase])} s`]
+  }),
+) as Record<ShortPhase, string>

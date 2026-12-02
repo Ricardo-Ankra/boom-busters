@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   PointPlanShotSchema,
   pointScriptIssues,
+  pointScriptLengthIssue,
+  pointScriptWords,
   talkingPointSetIssues,
   type TalkingPointDraft,
 } from './talking-points'
@@ -171,5 +173,23 @@ describe('PointPlanShotSchema', () => {
     expect(shot({ outcome: 'redesigned' }).success).toBe(false)
     // A shot stored before decision 476 has none.
     expect(PointPlanShotSchema.parse({ ...base, slot, pending: null }).shortDesign).toBeUndefined()
+  })
+})
+
+describe('pointScriptLengthIssue (decision 499)', () => {
+  const words = (n: number) => [{ text: Array.from({ length: n }, () => 'word').join(' ') }]
+
+  it('lets a script up to the refusal ceiling through', () => {
+    expect(pointScriptLengthIssue(words(140))).toBeNull()
+  })
+
+  it('refuses a longer one with its count and the range to write to', () => {
+    expect(pointScriptLengthIssue(words(141))).toBe(
+      'the script is 141 words, too long for a Short of about 45 s: write 95 to 125 words by cutting a beat from the delivery, not by squeezing every sentence',
+    )
+  })
+
+  it('counts words across paragraphs as the rule book does', () => {
+    expect(pointScriptWords([{ text: 'One two three.' }, { text: '  four   five ' }])).toBe(5)
   })
 })

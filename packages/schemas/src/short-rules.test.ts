@@ -1,24 +1,32 @@
 import { describe, expect, it } from 'vitest'
-import { CARD_SLOT_TYPES, SHORT_PHASES, SHORT_RULES, SHORT_TYPES } from './short-rules'
+import {
+  CARD_SLOT_TYPES,
+  SHORT_PHASE_WINDOWS,
+  SHORT_PHASES,
+  SHORT_RULES,
+  SHORT_TYPES,
+} from './short-rules'
 
 describe('short rules', () => {
   it('pins the playbook numbers', () => {
     expect(SHORT_RULES).toEqual({
-      wordsMin: 110,
-      wordsMax: 160,
-      runtimeMinMs: 45_000,
-      runtimeMaxMs: 90_000,
+      wordsMin: 95,
+      wordsMax: 125,
+      wordsRefuseAbove: 140,
+      runtimeMinMs: 35_000,
+      runtimeTargetMs: 45_000,
+      runtimeMaxMs: 55_000,
       wpmMin: 150,
       wpmMax: 170,
       phaseEndMs: {
         hook: 3_000,
-        stakes: 15_000,
-        delivery: 42_000,
-        resolution: 52_000,
-        bridge: 60_000,
+        stakes: 10_000,
+        delivery: 32_000,
+        resolution: 41_000,
+        bridge: 45_000,
       },
-      bridgeMinMs: 5_000,
-      bridgeMaxMs: 8_000,
+      bridgeMinMs: 1_500,
+      bridgeMaxMs: 4_000,
       shotMinMs: 2_500,
       shotTargetMaxMs: 4_000,
       shotMaxMs: 5_000,
@@ -44,5 +52,15 @@ describe('short rules', () => {
       'result-first',
     ])
     expect(CARD_SLOT_TYPES).toEqual(['headline', 'social', 'chart'])
+  })
+
+  it('says each phase window from the phase ends', () => {
+    expect(SHORT_PHASE_WINDOWS).toEqual({
+      hook: '0 to 3 s',
+      stakes: '3 to 10 s',
+      delivery: '10 to 32 s',
+      resolution: '32 to 41 s',
+      bridge: '41 to 45 s',
+    })
   })
 })

@@ -38,16 +38,15 @@ describe('checkShortRules', () => {
 
   it('flags too many words, with the count', () => {
     const base = clean()
-    const extra = ' ' + Array.from({ length: 21 }, () => 'more').join(' ')
+    const extra = ' ' + Array.from({ length: 18 }, () => 'more').join(' ')
     const paragraphs = base.paragraphs.map((p) =>
       p.phase === 'resolution' ? { ...p, text: p.text + extra } : p,
     )
-    // Keep the pace in range so only the count is wrong.
-    const finding = only(
-      checkShortRules({ ...base, paragraphs, timeline: stretch(base.timeline, 3, 4800) }),
-      'words',
-    )
-    expect(finding.message).toContain('161 words')
+    // 126 words cannot be voiced inside the phase limits at 170 a minute, so
+    // the pace is flagged too; the count is what this case reads.
+    const words = checkShortRules({ ...base, paragraphs }).filter((f) => f.rule === 'words')
+    expect(words).toHaveLength(1)
+    expect(words[0]!.message).toBe('The script is 126 words; the rule book wants 95 to 125')
   })
 
   it('flags too few words, with the count', () => {
@@ -62,48 +61,48 @@ describe('checkShortRules', () => {
 
   it('flags a runtime over the limit', () => {
     const base = clean()
-    // A Short that ends past 90 s; its bridge runs long too.
-    const findings = checkShortRules({ ...base, timeline: stretch(base.timeline, 4, 38_000) })
+    // A Short that ends past 55 s (decision 499); its bridge runs long too.
+    const findings = checkShortRules({ ...base, timeline: stretch(base.timeline, 4, 15_000) })
     const runtime = findings.filter((f) => f.rule === 'runtime')
     expect(runtime).toHaveLength(1)
-    expect(runtime[0]!.message).toContain('90.7 s')
+    expect(runtime[0]!.message).toBe('The Short runs 55.8 s; the rule book wants 35 s to 55 s')
   })
 
   it('flags a runtime under the limit', () => {
     const base = clean()
-    const findings = checkShortRules({ ...base, timeline: stretch(base.timeline, 2, -9000) })
+    const findings = checkShortRules({ ...base, timeline: stretch(base.timeline, 2, -6000) })
     const runtime = findings.filter((f) => f.rule === 'runtime')
     expect(runtime).toHaveLength(1)
-    expect(runtime[0]!.message).toContain('43.7 s')
+    expect(runtime[0]!.message).toContain('34.8 s')
   })
 
   it('flags narration that is too slow', () => {
     const base = clean()
     const finding = only(
-      checkShortRules({ ...base, timeline: stretch(base.timeline, 3, 4800) }),
+      checkShortRules({ ...base, timeline: stretch(base.timeline, 3, 4000) }),
       'pace',
     )
-    expect(finding.message).toContain('148 words a minute')
+    expect(finding.message).toContain('147 words a minute')
   })
 
   it('flags narration that is too fast', () => {
     const base = clean()
-    const extra = ' ' + Array.from({ length: 16 }, () => 'more').join(' ')
+    const extra = ' ' + Array.from({ length: 8 }, () => 'more').join(' ')
     const paragraphs = base.paragraphs.map((p) =>
       p.phase === 'delivery' ? { ...p, text: p.text + extra } : p,
     )
     const finding = only(checkShortRules({ ...base, paragraphs }), 'pace')
-    expect(finding.message).toContain('180 words a minute')
+    expect(finding.message).toContain('173 words a minute')
   })
 
   it('flags a phase that runs past its done-by time', () => {
     const base = clean()
     const finding = only(
-      checkShortRules({ ...base, timeline: stretch(base.timeline, 0, 800) }),
+      checkShortRules({ ...base, timeline: stretch(base.timeline, 0, 500) }),
       'phase-timing',
     )
     expect(finding.phase).toBe('hook')
-    expect(finding.message).toBe('The hook runs 3.4 s; the rule book wants it done by 3 s')
+    expect(finding.message).toBe('The hook runs 3.1 s; the rule book wants it done by 3 s')
   })
 
   it('flags a shot that holds too long', () => {
@@ -158,20 +157,19 @@ describe('checkShortRules', () => {
   it('flags a bridge that runs long', () => {
     const base = clean()
     const finding = only(
-      checkShortRules({ ...base, timeline: stretch(base.timeline, 4, 2500) }),
+      checkShortRules({ ...base, timeline: stretch(base.timeline, 4, 500) }),
       'bridge-length',
     )
     expect(finding.phase).toBe('bridge')
-    expect(finding.message).toContain('8.5 s')
+    expect(finding.message).toBe('The bridge runs 4.2 s; the rule book wants 1.5 s to 4 s')
   })
 
   it('flags a bridge that is too short', () => {
     const base = clean()
-    const finding = only(
-      checkShortRules({ ...base, timeline: stretch(base.timeline, 4, -1500) }),
-      'bridge-length',
-    )
-    expect(finding.message).toContain('4.5 s')
+    // The delivery takes the bridge's time, so the pace stays in range.
+    const timeline = stretch(stretch(base.timeline, 2, 2300), 4, -2300)
+    const finding = only(checkShortRules({ ...base, timeline }), 'bridge-length')
+    expect(finding.message).toContain('1.4 s')
   })
 
   it('flags a dissolve', () => {

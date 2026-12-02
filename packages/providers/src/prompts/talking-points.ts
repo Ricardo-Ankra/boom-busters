@@ -76,8 +76,10 @@ export function buildTalkingPointsRequest(input: {
     task: 'scripting',
     system: fillSlots(
       `Read the approved script below and propose talking points: questions the
-script already answers, each one the seed of a single 45 to 60 second vertical
-Short that funnels viewers into the full video.
+script already answers, each one the seed of a single vertical Short of about
+${Math.round(SHORT_RULES.runtimeTargetMs / 1000)} seconds that funnels viewers into the full video. A Short
+that length answers one question with one turn, so pick questions narrow
+enough to pay off in it.
 
 Pick each point's type from these four:
 - forensic-breakdown: take one document, number or event apart and show how it works.

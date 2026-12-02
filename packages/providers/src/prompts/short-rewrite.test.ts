@@ -3,11 +3,13 @@ import type { PointScript, TalkingPoint, TeaserScript } from '@boom-busters/sche
 import { describe, expect, it } from 'vitest'
 import { buildPointScriptRequest } from './point-script'
 import {
+  REWRITE_NOTE_MAX,
   buildShortRewriteRequest,
   mockShortRewrite,
   parsePointRewrite,
   parseTeaserRewrite,
   rewriteShapeIssue,
+  tightenNote,
 } from './short-rewrite'
 
 const chapters = [
@@ -137,6 +139,61 @@ describe('parsePointRewrite', () => {
     expect(() =>
       parsePointRewrite(answer(pointParagraphs('new')), { current, target: 9, chapterCount: 3 }),
     ).toThrow(ValidationError)
+  })
+
+  describe('length (decision 499)', () => {
+    /** Every paragraph `n` words long: 5n words in all. */
+    const sized = (n: number): PointScript['paragraphs'] =>
+      pointParagraphs('x').map((p) => ({ ...p, text: Array(n).fill('word').join(' ') }))
+
+    it('refuses a whole rewrite over the ceiling', () => {
+      expect(() =>
+        parsePointRewrite(answer(sized(30)), { current, target: null, chapterCount: 3 }),
+      ).toThrow(/the script is 150 words, too long for a Short of about 45 s/)
+    })
+
+    it('rewords one paragraph of an old long Short when it does not grow', () => {
+      const long = sized(30)
+      const given = sized(30).map((p, index) =>
+        index === 2 ? { ...p, text: Array(25).fill('shorter').join(' ') } : p,
+      )
+      const result = parsePointRewrite(answer(given), {
+        current: long,
+        target: 2,
+        chapterCount: 3,
+      })
+      expect(result[2]!.text).toContain('shorter')
+    })
+
+    it('refuses a one-paragraph rewrite that makes a long script longer', () => {
+      const given = sized(30).map((p, index) =>
+        index === 2 ? { ...p, text: Array(35).fill('longer').join(' ') } : p,
+      )
+      expect(() =>
+        parsePointRewrite(answer(given), { current: sized(30), target: 2, chapterCount: 3 }),
+      ).toThrow(/155 words/)
+    })
+
+    it('does not measure the paragraphs a one-paragraph rewrite keeps from the model', () => {
+      // The model padded the paragraphs it was told to keep; only its target is used.
+      const given = sized(40).map((p, index) =>
+        index === 1 ? { ...p, text: 'The stakes, said short.' } : p,
+      )
+      const result = parsePointRewrite(answer(given), { current, target: 1, chapterCount: 3 })
+      expect(result[1]!.text).toBe('The stakes, said short.')
+    })
+  })
+})
+
+describe('tightenNote (decision 499)', () => {
+  it('asks for the rule book length and says the count now', () => {
+    const note = tightenNote([{ text: 'one two three' }, { text: 'four' }])
+    expect(note).toBe(
+      'Tighten this script to 95 to 125 words, so it runs about 45 seconds; it is 4 words now. ' +
+        'Cut a whole beat from the delivery rather than trimming every sentence. Keep the hook, ' +
+        'the payoff and the one-sentence ask, and keep every fact as the chapters give it.',
+    )
+    expect(note.length).toBeLessThanOrEqual(REWRITE_NOTE_MAX)
   })
 })
 
