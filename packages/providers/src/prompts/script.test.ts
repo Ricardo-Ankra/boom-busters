@@ -242,6 +242,7 @@ describe('buildOutlineRequest', () => {
       )
       expect(system).toMatch(/opening chapter's\s+"question" is an empty string/)
       expect(system).toMatch(/opening's claims carry no ALLEGED or UNVERIFIED marker/)
+      expect(system).toContain('no single study as their only standing')
       expect(system).toContain('the first 150 words')
       expect(buildOutlineRequest({ ...base, wordsPerMinute: 160 }).system).toContain(
         'the first 160 words',
@@ -547,6 +548,9 @@ describe('tensionContract', () => {
       expect(contract).toContain('inside the first 150 words')
       expect(contract).toContain('claims [3], [7]')
       expect(contract).toContain('at the end of a paragraph')
+      expect(contract).toContain(
+        "A figure from an ALLEGED claim keeps its hedge, a study's figure keeps its standing, and an UNVERIFIED figure never appears in the opening",
+      )
       const faster = tensionContract(planned, 0, 'tension', { wordsPerMinute: 160 })
       expect(faster).toContain('inside the first 80 words: C')
       expect(faster).toContain('inside the first 160 words')
@@ -694,6 +698,9 @@ describe('buildChapterRequest', () => {
     const line = first.split('\n').find((l) => l.startsWith("- The opening's figures"))
     expect(line).toContain('[3], [7]')
     expect(line).toContain('no attribution')
+    expect(line).toContain('an ALLEGED claim keeps its hedge')
+    expect(line).toContain("a study's figure keeps its standing")
+    expect(line).toContain('an UNVERIFIED figure never appears in the opening')
     const later = first.split('\n').find((l) => l.startsWith('- Owned by a later chapter'))
     expect(later).toContain('[4]')
     expect(later).not.toContain('[3]')
@@ -1084,6 +1091,22 @@ describe('parseOutline and parseShortsCandidates', () => {
           reason: 'the opening asks the central question',
         },
       ])
+    })
+
+    it("keeps the opening chapter's question when the opening's claims are not a list", () => {
+      for (const claims of [null, 'three']) {
+        const { repairs, note } = collect()
+        const parsed = parseOutline(
+          JSON.stringify({
+            opening: { hook: 'H', contradiction: 'C', claims },
+            chapters: [chapter({ question: 'Q?' }), chapter({})],
+          }),
+          note,
+        )
+        expect(parsed.opening).toBeUndefined()
+        expect(parsed.chapters[0]!.question).toBe('Q?')
+        expect(repairs).toEqual([])
+      }
     })
 
     it("keeps the opening chapter's question as written when there is no opening", () => {

@@ -45,6 +45,9 @@ narration, wherever the chapter cut falls. It has four beats, in this order.
   unannounced. When the format has a fixed opening line,
   the app places it here, straight after the question. The writer never
   writes, quotes or paraphrases it.
+
+These rules hold for all four beats:
+
 - The cold open is a glimpse, not the chapter: it states the outcome and its
   figures, and withholds how it happened. When the chronology reaches
   that moment again, one line of callback and then only new material.
@@ -52,6 +55,7 @@ narration, wherever the chapter cut falls. It has four beats, in this order.
 - Every figure in the opening comes from the claims. Nothing is rounded up,
   guessed or borrowed to sound bigger. State the figure without attribution;
   the chapter that owns the claim tells it in full.
+  A figure from an ALLEGED claim keeps its hedge, a study's figure keeps its standing, and an UNVERIFIED figure never appears in the opening.
 - Never announce the rewind. "Let's go back to the start" and "To understand
   how this happened, you have to go back" are banned, and nothing after the
   handover restates the hook.
@@ -83,7 +87,7 @@ narration, wherever the chapter cut falls. It has four beats, in this order.
   answer it. A chapter answers its predecessor's question, never its own.
 - Questions are implicit, raised by sequencing and withheld facts, never
   asked aloud. The house style bans rhetorical questions to the audience,
-  and that ban holds. [[example:script-implicit-question]] raises
+  and that ban holds, with the one exception below. [[example:script-implicit-question]] raises
   its question without asking anything.
 - Every question stays implicit, except the question that ends the opening. It
   asks the film's central question aloud, once, in plain words.
@@ -308,6 +312,9 @@ narration, wherever the chapter cut falls. It has four beats, in this order.
   unannounced. When the format has a fixed opening line,
   the app places it here, straight after the question. The writer never
   writes, quotes or paraphrases it.
+
+These rules hold for all four beats:
+
 - The cold open is a glimpse, not the chapter: it states the outcome and its
   figures, and withholds how it happened. When the chronology reaches
   that moment again, one line of callback and then only new material.
@@ -315,6 +322,7 @@ narration, wherever the chapter cut falls. It has four beats, in this order.
 - Every figure in the opening comes from the claims. Nothing is rounded up,
   guessed or borrowed to sound bigger. State the figure without attribution;
   the chapter that owns the claim tells it in full.
+  A figure from an ALLEGED claim keeps its hedge, a study's figure keeps its standing, and an UNVERIFIED figure never appears in the opening.
 - Never announce the rewind. "Let's go back to the start" and "To understand
   how this happened, you have to go back" are banned, and nothing after the
   handover restates the hook.
@@ -335,7 +343,7 @@ narration, wherever the chapter cut falls. It has four beats, in this order.
   own.
 - Questions are implicit, raised by sequencing and withheld facts, never
   asked aloud. The house style bans rhetorical questions to the audience, and
-  that ban holds.
+  that ban holds, with the one exception below.
 - Every question stays implicit, except the question that ends the opening. It
   asks the film's central question aloud, once, in plain words.
 

@@ -86,6 +86,16 @@ describe('SCRIPT_CRAFT', () => {
     }
   })
 
+  it('keeps a hedge, a standing and an unverified ban on the opening figures, whole on one line', () => {
+    const clause =
+      "A figure from an ALLEGED claim keeps its hedge, a study's figure keeps its standing, and an UNVERIFIED figure never appears in the opening."
+    for (const craft of [SCRIPT_CRAFT, SCRIPT_CRAFT_SCIENCE]) {
+      expect(craft.split('\n').some((line) => line.trim() === clause)).toBe(true)
+      expect(craft).toContain('that ban holds, with the one exception below')
+      expect(craft).toContain('These rules hold for all four beats:')
+    }
+  })
+
   it('keeps the new section channel-neutral', () => {
     expect(openingSection(SCRIPT_CRAFT).length).toBeGreaterThan(500)
     expect(openingSection(SCRIPT_CRAFT)).not.toMatch(/Rome|Boom|Psychology/)

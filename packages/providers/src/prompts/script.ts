@@ -417,7 +417,7 @@ function openingPlanRules(wordsPerMinute?: number): string {
   record shows.
 - "claims": the numbers of the at most three claims the opening's figures come
   from. They stay owned by the chapters that list them.
-  The opening's claims carry no ALLEGED or UNVERIFIED marker: choose claims that need no hedge.
+  The opening's claims carry no ALLEGED or UNVERIFIED marker, and name no single study as their only standing: choose claims that need no hedge.
 The opening ends on "centralQuestion", asked aloud once, at the end of a paragraph.
 
 `
@@ -631,12 +631,9 @@ function repairOutline(
       ),
     }
   }
+  // The question is blanked only when the opening survives the schema, which folds a misshapen one to absent.
   const hasOpening =
-    isRecord(planned) &&
-    typeof planned['hook'] === 'string' &&
-    planned['hook'].trim() !== '' &&
-    typeof planned['contradiction'] === 'string' &&
-    planned['contradiction'].trim() !== ''
+    isRecord(planned) && OutlineSchema.shape.opening.safeParse(repairedOpening).data !== undefined
   return {
     ...answer,
     ...(planned === undefined ? {} : { opening: repairedOpening }),
@@ -729,7 +726,7 @@ export function tensionContract(
     const { hookWords, openingWords } = openingBudget(options.wordsPerMinute)
     const figures =
       opening.claims.length > 0
-        ? ` The opening's figures come from claims ${opening.claims.map((claim) => `[${claim}]`).join(', ')}: state each figure, with no attribution; the chapter that owns the claim tells it in full.`
+        ? ` The opening's figures come from claims ${opening.claims.map((claim) => `[${claim}]`).join(', ')}: state each figure, with no attribution; the chapter that owns the claim tells it in full. A figure from an ALLEGED claim keeps its hedge, a study's figure keeps its standing, and an UNVERIFIED figure never appears in the opening.`
         : ''
     lines.push(
       `- The opening: first sentence: ${opening.hook}; then, inside the first ${hookWords} words: ${opening.contradiction}. ` +
@@ -861,7 +858,9 @@ export function ownershipBrief(
     ...(opening.length > 0
       ? [
           `- The opening's figures, from ${list(opening)}: state each figure in the opening with no attribution; ` +
-            `the chapter that owns the claim tells it in full.`,
+            `the chapter that owns the claim tells it in full. ` +
+            `A figure from an ALLEGED claim keeps its hedge, a study's figure keeps its standing, ` +
+            `and an UNVERIFIED figure never appears in the opening.`,
         ]
       : []),
     ...(unplaced.length > 0
