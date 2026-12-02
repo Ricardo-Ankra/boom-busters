@@ -13539,3 +13539,57 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      paces; the read view lists it when set.
      (g) Not changed: the outline (it writes no narration), the teaser and
      the point Short scripts.
+499. **A point Short aims at 45 s; over 55 s it renders only on "Render
+     anyway"** (2026-12-02, owner: "reduce our Shorts length to be ~45
+     seconds ... to try improve the avg. watch time and retention", then
+     "I agree with all your conclusions and recommendations, proceed";
+     branch `worktree-shorts-45s`, no migration, no timeline schema change:
+     a Vercel deploy and `PUT /api/inngest`).
+     (a) Why, from YouTube Analytics 1 September to 2 December (Shorts only):
+     viewers who stayed watched 25 to 51 s whatever the length (the WeWork
+     point Shorts at 68 to 72 s held 39 to 51 s, 59 to 71% viewed; the
+     44 to 48 s ones 57 to 84%; the 23 s one 113% on replays). The two Ueno
+     Shorts published 1 and 2 December ran 80 and 90 s: the prompt asked for
+     45 to 60 s but the rule book accepted 90 (decision 474) and nothing
+     held it. A shorter Short raises the share viewed and the replays, not
+     the seconds watched. Small sample: two Shorts above 200 views.
+     (b) `SHORT_RULES`: 95 to 125 words (was 110 to 160), runtime 35 to 55 s
+     with a 45 s target (was 45 to 90), phases done by 3, 10, 32, 41 and
+     45 s, a one-sentence bridge of 1.5 to 4 s (was 5 to 8). The hook stays
+     at 3 s, not the 2.5 s first proposed, so it has room for a name and a
+     number. `SHORT_PHASE_WINDOWS` says the windows for the prompt and the
+     studio from `phaseEndMs`, so neither can drift from the checks.
+     (c) The writer: "a vertical Short of about 45 seconds", one point and
+     one turn, cut a beat from the delivery rather than squeeze; the hook
+     carries the name and the number; the bridge is one sentence, the only
+     ask. The talking-points prompt seeds Shorts of about 45 s.
+     (d) `wordsRefuseAbove: 140`: a written script over 140 words (56 s at
+     150 a minute) is refused and asked for once more
+     (`pointScriptLengthIssue`). A whole rewrite is held to it; a
+     one-paragraph rewrite only when it makes a long script longer, so an
+     old Short's single paragraph can still be reworded. The owner's own
+     edits are never refused for length.
+     (e) Tighten: a stored script over 125 words or 55 s shows "Tighten to
+     45 s" in the Rewrite with AI panel, with the count and the aim. One
+     press sends `tightenNote` (the count now, cut a beat, keep the hook,
+     the payoff and the ask) as a whole-script rewrite; the proposal is
+     reviewed and saved like any rewrite. The meter reads "N words, about
+     N s; aim for 45 s, 35 to 55 s".
+     (f) The gate (`lib/short-length.ts`): a point Short whose narration
+     ends past 55 s does not render on a plain press. The card shows the
+     reason and offers "Render anyway", which passes `overLength: true` to
+     `requestShortRender`; the studio's button becomes "Assemble and render
+     anyway"; a plain assemble keeps the cut, gives its claim back and says
+     why. The point-short-runner builds such a Short but sends no render
+     request (`renderHeld`). The runtime is computed inside the assemble
+     step, so a run parked before the deploy replays without it and renders
+     as it did. Excerpt and teaser Shorts are not held: the Shorts stage
+     builds only point Shorts now, so the excerpt warning first proposed
+     had nothing to attach to.
+     (g) Fixtures: the point fixture is 108 words, 40.8 s, 12 shots of 2.6
+     to 4.24 s, a 3.72 s bridge (golden regenerated); the mock script is
+     110 words (7, 18, 52, 23, 10 a phase).
+     (h) Existing Shorts are not changed: each takes Tighten, Re-voice and
+     Assemble. To judge the change, compare the next 6 to 8 point Shorts
+     with the three WeWork ones on stayed-to-watch (needs the vidIQ browser
+     extension connected) and engaged views, not on share viewed alone.
