@@ -1,0 +1,91 @@
+import { describe, expect, it } from 'vitest'
+import { foldDocument } from './fold'
+import { checkWording } from './wording'
+
+const docs = (...texts: string[]) => texts.map((t) => foldDocument(t))
+
+describe('checkWording', () => {
+  it('drops a given name the source never prints', () => {
+    const r = checkWording(
+      'Albert Modigliani named it in 1968.',
+      docs('Modigliani, A. (1968). Embarrassment and embarrassability.'),
+    )
+    expect(r).toEqual({
+      text: 'Modigliani named it in 1968.',
+      changes: [{ from: 'Albert Modigliani', to: 'Modigliani' }],
+      unverified: null,
+    })
+  })
+
+  it('flags a surname in no source and leaves the text alone', () => {
+    const r = checkWording('Strenta ran it.', docs('Kleck ran the study.'))
+    expect(r.text).toBe('Strenta ran it.')
+    expect(r.changes).toEqual([])
+    expect(r.unverified).toBe('"Strenta" is not in any source')
+  })
+
+  it('flags a year the sources never print', () => {
+    const r = checkWording('It ran in 1999 to 2000.', docs('The study ended in 2000.'))
+    expect(r.unverified).toBe('"1999" is not in any source')
+  })
+
+  it('matches a decade on its year', () => {
+    expect(
+      checkWording('It grew in the 1990s.', docs('Growth in 1990 was steep.')).unverified,
+    ).toBeNull()
+  })
+
+  it('does not match a number inside a longer one', () => {
+    expect(checkWording('It cost 5 dollars.', docs('It cost 2015 dollars.')).unverified).toBe(
+      '"5" is not in any source',
+    )
+  })
+
+  it('passes accents, particles, apostrophes and hyphens as printed', () => {
+    const page = docs("Soren Krach, van der Kolk, O'Brien and Jean-Paul Sartre.")
+    for (const t of [
+      'Sören Krach said so.',
+      'Then van der Kolk said so.',
+      "Then O'Brien said so.",
+      'Then Jean-Paul Sartre said so.',
+    ]) {
+      const r = checkWording(t, page)
+      expect(r.unverified).toBeNull()
+      expect(r.text).toBe(t)
+      expect(r.changes).toEqual([])
+    }
+  })
+
+  it('checks every name in a sentence', () => {
+    expect(
+      checkWording('Kleck and Strenta found it.', docs('Kleck and Strenta ran it.')).unverified,
+    ).toBeNull()
+  })
+
+  it('does not treat a sentence-initial common word or a month as a name', () => {
+    expect(
+      checkWording('Most researchers agree.', docs('Some people agree.')).unverified,
+    ).toBeNull()
+    expect(checkWording('In March it rained.', docs('It rained.')).unverified).toBeNull()
+  })
+
+  it('finds a name split across a line break in the document', () => {
+    const r = checkWording(
+      'Victoria Husted Medvec found it.',
+      docs('Victoria Husted\nMedvec found it.'),
+    )
+    expect(r.unverified).toBeNull()
+    expect(r.changes).toEqual([])
+  })
+
+  it('raises nothing for numbers written as words', () => {
+    expect(checkWording('About twenty per cent left.', docs('Some left.')).unverified).toBeNull()
+  })
+
+  it('finds a name or number in any one of several sources', () => {
+    expect(
+      checkWording('Kleck saw 40 people.', docs('Nothing here.', 'Kleck met 40 people.'))
+        .unverified,
+    ).toBeNull()
+  })
+})
