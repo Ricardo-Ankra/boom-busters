@@ -52,6 +52,29 @@ export async function upsertResearchDocument(
   return row!
 }
 
+/**
+ * Write a document only when no row holds its URL, and give back the row that
+ * does: the new one, or the one already there, untouched. For a record that
+ * must never replace a fetched page sharing its URL (a Crossref citation at a
+ * doi.org link a gather may have fetched in full).
+ */
+export async function insertResearchDocumentIfAbsent(
+  db: Database,
+  input: ResearchDocumentInput,
+): Promise<ResearchDocumentRow> {
+  const [inserted] = await db
+    .insert(researchDocuments)
+    .values(input)
+    .onConflictDoNothing({ target: researchDocuments.url })
+    .returning()
+  if (inserted) return inserted
+  const [existing] = await db
+    .select()
+    .from(researchDocuments)
+    .where(eq(researchDocuments.url, input.url))
+  return existing!
+}
+
 export async function getResearchDocuments(
   db: Database,
   ids: readonly string[],

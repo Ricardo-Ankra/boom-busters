@@ -6,6 +6,7 @@ import { createProjectFromCase } from './projects'
 import {
   findResearchDocumentsByUrl,
   getResearchDocuments,
+  insertResearchDocumentIfAbsent,
   linkDossierDocument,
   linkDossierDocuments,
   listDossierDocumentSummaries,
@@ -84,6 +85,24 @@ suite('research documents', () => {
     const again = await upsertResearchDocument(db, rest)
     expect(again.failure).toBeNull()
     expect(again.finalUrl).toBeNull()
+  })
+
+  it('inserts a document once and never overwrites one already stored at its url', async () => {
+    const first = await insertResearchDocumentIfAbsent(
+      db,
+      doc({ url: 'https://doi.org/10.1/x', text: 'The full paper.' }),
+    )
+    const again = await insertResearchDocumentIfAbsent(db, {
+      ...doc({ url: 'https://doi.org/10.1/x', text: 'A one-line citation.' }),
+      kind: 'scholarly',
+      meta: { source: 'crossref' },
+    })
+    expect(again.id).toBe(first.id)
+    expect(again.text).toBe('The full paper.')
+    expect(again.kind).toBe('reporting')
+    expect(again.meta).toBeNull()
+    const [row] = await findResearchDocumentsByUrl(db, ['https://doi.org/10.1/x'])
+    expect(row!.text).toBe('The full paper.')
   })
 
   it('reads documents back by id and by url', async () => {
