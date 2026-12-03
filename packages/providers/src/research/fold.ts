@@ -14,6 +14,12 @@ export function foldText(text: string): Folded {
   let pendingSpace = -1
   let i = 0
   for (const ch of text) {
+    // A combining mark belongs to its letter: decomposed "o" + diaeresis must
+    // not split a word.
+    if (/\p{M}/u.test(ch)) {
+      i += ch.length
+      continue
+    }
     if (/[\p{L}\p{N}]/u.test(ch)) {
       if (pendingSpace >= 0 && folded.length > 0) {
         folded += ' '

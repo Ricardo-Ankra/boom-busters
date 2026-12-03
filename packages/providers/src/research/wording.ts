@@ -1,4 +1,4 @@
-import { personNameSpans, NAME_PARTICLES, INSTITUTION_WORDS } from '@boom-busters/schemas'
+import { personNameSpans, plausibleGivenName, INSTITUTION_WORDS } from '@boom-busters/schemas'
 import { foldText, type Folded } from './fold'
 
 export type WordingResult = {
@@ -41,17 +41,18 @@ export function checkWording(text: string, sources: readonly Folded[]): WordingR
     if (!has(span.tokens[last]!)) {
       return { text, changes: [], unverified: `"${span.tokens[last]}" is not in any source` }
     }
-    const keep = span.tokens.filter((t, i) => i >= last || isInstitution(t) || has(t))
-    // Particles alone cannot stand in front of a surname once the given name goes.
-    while (keep.length > 1 && NAME_PARTICLES.has(keep[0]!) && !has(keep[0]!)) keep.shift()
-    if (keep.length < span.tokens.length) {
-      edits.push({
-        start: span.start,
-        end: span.end,
-        from: text.slice(span.start, span.end),
-        to: keep.join(' '),
-      })
-    }
+    // Only a plausible given name directly before the surname goes.
+    let k = last
+    while (k > 0 && !has(span.tokens[k - 1]!) && plausibleGivenName(span.tokens[k - 1]!)) k--
+    if (k === last) continue
+    const stray = span.tokens.slice(0, k).some((t) => !isInstitution(t) && !has(t))
+    if (stray) continue
+    edits.push({
+      start: span.start,
+      end: span.end,
+      from: text.slice(span.start, span.end),
+      to: text.slice(span.start, span.starts[k]) + text.slice(span.starts[last], span.end),
+    })
   }
 
   for (const m of text.matchAll(NUMBER)) {

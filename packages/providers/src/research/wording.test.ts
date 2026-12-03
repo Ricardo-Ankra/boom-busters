@@ -106,4 +106,42 @@ describe('checkWording', () => {
     )
     expect(checkWording('Then College ran it.', docs('Some left.')).unverified).toBeNull()
   })
+
+  it('leaves a descriptor in front of a name alone', () => {
+    const a = checkWording('Psychologist Robert Kleck found it.', docs('Kleck found it.'))
+    expect(a.text).toBe('Psychologist Robert Kleck found it.')
+    expect(a.changes).toEqual([])
+    expect(a.unverified).toBeNull()
+    const b = checkWording('Psychologists Kleck and Strenta found it.', docs('Kleck and Strenta.'))
+    expect(b.text).toBe('Psychologists Kleck and Strenta found it.')
+    expect(b.changes).toEqual([])
+  })
+
+  it('drops only the given name next to the surname', () => {
+    expect(
+      checkWording('Then Albert Modigliani named it.', docs('Modigliani named it.')).text,
+    ).toBe('Then Modigliani named it.')
+    expect(checkWording("Then Albert Modigliani's study.", docs('Modigliani study.')).text).toBe(
+      "Then Modigliani's study.",
+    )
+  })
+
+  it('applies two repairs in one text', () => {
+    const r = checkWording(
+      'Then Albert Modigliani and Robert Kleck met.',
+      docs('Modigliani and Kleck met.'),
+    )
+    expect(r.text).toBe('Then Modigliani and Kleck met.')
+    expect(r.changes).toHaveLength(2)
+  })
+
+  it('matches accents whether the source is decomposed or precomposed', () => {
+    for (const page of ['Kleck and Sören Krach.', 'Kleck and Sören Krach.']) {
+      for (const t of ['Then Sören Krach said.', 'Then Soren Krach said.']) {
+        const r = checkWording(t, docs(page))
+        expect(r.unverified).toBeNull()
+        expect(r.changes).toEqual([])
+      }
+    }
+  })
 })

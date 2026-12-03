@@ -44,6 +44,26 @@ export const INSTITUTION_WORDS: ReadonlySet<string> = new Set(
   ).split(' '),
 )
 
+/** Titles and descriptors that can sit before a name without being a given name. */
+export const DESCRIPTOR_WORDS: ReadonlySet<string> = new Set(
+  'dr mr mrs ms prof professor doctor sir lord lady president senator king queen'.split(' '),
+)
+
+/** Whether a token could be a given name: capitalised, and not a word of another kind. */
+export function plausibleGivenName(token: string): boolean {
+  const lower = token.toLowerCase()
+  return (
+    /^\p{Lu}/u.test(token) &&
+    token.length >= 2 &&
+    !NAME_PARTICLES.has(lower) &&
+    !SENTENCE_START_WORDS.has(lower) &&
+    !DATE_WORDS.has(lower) &&
+    !INSTITUTION_WORDS.has(lower) &&
+    !DESCRIPTOR_WORDS.has(lower) &&
+    !/ists?$/.test(lower)
+  )
+}
+
 export interface NameSpan {
   /** The name's tokens as written, possessive removed. */
   tokens: string[]
