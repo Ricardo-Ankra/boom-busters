@@ -63,4 +63,32 @@ describe('looksLikeReferenceList', () => {
   it('rejects an empty string', () => {
     expect(looksLikeReferenceList('')).toBe(false)
   })
+
+  it('runs in linear time on a huge whitespace run', () => {
+    const page = `${' '.repeat(100_000)}\n${'\n'.repeat(50_000)}${'\t'.repeat(50_000)}`
+    const started = performance.now()
+    expect(looksLikeReferenceList(page)).toBe(false)
+    expect(performance.now() - started).toBeLessThan(200)
+    expect(looksLikeReferenceList(`${' '.repeat(1000)}${entries.join('\n')}`)).toBe(true)
+  })
+
+  it('recognises entries that start with full given names', () => {
+    const names = ['Andre', 'Dacher', 'Thomas', 'Kenneth', 'Robert', 'Mary']
+    const full = Array.from(
+      { length: 20 },
+      (_, i) =>
+        `Surname${String.fromCharCode(65 + i)}, ${names[i % 6]}${i % 2 ? ' Paul' : ''} (${1960 + i}). Embarrassment and embarrassability. Sociometry, 31, 313-326.`,
+    )
+    expect(looksLikeReferenceList(full.join('\n'))).toBe(true)
+    expect(
+      looksLikeReferenceList('Modigliani, Andre (1968). Embarrassment. Sociometry, 31, 313-326.'),
+    ).toBe(false)
+  })
+
+  it('rejects a long article that ends with a bibliography', () => {
+    const prose = 'The spotlight effect is a well known bias in social judgment. '
+    const article = `${prose.repeat(Math.ceil(50_000 / prose.length))}\n\nReferences\n${entries.slice(0, 20).join('\n')}`
+    expect(article.length).toBeGreaterThan(50_000)
+    expect(looksLikeReferenceList(article)).toBe(false)
+  })
 })

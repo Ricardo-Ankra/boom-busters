@@ -4,9 +4,14 @@
  * Z", never an interpretation of the work.
  */
 
-/** A citation start: "Surname, A. (YYYY)" at a line start or after a gap of spaces. */
+/**
+ * A citation start at a line start or after a gap of spaces. The lookbehind
+ * keeps the gap from matching at every offset inside one long whitespace run,
+ * which would make the scan quadratic. Given names are initials ("Modigliani,
+ * A. (1968)") or one or two full names ("Modigliani, Andre (1968)").
+ */
 const CITATION_START =
-  /(?:^|\n|\s{2,})[A-Z][\p{L}'-]+, (?:[A-Z]\.\s?){1,3}[^\n]{0,200}?\((?:19|20)\d{2}[a-z]?\)/gu
+  /(?:^|\n|(?<![ \t])[ \t]{2,})[A-Z][\p{L}'-]+, (?:(?:[A-Z]\.\s?){1,3}|[A-Z][\p{L}'-]+(?: [A-Z][\p{L}'-]+)?)[^\n]{0,200}?\((?:19|20)\d{2}[a-z]?\)/gu
 
 /** Citation starts per 1,000 characters. A reference page runs near 8; an article with a few inline cites runs under 1. */
 export const REFERENCE_LIST_MIN_DENSITY = 3
