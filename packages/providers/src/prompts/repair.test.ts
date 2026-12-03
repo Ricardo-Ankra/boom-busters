@@ -99,6 +99,19 @@ describe('repair notes (decision 293)', () => {
     )
   })
 
+  it('describes a corrected field as what it was corrected to', () => {
+    expect(
+      describeRepairs([
+        {
+          action: 'corrected',
+          field: 'claim 4',
+          from: 'Albert Modigliani named it.',
+          to: 'Modigliani named it.',
+        },
+      ]),
+    ).toBe('claim 4: "Albert Modigliani named it." corrected to "Modigliani named it.".')
+  })
+
   it('keeps a long repair line within the notice limit', () => {
     const many: Repair[] = Array.from({ length: 200 }, (_, at) => ({
       action: 'trimmed' as const,

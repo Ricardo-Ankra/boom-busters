@@ -36,6 +36,7 @@ import {
   loadCorpus,
   predatesCorpus,
   replayedCase,
+  crossrefDocumentSaver,
   researchDossier,
   toDraftClaims,
   withOutlierLinks,
@@ -198,7 +199,10 @@ export const dossierRunner = inngest.createFunction(
           documents,
           corpus,
         },
-        { bible: async () => requireCompleteBible(await channelForProject(db, projectId)) },
+        {
+          bible: async () => requireCompleteBible(await channelForProject(db, projectId)),
+          saveDocument: crossrefDocumentSaver(db),
+        },
       )
 
     // Research, parking on the budget gate for as many rounds as the human is

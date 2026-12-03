@@ -1,7 +1,9 @@
+import { createHash } from 'node:crypto'
 import { budgetGateData } from './gates'
 import {
   countClaims,
   listDossierDocuments,
+  upsertResearchDocument,
   type ClaimCounts,
   type ClaimRow,
   type Database,
@@ -12,22 +14,37 @@ import {
   buildBriefRequest,
   buildClaimsRequest,
   buildScenesRequest,
+  buildSupportCheckRequest,
+  citationLine,
+  crossrefQuery,
+  estimateTokens,
   foldText,
   groundResearch,
   mockAnswers,
   mockBrief,
   mockClaims,
   mockScenes,
+  mockSupportCheck,
+  matchCrossref,
+  looksLikeReferenceList,
   mockProvidersEnabled,
   parseAnswers,
   parseBrief,
   parseClaims,
   parseScenes,
+  parseSupportCheck,
   renderCorpus,
+  titlePart,
   truncateAtParagraph,
   withNote,
 } from '@boom-busters/providers'
-import type { CorpusDocument, LLMTaskRequest, PassPart, Repair } from '@boom-busters/providers'
+import type {
+  CorpusDocument,
+  CrossrefWork,
+  LLMTaskRequest,
+  PassPart,
+  Repair,
+} from '@boom-busters/providers'
 import { videoIdFromUrl } from '@boom-busters/providers/vidiq'
 import {
   RESEARCH_PROFILES,
@@ -45,9 +62,11 @@ import type {
   ResearchClaim,
   ResearchEntity,
   Scene,
+  SupportCheck,
 } from '@boom-busters/schemas'
 import {
   BudgetExceededError,
+  DOCUMENT_TIERS,
   DOSSIER_DOCUMENT_TOKENS,
   UNVERIFIED_CLAIM_WARNING_RATIO,
   isRetriable,
@@ -56,6 +75,14 @@ import { NonRetriableError } from 'inngest'
 import { answerOrStop, callForAnswer } from '@/lib/answer'
 import type { Answer, AnswerComplete } from '@/lib/answer'
 import { completeForProject } from '@/lib/answer-call'
+import {
+  applySupportVerdicts,
+  checkResearchWording,
+  claimsToCheck,
+  crossrefCandidate,
+  doiSupport,
+  withCrossrefName,
+} from './dossier-checks'
 import type { Steps } from './steps'
 
 /**
@@ -136,6 +163,46 @@ type Guarded<T> =
  * 300 s an Inngest step has; half the output per step brings each inside it.
  */
 const PARTS = 2
+
+/** The support check's share of claims per step, as the other passes split. */
+const SUPPORT_CLAIMS_PER_PART = 40
+
+/** Crossref gets this long in one step; the rest are noted as not checked. A step may run 300 s. */
+const CROSSREF_STEP_MS = 200_000
+
+const NOT_CHECKED = 'the paper was not checked against Crossref'
+
+/** Stores a Crossref record as a scholarly document, and gives back its id. */
+export type SaveDocument = (input: {
+  url: string
+  title: string
+  text: string
+}) => Promise<{ id: string }>
+
+/** A saver writing to `db`: the record is a `scholarly` research document, keyed by its DOI URL. */
+export function crossrefDocumentSaver(db: Database): SaveDocument {
+  return async ({ url, title, text }) => {
+    const row = await upsertResearchDocument(db, {
+      url,
+      finalUrl: url,
+      httpStatus: 200,
+      fetchedAt: new Date(),
+      contentType: 'text/plain',
+      kind: 'scholarly',
+      tier: DOCUMENT_TIERS.scholarly,
+      title,
+      publishedAt: null,
+      text,
+      textHash: createHash('sha256').update(text).digest('hex'),
+      tokens: estimateTokens(text),
+      archivedUrl: null,
+      truncated: false,
+      failure: null,
+      meta: { source: 'crossref' },
+    })
+    return { id: row.id }
+  }
+}
 
 /**
  * `count` items numbered 1..count as `parts` contiguous ranges, inclusive,
@@ -228,6 +295,10 @@ export async function researchDossier(
     mocked?: boolean
     /** The project's frozen bible, read inside each step that builds a request, never carried between steps. */
     bible: () => Promise<BibleInUse>
+    /** Stores a paper Crossref matched; by default into the app's database. */
+    saveDocument?: SaveDocument
+    /** The fetch Crossref is asked with; a test passes a stub. */
+    fetchImpl?: typeof fetch
   },
 ): Promise<ResearchResult> {
   const { caseContext, round, note, documents } = input
@@ -404,11 +475,151 @@ export async function researchDossier(
     return { ...result, repairs }
   })
 
-  return {
-    research: grounded.research,
-    claims: grounded.claims,
-    repairs: [...passRepairs, ...grounded.repairs],
+  // Support check (spec 1.2): one call per up to 40 claims with a found quote.
+  const checked = claimsToCheck(grounded.claims)
+  const kinds = new Map(documents.map((doc) => [doc.id, doc.kind]))
+  const listing = new Map<string, boolean>()
+  const isReferenceList = (doc: CorpusDocument) => {
+    let flag = listing.get(doc.id)
+    if (flag === undefined) {
+      flag = looksLikeReferenceList(doc.text)
+      listing.set(doc.id, flag)
+    }
+    return flag
   }
+  const supportParts = await inParts(
+    splitRange(checked.length, Math.ceil(checked.length / SUPPORT_CLAIMS_PER_PART)),
+    (part) =>
+      steps.run(
+        `research-support-${round}-${part.index}`,
+        async (): Promise<Guarded<SupportCheck>> => {
+          const own = checked.slice(part.from - 1, part.to).map((at) => grounded.claims[at]!)
+          if (mocked) {
+            return { ok: true, value: mockSupportCheck(own.map((_, i) => ({ n: i + 1 }))) }
+          }
+          const printed = own.map((claim, i) => ({
+            n: i + 1,
+            text: claim.text,
+            quotes: claim.supports.flatMap((support) => {
+              const doc = documents.find((d) => d.id === support.documentId)
+              if (!support.found || !doc) return []
+              return [{ text: support.quote, kind: doc.kind, referenceList: isReferenceList(doc) }]
+            }),
+          }))
+          return guarded('The support check could not be made', async () =>
+            callForAnswer({
+              // Not `noted`: the owner's note is about the dossier, not about checking a claim.
+              request: buildSupportCheckRequest({ bible: await deps.bible(), claims: printed }),
+              parse: (text, repair) => parseSupportCheck(text, repair, printed.length),
+              complete,
+            }),
+          )
+        },
+      ),
+  )
+  if (!supportParts.ok) return stopped(supportParts.gate)
+  const verdicts = supportParts.value.flatMap(({ part, value }) =>
+    value.verdicts.map((verdict) => ({ ...verdict, n: verdict.n + part.from - 1 })),
+  )
+  const supported = applySupportVerdicts(grounded.claims, checked, verdicts)
+
+  // Name and number check (1.3), in code. Before Crossref, so a name Crossref
+  // supplies is not then stripped: the DOI support's citation line prints it.
+  const worded = await steps.run(`research-wording-${round}`, async () =>
+    checkResearchWording(supported.claims, grounded.research, documents),
+  )
+
+  let final: { claims: GroundedClaim[]; research: GroundedResearch; repairs: Repair[] } = {
+    claims: worded.claims,
+    research: worded.research,
+    repairs: [],
+  }
+  if (input.profile === 'science' && !mocked) {
+    final = await steps.run(`research-crossref-${round}`, async () => {
+      const save = deps.saveDocument ?? (await defaultSaveDocument())
+      const repairs: Repair[] = []
+      const queried = new Map<string, CrossrefWork[]>()
+      const stored = new Map<string, string>()
+      const deadline = Date.now() + CROSSREF_STEP_MS
+      const claims: GroundedClaim[] = []
+      for (const [at, claim] of worded.claims.entries()) {
+        const candidate = crossrefCandidate(claim, kinds)
+        if (!candidate) {
+          claims.push(claim)
+          continue
+        }
+        const field = `claim ${at + 1}`
+        let work: CrossrefWork | null = null
+        let documentId = ''
+        try {
+          if (Date.now() > deadline) throw new Error('Crossref ran out of time')
+          const key = `${candidate.surname}|${candidate.year}|${candidate.quote}`
+          let works = queried.get(key)
+          if (!works) {
+            works = await crossrefQuery(
+              {
+                surname: candidate.surname,
+                year: candidate.year,
+                titleWords: titlePart(candidate.quote).slice(0, 200),
+              },
+              deps.fetchImpl,
+            )
+            queried.set(key, works)
+          }
+          work = matchCrossref(candidate, works)
+          if (work) {
+            documentId =
+              stored.get(work.doi) ??
+              (
+                await save({
+                  url: `https://doi.org/${work.doi}`,
+                  title: work.title,
+                  text: citationLine(work),
+                })
+              ).id
+            stored.set(work.doi, documentId)
+          }
+        } catch {
+          work = null
+        }
+        if (!work) {
+          repairs.push({ action: 'dropped', field, reason: NOT_CHECKED })
+          claims.push(claim)
+          continue
+        }
+        const text = withCrossrefName(claim.text, work, candidate.surname)
+        if (text !== claim.text) {
+          repairs.push({ action: 'corrected', field, from: claim.text, to: text })
+        }
+        // The paper's record is a support the claim can be traced to. It proves the
+        // paper exists, not what the claim says of it, so confidence is left as it was.
+        const added = claim.supports.some((s) => s.documentId === documentId)
+          ? claim.supports
+          : [...claim.supports, doiSupport(claim, work, documentId, citationLine(work))]
+        claims.push({ ...claim, text, supports: added })
+      }
+      return { claims, research: worded.research, repairs }
+    })
+  }
+
+  return {
+    research: final.research,
+    claims: final.claims,
+    repairs: [
+      ...passRepairs,
+      ...grounded.repairs,
+      ...(supportParts.repairs ?? []),
+      ...supported.repairs,
+      ...worded.repairs,
+      ...final.repairs,
+    ],
+  }
+}
+
+/** The app's own database, imported on first use so the research code does not open it unasked. */
+async function defaultSaveDocument(): Promise<SaveDocument> {
+  const { db } = await import('@/lib/db')
+  return crossrefDocumentSaver(db)
 }
 
 const fold = (text: string) => foldText(text).folded

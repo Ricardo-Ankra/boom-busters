@@ -32,6 +32,7 @@ import {
   loadCorpus,
   predatesCorpus,
   replayedCase,
+  crossrefDocumentSaver,
   researchDossier,
   toDraftClaims,
   withOutlierLinks,
@@ -287,7 +288,10 @@ export const dossierReviser = inngest.createFunction(
         documents,
         corpus,
       },
-      { bible: async () => requireCompleteBible(await channelForProject(db, projectId)) },
+      {
+        bible: async () => requireCompleteBible(await channelForProject(db, projectId)),
+        saveDocument: crossrefDocumentSaver(db),
+      },
     )
 
     const overBudget = research.budgetGate

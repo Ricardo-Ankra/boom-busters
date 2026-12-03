@@ -39,6 +39,21 @@ describe('crossrefQuery', () => {
     expect(JSON.stringify(calls[0]!.init)).not.toContain('@')
   })
 
+  it('gives every request a ten second timeout signal', async () => {
+    const { calls, fetchImpl } = stubFetch()
+    await crossrefQuery(input, fetchImpl, instant)
+    const signal = calls[0]!.init?.signal
+    expect(signal).toBeInstanceOf(AbortSignal)
+    expect(signal!.aborted).toBe(false)
+  })
+
+  it('lets a fetch that rejects (a timeout, a network failure) propagate', async () => {
+    const fetchImpl = (async () => {
+      throw new DOMException('The operation timed out', 'TimeoutError')
+    }) as unknown as typeof fetch
+    await expect(crossrefQuery(input, fetchImpl, instant)).rejects.toThrow(/timed out/)
+  })
+
   it('maps the items and skips a work with no family name or no title', async () => {
     const { fetchImpl } = stubFetch()
     const works = await crossrefQuery(input, fetchImpl, instant)
@@ -155,6 +170,40 @@ describe('matchCrossref', () => {
       },
     ]
     expect(matchCrossref(candidate, decoys)).toBeNull()
+  })
+
+  it("counts the work's journal words, so a journal in the quote does not sink a true match", () => {
+    const apa = {
+      ...candidate,
+      quote:
+        'Modigliani, A. (1968). Embarrassment and embarrassability. Journal of Personality and Social Psychology, 31, 3',
+    }
+    const work: CrossrefWork = {
+      ...works[0]!,
+      journal: 'Journal of Personality and Social Psychology',
+    }
+    expect(matchCrossref(apa, [work])).toBe(work)
+    // Without the journal on the record the same quote does not reach the threshold.
+    expect(matchCrossref(apa, [{ ...work, journal: null }])).toBeNull()
+  })
+
+  it('returns null when two works with different DOIs tie for the best score', () => {
+    const first = works[0]!
+    const twin: CrossrefWork = { ...first, doi: '10.1000/twin' }
+    expect(matchCrossref(candidate, [first, twin])).toBeNull()
+    // The same DOI twice is one work, not a tie.
+    expect(matchCrossref(candidate, [first, { ...first }])?.doi).toBe(first.doi)
+  })
+
+  it('takes the better title when the scores differ', () => {
+    const first = works[0]!
+    const weaker: CrossrefWork = {
+      ...first,
+      doi: '10.1000/weaker',
+      title: 'Embarrassment and other feelings',
+      journal: null,
+    }
+    expect(matchCrossref(candidate, [weaker, first])?.doi).toBe(first.doi)
   })
 
   it('folds accents when comparing the surname', () => {

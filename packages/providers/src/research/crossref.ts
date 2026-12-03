@@ -19,6 +19,7 @@ export interface CrossrefWork {
 const CROSSREF_URL = 'https://api.crossref.org/works'
 const USER_AGENT = 'boom-busters/1.0'
 const ROWS = 5
+const REQUEST_TIMEOUT_MS = 10_000
 
 /** The share of the quote's significant title words the work's title must contain. */
 export const CROSSREF_TITLE_MATCH = 0.6
@@ -165,6 +166,8 @@ export async function crossrefQuery(
   await limiter.wait()
   const response = await fetchImpl(`${CROSSREF_URL}?${params.toString()}`, {
     headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
+    // A slow answer must not hold the research step: a timeout rejects, and the caller notes the paper was not checked.
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   })
   if (!response.ok) throw new Error(`Crossref answered ${response.status}`)
   const body: unknown = await response.json()
@@ -184,14 +187,18 @@ export async function crossrefQuery(
 const fold = (text: string): string => foldText(text.normalize('NFD')).folded
 const words = (text: string): string[] => fold(text).split(' ').filter(Boolean)
 
+/** What follows a citation's "(1968)." year, or the whole quote when it has none. */
+export function titlePart(quote: string): string {
+  return quote.match(/\(\s*\d{4}[a-z]?\s*\)\.?\s*(.*)$/s)?.[1] ?? quote
+}
+
 /**
  * The quote's title words: what follows the "(1968)." year of a citation when
  * it has one (the authors before it are not title), without the surname or any
  * number, and keeping only words that tell one paper from another.
  */
 function significantTitleWords(quote: string, surname: string): string[] {
-  const afterYear = quote.match(/\(\s*\d{4}[a-z]?\s*\)\.?\s*(.*)$/s)
-  const title = afterYear?.[1] ?? quote
+  const title = titlePart(quote)
   const skip = new Set(words(surname))
   return [
     ...new Set(
@@ -208,9 +215,12 @@ function significantTitleWords(quote: string, surname: string): string[] {
 
 /**
  * The work whose author surname and year agree with the candidate and whose
- * title carries at least `CROSSREF_TITLE_MATCH` of the quote's significant
- * words; the best title when several do. Null when none does, so a decoy that
- * shares only a surname and a year is never taken for the paper.
+ * title and journal carry at least `CROSSREF_TITLE_MATCH` of the quote's
+ * significant words (a real citation prints the journal after the title); the
+ * best one when several do. Null when none does, so a decoy that shares only a
+ * surname and a year is never taken for the paper, and null when two works
+ * with different DOIs tie for the best score, since either could plant a wrong
+ * name and DOI.
  */
 export function matchCrossref(
   candidate: { surname: string; year: string; quote: string },
@@ -222,17 +232,22 @@ export function matchCrossref(
   if (surname === '' || !Number.isInteger(year) || wanted.length === 0) return null
   let best: CrossrefWork | null = null
   let bestShare = 0
+  let tied = false
   for (const work of works) {
     if (work.year !== year) continue
     if (!work.authors.some((author) => fold(author.family) === surname)) continue
-    const have = new Set(words(work.title))
+    const have = new Set([...words(work.title), ...words(work.journal ?? '')])
     const share = wanted.filter((word) => have.has(word)).length / wanted.length
-    if (share >= CROSSREF_TITLE_MATCH && share > bestShare) {
+    if (share < CROSSREF_TITLE_MATCH) continue
+    if (share > bestShare) {
       best = work
       bestShare = share
+      tied = false
+    } else if (share === bestShare && best !== null && work.doi !== best.doi) {
+      tied = true
     }
   }
-  return best
+  return tied ? null : best
 }
 
 // ---------------------------------------------------------------------------

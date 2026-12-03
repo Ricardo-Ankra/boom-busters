@@ -522,6 +522,8 @@ describeDb('dossier-runner', () => {
       'research-answers-0-1',
       'research-answers-0-2',
       'research-ground-0',
+      'research-support-0-1',
+      'research-wording-0',
       'save-dossier',
       'open-gate',
     ])

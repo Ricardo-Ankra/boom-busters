@@ -247,6 +247,15 @@ describeDb('dossier-reviser', () => {
     }
     callLlm.mockImplementation(async (request: LLMTaskRequest) => {
       const last = request.messages.at(-1)!.content
+      if (last.startsWith('Check these')) {
+        // The support check passes every claim it is shown.
+        const listed = [...last.matchAll(/^Claim (\d+):/gm)]
+        return {
+          text: JSON.stringify({
+            verdicts: listed.map((m) => ({ n: Number(m[1]), verdict: 'ok' })),
+          }),
+        }
+      }
       const reply = Object.entries(replies).find(([opening]) => last.startsWith(opening))
       return { text: JSON.stringify(reply?.[1] ?? {}) }
     })
@@ -258,15 +267,19 @@ describeDb('dossier-reviser', () => {
 
     expect(stepIds(ctx).filter((id) => id.startsWith('gather-'))).toEqual([])
     // Brief, scenes, then two claims parts and two answers parts.
-    expect(callLlm).toHaveBeenCalledTimes(6)
-    for (const [request] of callLlm.mock.calls as [LLMTaskRequest][]) {
+    expect(callLlm).toHaveBeenCalledTimes(7)
+    for (const [request] of (callLlm.mock.calls as [LLMTaskRequest][]).filter(
+      ([r]) => !r.messages.at(-1)!.content.startsWith('Check these'),
+    )) {
       expect(request.messages.at(-1)!.content).toContain(`The human asks for changes: ${NOTE}`)
     }
     const saved = saveDossier.mock.calls[0]![1]
     expect(saved.research.entity).toEqual(ENTITY)
     expect(saved.claims[0].supports[0]).toMatchObject({ documentId: 'doc-ft', found: true })
     // A load-case stored before cases had a subject: the case title stands in.
-    for (const [request] of callLlm.mock.calls as [LLMTaskRequest][]) {
+    for (const [request] of (callLlm.mock.calls as [LLMTaskRequest][]).filter(
+      ([r]) => !r.messages.at(-1)!.content.startsWith('Check these'),
+    )) {
       expect(request.messages[0]!.content).toMatch(
         /^Subject: Wirecard \(company\)\nWorking title: Wirecard\n/,
       )
@@ -283,6 +296,15 @@ describeDb('dossier-reviser', () => {
     }
     callLlm.mockImplementation(async (request: LLMTaskRequest) => {
       const last = request.messages.at(-1)!.content
+      if (last.startsWith('Check these')) {
+        // The support check passes every claim it is shown.
+        const listed = [...last.matchAll(/^Claim (\d+):/gm)]
+        return {
+          text: JSON.stringify({
+            verdicts: listed.map((m) => ({ n: Number(m[1]), verdict: 'ok' })),
+          }),
+        }
+      }
       const reply = Object.entries(replies).find(([opening]) => last.startsWith(opening))
       return { text: JSON.stringify(reply?.[1] ?? {}) }
     })
@@ -301,8 +323,10 @@ describeDb('dossier-reviser', () => {
       steps: [named, corpusLoad],
     })
 
-    expect(callLlm).toHaveBeenCalledTimes(6)
-    for (const [request] of callLlm.mock.calls as [LLMTaskRequest][]) {
+    expect(callLlm).toHaveBeenCalledTimes(7)
+    for (const [request] of (callLlm.mock.calls as [LLMTaskRequest][]).filter(
+      ([r]) => !r.messages.at(-1)!.content.startsWith('Check these'),
+    )) {
       expect(request.messages[0]!.content).toMatch(
         /^Subject: Wirecard AG \(company\)\nPeople: Markus Braun, Jan Marsalek\nWorking title: Wirecard\n/,
       )
@@ -319,6 +343,15 @@ describeDb('dossier-reviser', () => {
     }
     callLlm.mockImplementation(async (request: LLMTaskRequest) => {
       const last = request.messages.at(-1)!.content
+      if (last.startsWith('Check these')) {
+        // The support check passes every claim it is shown.
+        const listed = [...last.matchAll(/^Claim (\d+):/gm)]
+        return {
+          text: JSON.stringify({
+            verdicts: listed.map((m) => ({ n: Number(m[1]), verdict: 'ok' })),
+          }),
+        }
+      }
       const reply = Object.entries(replies).find(([opening]) => last.startsWith(opening))
       return { text: JSON.stringify(reply?.[1] ?? {}) }
     })
@@ -363,7 +396,9 @@ describeDb('dossier-reviser', () => {
       steps: [searched, corpusLoad],
     })
 
-    for (const [request] of callLlm.mock.calls as [LLMTaskRequest][]) {
+    for (const [request] of (callLlm.mock.calls as [LLMTaskRequest][]).filter(
+      ([r]) => !r.messages.at(-1)!.content.startsWith('Check these'),
+    )) {
       expect(request.messages[0]!.content).toContain('Target search: "wirecard scandal"')
     }
     expect(saveDossier.mock.calls[0]![1].contentMd).toContain(
