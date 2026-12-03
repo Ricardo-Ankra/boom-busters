@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { PROFILE_PROMPTS } from './dossier-profiles'
-import { buildBriefRequest } from './dossier'
+import { buildBriefRequest, QUOTE_ONLY_RULE } from './dossier'
 
 describe('dossier profile prompts', () => {
   it('composes the investigation house rules exactly as before', () => {
@@ -31,8 +31,9 @@ describe('dossier profile prompts', () => {
     expect(PROFILE_PROMPTS.science.stakes(bible)).not.toBe(
       PROFILE_PROMPTS.investigation.stakes(bible),
     )
-    // MEASURED versus claimed, no advice, then decision 497's why, title and record-note rules.
-    expect(PROFILE_PROMPTS.science.extraRules).toHaveLength(5)
+    // MEASURED versus claimed, no advice, then decision 497's why, the quote-only rule, title and record-note rules.
+    expect(PROFILE_PROMPTS.science.extraRules).toHaveLength(6)
+    expect(PROFILE_PROMPTS.science.extraRules).toContain(QUOTE_ONLY_RULE)
     expect(PROFILE_PROMPTS.science.evidenceRules).not.toBe('')
   })
 })
