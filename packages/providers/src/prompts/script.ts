@@ -524,14 +524,14 @@ larger or more personal than the last.`
 "close" is how the film ends, written as the final chapter's last paragraphs:
 ${
   calm
-    ? `- "answer": the subject drawn together in plain words, as this channel's
-  reading of the record, [[example:script-close-hedge]].
+    ? `- "answer": the subject drawn together in plain words,
+  [[example:script-close-hedge]], never framed as anyone's view.
 - "echo": one image, place or phrase from the opening chapter that the
   ending returns to, so the telling ends where it began.
 - "openThread": an empty string. The telling leaves nothing unresolved, and
   its last line settles.`
-    : `- "answer": the central question answered in plain words, as this channel's
-  reading of the record, [[example:script-close-hedge]].
+    : `- "answer": the central question answered in plain words,
+  [[example:script-close-hedge]], never framed as anyone's view.
 - "echo": one image, number or phrase from the opening chapter that the
   ending returns to, so the film closes the loop it opened.
 - "openThread": the one thing still unresolved, which is the last line.`
