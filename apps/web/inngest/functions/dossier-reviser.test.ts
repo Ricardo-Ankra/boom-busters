@@ -234,6 +234,7 @@ describeDb('dossier-reviser', () => {
         { action: 'capped', field: 'claims', kept: 20 },
         { action: 'trimmed', field: 'the answer to question 2' },
       ],
+      [],
     )
   })
 

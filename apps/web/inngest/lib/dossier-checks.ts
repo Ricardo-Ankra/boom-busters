@@ -1,8 +1,9 @@
-import { checkWording, foldText, wordingSource } from '@boom-busters/providers'
+import { checkWording, describeRepairs, foldText, wordingSource } from '@boom-busters/providers'
 import type { CorpusDocument, CrossrefWork, Repair, WordingSource } from '@boom-busters/providers'
 import {
   DATE_WORDS,
   INSTITUTION_WORDS,
+  NOTICE_MESSAGE_MAX,
   SENTENCE_START_WORDS,
   personNameSpans,
   plausibleGivenName,
@@ -12,6 +13,7 @@ import type {
   GroundedClaim,
   GroundedResearch,
   GroundedSupport,
+  NewNotice,
   SupportCheck,
 } from '@boom-busters/schemas'
 
@@ -25,13 +27,38 @@ import type {
 
 const fold = (text: string): string => foldText(text.normalize('NFD')).folded
 
-/** The note for a claim that falls to unverified, in the shape every check shares. */
+/** The note for a claim that falls to unverified: it is kept, so it is noted, not dropped. */
 function fell(n: number, reason: string): Repair {
   return {
-    action: 'dropped',
+    action: 'noted',
     field: `claim ${n}`,
     reason: `its confidence fell to unverified: ${reason}`,
   }
+}
+
+/**
+ * The checks' repairs as notices on the dossier review, one per changed claim
+ * (or cast member, or scene) in the order they were first changed, so a long
+ * list of trims is never cut off at the notice limit. A field whose changes
+ * together run past the limit gets one notice per change.
+ */
+export function checkNotices(repairs: readonly Repair[]): NewNotice[] {
+  const byField = new Map<string, Repair[]>()
+  for (const repair of repairs) {
+    const list = byField.get(repair.field) ?? []
+    list.push(repair)
+    byField.set(repair.field, list)
+  }
+  const notice = (list: readonly Repair[]): NewNotice => ({
+    kind: list.some((repair) => repair.action === 'dropped') ? 'dropped' : 'trimmed',
+    message: describeRepairs(list) ?? '',
+  })
+  return [...byField.values()].flatMap((list) => {
+    const lines = list.map((repair) => describeRepairs([repair]) ?? '')
+    return lines.join(' ').length <= NOTICE_MESSAGE_MAX
+      ? [notice(list)]
+      : list.map((repair) => notice([repair]))
+  })
 }
 
 /** The claim indexes the support check is asked about: those with at least one found quote. */
@@ -42,7 +69,9 @@ export function claimsToCheck(claims: readonly GroundedClaim[]): number[] {
 /**
  * The support check's verdicts applied. `verdicts` are numbered by position in
  * `checked` (1-based), the list the requests printed. A claim without a verdict
- * keeps its text and is noted.
+ * keeps its text and is noted. The check was shown a figure claim's text
+ * without its series line (`splitSeries`), so a trim is of that text and the
+ * line goes back after it; a trim that changes nothing records nothing.
  */
 export function applySupportVerdicts(
   claims: readonly GroundedClaim[],
@@ -57,10 +86,13 @@ export function applySupportVerdicts(
     const field = `claim ${at + 1}`
     const verdict = byNumber.get(position + 1)
     if (!verdict) {
-      repairs.push({ action: 'dropped', field, reason: 'the support check gave no verdict' })
+      repairs.push({ action: 'noted', field, reason: 'the support check gave no verdict' })
     } else if (verdict.verdict === 'trimmed' && verdict.text !== undefined) {
-      repairs.push({ action: 'corrected', field, from: claim.text, to: verdict.text })
-      claim.text = verdict.text
+      const { head, tail } = splitSeries(claim)
+      if (verdict.text === head) return
+      const text = verdict.text + tail
+      repairs.push({ action: 'corrected', field, from: claim.text, to: text })
+      claim.text = text
     } else if (verdict.verdict === 'unsupported') {
       claim.confidence = 'unverified'
       repairs.push(fell(at + 1, 'the support check found its quotes do not support it'))
@@ -72,9 +104,9 @@ export function applySupportVerdicts(
 /**
  * A claim's text without the series line grounding appended (a label and its
  * "at" labels are the model's own words, not a statement to check), and that
- * line, to be put back.
+ * line, to be put back. The tail keeps its leading space.
  */
-function splitSeries(claim: GroundedClaim): { head: string; tail: string } {
+export function splitSeries(claim: GroundedClaim): { head: string; tail: string } {
   if (!claim.series) return { head: claim.text, tail: '' }
   const at = claim.text.lastIndexOf(` ${claim.series.label} (`)
   return at > 0
@@ -238,6 +270,24 @@ export function crossrefCandidate(
   return null
 }
 
+/** A quote that reads as a citation: a surname, then within a few words a year in brackets. */
+const CITATION = /\p{Lu}[\p{L}'’-]+[^()]{0,60}\((?:1[5-9]\d\d|20\d\d)[a-z]?\)/u
+
+/**
+ * Whether a claim rests on a paper: a found quote on a scholarly document, or
+ * one that reads as a citation ("Modigliani, A. (1968)", "Kleck (1968)"). Only
+ * such a claim is noted when Crossref could not check it; a news claim that
+ * merely names someone and a year says nothing about a paper.
+ */
+export function citesPaper(
+  claim: GroundedClaim,
+  kinds: ReadonlyMap<string, DocumentKind>,
+): boolean {
+  return claim.supports.some(
+    (s) => s.found && (kinds.get(s.documentId) === 'scholarly' || CITATION.test(s.quote)),
+  )
+}
+
 /** A full given name, not an initial: two or more letters, no stop. */
 const FULL_GIVEN = /^[\p{L}][\p{L}'’-]+$/u
 
@@ -265,7 +315,8 @@ export function withCrossrefName(text: string, work: CrossrefWork, surname: stri
       while (k > 0 && plausibleGivenName(span.tokens[k - 1]!)) k--
       start = span.starts[k]!
     }
-    const initials = /(?:\p{Lu}\.\s*)+$/u.exec(text.slice(0, start))
+    // Only stand-alone initials directly in front: "WWII. Modigliani" keeps its "I.".
+    const initials = /(?<![\p{L}\p{N}])(?:\p{Lu}\.[^\S\n]*)+$/u.exec(text.slice(0, start))
     if (initials) start -= initials[0].length
     const end = mention.index + mention[0].length
     out = out.slice(0, start) + `${given} ${mention[0]}` + out.slice(end)
@@ -279,14 +330,15 @@ export function doiSupport(
   work: CrossrefWork,
   documentId: string,
   line: string,
+  /** Where the line sits in the stored row: 0 for a Crossref record, which is the line. */
+  offset: number,
 ): GroundedSupport {
   return {
     documentId,
     rank: claim.supports.length + 1,
     quote: line,
     found: true,
-    // The quote is the whole text of the stored record.
-    offset: 0,
+    offset,
     locatorSeconds: null,
     url: `https://doi.org/${work.doi}`,
     archivedUrl: null,

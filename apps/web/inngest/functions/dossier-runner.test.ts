@@ -344,19 +344,47 @@ describeDb('dossier-runner', () => {
 
     expect(saveDossier).toHaveBeenCalledTimes(1)
     expect(recordRepairs).toHaveBeenCalledTimes(1)
-    expect(recordRepairs).toHaveBeenCalledWith(DOSSIER, [
-      { action: 'trimmed', field: "the brief's summary" },
-      { action: 'dropped', field: 'scene 4', reason: 'its date ran over 100 characters' },
-      { action: 'dropped', field: 'claim 17', reason: 'its text ran over 1,000 characters' },
-      { action: 'capped', field: 'claims', kept: 20 },
-      { action: 'trimmed', field: 'the answer to question 1' },
-      { action: 'trimmed', field: 'the answer to question 2' },
-      {
-        action: 'dropped',
-        field: 'claim 2 support 1',
-        reason: 'cites a document that was not given',
-      },
-    ])
+    expect(recordRepairs).toHaveBeenCalledWith(
+      DOSSIER,
+      [
+        { action: 'trimmed', field: "the brief's summary" },
+        { action: 'dropped', field: 'scene 4', reason: 'its date ran over 100 characters' },
+        { action: 'dropped', field: 'claim 17', reason: 'its text ran over 1,000 characters' },
+        { action: 'capped', field: 'claims', kept: 20 },
+        { action: 'trimmed', field: 'the answer to question 1' },
+        { action: 'trimmed', field: 'the answer to question 2' },
+        {
+          action: 'dropped',
+          field: 'claim 2 support 1',
+          reason: 'cites a document that was not given',
+        },
+      ],
+      [],
+    )
+  })
+
+  it("gives each claim the checks changed a notice of its own beside the passes' notice", async () => {
+    await engine.executeStep('save-dossier', {
+      events: created(),
+      steps: stored({
+        claims: [
+          grounded('doc-ft', { text: 'Then Albert Wirecard filed for insolvency in June 2020.' }),
+        ],
+      }),
+    })
+
+    expect(recordRepairs).toHaveBeenCalledTimes(1)
+    expect(recordRepairs).toHaveBeenCalledWith(
+      DOSSIER,
+      [],
+      [
+        {
+          kind: 'trimmed',
+          message:
+            'claim 1: "Then Albert Wirecard filed for insolvency in June 2020." corrected to "Then Wirecard filed for insolvency in June 2020.".',
+        },
+      ],
+    )
   })
 
   it('completes a run whose memoised load-case has no channelId, resolving the project channel B for its settings and mirror', async () => {
@@ -499,7 +527,7 @@ describeDb('dossier-runner', () => {
       projectId: FIXTURE_PROJECT_ID,
       claims: [expect.objectContaining({ text: 'Wirecard filed for insolvency in June 2020.' })],
     })
-    expect(recordRepairs).toHaveBeenCalledWith(DOSSIER, [])
+    expect(recordRepairs).toHaveBeenCalledWith(DOSSIER, [], [])
   })
 
   it('saves supports and research, then opens the gate and waits even when every claim is grounded on a fetched document', async () => {

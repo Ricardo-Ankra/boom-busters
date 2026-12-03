@@ -4,6 +4,7 @@ import {
   createCase,
   createDb,
   createProjectFromCase,
+  findResearchDocumentsByUrl,
   linkDossierDocuments,
   requireTestDatabase,
   upsertResearchDocument,
@@ -21,6 +22,7 @@ import { NonRetriableError } from 'inngest'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AnswerComplete } from '@/lib/answer'
 import {
+  crossrefDocumentSaver,
   gateSubject,
   gateSummary,
   loadCorpus,
@@ -711,14 +713,8 @@ describe('researchDossier over the corpus', () => {
     expect(complete).not.toHaveBeenCalled()
     // No model call for the support check, and no Crossref step.
     expect(ids).not.toContain('research-crossref-0')
-    // The new checks change nothing in mock mode (grounding's own repairs aside).
-    expect(
-      result.repairs.filter(
-        (r) =>
-          r.action === 'corrected' ||
-          (r.action === 'dropped' && /support check|Crossref|confidence fell/.test(r.reason)),
-      ),
-    ).toEqual([])
+    // The new checks change nothing in mock mode.
+    expect(result.checkRepairs).toEqual([])
     expect(result.research.brief.summary).toMatch(/^MOCK DOSSIER/)
     expect(result.claims.length).toBeGreaterThan(0)
     // The first part carries the mock claims and answers; the second adds nothing.
@@ -784,7 +780,7 @@ describe('the support check', () => {
     })
 
     expect(result.claims[0]!.text).toBe('Wirecard filed for insolvency in Munich.')
-    expect(result.repairs).toContainEqual({
+    expect(result.checkRepairs).toContainEqual({
       action: 'corrected',
       field: 'claim 1',
       from: CLAIM.text,
@@ -800,8 +796,8 @@ describe('the support check', () => {
 
     expect(result.claims[0]!.confidence).toBe('unverified')
     expect(result.claims[0]!.text).toBe(CLAIM.text)
-    expect(result.repairs).toContainEqual({
-      action: 'dropped',
+    expect(result.checkRepairs).toContainEqual({
+      action: 'noted',
       field: 'claim 1',
       reason:
         'its confidence fell to unverified: the support check found its quotes do not support it',
@@ -816,8 +812,8 @@ describe('the support check', () => {
 
     expect(result.claims[0]!.text).toBe(CLAIM.text)
     expect(result.claims[0]!.confidence).toBe('sourced')
-    expect(result.repairs).toContainEqual({
-      action: 'dropped',
+    expect(result.checkRepairs).toContainEqual({
+      action: 'noted',
       field: 'claim 1',
       reason: 'the support check gave no verdict',
     })
@@ -854,7 +850,7 @@ describe('the support check', () => {
     expect(asked[0]).toContain('Quote (reporting)')
     expect(result.claims).toHaveLength(2)
     // The skipped claim is already unverified; the check says nothing more about it.
-    expect(result.repairs.some((r) => r.action === 'dropped' && r.field === 'claim 2')).toBe(false)
+    expect(result.checkRepairs.some((r) => r.field === 'claim 2')).toBe(false)
   })
 
   it('marks a quote from a reference-list page', async () => {
@@ -879,6 +875,35 @@ describe('the support check', () => {
     expect(asked[0]).toContain('Quote (scholarly, REFERENCE LIST)')
     expect(asked[0]).toContain('Quote (reporting)')
   })
+
+  it("shows the check a figure claim's text without its series line, and puts the line back after a trim", async () => {
+    const asked: string[] = []
+    const series = {
+      label: 'Revenue',
+      unit: 'euros',
+      currency: null,
+      points: [{ at: '2020', value: 25, asWritten: '25 June 2020' }],
+    }
+    const complete: AnswerComplete = async (request) => {
+      if (passOf(request) === 'support') asked.push(request.messages.at(-1)!.content)
+      return {
+        text: fixtureFor(request, {
+          claims: { claims: [{ ...CLAIM, series }] },
+          support: {
+            verdicts: [{ n: 1, verdict: 'trimmed', text: 'Wirecard filed for insolvency.' }],
+          },
+        }),
+      }
+    }
+
+    const result = await researchDossier(inlineSteps, input, { complete, mocked: false })
+
+    expect(asked[0]).toContain('Claim 1: Wirecard filed for insolvency in June 2020.')
+    expect(asked[0]).not.toContain('Revenue (euros)')
+    expect(result.claims[0]!.text).toBe(
+      'Wirecard filed for insolvency. Revenue (euros): 2020 25 June 2020',
+    )
+  })
 })
 
 describe('the wording check', () => {
@@ -889,7 +914,7 @@ describe('the wording check', () => {
     })
 
     expect(result.claims[1]!.text).toBe('Modigliani named it in 1968.')
-    expect(result.repairs).toContainEqual({
+    expect(result.checkRepairs).toContainEqual({
       action: 'corrected',
       field: 'claim 2',
       from: 'Albert Modigliani named it in 1968.',
@@ -905,8 +930,8 @@ describe('the wording check', () => {
 
     expect(result.claims[1]!.confidence).toBe('unverified')
     expect(result.claims[1]!.text).toBe('In 1968 Zorbalov described embarrassability.')
-    expect(result.repairs).toContainEqual({
-      action: 'dropped',
+    expect(result.checkRepairs).toContainEqual({
+      action: 'noted',
       field: 'claim 2',
       reason: 'its confidence fell to unverified: "Zorbalov" is not in any source',
     })
@@ -919,8 +944,8 @@ describe('the wording check', () => {
     })
 
     expect(result.claims[1]!.confidence).toBe('unverified')
-    expect(result.repairs).toContainEqual({
-      action: 'dropped',
+    expect(result.checkRepairs).toContainEqual({
+      action: 'noted',
       field: 'claim 2',
       reason: 'its confidence fell to unverified: "1999" is not in any source',
     })
@@ -942,7 +967,7 @@ describe('the wording check', () => {
     // No found quote: the claim is already unverified, and the wording check leaves it alone.
     expect(result.claims[1]!.confidence).toBe('unverified')
     expect(result.claims[1]!.text).toBe('Modigliani named it in 1968.')
-    expect(result.repairs.some((r) => r.action === 'dropped' && r.field === 'claim 2')).toBe(false)
+    expect(result.checkRepairs.some((r) => r.field === 'claim 2')).toBe(false)
   })
 
   it("drops an unprinted given name from a cast member and a scene's text, against their document", async () => {
@@ -976,13 +1001,13 @@ describe('the wording check', () => {
 
     expect(result.research.brief.cast[0]!.name).toBe('Modigliani')
     expect(result.research.scenes[0]!.what).toBe('Modigliani published the paper.')
-    expect(result.repairs).toContainEqual({
+    expect(result.checkRepairs).toContainEqual({
       action: 'corrected',
       field: 'cast 1 name',
       from: 'Albert Modigliani',
       to: 'Modigliani',
     })
-    expect(result.repairs).toContainEqual({
+    expect(result.checkRepairs).toContainEqual({
       action: 'corrected',
       field: 'scene 1 what',
       from: 'Albert Modigliani published the paper.',
@@ -1043,9 +1068,6 @@ describe('the Crossref check', () => {
       async () =>
         ({ ok: true, status: 200, json: async () => ({ message: { items } }) }) as Response,
     ) as unknown as typeof fetch
-  const saveDocument = () =>
-    vi.fn(async (_doc: { url: string; title: string; text: string }) => ({ id: 'doc-doi' }))
-  const link = () => vi.fn(async (_link: { documentId: string; rank: null; tier: number }) => {})
   const line = citationLine({
     doi: '10.2307/2786556',
     authors: [{ given: 'Andre', family: 'Modigliani' }],
@@ -1053,6 +1075,13 @@ describe('the Crossref check', () => {
     title: 'Embarrassment and Embarrassability',
     journal: 'Sociometry',
   })
+  /** A saver storing the citation as a new record, or handing back a row already at the URL. */
+  const saveDocument = (stored?: { id: string; text: string }) =>
+    vi.fn(
+      async (doc: { url: string; title: string; text: string }) =>
+        stored ?? { id: 'doc-doi', text: doc.text },
+    )
+  const link = () => vi.fn(async (_link: { documentId: string; rank: null; tier: number }) => {})
   const science = { ...PAPER_INPUT, profile: 'science' as const }
 
   it('adds the given name after the wording check, then records the paper as a support', async () => {
@@ -1081,14 +1110,14 @@ describe('the Crossref check', () => {
       url: 'https://doi.org/10.2307/2786556',
     })
     expect(claim.supports.map((s) => s.rank)).toEqual([1, 2])
-    expect(result.repairs).toEqual([
+    // Claim 1 is a news claim Crossref did not match: nothing is said about it.
+    expect(result.checkRepairs).toEqual([
       {
         action: 'corrected',
         field: 'claim 2',
         from: 'Albert Modigliani named it in 1968.',
         to: 'Modigliani named it in 1968.',
       },
-      { action: 'dropped', field: 'claim 1', reason: 'the paper was not checked against Crossref' },
       {
         action: 'corrected',
         field: 'claim 2',
@@ -1100,7 +1129,7 @@ describe('the Crossref check', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(2)
   })
 
-  it('recomputes confidence once the DOI support is added: a second host makes it sourced', async () => {
+  it('leaves confidence as grounding set it: the DOI record is the same work, not a second source', async () => {
     const result = await researchDossier(inlineSteps, science, {
       complete: answering(withPaperClaim('Modigliani named it in 1968.')),
       mocked: false,
@@ -1109,7 +1138,56 @@ describe('the Crossref check', () => {
       linkDocument: link(),
     })
 
-    expect(result.claims[1]!.confidence).toBe('sourced')
+    expect(result.claims[1]!.supports.at(-1)).toMatchObject({ documentId: 'doc-doi', found: true })
+    expect(result.claims[1]!.confidence).toBe('single_source')
+  })
+
+  it('reuses a gathered page at the DOI link and adds no support when it does not print the citation', async () => {
+    const linking = link()
+    const result = await researchDossier(inlineSteps, science, {
+      complete: answering(withPaperClaim('Modigliani named it in 1968.')),
+      mocked: false,
+      fetchImpl: crossrefFetch(),
+      saveDocument: saveDocument({
+        id: 'doc-gathered',
+        text: 'Embarrassment is the feeling of having been seen to fail in front of others.',
+      }),
+      linkDocument: linking,
+    })
+
+    const claim = result.claims[1]!
+    // The name is still corrected from the record; the support is not claimed.
+    expect(claim.text).toBe('Andre Modigliani named it in 1968.')
+    expect(claim.supports.map((s) => s.documentId)).toEqual(['doc-paper'])
+    expect(linking).not.toHaveBeenCalled()
+    expect(result.checkRepairs).toContainEqual({
+      action: 'noted',
+      field: 'claim 2',
+      reason:
+        'Crossref matched the paper at https://doi.org/10.2307/2786556, but the page stored there does not print its citation, so it was not added as a support',
+    })
+  })
+
+  it('cites a gathered page at the DOI link where it prints the citation, at the place it does', async () => {
+    const text = `Front matter.
+
+${line}
+
+The paper's full text.`
+    const result = await researchDossier(inlineSteps, science, {
+      complete: answering(withPaperClaim('Modigliani named it in 1968.')),
+      mocked: false,
+      fetchImpl: crossrefFetch(),
+      saveDocument: saveDocument({ id: 'doc-gathered', text }),
+      linkDocument: link(),
+    })
+
+    expect(result.claims[1]!.supports.at(-1)).toMatchObject({
+      documentId: 'doc-gathered',
+      found: true,
+      quote: line,
+      offset: text.indexOf(line),
+    })
   })
 
   it('links the saved DOI document to the dossier, unranked, at the scholarly tier', async () => {
@@ -1205,11 +1283,38 @@ describe('the Crossref check', () => {
     expect(result.claims[1]!.text).toBe('Modigliani named it in 1968.')
     expect(result.claims[1]!.supports).toHaveLength(1)
     expect(save).not.toHaveBeenCalled()
-    expect(result.repairs).toContainEqual({
-      action: 'dropped',
+    expect(result.checkRepairs).toContainEqual({
+      action: 'noted',
       field: 'claim 2',
       reason: 'the paper was not checked against Crossref',
     })
+  })
+
+  it('logs a failure to store the paper before noting it was not checked', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const result = await researchDossier(inlineSteps, science, {
+        complete: answering(withPaperClaim('Modigliani named it in 1968.')),
+        mocked: false,
+        fetchImpl: crossrefFetch(),
+        saveDocument: vi.fn(async () => {
+          throw new Error('connection refused')
+        }),
+        linkDocument: link(),
+      })
+
+      expect(logged).toHaveBeenCalledWith(
+        '[dossier] crossref check failed',
+        expect.objectContaining({ message: 'connection refused' }),
+      )
+      expect(result.checkRepairs).toContainEqual({
+        action: 'noted',
+        field: 'claim 2',
+        reason: 'the paper was not checked against Crossref',
+      })
+    } finally {
+      logged.mockRestore()
+    }
   })
 
   it('notes the paper was not checked when Crossref answers with no match', async () => {
@@ -1222,8 +1327,8 @@ describe('the Crossref check', () => {
     })
 
     expect(result.claims[1]!.supports).toHaveLength(1)
-    expect(result.repairs).toContainEqual({
-      action: 'dropped',
+    expect(result.checkRepairs).toContainEqual({
+      action: 'noted',
       field: 'claim 2',
       reason: 'the paper was not checked against Crossref',
     })
@@ -1575,6 +1680,68 @@ suiteDb('loadCorpus', () => {
       archivedUrl: null,
       httpStatus: 200,
     })
+  })
+
+  it('does not count a Crossref record linked to the dossier as gathered and not read', async () => {
+    const read = await stored('read', 'The read document.')
+    const unread = await stored('unread', 'Over the budget.')
+    const record = await crossrefDocumentSaver(db)({
+      url: `${HOST}/doi/10.1/x`,
+      title: 'A paper',
+      text: 'Kleck, Robert (1968). A paper. A journal.',
+    })
+    await linkDossierDocuments(db, projectId, [
+      { documentId: read.id, rank: 1, tier: 2 },
+      { documentId: unread.id, rank: null, tier: 2 },
+      { documentId: record.id, rank: null, tier: DOCUMENT_TIERS.scholarly },
+    ])
+
+    expect((await loadCorpus(db, projectId)).corpus).toEqual({ read: 1, unread: 1, failed: 0 })
+  })
+
+  it('stores a Crossref record as a scholarly document marked as from Crossref', async () => {
+    const saved = await crossrefDocumentSaver(db)({
+      url: `${HOST}/doi/10.1/y`,
+      title: 'A paper',
+      text: 'Kleck, Robert (1968). A paper. A journal.',
+    })
+
+    const [row] = await findResearchDocumentsByUrl(db, [`${HOST}/doi/10.1/y`])
+    expect(saved).toEqual({ id: row!.id, text: 'Kleck, Robert (1968). A paper. A journal.' })
+    expect(row).toMatchObject({ kind: 'scholarly', meta: { source: 'crossref' } })
+  })
+
+  it('reuses a gathered page at the DOI link without writing over it', async () => {
+    const gathered = await stored('doi/10.1/z', 'The full text of the paper.')
+
+    const saved = await crossrefDocumentSaver(db)({
+      url: `${HOST}/doi/10.1/z`,
+      title: 'A paper',
+      text: 'Kleck, Robert (1968). A paper. A journal.',
+    })
+
+    expect(saved).toEqual({ id: gathered.id, text: 'The full text of the paper.' })
+    const [row] = await findResearchDocumentsByUrl(db, [`${HOST}/doi/10.1/z`])
+    expect(row).toMatchObject({
+      text: 'The full text of the paper.',
+      kind: 'reporting',
+      meta: null,
+    })
+  })
+
+  it('reuses its own earlier Crossref record at the same link', async () => {
+    const first = await crossrefDocumentSaver(db)({
+      url: `${HOST}/doi/10.1/w`,
+      title: 'A paper',
+      text: 'Kleck, Robert (1968). A paper. A journal.',
+    })
+    const second = await crossrefDocumentSaver(db)({
+      url: `${HOST}/doi/10.1/w`,
+      title: 'A paper',
+      text: 'Kleck, R. (1968). A paper.',
+    })
+
+    expect(second).toEqual(first)
   })
 })
 

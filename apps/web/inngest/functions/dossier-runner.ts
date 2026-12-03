@@ -24,6 +24,7 @@ import {
   type GateContext,
 } from '../lib/gates'
 import { awaitDossierApproval } from '../lib/dossier-approval'
+import { checkNotices } from '../lib/dossier-checks'
 import { nameSubjectIfMissing } from '../lib/name-subject'
 import { gatherCorpus } from '../lib/dossier-gather'
 import { requireCompleteBible } from '../lib/channel'
@@ -239,7 +240,11 @@ export const dossierRunner = inngest.createFunction(
       })
       // What the research passes trimmed or dropped, on the dossier review; a
       // clean dossier retires the last one's notice (decision 293).
-      await recordRepairs({ projectId, subject: 'dossier', subjectId: null }, research.repairs)
+      await recordRepairs(
+        { projectId, subject: 'dossier', subjectId: null },
+        research.repairs,
+        checkNotices(research.checkRepairs),
+      )
       // Checked here, against the corpus this run loaded, so the gate below
       // reads one stored answer rather than recomputing it on replay.
       return gateCounts(saved.claims, research.claims, documents)
