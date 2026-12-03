@@ -18,8 +18,8 @@ describe('checkWording', () => {
   })
 
   it('flags a surname in no source and leaves the text alone', () => {
-    const r = checkWording('Strenta ran it.', docs('Kleck ran the study.'))
-    expect(r.text).toBe('Strenta ran it.')
+    const r = checkWording('Then Strenta ran it.', docs('Kleck ran the study.'))
+    expect(r.text).toBe('Then Strenta ran it.')
     expect(r.changes).toEqual([])
     expect(r.unverified).toBe('"Strenta" is not in any source')
   })
@@ -87,5 +87,23 @@ describe('checkWording', () => {
       checkWording('Kleck saw 40 people.', docs('Nothing here.', 'Kleck met 40 people.'))
         .unverified,
     ).toBeNull()
+  })
+
+  it('raises nothing for a lone sentence-initial word', () => {
+    expect(checkWording('Researchers found the effect.', docs('Some left.')).unverified).toBeNull()
+    expect(checkWording('Observers rated it.', docs('Some left.')).unverified).toBeNull()
+    expect(checkWording('Modigliani named it.', docs('Some left.')).unverified).toBeNull()
+    expect(checkWording('In 1968 Modigliani named it.', docs('It was 1968.')).unverified).toBe(
+      '"Modigliani" is not in any source',
+    )
+  })
+
+  it('ignores institution words when matching a name', () => {
+    const r = checkWording('Then Dartmouth College ran it.', docs('Dartmouth ran it.'))
+    expect(r).toEqual({ text: 'Then Dartmouth College ran it.', changes: [], unverified: null })
+    expect(checkWording('Then the Journal of Society ran it.', docs('Some left.')).unverified).toBe(
+      null,
+    )
+    expect(checkWording('Then College ran it.', docs('Some left.')).unverified).toBeNull()
   })
 })

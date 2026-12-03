@@ -7,7 +7,7 @@ describe('personNames', () => {
   })
 
   it('reads two names split by a word', () => {
-    expect(personNames('Kleck and Strenta found it.')).toEqual([['Kleck'], ['Strenta']])
+    expect(personNames('Then Kleck and Strenta found it.')).toEqual([['Kleck'], ['Strenta']])
   })
 
   it('keeps particles, apostrophes and hyphens inside a name', () => {
@@ -25,12 +25,19 @@ describe('personNames', () => {
   })
 
   it('drops a possessive and does not join across a comma', () => {
-    expect(personNames("Modigliani's work, Krach said.")).toEqual([['Modigliani'], ['Krach']])
+    expect(personNames("Then Modigliani's work, Krach said.")).toEqual([['Modigliani'], ['Krach']])
   })
 
   it('reads a name split across a line break', () => {
     expect(personNames('Victoria Husted\nMedvec found it.')).toEqual([
       ['Victoria', 'Husted', 'Medvec'],
     ])
+  })
+
+  it('never reads a lone sentence-initial word as a name', () => {
+    expect(personNames('Researchers found the effect.')).toEqual([])
+    expect(personNames('Modigliani named it.')).toEqual([])
+    expect(personNames('In 1968 Modigliani named it.')).toEqual([['Modigliani']])
+    expect(personNames('Albert Modigliani named it.')).toEqual([['Albert', 'Modigliani']])
   })
 })

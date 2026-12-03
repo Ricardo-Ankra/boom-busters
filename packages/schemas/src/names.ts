@@ -36,6 +36,14 @@ export const DATE_WORDS: ReadonlySet<string> = new Set(
   ).split(' '),
 )
 
+/** Institution words are ignored when a name is matched against sources. */
+export const INSTITUTION_WORDS: ReadonlySet<string> = new Set(
+  (
+    'university college institute school hospital society press journal department ' +
+    'centre center laboratory foundation'
+  ).split(' '),
+)
+
 export interface NameSpan {
   /** The name's tokens as written, possessive removed. */
   tokens: string[]
@@ -88,7 +96,9 @@ export function personNameSpans(text: string): NameSpan[] {
   let run: Word[] = []
   const flush = () => {
     while (run.length > 0 && run[run.length - 1]!.particle) run.pop()
-    if (run.length > 0 && run.some((w) => w.capital)) {
+    // A lone capitalised word opening a sentence is never a candidate.
+    const lone = run.length === 1 && run[0]!.initial
+    if (run.length > 0 && !lone && run.some((w) => w.capital)) {
       spans.push({
         tokens: run.map((w) => w.text),
         start: run[0]!.start,

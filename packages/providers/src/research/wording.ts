@@ -1,4 +1,4 @@
-import { personNameSpans, NAME_PARTICLES } from '@boom-busters/schemas'
+import { personNameSpans, NAME_PARTICLES, INSTITUTION_WORDS } from '@boom-busters/schemas'
 import { foldText, type Folded } from './fold'
 
 export type WordingResult = {
@@ -34,11 +34,14 @@ export function checkWording(text: string, sources: readonly Folded[]): WordingR
 
   const edits: { start: number; end: number; to: string; from: string }[] = []
   for (const span of personNameSpans(text)) {
-    const last = span.tokens.length - 1
+    const isInstitution = (t: string) => INSTITUTION_WORDS.has(t.toLowerCase())
+    let last = span.tokens.length - 1
+    while (last >= 0 && isInstitution(span.tokens[last]!)) last--
+    if (last < 0) continue
     if (!has(span.tokens[last]!)) {
       return { text, changes: [], unverified: `"${span.tokens[last]}" is not in any source` }
     }
-    const keep = span.tokens.filter((t, i) => i === last || has(t))
+    const keep = span.tokens.filter((t, i) => i >= last || isInstitution(t) || has(t))
     // Particles alone cannot stand in front of a surname once the given name goes.
     while (keep.length > 1 && NAME_PARTICLES.has(keep[0]!) && !has(keep[0]!)) keep.shift()
     if (keep.length < span.tokens.length) {
