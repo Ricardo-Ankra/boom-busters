@@ -40,6 +40,8 @@ export type Repair =
   | { action: 'dropped'; field: string; reason: string }
   | { action: 'rounded'; field: string; from: number; to: number }
   | { action: 'corrected'; field: string; from: string; to: string }
+  /** Kept as written, with something the owner should know (a claim a check could not settle). */
+  | { action: 'noted'; field: string; reason: string }
 
 /** Where a parser reports a repair; the answer helper collects them per attempt. */
 export type Note = (repair: Repair) => void
@@ -98,6 +100,7 @@ export function describeRepairs(repairs: readonly Repair[]): string | null {
     if (repair.action === 'corrected') {
       parts.push(`${repair.field}: "${repair.from}" corrected to "${repair.to}".`)
     }
+    if (repair.action === 'noted') parts.push(`${repair.field}: ${repair.reason}.`)
     if (repair.action === 'rounded') {
       parts.push(`Rounded ${repair.field} from ${repair.from} to ${repair.to}.`)
     }

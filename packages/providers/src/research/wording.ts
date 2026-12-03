@@ -21,9 +21,10 @@ export interface WordingSource {
 
 /**
  * A number with its digit grouping ("2,000", "2 000", "1,200,000,000"), or a
- * plain run of digits with an optional decimal part ("2000", "1.9").
+ * plain run of digits with an optional decimal part ("2000", "1.9"). Texts are
+ * NFKC-normalised first, which turns a no-break or thin space into a plain one.
  */
-const FIGURE = String.raw`\d{1,3}(?:[,   ]\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?`
+const FIGURE = String.raw`\d{1,3}(?:[, ]\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?`
 
 /**
  * A figure in a claim: not inside a word made of letters and digits ("H1N1",
@@ -42,7 +43,7 @@ const YEAR_RANGE = /(?<!\p{N})(1[5-9]\d\d|20\d\d)\s*[-‐‑‒–—/]\s*(\d\d)
 
 /** A figure as compared: its digit grouping removed. */
 function canonical(figure: string): string {
-  return figure.replace(/[,   ]/g, '')
+  return figure.replace(/[, ]/g, '')
 }
 
 function numbersIn(text: string): Set<string> {

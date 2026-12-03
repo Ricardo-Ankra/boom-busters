@@ -35,7 +35,9 @@ describe('checkWording', () => {
   })
 
   it('matches a decade written either way', () => {
-    expect(checkWording('It grew in the 1990s.', docs('It grew in the 1990s.')).unverified).toBeNull()
+    expect(
+      checkWording('It grew in the 1990s.', docs('It grew in the 1990s.')).unverified,
+    ).toBeNull()
     expect(checkWording('It grew in 1990.', docs('It grew in the 1990s.')).unverified).toBeNull()
   })
 
@@ -43,7 +45,9 @@ describe('checkWording', () => {
     for (const page of ['It lost €1.9bn.', 'It lost 1.9bn euros.', 'It lost EUR1.9 billion.']) {
       expect(checkWording('It lost 1.9 billion euros.', docs(page)).unverified).toBeNull()
     }
-    expect(checkWording('It raised 2 million dollars.', docs('It raised $2m.')).unverified).toBeNull()
+    expect(
+      checkWording('It raised 2 million dollars.', docs('It raised $2m.')).unverified,
+    ).toBeNull()
   })
 
   it('compares numbers without their digit grouping', () => {
@@ -51,6 +55,8 @@ describe('checkWording', () => {
       ['It had 2,000 staff.', 'It had 2000 staff.'],
       ['It had 2000 staff.', 'It had 2,000 staff.'],
       ['It had 2,000 staff.', 'It had 2 000 staff.'],
+      ['It had 2,000 staff.', 'It had 2\u00a0000 staff.'],
+      ['It had 2\u202f000 staff.', 'It had 2000 staff.'],
       ['It had 2 000 staff.', 'It had 2,000 staff.'],
       ['It owed 1,200,000,000 euros.', 'It owed EUR 1 200 000 000.'],
     ]) {
@@ -61,7 +67,7 @@ describe('checkWording', () => {
     )
   })
 
-  it("accepts a year whose two-digit form ends a range on the page", () => {
+  it('accepts a year whose two-digit form ends a range on the page', () => {
     for (const page of ['In 2018-19 it fell.', 'In 2018–19 it fell.', 'In 2018/19 it fell.']) {
       expect(checkWording('It fell between 2018 and 2019.', docs(page)).unverified).toBeNull()
     }
@@ -187,8 +193,9 @@ describe('checkWording', () => {
       'Then IQ scores rose.',
       'Then NASA Kleck said so.',
     ]) {
-      expect(checkWording(t, docs('The chief executive of the space agency, Kleck, said so.')))
-        .toEqual({ text: t, changes: [], unverified: null })
+      expect(
+        checkWording(t, docs('The chief executive of the space agency, Kleck, said so.')),
+      ).toEqual({ text: t, changes: [], unverified: null })
     }
   })
 
