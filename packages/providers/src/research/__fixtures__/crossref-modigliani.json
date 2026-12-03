@@ -1,0 +1,36 @@
+{
+  "status": "ok",
+  "message-type": "work-list",
+  "message": {
+    "total-results": 3,
+    "items": [
+      {
+        "DOI": "10.2307/2786556",
+        "title": ["Embarrassment and Embarrassability"],
+        "container-title": ["Sociometry"],
+        "author": [{ "given": "Andre", "family": "Modigliani", "sequence": "first" }],
+        "issued": { "date-parts": [[1968, 6]] }
+      },
+      {
+        "DOI": "10.1000/decoy-year",
+        "title": ["Embarrassment and Embarrassability: a replication"],
+        "container-title": ["Journal of Decoys"],
+        "author": [{ "given": "Andre", "family": "Modigliani" }],
+        "issued": { "date-parts": [[1971]] }
+      },
+      {
+        "DOI": "10.1000/decoy-title",
+        "title": ["Wage rigidity and the consumption function"],
+        "container-title": ["Journal of Decoys"],
+        "author": [{ "given": "Franco", "family": "Modigliani" }],
+        "issued": { "date-parts": [[1968]] }
+      },
+      {
+        "DOI": "10.1000/no-family",
+        "title": ["An anonymous note"],
+        "author": [{ "given": "Nobody" }],
+        "issued": { "date-parts": [[1968]] }
+      }
+    ]
+  }
+}
