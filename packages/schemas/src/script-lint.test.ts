@@ -104,6 +104,44 @@ describe('scriptLint', () => {
     ])
   })
 
+  it("flags an answer framed as the channel's view, in any apostrophe", () => {
+    const lint = scriptLint(
+      [
+        {
+          index: 3,
+          contentMd:
+            "On this channel's reading of the record, the board knew. In our view the fraud was planned. On this channel’s reading, nothing changed. The court found the same.",
+        },
+      ],
+      noTarget,
+      0,
+    )
+    const message =
+      "The answer is framed as the channel's view. Say what the record shows and hedge only the claim that needs it."
+    expect(lint).toEqual([
+      {
+        chapterIndex: 3,
+        warning: {
+          kind: 'style',
+          sentence: "On this channel's reading of the record, the board knew.",
+          message,
+        },
+      },
+      {
+        chapterIndex: 3,
+        warning: { kind: 'style', sentence: 'In our view the fraud was planned.', message },
+      },
+      {
+        chapterIndex: 3,
+        warning: {
+          kind: 'style',
+          sentence: 'On this channel’s reading, nothing changed.',
+          message,
+        },
+      },
+    ])
+  })
+
   it('flags a banned word as a whole word, case-insensitively, once per sentence', () => {
     const lint = scriptLint(
       [{ index: 0, contentMd: 'The firm tried to Leverage its robust name. Nothing else here.' }],

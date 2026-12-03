@@ -141,6 +141,24 @@ function bannedWords(sentences: readonly string[]): Found {
   return found
 }
 
+/**
+ * An answer framed as the channel's opinion ("On this channel's reading of the
+ * record, ..."). The close states what the record shows and hedges only the
+ * claim that needs it; the framing was the prompt's own words read aloud.
+ */
+const FRAMED_ANSWER = /\bthis channel['’]s (?:reading|view)\b|\bin our (?:view|reading)\b/i
+
+function framedAnswers(sentences: readonly string[]): Found {
+  return sentences
+    .filter((sentence) => FRAMED_ANSWER.test(stripNarrationMarkup(sentence)))
+    .map((sentence) =>
+      style(
+        sentence,
+        "The answer is framed as the channel's view. Say what the record shows and hedge only the claim that needs it.",
+      ),
+    )
+}
+
 function sentenceRuns(sentences: readonly string[]): Found {
   const found: Found = []
   const counts = sentences.map(countWords)
@@ -310,6 +328,7 @@ export function scriptLint(
         : undefined
     push(chapter.index, rhetoricalQuestions(sentences, questionAllowance))
     push(chapter.index, bannedWords(sentences))
+    push(chapter.index, framedAnswers(sentences))
     push(chapter.index, sentenceRuns(sentences))
     push(chapter.index, tagOnlyParagraphs(chapter.contentMd))
     push(chapter.index, tagBudget(chapter.contentMd, sentences))
