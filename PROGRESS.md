@@ -13859,30 +13859,67 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      `research-wording-${round}` (code: claims against the pages their found
      quotes are on, cast and scenes against their ref document) and
      `research-crossref-${round}` (science profile only, never in mock mode).
-     Mock mode makes no support call and no request. Repairs from the three
-     steps join the run's repairs after the grounding's.
-     (c) Decisions to be numbered at merge. D1: a new repair variant
-     `corrected` (field, from, to), shown as `claim 4: "from" corrected to
-"to"`; a claim pushed to unverified reuses `dropped` with the reason "its
-     confidence fell to unverified: ...". D2: a claim the support check's
-     answer leaves out keeps its text and is noted ("the support check gave no
-     verdict"). D3: Crossref's `matchCrossref` counts the work's journal words
-     with its title words (a real APA entry prints the journal), returns null
-     when two works with different DOIs tie, and every request has a 10 s
-     timeout, which counts as "not checked". D4: a Crossref candidate needs a
-     found quote on a scholarly document (a name and year in the claim text
-     that the quote carries, else a name and year in the quote); a news claim
-     naming a company and a year is not queried. D5: Crossref's given name is
-     added only when it prints a full given name (an initial is kept as the
-     claim has it); the DOI support is added with `found: true` but the
-     claim's confidence is not recomputed, since a citation proves the paper
-     exists, not what the claim says of it. D6: the wording check leaves a
-     claim's series line out (its label and period labels are the model's own
-     words). D7: the Crossref record is saved through `deps.saveDocument`
-     (default `crossrefDocumentSaver(db)`, kind `scholarly`, URL
-     `https://doi.org/<doi>`, text the citation line); the runner and the
-     reviser pass it. The saved document is not linked into
-     `dossier_documents` (that helper replaces a project's whole corpus); the
-     review screen shows such a support's source as not in the corpus.
-     (d) Not changed: the investigation profile never calls Crossref; the
+     Mock mode makes no support call and no request. The ground step's result
+     carries `checks: true`; a replayed grounding without it (a run parked at
+     the gate before this deploy) runs none of the three steps and keeps the
+     dossier it was approved on. The three steps' repairs travel as
+     `checkRepairs`, apart from the passes' `repairs`, and the save step gives
+     each changed claim, cast member or scene a notice of its own
+     (`checkNotices`; one per change when a field's changes together run past
+     the 1,000-character notice limit), so no change is cut off.
+     (c) Decisions to be numbered at merge. D1: two new repair variants:
+     `corrected` (field, from, to), shown as
+     `claim 4: "from" corrected to "to".`, and `noted` (field, reason), shown
+     as `claim 4: reason.` with no word "Dropped", for a claim kept as
+     written: no verdict from the support check, a paper not checked against
+     Crossref, a confidence that fell to unverified ("its confidence fell to
+     unverified: ..."). D2: a claim the
+     support check's answer leaves out keeps its text and is noted ("the
+     support check gave no verdict"); the check reads a figure claim's text
+     without its series line and puts the line back after a trim; a trim that
+     changes nothing records nothing. D3: Crossref's `matchCrossref` counts the
+     work's journal words with its title words (a real APA entry prints the
+     journal), returns null when two works with different DOIs tie, and every
+     request has a 10 s timeout, which counts as "not checked". D4: a Crossref
+     candidate is the first name in the claim's text followed within its
+     sentence by a year that a found quote also carries, else a name and year
+     in a found quote on a scholarly document; a news claim naming a company
+     and a year is queried too, but only a claim resting on a paper (a found
+     quote on a scholarly document, or one that reads as a citation: a
+     surname, then a year in brackets) is noted as "not checked". D5:
+     Crossref's given name is added only when it prints a full given name (an
+     initial is kept as the claim has it, and only stand-alone initials
+     directly in front of the surname are replaced). The DOI support is added
+     with `found: true`, but confidence stays as grounding set it: a DOI
+     record and the paper or reference page it confirms are one work, not two
+     publishers (controller ruling R5, reversed). D6: the wording check leaves
+     a claim's series line out (its label and period labels are the model's
+     own words). D7: the Crossref record is saved through `deps.saveDocument`
+     (default `crossrefDocumentSaver(db)`: kind `scholarly`, URL
+     `https://doi.org/<doi>`, text the citation line,
+     `meta.source: 'crossref'`) and linked to the dossier unranked at the
+     scholarly tier through `linkDossierDocument`, which adds one row without
+     touching the rest. A row already at that URL is never written over
+     (`insertResearchDocumentIfAbsent`): a gathered page there is reused, and
+     cited only if it prints the citation line; otherwise the claim gets the
+     name correction and a note, and no DOI support. `loadCorpus` does not
+     count a Crossref record as "gathered not read". A failure in the Crossref
+     step is logged as `[dossier] crossref check failed` before it is noted.
+     (d) Rulings on what the spec left open, all in `checkWording` and
+     `personNameSpans`: a lone capitalised word opening a sentence is never a
+     name; institution words (University, College, Journal ...) are ignored
+     when a name is matched; a title (Dr, Mr, Mrs, Ms, Prof, Sir, St) is never
+     part of a name and its stop ends no sentence; an all-caps word of two to
+     five letters is no name (it matches "U.S." for "US", and one no page
+     prints is let pass); a hyphenated word with a lower-case part is judged
+     by its capitalised parts ("US-based" by "US"); an unprinted given name is
+     dropped even behind a descriptor ("Psychologist Albert Modigliani"
+     becomes "Psychologist Modigliani", "Dr Albert Modigliani" becomes "Dr
+     Modigliani"). Numbers: a decade matches its year either way; a figure the
+     page glues to a currency or unit counts ("€1.9bn" prints 1.9); digit
+     grouping is ignored on both sides ("2,000" = "2000" = "2 000"); a year
+     ending a two-digit range on the page counts ("2018-19" prints 2019);
+     digits inside a letter-and-digit word ("H1N1", "B12") are no figure. In
+     the reference-list check, full given names count as citation starts.
+     (e) Not changed: the investigation profile never calls Crossref; the
      support check does not carry the owner's revision note.
