@@ -13810,3 +13810,33 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      fixed-line test and ends a segment before a fixed line. F4: the
      Settings copy says where the line goes when the opening asks no
      question. The 15 tension script lift cases were re-captured again.
+503. **The close states its answer; it never says whose view it is**
+     (2026-12-03, owner: "this starting phrase is very artificial and
+     impersonal, we should either drop it entirely as a rule or find a better
+     way to sum it up", on closes opening "On this channel's reading of the
+     record, ..."; branch `close-without-framing`, no migration: a Vercel
+     deploy and `PUT /api/inngest`).
+     (a) Why: since decision 299 the close's answer was asked for "as this
+     channel's reading of the record", meaning a stance, hedged where the law
+     needs it. Writers read the words as narration and spoke them; the owner
+     already deleted one such line in the 2026-11-10 script review ("On this
+     channel's reading of the charging documents").
+     (b) Kept the rule's purpose, changed its wording. In `script-craft.md`,
+     `script-craft-science.md` and `script-craft-calm.md` (and their embedded
+     copies) the answer is now "answered in plain words,
+     [[example:script-close-hedge]]", and a new bullet says the close never
+     announces whose view it is: the narrator states what the record (or the
+     research) shows and hedges only the claim that needs it, never the
+     answer as a whole; no "on this channel's reading", "in our view" or other
+     framing of the answer as an opinion. The outline's "answer" hint, tension
+     and calm, ends "never framed as anyone's view."
+     (c) The lint flags a sentence framed as the channel's view ("this
+     channel's reading" or "view", "in our view" or "reading", either
+     apostrophe) in any chapter, with "The answer is framed as the channel's
+     view. Say what the record shows and hedge only the claim that needs
+     it." It is a separate check, not the banned-word list, so the house
+     style printed in every prompt (Shorts, teasers, self-check) did not move.
+     (d) Calm moves on purpose: the calm craft and outline carried the same
+     phrase. The calm hash pin from decision 502 was re-captured once and its
+     comment says so. 16 lift fixtures moved: the 15 tension script cases and
+     `script-craft-check-calm`.
