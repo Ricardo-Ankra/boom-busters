@@ -122,12 +122,15 @@ These rules hold for all four beats:
 
 - The final chapter ends on the close, its last paragraphs, in this order:
   the central why answered in plain words, the steps joined into one
-  explanation, as this channel's reading of the record,
-  [[example:script-close-hedge]]; an echo of the opening, the viewer's
-  everyday moment seen again with the explanation in hand; and the open
-  thread, the one thing the research has not settled, as the last line.
+  explanation, [[example:script-close-hedge]]; an echo of the opening, the
+  viewer's everyday moment seen again with the explanation in hand; and the
+  open thread, the one thing the research has not settled, as the last line.
 - The close says what the film thinks. It never re-narrates the studies: a
   listener who has just heard them needs the meaning, not the list.
+- The close never announces whose view it is. The narrator states what the
+  research shows and hedges only the finding that needs it, never the answer
+  as a whole: no "on this channel's reading", "in our view" or other framing
+  of the answer as an opinion.
 
 ## Callbacks, not recaps
 

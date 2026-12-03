@@ -177,6 +177,15 @@ describe('SCRIPT_CRAFT_SCIENCE', () => {
   })
 })
 
+describe('the close in every craft', () => {
+  it('never announces whose view the answer is, and never asks for it', () => {
+    for (const craft of [SCRIPT_CRAFT, SCRIPT_CRAFT_CALM, SCRIPT_CRAFT_SCIENCE]) {
+      expect(craft).toContain('- The close never announces whose view it is.')
+      expect(craft).not.toMatch(/as this channel's reading/)
+    }
+  })
+})
+
 describe('craftFor', () => {
   it('picks the science craft for a tension format on a science channel, and only there', () => {
     expect(craftFor(undefined, { researchProfile: 'science' })).toBe(SCRIPT_CRAFT_SCIENCE)

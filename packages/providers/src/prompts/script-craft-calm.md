@@ -84,9 +84,13 @@ from sentence length, punctuation and pause marks, so write the pace in.
 ## The close
 
 - The final chapter ends on the close, its last paragraphs, in this order:
-  the subject drawn together in plain words as this channel's reading of the
-  record, [[example:script-close-hedge]]; and an echo of the opening, one
-  image, place or phrase the telling returns to so it ends where it began.
+  the subject drawn together in plain words, [[example:script-close-hedge]];
+  and an echo of the opening, one image, place or phrase the telling returns
+  to so it ends where it began.
+- The close never announces whose view it is. The narrator states what the
+  record shows and hedges only the claim that needs it, never the telling as
+  a whole: no "on this channel's reading", "in our view" or other framing of
+  it as an opinion.
 - The close leaves no open thread. "close.openThread" is an empty string and
   the last line settles: a resolved image, never a question, a hint or a
   sign of more to come.

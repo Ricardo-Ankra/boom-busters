@@ -1903,6 +1903,14 @@ describe('the calm playbook', () => {
     expect(plain).not.toContain(calmHeading)
   })
 
+  it("asks for the close's answer without framing it as the channel's view, in both intents", () => {
+    for (const intent of ['tension', 'calm'] as const) {
+      const { system } = buildOutlineRequest({ ...outlineBase, intent })
+      expect(system).toContain(", never framed as anyone's view.")
+      expect(system).not.toMatch(/as this channel's\s+reading/)
+    }
+  })
+
   it('the intro rule still replaces the opening chapter rule for a calm format', () => {
     const { system } = buildOutlineRequest({
       ...outlineBase,
@@ -2153,6 +2161,8 @@ describe('the opening chapter drafts the first minute (tension only)', () => {
 /**
  * Calm prompts are byte for byte what they were before the opening hook:
  * hashes of the whole request, captured from the code before the change.
+ * Re-captured once, deliberately, by decision 503 (the close no longer framed
+ * as the channel's reading), which reaches calm too.
  */
 describe('calm prompts are unchanged by the opening hook', () => {
   const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
@@ -2207,27 +2217,27 @@ describe('calm prompts are unchanged by the opening hook', () => {
 
   it('the outline', () => {
     expect(hash(buildOutlineRequest(ob))).toBe(
-      'e7583209066fba6c926c4ccbe7b2c955c801114a9276b9fbdfd9751aa7519c97',
+      'fa051d8ff29d0a40b39c8f53615cad043f58f7ea3912664b7b7ff1edd9eabe68',
     )
     expect(hash(buildOutlineRequest({ ...ob, introRule: 'Greet.' }))).toBe(
-      'c11c68dc8a1a6f2129756a17a45aecf06af5742dace14fc5636cbf71f523532d',
+      'f871334ce2e0fa48ec5969cb072b232341764743db8d05974a35766e916e60ef',
     )
   })
 
   it("the outline with a fixed opening line, at either placement (decision 496's wording)", () => {
     expect(hash(buildOutlineRequest({ ...ob, introLine: 'Hello.' }))).toBe(
-      '9656878a40532715f60b92a611b1fcfe326f59c686186393162e538c3b89f864',
+      'effc52987b81d0bba9591a624324ae32225f0b97aaf27db7cb04d5f7398f2a09',
     )
     expect(
       hash(
         buildOutlineRequest({ ...ob, introLine: 'Hello.', introLinePlacement: 'after-opening' }),
       ),
-    ).toBe('b57fcaaab656fee983b322e37af89977d939283f412ac320b4dbecacf5c9f0e1')
+    ).toBe('93d9e906d99178f9f17296ddea5930e62fc3d9ac65965b177f681b25df918282')
   })
 
   it('the chapters, with and without a fixed opening line', () => {
     expect(hash(buildChapterRequest({ ...cb, chapterIndex: 0, introLine: 'Hello.' }))).toBe(
-      'd43de8901158e5c27fbe5bc9dd3b09a6731e0eee47b9f00c47b70b35a3126a36',
+      '0579af76a148db4b0336a6e01a702342fbb90b3a2e48e98732b7ace3c9a64ba5',
     )
     expect(
       hash(
@@ -2238,9 +2248,9 @@ describe('calm prompts are unchanged by the opening hook', () => {
           introLinePlacement: 'after-opening',
         }),
       ),
-    ).toBe('a7394793defd4ae0d46320647a1a7dc0cbbfb18a873231f2353603814ed843a6')
+    ).toBe('c8c24bcd01b98d8b20c7ce6859423ba142d5c621f51d34f1fc8f40460d13992d')
     expect(hash(buildChapterRequest({ ...cb, chapterIndex: 1 }))).toBe(
-      '3cd5ae8a964a91abc97befd8243d0e724a83a3eb3e7e296963089a5433b1164f',
+      '1e1d2ed5d50f533866f4af5467c1dd95d31b9da207a5e109fe5106aaa7161f75',
     )
   })
 })
