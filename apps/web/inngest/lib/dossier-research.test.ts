@@ -492,7 +492,6 @@ describe('researchDossier over the corpus', () => {
         'research-answers-0-1': { ok: true, value: ANSWERS },
         'research-answers-0-2': { ok: true, value: ANSWERS_2 },
         'research-ground-0': grounded,
-        'research-wording-0': { claims: [], research: grounded.research, repairs: [] },
       }),
       input,
       { complete, mocked: false },
@@ -528,7 +527,6 @@ describe('researchDossier over the corpus', () => {
       'research-claims-0': { ok: true, value: [CLAIM] },
       'research-answers-0': { ok: true, value: ANSWERS },
       'research-ground-0': grounded,
-      'research-wording-0': { claims: [], research: grounded.research, repairs: [] },
     }
     const ids: string[] = []
     const replay: Steps = {
@@ -547,10 +545,66 @@ describe('researchDossier over the corpus', () => {
       'research-claims-0',
       'research-answers-0',
       'research-ground-0',
-      'research-wording-0',
     ])
     expect(complete).not.toHaveBeenCalled()
     expect(result.research).toEqual(grounded.research)
+  })
+
+  it('runs none of the checks for a grounding stored before them, even for a science case', async () => {
+    const complete = vi.fn(answering())
+    const fetchImpl = vi.fn() as unknown as typeof fetch
+    const saveDocument = vi.fn()
+    const linkDocument = vi.fn()
+    const grounded = {
+      research: { entity: ENTITY },
+      claims: [{ text: 'Modigliani named it in 1968.', confidence: 'single_source', supports: [] }],
+      repairs: [],
+    }
+    // What a run parked at the gate before the checks were deployed stored: no `checks` mark.
+    const stored: Record<string, unknown> = {
+      'research-brief-0': { ok: true, value: BRIEF, split: true },
+      'research-scenes-0': { ok: true, value: SCENES.scenes },
+      'research-claims-0-1': { ok: true, value: [CLAIM] },
+      'research-claims-0-2': { ok: true, value: [CLAIM_2] },
+      'research-answers-0-1': { ok: true, value: ANSWERS },
+      'research-answers-0-2': { ok: true, value: ANSWERS_2 },
+      'research-ground-0': grounded,
+    }
+    const ids: string[] = []
+    const replay: Steps = {
+      run: async <T>(id: string) => {
+        ids.push(id)
+        if (!(id in stored)) throw new Error(`no stored result for ${id}`)
+        return stored[id] as T
+      },
+    }
+
+    const result = await researchDossier(
+      replay,
+      { ...input, profile: 'science' },
+      { complete, mocked: false, fetchImpl, saveDocument, linkDocument },
+    )
+
+    expect(ids.at(-1)).toBe('research-ground-0')
+    expect(complete).not.toHaveBeenCalled()
+    expect(fetchImpl).not.toHaveBeenCalled()
+    expect(saveDocument).not.toHaveBeenCalled()
+    expect(result.claims).toEqual(grounded.claims)
+  })
+
+  it('marks a new grounding, so a later replay knows the checks ran after it', async () => {
+    const stored: Record<string, unknown> = {}
+    const recording: Steps = {
+      run: async (id, fn) => {
+        const value = await fn()
+        stored[id] = value
+        return value
+      },
+    }
+
+    await researchDossier(recording, input, { complete: answering(), mocked: false })
+
+    expect(stored['research-ground-0']).toMatchObject({ checks: true })
   })
 
   it("accepts an empty claims part and keeps the other's", async () => {

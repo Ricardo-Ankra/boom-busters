@@ -276,6 +276,8 @@ function stored(options: { repairs?: Record<string, unknown[]>; claims?: Grounde
         research: RESEARCH,
         claims: options.claims ?? [grounded('doc-ft')],
         repairs: repairs['research-ground-0'] ?? [],
+        // A grounding written since the checks were deployed: they run after it.
+        checks: true,
       }),
     },
   ]

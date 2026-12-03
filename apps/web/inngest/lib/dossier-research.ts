@@ -484,8 +484,21 @@ export async function researchDossier(
         repairs.push(repair)
       },
     )
-    return { ...result, repairs }
+    // `checks` marks a grounding the support, wording and Crossref checks follow.
+    return { ...result, repairs, checks: true as boolean | undefined }
   })
+
+  // A grounding stored without the mark belongs to a run parked at the gate
+  // before the checks were deployed. Its replay must not run them: they would
+  // call the model, Crossref and the database for real on an approved dossier
+  // before the memoised save. It keeps the dossier it was approved on.
+  if (grounded.checks !== true) {
+    return {
+      research: grounded.research,
+      claims: grounded.claims,
+      repairs: [...passRepairs, ...(grounded.repairs ?? [])],
+    }
+  }
 
   // Support check (spec 1.2): one call per up to 40 claims with a found quote.
   const checked = claimsToCheck(grounded.claims)
