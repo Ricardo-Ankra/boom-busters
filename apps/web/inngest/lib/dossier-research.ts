@@ -3,6 +3,7 @@ import { budgetGateData } from './gates'
 import {
   countClaims,
   listDossierDocuments,
+  linkDossierDocument,
   upsertResearchDocument,
   type ClaimCounts,
   type ClaimRow,
@@ -16,6 +17,7 @@ import {
   buildScenesRequest,
   buildSupportCheckRequest,
   citationLine,
+  computeConfidence,
   crossrefQuery,
   estimateTokens,
   foldText,
@@ -179,6 +181,14 @@ export type SaveDocument = (input: {
   text: string
 }) => Promise<{ id: string }>
 
+/** Links a stored Crossref record to the project's corpus, adding it without touching the rest. */
+export type LinkDocument = (link: { documentId: string; rank: null; tier: number }) => Promise<void>
+
+/** A linker for `projectId`: one row, never replacing the project's other links. */
+export function crossrefDocumentLinker(db: Database, projectId: string): LinkDocument {
+  return (link) => linkDossierDocument(db, projectId, link)
+}
+
 /** A saver writing to `db`: the record is a `scholarly` research document, keyed by its DOI URL. */
 export function crossrefDocumentSaver(db: Database): SaveDocument {
   return async ({ url, title, text }) => {
@@ -297,6 +307,8 @@ export async function researchDossier(
     bible: () => Promise<BibleInUse>
     /** Stores a paper Crossref matched; by default into the app's database. */
     saveDocument?: SaveDocument
+    /** Links that record to the dossier; by default into the app's database. */
+    linkDocument?: LinkDocument
     /** The fetch Crossref is asked with; a test passes a stub. */
     fetchImpl?: typeof fetch
   },
@@ -537,6 +549,7 @@ export async function researchDossier(
   if (input.profile === 'science' && !mocked) {
     final = await steps.run(`research-crossref-${round}`, async () => {
       const save = deps.saveDocument ?? (await defaultSaveDocument())
+      const link = deps.linkDocument ?? (await defaultLinkDocument(input.projectId))
       const repairs: Repair[] = []
       const queried = new Map<string, CrossrefWork[]>()
       const stored = new Map<string, string>()
@@ -577,6 +590,10 @@ export async function researchDossier(
                   text: citationLine(work),
                 })
               ).id
+            if (!stored.has(work.doi)) {
+              // The review screen finds a support's source in the dossier's corpus.
+              await link({ documentId, rank: null, tier: DOCUMENT_TIERS.scholarly })
+            }
             stored.set(work.doi, documentId)
           }
         } catch {
@@ -591,12 +608,15 @@ export async function researchDossier(
         if (text !== claim.text) {
           repairs.push({ action: 'corrected', field, from: claim.text, to: text })
         }
-        // The paper's record is a support the claim can be traced to. It proves the
-        // paper exists, not what the claim says of it, so confidence is left as it was.
+        // The paper's record is a support the claim can be traced to, and counts as a
+        // source from its own host: confidence is worked out again as grounding does.
         const added = claim.supports.some((s) => s.documentId === documentId)
           ? claim.supports
           : [...claim.supports, doiSupport(claim, work, documentId, citationLine(work))]
-        claims.push({ ...claim, text, supports: added })
+        // A claim an earlier check made unverified stays so: the DOI cannot vouch for it.
+        const confidence =
+          claim.confidence === 'unverified' ? claim.confidence : computeConfidence(added)
+        claims.push({ ...claim, text, supports: added, confidence })
       }
       return { claims, research: worded.research, repairs }
     })
@@ -614,6 +634,11 @@ export async function researchDossier(
       ...final.repairs,
     ],
   }
+}
+
+async function defaultLinkDocument(projectId: string): Promise<LinkDocument> {
+  const { db } = await import('@/lib/db')
+  return crossrefDocumentLinker(db, projectId)
 }
 
 /** The app's own database, imported on first use so the research code does not open it unasked. */

@@ -214,23 +214,24 @@ export function citedAuthor(text: string): { surname: string; year: string } | n
 }
 
 /**
- * The paper a claim cites, if it cites one. Only a found quote on a scholarly
- * document can be a paper's own words: a name and year in the claim's text that
- * such a quote carries, else a name and year in the quote itself.
+ * The paper a claim cites, if it cites one (spec 1.5): a name followed within the
+ * sentence by a year in the claim's text, when a found quote carries both; else a
+ * found quote on a scholarly document that itself names an author and a year.
  */
 export function crossrefCandidate(
   claim: GroundedClaim,
   kinds: ReadonlyMap<string, DocumentKind>,
 ): CrossrefCandidate | null {
-  const scholarly = claim.supports.filter((s) => s.found && kinds.get(s.documentId) === 'scholarly')
+  const found = claim.supports.filter((s) => s.found)
   const cited = citedAuthor(claim.text)
   if (cited) {
-    const quote = scholarly.find(
+    const quote = found.find(
       (s) => fold(s.quote).includes(fold(cited.surname)) && s.quote.includes(cited.year),
     )
     if (quote) return { ...cited, quote: quote.quote }
   }
-  for (const support of scholarly) {
+  for (const support of found) {
+    if (kinds.get(support.documentId) !== 'scholarly') continue
     const own = citedAuthor(support.quote)
     if (own) return { ...own, quote: support.quote }
   }

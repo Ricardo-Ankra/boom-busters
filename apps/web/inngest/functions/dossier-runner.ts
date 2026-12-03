@@ -36,6 +36,7 @@ import {
   loadCorpus,
   predatesCorpus,
   replayedCase,
+  crossrefDocumentLinker,
   crossrefDocumentSaver,
   researchDossier,
   toDraftClaims,
@@ -202,6 +203,7 @@ export const dossierRunner = inngest.createFunction(
         {
           bible: async () => requireCompleteBible(await channelForProject(db, projectId)),
           saveDocument: crossrefDocumentSaver(db),
+          linkDocument: crossrefDocumentLinker(db, projectId),
         },
       )
 

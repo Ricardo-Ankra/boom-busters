@@ -13,6 +13,7 @@ import { citationLine } from '@boom-busters/providers'
 import type { CorpusDocument, LLMTaskRequest } from '@boom-busters/providers'
 import {
   BudgetExceededError,
+  DOCUMENT_TIERS,
   DOSSIER_DOCUMENT_TOKENS,
   FIRST_CHANNEL_IN_USE,
 } from '@boom-busters/schemas'
@@ -977,6 +978,7 @@ describe('the Crossref check', () => {
     ) as unknown as typeof fetch
   const saveDocument = () =>
     vi.fn(async (_doc: { url: string; title: string; text: string }) => ({ id: 'doc-doi' }))
+  const link = () => vi.fn(async (_link: { documentId: string; rank: null; tier: number }) => {})
   const line = citationLine({
     doi: '10.2307/2786556',
     authors: [{ given: 'Andre', family: 'Modigliani' }],
@@ -994,6 +996,7 @@ describe('the Crossref check', () => {
       mocked: false,
       fetchImpl,
       saveDocument: save,
+      linkDocument: link(),
     })
 
     // Wording stripped "Albert"; Crossref then supplied "Andre", which is not stripped again.
@@ -1018,6 +1021,7 @@ describe('the Crossref check', () => {
         from: 'Albert Modigliani named it in 1968.',
         to: 'Modigliani named it in 1968.',
       },
+      { action: 'dropped', field: 'claim 1', reason: 'the paper was not checked against Crossref' },
       {
         action: 'corrected',
         field: 'claim 2',
@@ -1025,18 +1029,71 @@ describe('the Crossref check', () => {
         to: 'Andre Modigliani named it in 1968.',
       },
     ])
-    expect(fetchImpl).toHaveBeenCalledTimes(1)
+    // Claim 1 (Wirecard, 2020) also names a name and a year, so it is asked about too.
+    expect(fetchImpl).toHaveBeenCalledTimes(2)
   })
 
-  it('does not lift the claim confidence: a citation proves the paper exists, not the claim', async () => {
+  it('recomputes confidence once the DOI support is added: a second host makes it sourced', async () => {
     const result = await researchDossier(inlineSteps, science, {
       complete: answering(withPaperClaim('Modigliani named it in 1968.')),
       mocked: false,
       fetchImpl: crossrefFetch(),
       saveDocument: saveDocument(),
+      linkDocument: link(),
     })
 
-    expect(result.claims[1]!.confidence).toBe('single_source')
+    expect(result.claims[1]!.confidence).toBe('sourced')
+  })
+
+  it('links the saved DOI document to the dossier, unranked, at the scholarly tier', async () => {
+    const linking = link()
+    await researchDossier(inlineSteps, science, {
+      complete: answering(withPaperClaim('Modigliani named it in 1968.')),
+      mocked: false,
+      fetchImpl: crossrefFetch(),
+      saveDocument: saveDocument(),
+      linkDocument: linking,
+    })
+
+    expect(linking).toHaveBeenCalledTimes(1)
+    expect(linking).toHaveBeenCalledWith({
+      documentId: 'doc-doi',
+      rank: null,
+      tier: DOCUMENT_TIERS.scholarly,
+    })
+  })
+
+  it('does not link anything when no paper matched', async () => {
+    const linking = link()
+    await researchDossier(inlineSteps, science, {
+      complete: answering(withPaperClaim('Modigliani named it in 1968.')),
+      mocked: false,
+      fetchImpl: crossrefFetch([]),
+      saveDocument: saveDocument(),
+      linkDocument: linking,
+    })
+
+    expect(linking).not.toHaveBeenCalled()
+  })
+
+  it('queries a claim that names an author with a year even when its page is not scholarly', async () => {
+    const fetchImpl = crossrefFetch()
+    const news: CorpusDocument = { ...SCHOLAR, kind: 'reporting' }
+    const result = await researchDossier(
+      inlineSteps,
+      { ...science, documents: [...DOCUMENTS, news] },
+      {
+        complete: answering(withPaperClaim('Then Modigliani named it in 1968.')),
+        mocked: false,
+        fetchImpl,
+        saveDocument: saveDocument(),
+        linkDocument: link(),
+      },
+    )
+
+    // The Wirecard claim also names a name and a year, so it is asked about too.
+    expect(fetchImpl).toHaveBeenCalledTimes(2)
+    expect(result.claims[1]!.text).toBe('Then Andre Modigliani named it in 1968.')
   })
 
   it('keeps an initial when Crossref prints only an initial', async () => {
@@ -1045,6 +1102,7 @@ describe('the Crossref check', () => {
       mocked: false,
       fetchImpl: crossrefFetch([{ ...WORK, author: [{ given: 'A.', family: 'Modigliani' }] }]),
       saveDocument: saveDocument(),
+      linkDocument: link(),
     })
 
     expect(result.claims[1]!.text).toBe('A. Modigliani named it in 1968.')
@@ -1057,6 +1115,7 @@ describe('the Crossref check', () => {
       mocked: false,
       fetchImpl: crossrefFetch(),
       saveDocument: saveDocument(),
+      linkDocument: link(),
     })
 
     expect(result.claims[1]!.text).toBe('The paper on embarrassability appeared in Sociometry.')
@@ -1073,6 +1132,7 @@ describe('the Crossref check', () => {
       mocked: false,
       fetchImpl,
       saveDocument: save,
+      linkDocument: link(),
     })
 
     expect(result.claims[1]!.text).toBe('Modigliani named it in 1968.')
@@ -1091,6 +1151,7 @@ describe('the Crossref check', () => {
       mocked: false,
       fetchImpl: crossrefFetch([]),
       saveDocument: saveDocument(),
+      linkDocument: link(),
     })
 
     expect(result.claims[1]!.supports).toHaveLength(1)
@@ -1115,6 +1176,7 @@ describe('the Crossref check', () => {
       mocked: false,
       fetchImpl,
       saveDocument: saveDocument(),
+      linkDocument: link(),
     })
 
     expect(fetchImpl).not.toHaveBeenCalled()
@@ -1128,6 +1190,7 @@ describe('the Crossref check', () => {
       mocked: true,
       fetchImpl,
       saveDocument: saveDocument(),
+      linkDocument: link(),
     })
 
     expect(fetchImpl).not.toHaveBeenCalled()
@@ -1149,6 +1212,7 @@ describe('the Crossref check', () => {
         mocked: false,
         fetchImpl: crossrefFetch(),
         saveDocument: saveDocument(),
+        linkDocument: link(),
       },
     )
 

@@ -101,6 +101,21 @@ export async function linkDossierDocuments(
   })
 }
 
+/**
+ * Add one document to a project's corpus. Unlike `linkDossierDocuments` it
+ * never deletes: a document already linked keeps its rank and tier.
+ */
+export async function linkDossierDocument(
+  db: Database,
+  projectId: string,
+  link: { documentId: string; rank: number | null; tier: number },
+): Promise<void> {
+  await db
+    .insert(dossierDocuments)
+    .values({ projectId, documentId: link.documentId, rank: link.rank, tier: link.tier })
+    .onConflictDoNothing({ target: [dossierDocuments.projectId, dossierDocuments.documentId] })
+}
+
 /** A corpus row without its text: what the review screen and the reviser's count need. */
 export interface DossierDocumentSummary {
   id: string
