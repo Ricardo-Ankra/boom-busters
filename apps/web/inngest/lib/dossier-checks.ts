@@ -1,5 +1,5 @@
-import { checkWording, foldDocument, foldText } from '@boom-busters/providers'
-import type { CorpusDocument, CrossrefWork, Folded, Repair } from '@boom-busters/providers'
+import { checkWording, foldText, wordingSource } from '@boom-busters/providers'
+import type { CorpusDocument, CrossrefWork, Repair, WordingSource } from '@boom-busters/providers'
 import {
   DATE_WORDS,
   INSTITUTION_WORDS,
@@ -101,16 +101,16 @@ export function checkResearchWording(
 ): { claims: GroundedClaim[]; research: GroundedResearch; repairs: Repair[] } {
   const repairs: Repair[] = []
   const byId = new Map(documents.map((doc) => [doc.id, doc]))
-  const folds = new Map<string, Folded>()
-  const foldOf = (id: string): Folded | null => {
+  const folds = new Map<string, WordingSource>()
+  const foldOf = (id: string): WordingSource | null => {
     const doc = byId.get(id)
     if (!doc) return null
-    let folded = folds.get(id)
-    if (!folded) {
-      folded = foldDocument(doc.text)
-      folds.set(id, folded)
+    let source = folds.get(id)
+    if (!source) {
+      source = wordingSource(doc.text)
+      folds.set(id, source)
     }
-    return folded
+    return source
   }
 
   const checkedClaims = claims.map((claim, at) => {

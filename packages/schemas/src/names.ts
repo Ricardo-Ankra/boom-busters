@@ -49,12 +49,30 @@ export const DESCRIPTOR_WORDS: ReadonlySet<string> = new Set(
   'dr mr mrs ms prof professor doctor sir lord lady president senator king queen'.split(' '),
 )
 
+/**
+ * Titles: never part of a name, and their stop ("Dr.") ends no sentence.
+ * The wording check keeps one in front of a surname as written.
+ */
+export const TITLE_WORDS: ReadonlySet<string> = new Set('dr mr mrs ms prof sir st'.split(' '))
+
+/** An all-caps word of two to five letters ("US", "CEO", "NASA"): an initialism, not a name. */
+export function isInitialism(token: string): boolean {
+  return /^\p{Lu}{2,5}$/u.test(token)
+}
+
+/** A hyphenated word with a lower-case part ("US-based", "Harvard-trained"): no name. */
+export function isCompound(token: string): boolean {
+  return /-\p{Ll}/u.test(token)
+}
+
 /** Whether a token could be a given name: capitalised, and not a word of another kind. */
 export function plausibleGivenName(token: string): boolean {
   const lower = token.toLowerCase()
   return (
     /^\p{Lu}/u.test(token) &&
     token.length >= 2 &&
+    !isInitialism(token) &&
+    !isCompound(token) &&
     !NAME_PARTICLES.has(lower) &&
     !SENTENCE_START_WORDS.has(lower) &&
     !DATE_WORDS.has(lower) &&
@@ -87,7 +105,11 @@ const WORD = /\p{L}[\p{L}'’-]*/gu
 
 function sentenceInitial(text: string, start: number): boolean {
   const before = text.slice(0, start).replace(/[\s"'‘’“”([]+$/u, '')
-  return before === '' || /[.!?:;]$/.test(before)
+  if (before === '') return true
+  if (!/[.!?:;]$/.test(before)) return false
+  // "Dr. Kleck": a title's stop is no sentence end.
+  const title = /(?:^|[^\p{L}])(\p{L}+)\.$/u.exec(before)?.[1]
+  return !(title !== undefined && /^\p{Lu}/u.test(title) && TITLE_WORDS.has(title.toLowerCase()))
 }
 
 function readWords(text: string): Word[] {
@@ -131,7 +153,9 @@ export function personNameSpans(text: string): NameSpan[] {
   let prev: Word | null = null
   for (const w of words) {
     const lower = w.text.toLowerCase()
-    const usable = w.particle || (w.capital && w.text.length >= 2 && !DATE_WORDS.has(lower))
+    const title = w.capital && TITLE_WORDS.has(lower) && !isInitialism(w.text)
+    const usable =
+      w.particle || (w.capital && w.text.length >= 2 && !DATE_WORDS.has(lower) && !title)
     const joined = prev !== null && /^\s+$/.test(text.slice(prev.end, w.start))
     if (!usable) {
       flush()

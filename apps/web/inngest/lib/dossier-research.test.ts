@@ -9,7 +9,7 @@ import {
   upsertResearchDocument,
   ensureFirstChannel,
 } from '@boom-busters/db'
-import { citationLine } from '@boom-busters/providers'
+import { citationLine, mockCorpusDocuments } from '@boom-busters/providers'
 import type { CorpusDocument, LLMTaskRequest } from '@boom-busters/providers'
 import {
   BudgetExceededError,
@@ -725,6 +725,19 @@ describe('researchDossier over the corpus', () => {
     expect(ids).toContain('research-claims-0-2')
     expect(ids).toContain('research-answers-0-2')
     expect(result.research.answers.map((a) => a.index)).toEqual([1, 2])
+  })
+
+  it('leaves the mock dossier over the mock corpus with the one unverified claim it had before the checks', async () => {
+    const documents = mockCorpusDocuments()
+    const result = await researchDossier(
+      inlineSteps,
+      { ...input, documents, corpus: { read: documents.length, unread: 0, failed: 0 } },
+      { complete: vi.fn(answering()), mocked: true },
+    )
+
+    expect(result.claims.length).toBeGreaterThan(1)
+    expect(result.claims.filter((c) => c.confidence === 'unverified')).toHaveLength(1)
+    expect(result.claims.find((c) => c.confidence === 'unverified')!.text).toMatch(/in no document/)
   })
 })
 

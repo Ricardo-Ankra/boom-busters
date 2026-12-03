@@ -34,6 +34,16 @@ describe('personNames', () => {
     ])
   })
 
+  it('never reads a title as part of a name, and a title with a stop ends no sentence', () => {
+    expect(personNames('Then Dr Albert Modigliani said so.')).toEqual([['Albert', 'Modigliani']])
+    expect(personNames('Mrs Kleck said so.')).toEqual([['Kleck']])
+    expect(personNames('Then Prof. Kleck and Sir Strenta said so.')).toEqual([
+      ['Kleck'],
+      ['Strenta'],
+    ])
+    expect(personNames('Dr. Kleck said so.')).toEqual([['Kleck']])
+  })
+
   it('never reads a lone sentence-initial word as a name', () => {
     expect(personNames('Researchers found the effect.')).toEqual([])
     expect(personNames('Modigliani named it.')).toEqual([])
