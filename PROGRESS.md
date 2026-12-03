@@ -13840,3 +13840,49 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      phrase. The calm hash pin from decision 502 was re-captured once and its
      comment says so. 16 lift fixtures moved: the 15 tension script cases and
      `script-craft-check-calm`.
+504. **Script grounding, phase 1: a claim says what its quotes say, and a
+     name or number is on a page** (2026-12-03, a production claim invented a
+     first name, "Albert Modigliani" from "Modigliani, A. (1968)"; branch
+     `script-grounding-research`, no migration). The number 504 is provisional,
+     and sub-decisions D1 to D7 below are to be numbered at merge, since
+     parallel sessions collide on numbers.
+     (a) Tasks 1 to 4: the claims, cast and scene rules print a person's name
+     only as the source prints it, state only what the quotes say, and let a
+     reference list support only the fact of publication; `checkWording` (a
+     name or figure must be in a source, an unprinted given name next to its
+     surname is dropped); `looksLikeReferenceList`; the support-check prompt,
+     parser and mock; a Crossref client with a limiter, `matchCrossref` and
+     `citationLine`.
+     (b) Task 5 wires three steps after `research-ground-${round}`:
+     `research-support-${round}-${part}` (one model call per up to 40 claims
+     that have a found quote; `ok`, `trimmed` or `unsupported`),
+     `research-wording-${round}` (code: claims against the pages their found
+     quotes are on, cast and scenes against their ref document) and
+     `research-crossref-${round}` (science profile only, never in mock mode).
+     Mock mode makes no support call and no request. Repairs from the three
+     steps join the run's repairs after the grounding's.
+     (c) Decisions to be numbered at merge. D1: a new repair variant
+     `corrected` (field, from, to), shown as `claim 4: "from" corrected to
+"to"`; a claim pushed to unverified reuses `dropped` with the reason "its
+     confidence fell to unverified: ...". D2: a claim the support check's
+     answer leaves out keeps its text and is noted ("the support check gave no
+     verdict"). D3: Crossref's `matchCrossref` counts the work's journal words
+     with its title words (a real APA entry prints the journal), returns null
+     when two works with different DOIs tie, and every request has a 10 s
+     timeout, which counts as "not checked". D4: a Crossref candidate needs a
+     found quote on a scholarly document (a name and year in the claim text
+     that the quote carries, else a name and year in the quote); a news claim
+     naming a company and a year is not queried. D5: Crossref's given name is
+     added only when it prints a full given name (an initial is kept as the
+     claim has it); the DOI support is added with `found: true` but the
+     claim's confidence is not recomputed, since a citation proves the paper
+     exists, not what the claim says of it. D6: the wording check leaves a
+     claim's series line out (its label and period labels are the model's own
+     words). D7: the Crossref record is saved through `deps.saveDocument`
+     (default `crossrefDocumentSaver(db)`, kind `scholarly`, URL
+     `https://doi.org/<doi>`, text the citation line); the runner and the
+     reviser pass it. The saved document is not linked into
+     `dossier_documents` (that helper replaces a project's whole corpus); the
+     review screen shows such a support's source as not in the corpus.
+     (d) Not changed: the investigation profile never calls Crossref; the
+     support check does not carry the owner's revision note.
