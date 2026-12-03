@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import {
   BANNED_WORDS,
   FIRST_CHANNEL_BIBLE,
@@ -169,6 +170,8 @@ describe('buildOutlineRequest', () => {
       dossierMd: '# Enron',
       claims,
       targetRuntimeMin: 15,
+      // Decision 496's wording is the calm one; a tension format hands over (below).
+      intent: 'calm' as const,
     }
     const line = 'If that sounds like you, somebody studied it. [[example:x]]'
 
@@ -199,7 +202,7 @@ describe('buildOutlineRequest', () => {
     })
   })
 
-  it("replaces the opening chapter's rule with the format's intro rule", () => {
+  it("layers the format's intro rule over the four-beat opening, never replacing it", () => {
     const base = {
       bible: FIRST_CHANNEL_IN_USE,
       caseTitle: 'Enron',
@@ -208,16 +211,78 @@ describe('buildOutlineRequest', () => {
       targetRuntimeMin: 15,
     }
     const plain = buildOutlineRequest(base).system
-    expect(plain).toContain('The opening chapter is a glimpse of the consequence')
+    expect(plain).toContain("The opening chapter is the film's first minute, in four beats")
+    expect(plain).toMatch(/opening chapter owns none of the claims/)
     expect(buildOutlineRequest({ ...base, introRule: '' }).system).toBe(plain)
     const ruled = buildOutlineRequest({
       ...base,
-      introRule: 'The opening chapter greets the listener and names tonight. [[example:x]]',
+      introRule: 'Opens in the second person. [[example:x]]',
     }).system
-    expect(ruled).toContain('The opening chapter greets the listener and names tonight.')
-    expect(ruled).not.toContain('glimpse of the consequence')
+    expect(ruled).toContain("The opening chapter is the film's first minute, in four beats")
+    expect(ruled).toMatch(/opening chapter owns none of the claims/)
     // The owner's text reaches the prompt as typed: it opens no slot marker.
-    expect(ruled).toContain('tonight. [[example:x]]')
+    expect(ruled).toContain(
+      "This format's opening, which decides voice and form inside the beats: Opens in the second person. [[example:x]]",
+    )
+  })
+
+  describe('the opening plan (tension only)', () => {
+    const base = {
+      bible: FIRST_CHANNEL_IN_USE,
+      caseTitle: 'Enron',
+      dossierMd: '# Enron',
+      claims,
+      targetRuntimeMin: 15,
+    }
+
+    it('asks for the opening and tells the planner the opening chapter plants no question', () => {
+      const { system } = buildOutlineRequest(base)
+      expect(system).toContain(
+        '"opening": {"hook": string, "contradiction": string, "claims": [number]}',
+      )
+      expect(system).toMatch(/opening chapter's\s+"question" is an empty string/)
+      expect(system).toMatch(/opening's claims carry no ALLEGED or UNVERIFIED marker/)
+      expect(system).toContain('no single study as their only standing')
+      expect(system).toContain('the first 150 words')
+      expect(buildOutlineRequest({ ...base, wordsPerMinute: 160 }).system).toContain(
+        'the first 160 words',
+      )
+    })
+
+    it('lets the outline and the opening chapter ask the one question that ends the opening', () => {
+      const allowed = "except the one that ends a documentary's opening"
+      expect(buildOutlineRequest(base).system).toContain(allowed)
+      expect(buildOutlineRequest({ ...base, intent: 'calm' }).system).not.toContain(allowed)
+    })
+
+    it('leaves a calm outline alone', () => {
+      const { system } = buildOutlineRequest({ ...base, intent: 'calm' })
+      expect(system).not.toContain('"opening"')
+      expect(system).not.toContain('ALLEGED or UNVERIFIED marker')
+    })
+  })
+
+  it("hands a tension format's fixed line over after the opening's question, either placement", () => {
+    const base = {
+      bible: FIRST_CHANNEL_IN_USE,
+      caseTitle: 'Enron',
+      dossierMd: '# Enron',
+      claims,
+      targetRuntimeMin: 15,
+      introLine: 'If that sounds like you, somebody studied it. [[example:x]]',
+    }
+    const wording =
+      "The opening ends on the film's central question, and a fixed line the channel wrote is spoken straight after it, before the story starts: " +
+      '"If that sounds like you, somebody studied it. [[example:x]]". ' +
+      'Plan the question so that this line follows it naturally. The script itself never says the line or paraphrases it.'
+    for (const placement of [undefined, 'start', 'after-opening'] as const) {
+      const { system } = buildOutlineRequest({ ...base, introLinePlacement: placement })
+      expect(system).toContain(wording)
+      expect(system).not.toContain("The film's first words")
+      expect(system).not.toContain('The opening chapter ends on a fixed line')
+    }
+    const plain = buildOutlineRequest({ ...base, introLine: undefined }).system
+    expect(buildOutlineRequest({ ...base, introLine: '  ' }).system).toBe(plain)
   })
 
   it('carries the house rules against inventing facts', () => {
@@ -469,6 +534,44 @@ describe('tensionContract', () => {
     expect(tensionContract(bare, 0)).toBe('')
     expect(tensionContract(bare, 1)).toBe('')
   })
+
+  describe("the opening's plan", () => {
+    const planned = OutlineSchema.parse({
+      ...outline,
+      opening: { hook: 'H', contradiction: 'C', claims: [3, 7] },
+    })
+
+    it('gives the opening chapter its beats and the first minute in words', () => {
+      const contract = tensionContract(planned, 0)
+      expect(contract).toContain('first sentence: H')
+      expect(contract).toContain('inside the first 75 words: C')
+      expect(contract).toContain('inside the first 150 words')
+      expect(contract).toContain('claims [3], [7]')
+      expect(contract).toContain('at the end of a paragraph')
+      expect(contract).toContain(
+        "A figure from an ALLEGED claim keeps its hedge, a study's figure keeps its standing, and an UNVERIFIED figure never appears in the opening",
+      )
+      const faster = tensionContract(planned, 0, 'tension', { wordsPerMinute: 160 })
+      expect(faster).toContain('inside the first 80 words: C')
+      expect(faster).toContain('inside the first 160 words')
+    })
+
+    it('gives no other chapter any of it', () => {
+      const contract = tensionContract(planned, 1)
+      expect(contract).not.toContain('first sentence: H')
+      expect(contract).not.toContain('The opening')
+    })
+
+    it("is exactly today's contract for an outline with no opening", () => {
+      const { opening: _opening, ...without } = planned
+      expect(tensionContract(OutlineSchema.parse(without), 0)).not.toContain('The opening')
+      expect(tensionContract(OutlineSchema.parse(without), 0)).toBe(tensionContract(outline, 0))
+    })
+
+    it('never reaches a calm contract', () => {
+      expect(tensionContract(planned, 0, 'calm')).not.toContain('first sentence: H')
+    })
+  })
 })
 
 describe('the script length and tag budget', () => {
@@ -580,6 +683,32 @@ describe('buildChapterRequest', () => {
     expect(brief).toContain('once in the film: [3], [4]')
     // The request knows the claim list's length, so the drafter sees them too.
     expect(JSON.stringify(request.messages)).not.toContain('Not placed by the outline')
+  })
+
+  it("lists the opening's figures on their own line for the opening chapter only", () => {
+    const planned = OutlineSchema.parse({
+      opening: { hook: 'H', contradiction: 'C', claims: [3, 7] },
+      chapters: [
+        { title: 'One', beat: 'x'.repeat(30), claims: [1], targetWords: 300 },
+        { title: 'Two', beat: 'y'.repeat(30), claims: [3, 4], targetWords: 300 },
+        { title: 'Three', beat: 'z'.repeat(30), claims: [7], targetWords: 300 },
+      ],
+    })
+    const first = ownershipBrief(planned, 0, 7)
+    const line = first.split('\n').find((l) => l.startsWith("- The opening's figures"))
+    expect(line).toContain('[3], [7]')
+    expect(line).toContain('no attribution')
+    expect(line).toContain('an ALLEGED claim keeps its hedge')
+    expect(line).toContain("a study's figure keeps its standing")
+    expect(line).toContain('an UNVERIFIED figure never appears in the opening')
+    const later = first.split('\n').find((l) => l.startsWith('- Owned by a later chapter'))
+    expect(later).toContain('[4]')
+    expect(later).not.toContain('[3]')
+    expect(later).not.toContain('[7]')
+    // Other chapters are as they were: the owner still tells them in full.
+    const second = ownershipBrief(planned, 1, 7)
+    expect(second).not.toContain("The opening's figures")
+    expect(second).toContain('that chapter tells them in full: [7]')
   })
 
   it('says "none" for an empty ownership line rather than leaving it blank', () => {
@@ -944,6 +1073,52 @@ describe('parseOutline and parseShortsCandidates', () => {
       return { repairs, note }
     }
 
+    it("blanks the opening chapter's question when the outline plans an opening, and says so", () => {
+      const { repairs, note } = collect()
+      const parsed = parseOutline(
+        JSON.stringify({
+          opening: { hook: 'H', contradiction: 'C', claims: [] },
+          chapters: [chapter({ question: 'Q?' }), chapter({ question: 'R?' })],
+        }),
+        note,
+      )
+      expect(parsed.chapters[0]!.question ?? '').toBe('')
+      expect(parsed.chapters[1]!.question).toBe('R?')
+      expect(repairs).toEqual([
+        {
+          action: 'dropped',
+          field: "chapter 1's question",
+          reason: 'the opening asks the central question',
+        },
+      ])
+    })
+
+    it("keeps the opening chapter's question when the opening's claims are not a list", () => {
+      for (const claims of [null, 'three']) {
+        const { repairs, note } = collect()
+        const parsed = parseOutline(
+          JSON.stringify({
+            opening: { hook: 'H', contradiction: 'C', claims },
+            chapters: [chapter({ question: 'Q?' }), chapter({})],
+          }),
+          note,
+        )
+        expect(parsed.opening).toBeUndefined()
+        expect(parsed.chapters[0]!.question).toBe('Q?')
+        expect(repairs).toEqual([])
+      }
+    })
+
+    it("keeps the opening chapter's question as written when there is no opening", () => {
+      const { repairs, note } = collect()
+      const parsed = parseOutline(
+        JSON.stringify({ chapters: [chapter({ question: 'Q?' }), chapter({})] }),
+        note,
+      )
+      expect(parsed.chapters[0]!.question).toBe('Q?')
+      expect(repairs).toEqual([])
+    })
+
     it('trims a beat over the limit at a sentence and names the chapter', () => {
       const { repairs, note } = collect()
       const long = `${'A sentence of purpose. '.repeat(40)}The tail.`
@@ -974,6 +1149,42 @@ describe('parseOutline and parseShortsCandidates', () => {
       expect(parsed.chapters.map((c) => c.claims)).toEqual([[1], [2, 3], []])
       expect(repairs).toEqual([
         { action: 'dropped', field: "chapter 3's claim 3", reason: 'already owned by chapter 2' },
+      ])
+    })
+
+    it('keeps the first three opening claims and the opening itself when more are listed', () => {
+      const { repairs, note } = collect()
+      const parsed = parseOutline(
+        JSON.stringify({
+          opening: { hook: 'A bet.', contradiction: 'It lost.', claims: [1, 2, 3, 4, 5] },
+          chapters: [chapter({}), chapter({})],
+        }),
+        note,
+        10,
+      )
+      expect(parsed.opening?.claims).toEqual([1, 2, 3])
+      expect(repairs).toEqual([{ action: 'capped', field: "the opening's claims", kept: 3 }])
+    })
+
+    it('drops an opening claim that is not a real claim number and leaves chapter ownership alone', () => {
+      const { repairs, note } = collect()
+      const parsed = parseOutline(
+        JSON.stringify({
+          opening: { hook: 'A bet.', contradiction: 'It lost.', claims: [2, 99, 1.5] },
+          chapters: [chapter({ claims: [1] }), chapter({ claims: [2] })],
+        }),
+        note,
+        10,
+      )
+      expect(parsed.opening?.claims).toEqual([2])
+      expect(parsed.chapters.map((c) => c.claims)).toEqual([[1], [2]])
+      expect(repairs).toEqual([
+        {
+          action: 'dropped',
+          field: "the opening's claim 99",
+          reason: 'the claim list ends at 10',
+        },
+        { action: 'dropped', field: "the opening's claim 1.5", reason: 'not a claim number' },
       ])
     })
 
@@ -1605,6 +1816,7 @@ describe("the channel's drafted hooks and openings", () => {
       previousChapters: [],
       claims,
       introLine: 'If that sounds like you, somebody studied it.',
+      intent: 'calm' as const,
     }
     const said = (request: ReturnType<typeof buildChapterRequest>) =>
       request.messages.map((m) => m.content as string).join('\n')
@@ -1806,6 +2018,23 @@ describe('the writer reads the audience, the language and the scenes (decision 4
     ).toBe(true)
   })
 
+  it('keeps the rhetorical-question ban whole unless the opening question is allowed', () => {
+    const plain = houseStyle(bible)
+    expect(houseStyle(bible, {})).toBe(plain)
+    expect(houseStyle(bible, { openingQuestion: false })).toBe(plain)
+    expect(plain).toContain('No rhetorical questions, no "buckle up"')
+    const allowed = houseStyle(bible, { openingQuestion: true })
+    expect(allowed.replace(/\s+/g, ' ')).toContain(
+      'No rhetorical questions, except the one that ends a documentary\'s opening and asks its central question; no "buckle up"',
+    )
+    expect(
+      allowed.replace(
+        "except the one that ends a documentary's opening and asks its central question; ",
+        '',
+      ),
+    ).toBe(plain)
+  })
+
   it('keeps the old opening when the audience is empty', () => {
     expect(
       houseStyle({ ...bible, audience: '' }).startsWith(
@@ -1848,5 +2077,170 @@ describe('the writer reads the audience, the language and the scenes (decision 4
   it('says there are no scenes when none were given', () => {
     const first = buildChapterRequest(base).messages[0]!.content as string
     expect(first.endsWith('Scenes:\nNo scenes.')).toBe(true)
+  })
+})
+
+describe('the opening chapter drafts the first minute (tension only)', () => {
+  const planned = OutlineSchema.parse({
+    ...outline,
+    opening: { hook: 'H', contradiction: 'C', claims: [3, 7] },
+  })
+  const base = {
+    bible: FIRST_CHANNEL_IN_USE,
+    caseTitle: 'Enron',
+    outline: planned,
+    previousChapters: [],
+    claims,
+  }
+  const said = (request: ReturnType<typeof buildChapterRequest>) =>
+    request.messages.map((m) => m.content as string).join('\n')
+  const allowed = "except the one that ends a documentary's opening"
+
+  it("gives chapter one the opening's contract in words at the format's pace", () => {
+    expect(said(buildChapterRequest({ ...base, chapterIndex: 0 }))).toContain(
+      'inside the first 150 words',
+    )
+    expect(said(buildChapterRequest({ ...base, chapterIndex: 0, wordsPerMinute: 160 }))).toContain(
+      'inside the first 160 words',
+    )
+    expect(said(buildChapterRequest({ ...base, chapterIndex: 1 }))).not.toContain('first sentence')
+  })
+
+  it('lets chapter one, and only chapter one, ask the opening question', () => {
+    expect(buildChapterRequest({ ...base, chapterIndex: 0 }).system).toContain(allowed)
+    expect(buildChapterRequest({ ...base, chapterIndex: 1 }).system).not.toContain(allowed)
+    expect(buildChapterRequest({ ...base, chapterIndex: 0, intent: 'calm' }).system).not.toContain(
+      allowed,
+    )
+  })
+
+  it('tells chapter one the fixed line follows its question, as owner text, whatever the placement', () => {
+    const introLine = 'If that sounds like you, somebody studied it. [[example:x]]'
+    const wording =
+      `The narrator speaks this fixed line straight after the opening's question: "${introLine}". ` +
+      'Write the question so the line follows it naturally, and start the story after it. ' +
+      'Never say the line yourself or paraphrase it.'
+    for (const introLinePlacement of [undefined, 'start', 'after-opening'] as const) {
+      const first = said(
+        buildChapterRequest({ ...base, chapterIndex: 0, introLine, introLinePlacement }),
+      )
+      expect(first).toContain(wording)
+      expect(first).not.toContain('just before your first sentence')
+    }
+    expect(said(buildChapterRequest({ ...base, chapterIndex: 1, introLine }))).not.toContain(
+      'If that sounds like you',
+    )
+    expect(buildChapterRequest({ ...base, chapterIndex: 0, introLine: ' ' })).toEqual(
+      buildChapterRequest({ ...base, chapterIndex: 0 }),
+    )
+  })
+
+  it('puts the contract before the fixed line, and the line after the question it follows', () => {
+    const said0 = said(
+      buildChapterRequest({
+        ...base,
+        chapterIndex: 0,
+        introLine: 'If that sounds like you, somebody studied it.',
+      }),
+    )
+    expect(said0.indexOf('on the central question asked aloud')).toBeGreaterThan(-1)
+    expect(said0.indexOf('on the central question asked aloud')).toBeLessThan(
+      said0.indexOf('The narrator speaks this fixed line'),
+    )
+  })
+})
+
+/**
+ * Calm prompts are byte for byte what they were before the opening hook:
+ * hashes of the whole request, captured from the code before the change.
+ */
+describe('calm prompts are unchanged by the opening hook', () => {
+  const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
+  const calmClaims: ScriptClaim[] = [
+    {
+      id: '01ABCDEFGHJKMNPQRSTVWXYZ00',
+      text: 'A court found the accounts were falsified.',
+      sourceUrl: 'https://example.com/judgment',
+      confidence: 'sourced',
+      legal: 'ruled',
+    },
+    {
+      id: '01ABCDEFGHJKMNPQRSTVWXYZ01',
+      text: 'Former staff say the CEO knew.',
+      sourceUrl: 'https://example.com/interview',
+      confidence: 'single_source',
+      legal: 'alleged',
+    },
+  ]
+  const calmOutline = OutlineSchema.parse({
+    centralQuestion: 'How?',
+    storylines: ['a', 'b'],
+    chapters: [
+      {
+        title: 'The setup',
+        beat: 'x'.repeat(30),
+        claims: [1],
+        question: 'Why?',
+        withhold: 'w',
+        stakes: 's',
+        targetWords: 800,
+      },
+      { title: 'The turn', beat: 'y'.repeat(30), claims: [2], targetWords: 900 },
+    ],
+  })
+  const ob = {
+    bible: FIRST_CHANNEL_IN_USE,
+    caseTitle: 'Enron',
+    dossierMd: '# Enron',
+    claims: calmClaims,
+    targetRuntimeMin: 15,
+    intent: 'calm' as const,
+  }
+  const cb = {
+    bible: FIRST_CHANNEL_IN_USE,
+    caseTitle: 'Enron',
+    outline: calmOutline,
+    previousChapters: [],
+    claims: calmClaims,
+    intent: 'calm' as const,
+  }
+
+  it('the outline', () => {
+    expect(hash(buildOutlineRequest(ob))).toBe(
+      'e7583209066fba6c926c4ccbe7b2c955c801114a9276b9fbdfd9751aa7519c97',
+    )
+    expect(hash(buildOutlineRequest({ ...ob, introRule: 'Greet.' }))).toBe(
+      'c11c68dc8a1a6f2129756a17a45aecf06af5742dace14fc5636cbf71f523532d',
+    )
+  })
+
+  it("the outline with a fixed opening line, at either placement (decision 496's wording)", () => {
+    expect(hash(buildOutlineRequest({ ...ob, introLine: 'Hello.' }))).toBe(
+      '9656878a40532715f60b92a611b1fcfe326f59c686186393162e538c3b89f864',
+    )
+    expect(
+      hash(
+        buildOutlineRequest({ ...ob, introLine: 'Hello.', introLinePlacement: 'after-opening' }),
+      ),
+    ).toBe('b57fcaaab656fee983b322e37af89977d939283f412ac320b4dbecacf5c9f0e1')
+  })
+
+  it('the chapters, with and without a fixed opening line', () => {
+    expect(hash(buildChapterRequest({ ...cb, chapterIndex: 0, introLine: 'Hello.' }))).toBe(
+      'd43de8901158e5c27fbe5bc9dd3b09a6731e0eee47b9f00c47b70b35a3126a36',
+    )
+    expect(
+      hash(
+        buildChapterRequest({
+          ...cb,
+          chapterIndex: 0,
+          introLine: 'Hello.',
+          introLinePlacement: 'after-opening',
+        }),
+      ),
+    ).toBe('a7394793defd4ae0d46320647a1a7dc0cbbfb18a873231f2353603814ed843a6')
+    expect(hash(buildChapterRequest({ ...cb, chapterIndex: 1 }))).toBe(
+      '3cd5ae8a964a91abc97befd8243d0e724a83a3eb3e7e296963089a5433b1164f',
+    )
   })
 })

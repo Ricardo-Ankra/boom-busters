@@ -384,7 +384,13 @@ function ChapterEditor({
   // The editable body is its own state, joined to the fixed head and tail only
   // for `text`: re-splitting the joined text would collapse a trailing or
   // leading blank line next to a fixed paragraph and swallow the Enter key.
-  const [parts] = React.useState(() => splitFixedParagraphs(chapter.contentMd, fixedLines))
+  // A fixed line can sit inside the chapter too (a tension format speaks its
+  // opening line at the handover), which gives a second editable stretch: `lead`
+  // before the line, `body` after it. Each is its own state for the same reason.
+  const [parts, setParts] = React.useState(() =>
+    splitFixedParagraphs(chapter.contentMd, fixedLines),
+  )
+  const [lead, setLead] = React.useState(parts.lead)
   const [body, setBody] = React.useState(parts.body)
   const [state, setState] = React.useState<SaveState>('idle')
   const [selection, setSelection] = React.useState('')
@@ -451,7 +457,10 @@ function ChapterEditor({
               const result = await applyRegeneratedText(projectId, chapter.id, next, proposal.note)
               if (result.ok) {
                 setText(next)
-                setBody(splitFixedParagraphs(next, fixedLines).body)
+                const resplit = splitFixedParagraphs(next, fixedLines)
+                setParts(resplit)
+                setLead(resplit.lead)
+                setBody(resplit.body)
                 setProposal(null)
                 setSelection('')
                 setState('saved')
@@ -465,13 +474,34 @@ function ChapterEditor({
         ) : (
           <>
             <FixedLineBlocks lines={parts.head} />
+            {parts.middle.length > 0 ? (
+              <>
+                <ProseEditor
+                  label={`${chapter.title} narration before the fixed line`}
+                  value={lead}
+                  compact
+                  warnedSentences={placed.filter((w) => w.start >= 0).map((w) => w.sentence)}
+                  onChange={(next) => {
+                    setLead(next)
+                    setText(joinFixedParagraphs({ ...parts, lead: next, body }))
+                    setState('dirty')
+                  }}
+                  onSelectionChange={setSelection}
+                />
+                <FixedLineBlocks lines={parts.middle} />
+              </>
+            ) : null}
             <ProseEditor
-              label={`${chapter.title} narration`}
+              label={
+                parts.middle.length > 0
+                  ? `${chapter.title} narration after the fixed line`
+                  : `${chapter.title} narration`
+              }
               value={body}
               warnedSentences={placed.filter((w) => w.start >= 0).map((w) => w.sentence)}
               onChange={(next) => {
                 setBody(next)
-                setText(joinFixedParagraphs({ ...parts, body: next }))
+                setText(joinFixedParagraphs({ ...parts, lead, body: next }))
                 setState('dirty')
               }}
               onSelectionChange={setSelection}
@@ -643,11 +673,13 @@ function ProseEditor({
   label,
   value,
   warnedSentences,
+  compact = false,
   onChange,
   onSelectionChange,
 }: {
   label: string
   value: string
+  compact?: boolean
   warnedSentences: string[]
   onChange: (text: string) => void
   onSelectionChange: (selection: string) => void
@@ -665,7 +697,8 @@ function ProseEditor({
       attributes: {
         'aria-label': label,
         class:
-          'min-h-[420px] w-full rounded-[8px] border border-[var(--color-border-strong)] ' +
+          (compact ? 'min-h-[120px] ' : 'min-h-[420px] ') +
+          'w-full rounded-[8px] border border-[var(--color-border-strong)] ' +
           'bg-[var(--color-background)] p-3 text-[15px] leading-relaxed ' +
           'text-[var(--color-text-primary)] focus-visible:outline-2 ' +
           'focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)]',

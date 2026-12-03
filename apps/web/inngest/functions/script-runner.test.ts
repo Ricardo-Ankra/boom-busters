@@ -536,8 +536,12 @@ describeDb('script-runner around the Shorts marking (decision 293)', () => {
           .executeStep('outline', { events: approved(), steps: throughSelfCheck().slice(0, 1) })
           .catch(() => undefined)
         const sent = callLlm.mock.calls[0]![0] as { system: string }
-        expect(sent.system).toContain('The opening names tonight and settles in.')
-        expect(sent.system).not.toContain('glimpse of the consequence')
+        expect(sent.system).toContain(
+          "This format's opening, which decides voice and form inside the beats: The opening names tonight and settles in.",
+        )
+        expect(sent.system).toContain(
+          "The opening chapter is the film's first minute, in four beats",
+        )
       } finally {
         restore()
       }
@@ -1025,7 +1029,7 @@ describeDb('script-runner around the Shorts marking (decision 293)', () => {
 
     it("stores the style and length checks as advisory beside the model's warnings", async () => {
       live({ warnings: [] })
-      const asking = `${text} Who knew?`
+      const asking = `${text} This is crucial.`
       const chapterId = await savedChapter(asking)
       await engine.executeStep('self-check-0', {
         events: approved(),
@@ -1296,7 +1300,7 @@ describeDb('the craft loop (decision 464)', () => {
     expect(sent.messages[0]!.content).toContain('Scenes:\n[S1]')
   })
 
-  it('tells the opening chapter where the fixed line is spoken, and stores it there', async () => {
+  it("tells a tension format's opening chapter the fixed line follows its question, and stores it there", async () => {
     live('A whole chapter.')
     const restore = await withFormat({
       introLine: FIXED_LINES[0],
@@ -1309,10 +1313,50 @@ describeDb('the craft loop (decision 464)', () => {
       })
       const sent = callLlm.mock.calls[0]![0] as { messages: { content: string }[] }
       const said = sent.messages.map((m) => m.content).join('\n')
-      expect(said).toContain('straight after your last sentence')
+      expect(said).toContain(
+        "The narrator speaks this fixed line straight after the opening's question",
+      )
       expect(said).toContain(FIXED_LINES[0])
+      expect(said).not.toContain('straight after your last sentence')
       const { contentMd } = result as { contentMd: string }
       expect(contentMd.startsWith(`A whole chapter.\n\n${FIXED_LINES[0]}`)).toBe(true)
+    } finally {
+      restore()
+    }
+  })
+
+  it("tells a calm format's opening chapter where its fixed line is spoken (decision 496)", async () => {
+    live('A whole chapter.')
+    const restore = await withFormat({
+      intent: 'calm',
+      introLine: FIXED_LINES[0],
+      introLinePlacement: 'after-opening',
+    })
+    try {
+      await engine.executeStep('draft-chapter-0', {
+        events: approved(),
+        steps: withCraft().slice(0, 3),
+      })
+      const sent = callLlm.mock.calls[0]![0] as { messages: { content: string }[] }
+      const said = sent.messages.map((m) => m.content).join('\n')
+      expect(said).toContain('straight after your last sentence')
+    } finally {
+      restore()
+    }
+  })
+
+  it("stores a tension format's fixed line straight after the opening's question", async () => {
+    live('The hook.\n\nSo how did it happen?\n\nIn 2017 it began.')
+    const restore = await withFormat({ introLine: FIXED_LINES[0] })
+    try {
+      const { result } = await engine.executeStep('draft-chapter-0', {
+        events: approved(),
+        steps: withCraft().slice(0, 3),
+      })
+      const { contentMd } = result as { contentMd: string }
+      expect(contentMd).toContain(
+        `The hook.\n\nSo how did it happen?\n\n${FIXED_LINES[0]}\n\nIn 2017 it began.`,
+      )
     } finally {
       restore()
     }
@@ -1375,6 +1419,87 @@ describeDb('the craft loop (decision 464)', () => {
     } finally {
       restore()
     }
+  })
+
+  describe("the editor's opening checks", () => {
+    const twoChapters = () =>
+      withCraft().map((step) =>
+        step.id === 'outline'
+          ? {
+              ...step,
+              handler: () => ({
+                ok: true,
+                outline: {
+                  chapters: [
+                    { title: 'The audit', beat: 'x'.repeat(30), targetWords: 300 },
+                    { title: 'The turn', beat: 'y'.repeat(30), targetWords: 300 },
+                  ],
+                },
+              }),
+            }
+          : step,
+      )
+    /** Everything up to chapter 1's draft, chapter 0 stored as `zero`. */
+    const throughChapterOne = (zero: string) => [
+      ...twoChapters().slice(0, 3),
+      { id: 'draft-chapter-0', handler: () => ({ ok: true, chapterId: 'c0', contentMd: zero }) },
+      { id: 'craft-check-0', handler: () => ({ ok: true, findings: [] }) },
+      {
+        id: 'draft-chapter-1',
+        handler: () => ({ ok: true, chapterId: 'c1', contentMd: 'The story starts.' }),
+      },
+    ]
+    const editorSystem = () => (callLlm.mock.calls[0]![0] as { system: string }).system
+    const REWIND = 'announces the rewind or restates the hook'
+
+    it("gives chapter 1 the rewind item when chapter 0 ended on the question and the format's line", async () => {
+      live({ findings: [] })
+      const restore = await withFormat({ introLine: FIXED_LINES[0] })
+      try {
+        await engine.executeStep('craft-check-1', {
+          events: approved(),
+          steps: throughChapterOne(`Hook.\n\nSo how did it happen?\n\n${FIXED_LINES[0]}`),
+        })
+        expect(editorSystem()).toContain(REWIND)
+      } finally {
+        restore()
+      }
+    })
+
+    it('gives chapter 1 no rewind item when chapter 0 did not end on a question', async () => {
+      live({ findings: [] })
+      await engine.executeStep('craft-check-1', {
+        events: approved(),
+        steps: throughChapterOne('Hook. It happened in 2017.'),
+      })
+      expect(editorSystem()).not.toContain(REWIND)
+    })
+
+    it("gives chapter 0 the opening items, sized to the format's rate, with its opening rule", async () => {
+      live({ findings: [] })
+      const restore = await withFormat({
+        wordsPerMinute: 160,
+        introRule: 'Opens in the second person.',
+        introLine: FIXED_LINES[0],
+      } as never)
+      try {
+        await engine.executeStep('craft-check-0', {
+          events: approved(),
+          steps: upTo('c0'),
+        })
+        const sent = callLlm.mock.calls[0]![0] as {
+          system: string
+          messages: { content: string }[]
+        }
+        expect(sent.system).toContain('inside the first 80 words')
+        expect(sent.system).toContain("repeats or paraphrases the format's fixed opening line")
+        expect(sent.messages.map((m) => m.content).join('\n')).toContain(
+          'Opens in the second person.',
+        )
+      } finally {
+        restore()
+      }
+    })
   })
 
   it('hands back the retry after an unreadable first answer, making no second call', async () => {

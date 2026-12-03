@@ -47,6 +47,7 @@ import {
   dropFixedParagraphs,
   estimateRuntimeSec,
   findRepeats,
+  paragraphAsks,
   parseEventData,
   serialiseError,
   withFixedLines,
@@ -285,6 +286,14 @@ async function craftCheckStep(
         contentMd,
         intent: channel.format.intent,
         readingLevel: channel.format.readingLevel,
+        wordsPerMinute: channel.format.wordsPerMinute,
+        introRule: channel.format.introRule,
+        hasIntroLine: channel.format.introLine.trim() !== '',
+        // Chapter 1 starts the story when chapter 0 ended on the opening's question.
+        openingEndsChapter:
+          input.chapterIndex === 1 &&
+          input.previousChapters[0] !== undefined &&
+          paragraphAsks(dropFixedParagraphs(input.previousChapters[0].contentMd, channel.format)),
       },
       second,
     )
@@ -343,8 +352,9 @@ function lintOf(
   targetWords: number,
   chapterIndex: number,
   readingLevel?: ReadingLevel,
+  opening?: Parameters<typeof scriptLint>[4],
 ) {
-  return scriptLint(written, outline, targetWords, readingLevel)
+  return scriptLint(written, outline, targetWords, readingLevel, opening)
     .filter((found) => found.chapterIndex === chapterIndex)
     .map((found) => found.warning)
 }
@@ -560,6 +570,7 @@ export const scriptRunner = inngest.createFunction(
                   scenes: await scenesForProject(projectId),
                   introLine: channel.format.introLine,
                   introLinePlacement: channel.format.introLinePlacement,
+                  wordsPerMinute: channel.format.wordsPerMinute,
                   readingLevel: channel.format.readingLevel,
                 },
               )
@@ -674,6 +685,7 @@ export const scriptRunner = inngest.createFunction(
                     scenes: await scenesForProject(projectId),
                     introLine: channel.format.introLine,
                     introLinePlacement: channel.format.introLinePlacement,
+                    wordsPerMinute: channel.format.wordsPerMinute,
                     readingLevel: channel.format.readingLevel,
                     draft,
                     findings: first.findings,
@@ -811,6 +823,7 @@ export const scriptRunner = inngest.createFunction(
             scriptTargetWords(setup.targetRuntimeMin, channel.format),
             chapter.index,
             channel.format.readingLevel,
+            { intent: channel.format.intent, wordsPerMinute: channel.format.wordsPerMinute },
           )
           const all = [...modelWarnings, ...own, ...(chapter.craft ?? []), ...coded]
           await setChapterWarnings(db, chapter.chapterId, all)

@@ -9,7 +9,9 @@ import {
   WARNING_KINDS,
   countBySeverity,
   countWords,
+  endsOnQuestion,
   estimateRuntimeSec,
+  openingBudget,
   narrationTags,
   scriptTargetWords,
   sentenceHash,
@@ -295,6 +297,46 @@ describe('OutlineSchema', () => {
       expect(OUTLINE_BEAT_MAX).toBe(600)
     })
   })
+
+  describe('the opening plan', () => {
+    it('reads an outline without one', () => {
+      expect(OutlineSchema.parse({ chapters: [chapter, chapter] }).opening).toBeUndefined()
+    })
+
+    it('reads a planned opening with its claims', () => {
+      const opening = {
+        hook: 'A $47 billion bet.',
+        contradiction: 'It was a loss.',
+        claims: [2, 5],
+      }
+      expect(OutlineSchema.parse({ opening, chapters: [chapter, chapter] }).opening).toEqual(
+        opening,
+      )
+    })
+
+    it('folds a malformed opening to absent instead of failing', () => {
+      const parsed = OutlineSchema.safeParse({ opening: { hook: 3 }, chapters: [chapter, chapter] })
+      expect(parsed.success).toBe(true)
+      expect(parsed.success && parsed.data.opening).toBeUndefined()
+    })
+  })
+})
+
+describe('openingBudget', () => {
+  it('is half a minute for the hook and a minute for the opening', () => {
+    expect(openingBudget()).toEqual({ hookWords: 75, openingWords: 150 })
+    expect(openingBudget(160)).toEqual({ hookWords: 80, openingWords: 160 })
+  })
+})
+
+describe('endsOnQuestion', () => {
+  it('sees a question through trailing narration markup', () => {
+    expect(endsOnQuestion('A $47 billion bet? [pause]')).toBe(true)
+  })
+
+  it('is false for a statement', () => {
+    expect(endsOnQuestion('It failed.')).toBe(false)
+  })
 })
 
 describe('SelfCheckSchema', () => {
@@ -569,6 +611,64 @@ describe('resolveCandidateSegment', () => {
         chapters,
       ),
     ).toEqual({ chapterId: CHAPTER_ONE, fromParagraph: 1, toParagraph: 1 })
+  })
+
+  describe("with the format's fixed lines", () => {
+    // Under tension the intro line sits mid chapter 0, straight after the opening's question.
+    const INTRO = 'Welcome to the channel.'
+    const opening = [
+      {
+        id: CHAPTER_ONE,
+        contentMd:
+          'Forty billion vanished in a week.\n\n' +
+          'How does a fund lose that much?\n\n' +
+          `${INTRO}\n\n` +
+          'It started in a small office in Manila.',
+      },
+    ]
+    const isFixed = (paragraph: string) => paragraph.trim() === INTRO
+
+    it('ends the Short before the fixed line a segment would cross', () => {
+      const candidate = {
+        chapterIndex: 0,
+        startSentence: 'Forty billion vanished in a week.',
+        endSentence: 'It started in a small office in Manila.',
+      }
+      expect(resolveCandidateSegment(candidate, opening)).toEqual({
+        chapterId: CHAPTER_ONE,
+        fromParagraph: 0,
+        toParagraph: 3,
+      })
+      expect(resolveCandidateSegment(candidate, opening, isFixed)).toEqual({
+        chapterId: CHAPTER_ONE,
+        fromParagraph: 0,
+        toParagraph: 1,
+      })
+    })
+
+    it('never places a segment on the fixed line itself', () => {
+      expect(
+        resolveCandidateSegment(
+          { chapterIndex: 0, startSentence: INTRO, endSentence: INTRO },
+          opening,
+          isFixed,
+        ),
+      ).toBeNull()
+    })
+
+    it('still places a segment that starts after the fixed line', () => {
+      expect(
+        resolveCandidateSegment(
+          {
+            chapterIndex: 0,
+            startSentence: 'It started in a small office in Manila.',
+            endSentence: 'It started in a small office in Manila.',
+          },
+          opening,
+          isFixed,
+        ),
+      ).toEqual({ chapterId: CHAPTER_ONE, fromParagraph: 3, toParagraph: 3 })
+    })
   })
 
   it('returns null for an unknown chapter or unplaceable sentences', () => {

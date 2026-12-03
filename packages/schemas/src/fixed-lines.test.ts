@@ -79,6 +79,8 @@ describe('withFixedLines after the opening', () => {
     const [first] = withFixedLines(['A\n\nB', 'C'], after)
     expect(splitFixedParagraphs(first!, after)).toEqual({
       head: [],
+      lead: '',
+      middle: [],
       body: 'A\n\nB',
       tail: ['Settle in.'],
     })
@@ -105,16 +107,124 @@ describe('splitFixedParagraphs and joinFixedParagraphs', () => {
   it('separates the fixed run at each end and joins back', () => {
     const text = 'Settle in.\n\nA\n\nB\n\nSleep well.'
     const parts = splitFixedParagraphs(text, format)
-    expect(parts).toEqual({ head: ['Settle in.'], body: 'A\n\nB', tail: ['Sleep well.'] })
+    expect(parts).toEqual({
+      head: ['Settle in.'],
+      lead: '',
+      middle: [],
+      body: 'A\n\nB',
+      tail: ['Sleep well.'],
+    })
     expect(joinFixedParagraphs(parts)).toBe(text)
   })
 
   it('leaves a chapter with no fixed paragraph whole', () => {
-    expect(splitFixedParagraphs('A\n\nB', format)).toEqual({ head: [], body: 'A\n\nB', tail: [] })
+    expect(splitFixedParagraphs('A\n\nB', format)).toEqual({
+      head: [],
+      lead: '',
+      middle: [],
+      body: 'A\n\nB',
+      tail: [],
+    })
   })
 
   it('keeps an edited body between the fixed lines', () => {
     const parts = splitFixedParagraphs('Settle in.\n\nA', format)
     expect(joinFixedParagraphs({ ...parts, body: 'A, edited' })).toBe('Settle in.\n\nA, edited')
+  })
+})
+
+describe('withFixedLines under tension: the line is spoken at the handover', () => {
+  const line = "There's a name for this."
+  const chapter = 'Hook. Tension.\n\nSo how did it happen?\n\nIn 2017 it began.'
+  const placed = `Hook. Tension.\n\nSo how did it happen?\n\n${line}\n\nIn 2017 it began.`
+
+  for (const placement of ['start', 'after-opening'] as const) {
+    it(`goes straight after the opening's question with placement ${placement}`, () => {
+      const f = { introLine: line, outroLine: '', introLinePlacement: placement }
+      expect(withFixedLines([chapter], f)).toEqual([placed])
+    })
+  }
+
+  it('goes after the first question paragraph, not a later one', () => {
+    const f = { introLine: line, outroLine: '' }
+    expect(withFixedLines(['A?\n\nB.\n\nC?'], f)).toEqual([`A?\n\n${line}\n\nB.\n\nC?`])
+  })
+
+  it('counts a question followed by a pause marker', () => {
+    const f = { introLine: line, outroLine: '' }
+    expect(withFixedLines(['Hook.\n\nWhy did it fail? [pause]\n\nStory.'], f)).toEqual([
+      `Hook.\n\nWhy did it fail? [pause]\n\n${line}\n\nStory.`,
+    ])
+  })
+
+  it('falls back to decision 496 when chapter 0 has no question paragraph', () => {
+    expect(withFixedLines(['A\n\nB'], { introLine: line, outroLine: '' })).toEqual([
+      `${line}\n\nA\n\nB`,
+    ])
+    expect(
+      withFixedLines(['A\n\nB'], {
+        introLine: line,
+        outroLine: '',
+        introLinePlacement: 'after-opening',
+      }),
+    ).toEqual([`A\n\nB\n\n${line}`])
+  })
+
+  it('moves a line stored first to the handover, and a second pass is a no-op', () => {
+    const f = { introLine: line, outroLine: 'Sleep well.' }
+    const once = withFixedLines([`${line}\n\n${chapter}`, 'C'], f)
+    expect(once).toEqual([placed, 'C\n\nSleep well.'])
+    expect(withFixedLines(once, f)).toEqual(once)
+  })
+
+  it('treats an explicit tension intent as it treats an absent one', () => {
+    const f = { introLine: line, outroLine: '', intent: 'tension' as const }
+    expect(withFixedLines([chapter], f)).toEqual([placed])
+  })
+
+  it('never takes an intro line that is itself a question as the anchor', () => {
+    const f = { introLine: 'Ready for 101 stories?', outroLine: '' }
+    const once = withFixedLines(['Hook.\n\nWhy?\n\nStory.'], f)
+    expect(once).toEqual(['Hook.\n\nWhy?\n\nReady for 101 stories?\n\nStory.'])
+    expect(withFixedLines(once, f)).toEqual(once)
+  })
+
+  it('puts the line between the body and the closing line when the question is last', () => {
+    const f = { introLine: line, outroLine: 'Sleep well.' }
+    const once = withFixedLines(['Hook.\n\nSo why?'], f)
+    expect(once).toEqual([`Hook.\n\nSo why?\n\n${line}\n\nSleep well.`])
+    expect(withFixedLines(once, f)).toEqual(once)
+  })
+
+  it('ignores the question under calm and keeps decision 496', () => {
+    const calm = { introLine: line, outroLine: '', intent: 'calm' as const }
+    expect(withFixedLines([chapter], calm)).toEqual([`${line}\n\n${chapter}`])
+    expect(withFixedLines([chapter], { ...calm, introLinePlacement: 'after-opening' })).toEqual([
+      `${chapter}\n\n${line}`,
+    ])
+  })
+})
+
+describe('splitFixedParagraphs with the line in the middle', () => {
+  const f = { introLine: "There's a name for this.", outroLine: 'Sleep well.' }
+  const text = "Hook.\n\nWhy?\n\nThere's a name for this.\n\nStory.\n\nMore.\n\nSleep well."
+
+  it('returns the paragraphs before the line as lead and the rest as body', () => {
+    const parts = splitFixedParagraphs(text, f)
+    expect(parts).toEqual({
+      head: [],
+      lead: 'Hook.\n\nWhy?',
+      middle: ["There's a name for this."],
+      body: 'Story.\n\nMore.',
+      tail: ['Sleep well.'],
+    })
+    expect(joinFixedParagraphs(parts)).toBe(text)
+  })
+
+  it('keeps an edited body after the middle run', () => {
+    const parts = splitFixedParagraphs(text, f)
+    expect(joinFixedParagraphs({ ...parts, body: 'Edited.' })).toBe(
+      "Hook.\n\nWhy?\n\nThere's a name for this.\n\nEdited.\n\nSleep well.",
+    )
   })
 })

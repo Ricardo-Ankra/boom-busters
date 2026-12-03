@@ -6,6 +6,13 @@ import { describe, expect, it } from 'vitest'
 import { buildChapterRequest, craftFor } from './script'
 import { SCRIPT_CRAFT, SCRIPT_CRAFT_CALM, SCRIPT_CRAFT_SCIENCE } from './script-craft'
 
+/** The "## The first thirty seconds" section: from its heading to the next "## ". */
+function openingSection(craft: string): string {
+  const start = craft.indexOf('## The first thirty seconds')
+  const end = craft.indexOf('\n## ', start + 1)
+  return craft.slice(start, end)
+}
+
 describe('SCRIPT_CRAFT', () => {
   it('is byte-identical to script-craft.md, the human-editable source', () => {
     const markdown = readFileSync(
@@ -60,6 +67,38 @@ describe('SCRIPT_CRAFT', () => {
     expect(SCRIPT_CRAFT).toContain('an echo of the opening')
     expect(SCRIPT_CRAFT).toContain('the open thread')
     expect(SCRIPT_CRAFT).toContain('except the final chapter')
+  })
+
+  /** The first thirty seconds: four beats, the same for every documentary channel. */
+  it('teaches the four beats of the first thirty seconds', () => {
+    for (const phrase of [
+      '## The first thirty seconds',
+      'The first sentence confirms the click.',
+      'The tension.',
+      'The question.',
+      'The handover.',
+      "Let's go back to the start",
+      'the app places it here',
+      'where an intro rule and the beats disagree on order or timing, the beats win',
+      'except the question that ends the opening',
+    ]) {
+      expect(SCRIPT_CRAFT).toContain(phrase)
+    }
+  })
+
+  it('keeps a hedge, a standing and an unverified ban on the opening figures, whole on one line', () => {
+    const clause =
+      "A figure from an ALLEGED claim keeps its hedge, a study's figure keeps its standing, and an UNVERIFIED figure never appears in the opening."
+    for (const craft of [SCRIPT_CRAFT, SCRIPT_CRAFT_SCIENCE]) {
+      expect(craft.split('\n').some((line) => line.trim() === clause)).toBe(true)
+      expect(craft).toContain('that ban holds, with the one exception below')
+      expect(craft).toContain('These rules hold for all four beats:')
+    }
+  })
+
+  it('keeps the new section channel-neutral', () => {
+    expect(openingSection(SCRIPT_CRAFT).length).toBeGreaterThan(500)
+    expect(openingSection(SCRIPT_CRAFT)).not.toMatch(/Rome|Boom|Psychology/)
   })
 })
 
@@ -126,6 +165,15 @@ describe('SCRIPT_CRAFT_SCIENCE', () => {
     expect(SCRIPT_CRAFT_SCIENCE).toContain('Say the mechanism in plain words')
     expect(SCRIPT_CRAFT_SCIENCE).not.toContain('Keep the chronological spine')
     expect(SCRIPT_CRAFT_SCIENCE).not.toMatch(/Rome|Boom|spotlight/i)
+  })
+
+  it('holds the same first-thirty-seconds section and the same question exception as the plot craft', () => {
+    expect(openingSection(SCRIPT_CRAFT_SCIENCE)).not.toBe('')
+    expect(openingSection(SCRIPT_CRAFT_SCIENCE)).toBe(openingSection(SCRIPT_CRAFT))
+    expect(SCRIPT_CRAFT_SCIENCE).toContain('except the question that ends the opening')
+    expect(SCRIPT_CRAFT_SCIENCE.indexOf('## The why is the spine')).toBeLessThan(
+      SCRIPT_CRAFT_SCIENCE.indexOf('## The first thirty seconds'),
+    )
   })
 })
 

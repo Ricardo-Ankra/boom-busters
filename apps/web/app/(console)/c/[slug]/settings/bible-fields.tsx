@@ -779,6 +779,10 @@ function CategoriesEditor({
 }
 
 const INTENT_LABELS = { tension: 'Builds tension', calm: 'Calm' } as const
+// A tension format's fixed opening line is always spoken at the handover (the
+// writer plans it so); only a calm format chooses where it goes.
+const INTRO_LINE_AT_HANDOVER =
+  "Spoken at the handover, straight after the opening's question, or where this format places it when the opening asks no question."
 const INTRO_LINE_PLACEMENT_LABELS = {
   start: 'The very first words',
   'after-opening': 'At the end of the opening chapter',
@@ -1118,31 +1122,37 @@ function FormatsEditor({
               />
               <FieldIssues messages={issuesAt(issues, `${path}.introLine`)} />
             </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor={`${at}-intro-line-placement`}>Where the opening line is spoken</Label>
-              <Select
-                id={`${at}-intro-line-placement`}
-                value={format.introLinePlacement}
-                disabled={disabled}
-                className="w-80"
-                onChange={(event) =>
-                  setFormat(index, {
-                    introLinePlacement: event.target.value as ChannelFormat['introLinePlacement'],
-                  })
-                }
-              >
-                <option value="start">{INTRO_LINE_PLACEMENT_LABELS.start}</option>
-                <option value="after-opening">
-                  {INTRO_LINE_PLACEMENT_LABELS['after-opening']}
-                </option>
-              </Select>
-              <p className={mutedClass}>
-                At the end of the opening chapter suits a line that answers the cold open, such as
-                &ldquo;If that sounds like you&hellip;&rdquo;. The writer is told the line either
-                way and builds up to it.
-              </p>
-              <FieldIssues messages={issuesAt(issues, `${path}.introLinePlacement`)} />
-            </div>
+            {format.intent === 'tension' ? (
+              <p className={mutedClass}>{INTRO_LINE_AT_HANDOVER}</p>
+            ) : (
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor={`${at}-intro-line-placement`}>
+                  Where the opening line is spoken
+                </Label>
+                <Select
+                  id={`${at}-intro-line-placement`}
+                  value={format.introLinePlacement}
+                  disabled={disabled}
+                  className="w-80"
+                  onChange={(event) =>
+                    setFormat(index, {
+                      introLinePlacement: event.target.value as ChannelFormat['introLinePlacement'],
+                    })
+                  }
+                >
+                  <option value="start">{INTRO_LINE_PLACEMENT_LABELS.start}</option>
+                  <option value="after-opening">
+                    {INTRO_LINE_PLACEMENT_LABELS['after-opening']}
+                  </option>
+                </Select>
+                <p className={mutedClass}>
+                  At the end of the opening chapter suits a line that answers the cold open, such as
+                  &ldquo;If that sounds like you&hellip;&rdquo;. The writer is told the line either
+                  way and builds up to it.
+                </p>
+                <FieldIssues messages={issuesAt(issues, `${path}.introLinePlacement`)} />
+              </div>
+            )}
             <div className="flex flex-col gap-1.5">
               <Label htmlFor={`${at}-outro-line`}>Fixed closing line</Label>
               <textarea
@@ -1235,9 +1245,13 @@ function FormatsView({
           ['Fixed opening line', format.introLine],
           [
             'Opening line spoken',
-            format.introLine.trim() !== '' && format.introLinePlacement === 'after-opening'
-              ? INTRO_LINE_PLACEMENT_LABELS['after-opening']
-              : '',
+            format.introLine.trim() === ''
+              ? ''
+              : format.intent === 'tension'
+                ? INTRO_LINE_AT_HANDOVER
+                : format.introLinePlacement === 'after-opening'
+                  ? INTRO_LINE_PLACEMENT_LABELS['after-opening']
+                  : '',
           ],
           ['Fixed closing line', format.outroLine],
           ['Shorts', format.shorts ? '' : 'Shorts off'],

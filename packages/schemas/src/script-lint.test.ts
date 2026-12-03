@@ -70,13 +70,13 @@ describe('the lint thresholds', () => {
 describe('scriptLint', () => {
   it('flags a rhetorical question', () => {
     const lint = scriptLint(
-      [{ index: 0, contentMd: 'The auditors signed. Why did they sign? Nobody asked.' }],
+      [{ index: 1, contentMd: 'The auditors signed. Why did they sign? Nobody asked.' }],
       noTarget,
       0,
     )
     expect(lint).toEqual([
       {
-        chapterIndex: 0,
+        chapterIndex: 1,
         warning: {
           kind: 'style',
           sentence: 'Why did they sign?',
@@ -392,13 +392,55 @@ describe('scriptLint', () => {
   })
 
   it('never writes a severity, so the kind default applies', () => {
-    const lint = scriptLint([{ index: 0, contentMd: 'Why did they sign?' }], noTarget, 0)
+    const lint = scriptLint([{ index: 1, contentMd: 'Why did they sign?' }], noTarget, 0)
     expect(lint).toHaveLength(1)
     expect(Object.keys(lint[0]!.warning).sort()).toEqual(['kind', 'message', 'sentence'])
   })
 })
 
 /** Decision 498: a format's reading level, measured. */
+describe('scriptLint the opening question', () => {
+  const MESSAGE = 'A rhetorical question. The house style bans them: say the thing.'
+  /** A chapter whose question sentence ends at word `endsAt`. */
+  const askedAt = (endsAt: number, tail = '') => `${sentence(endsAt - 5)} ${filler(5, 'q')}?${tail}`
+  const flagged = (
+    chapters: Parameters<typeof scriptLint>[0],
+    opening?: Parameters<typeof scriptLint>[4],
+  ) =>
+    scriptLint(chapters, noTarget, 0, undefined, opening)
+      .filter((f) => f.warning.message === MESSAGE)
+      .map((f) => f.chapterIndex)
+
+  it('lets the first question ending within the opening pass, at the default rate', () => {
+    expect(flagged([{ index: 0, contentMd: askedAt(140) }])).toEqual([])
+    expect(flagged([{ index: 0, contentMd: askedAt(140) }], { intent: 'tension' })).toEqual([])
+    expect(flagged([{ index: 0, contentMd: askedAt(155) }])).toEqual([0])
+  })
+
+  it('reads the opening length from the format rate', () => {
+    const rate = { wordsPerMinute: 160 }
+    expect(flagged([{ index: 0, contentMd: askedAt(155) }], rate)).toEqual([])
+    expect(flagged([{ index: 0, contentMd: askedAt(161) }], rate)).toEqual([0])
+  })
+
+  it('flags a second question in the opening', () => {
+    const second = ` ${filler(4, 'z')}?`
+    expect(flagged([{ index: 0, contentMd: askedAt(100) + second }])).toEqual([0])
+  })
+
+  it('flags a question in a later chapter', () => {
+    expect(flagged([{ index: 1, contentMd: askedAt(40) }])).toEqual([1])
+  })
+
+  it('keys off the chapter index, not the position in the list', () => {
+    expect(flagged([{ index: 2, contentMd: askedAt(40) }])).toEqual([2])
+  })
+
+  it('flags every question under calm', () => {
+    expect(flagged([{ index: 0, contentMd: askedAt(40) }], { intent: 'calm' })).toEqual([0])
+  })
+})
+
 describe('scriptLint reading level', () => {
   const long =
     'In 2001 three researchers handed students a list of social disasters, from setting off a library alarm on the way out to arriving at a party as the only guest without a gift, and asked them how harshly they expected to be judged.'

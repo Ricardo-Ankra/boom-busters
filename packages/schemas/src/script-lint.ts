@@ -1,7 +1,14 @@
 import { readability, spokenWords } from './readability'
 import { readingTarget } from './reading-levels'
 import type { ReadingLevel } from './reading-levels'
-import { countWords, narrationTags, splitSentences, stripNarrationMarkup } from './script'
+import {
+  countWords,
+  endsOnQuestion,
+  narrationTags,
+  openingBudget,
+  splitSentences,
+  stripNarrationMarkup,
+} from './script'
 import type { GutterWarning } from './script'
 
 /**
@@ -106,12 +113,22 @@ function isYear(match: string): boolean {
   return /^\d{4}$/.test(match) && Number(match) >= 1000 && Number(match) <= 2099
 }
 
-function rhetoricalQuestions(sentences: readonly string[]): Found {
-  return sentences
-    .filter((sentence) => stripNarrationMarkup(sentence).endsWith('?'))
-    .map((sentence) =>
-      style(sentence, 'A rhetorical question. The house style bans them: say the thing.'),
-    )
+/**
+ * Every question is flagged, but under tension the opening's one question passes:
+ * the first one in chapter 0 whose sentence ends within the opening's words.
+ */
+function rhetoricalQuestions(sentences: readonly string[], openingWords?: number): Found {
+  let allowed = openingWords !== undefined
+  const found: Found = []
+  sentences.forEach((sentence, i) => {
+    if (!endsOnQuestion(sentence)) return
+    if (allowed && countWords(sentences.slice(0, i + 1).join(' ')) <= openingWords!) {
+      allowed = false
+      return
+    }
+    found.push(style(sentence, 'A rhetorical question. The house style bans them: say the thing.'))
+  })
+  return found
 }
 
 function bannedWords(sentences: readonly string[]): Found {
@@ -274,6 +291,8 @@ export function scriptLint(
   targetWords: number,
   /** The format's reading level; absent or "off" checks none (decision 498). */
   readingLevel?: ReadingLevel,
+  /** Under tension (the default) the opening's one closing question is allowed. */
+  opening?: { intent?: 'tension' | 'calm'; wordsPerMinute?: number },
 ): LintWarning[] {
   const found: LintWarning[] = []
   const push = (chapterIndex: number, warnings: Found) => {
@@ -285,7 +304,11 @@ export function scriptLint(
     if (sentences.length === 0) continue
     const words = countWords(chapter.contentMd)
 
-    push(chapter.index, rhetoricalQuestions(sentences))
+    const questionAllowance =
+      chapter.index === 0 && opening?.intent !== 'calm'
+        ? openingBudget(opening?.wordsPerMinute).openingWords
+        : undefined
+    push(chapter.index, rhetoricalQuestions(sentences, questionAllowance))
     push(chapter.index, bannedWords(sentences))
     push(chapter.index, sentenceRuns(sentences))
     push(chapter.index, tagOnlyParagraphs(chapter.contentMd))

@@ -134,11 +134,33 @@ const closeFields = z
   .optional()
   .catch(undefined)
 
+const openingLine = z
+  .string()
+  .transform((value) => value.trim().slice(0, 500))
+  .pipe(z.string().min(1))
+
+/**
+ * The film's opening, planned apart from its chapters: the hook line, the
+ * contradiction the first minute turns on, and up to three claim numbers the
+ * opening may use. A hint like `close`; a shape the model got wrong folds to
+ * absent and the opening is written without a plan.
+ */
+const openingFields = z
+  .object({
+    hook: openingLine,
+    contradiction: openingLine,
+    claims: z.array(z.number().int().min(1)).max(3).default([]),
+  })
+  .optional()
+  .catch(undefined)
+export type OutlineOpening = NonNullable<z.infer<typeof openingFields>>
+
 export const OutlineSchema = z.object({
   /** The one question the whole film answers, only in its final chapter. */
   centralQuestion: tensionField,
   storylines,
   close: closeFields,
+  opening: openingFields,
   chapters: z.array(OutlineChapterSchema).min(2).max(OUTLINE_MAX_CHAPTERS),
 })
 export type Outline = z.infer<typeof OutlineSchema>
@@ -696,28 +718,43 @@ export interface SegmentRef {
  * segment. `null` means "could not place it": the caller skips the candidate
  * and says so, because guessing a paragraph range would put someone else's
  * words in a Short.
+ *
+ * `isFixed` recognises the format's fixed lines. A Short is never cut from
+ * those, and under tension the intro line sits mid chapter 0, so a segment
+ * ends before the first fixed paragraph after its start, and one that would
+ * start on a fixed paragraph is not placed.
  */
 export function resolveCandidateSegment(
   candidate: Pick<ShortsCandidate, 'chapterIndex' | 'startSentence' | 'endSentence'>,
   chapters: readonly { id: string; contentMd: string }[],
+  isFixed: (paragraph: string) => boolean = () => false,
 ): SegmentRef | null {
   const chapter = chapters[candidate.chapterIndex]
   if (!chapter) return null
 
-  const paragraphs = splitParagraphs(chapter.contentMd).map(normaliseForMatch)
+  const raw = splitParagraphs(chapter.contentMd)
+  const paragraphs = raw.map(normaliseForMatch)
   const start = normaliseForMatch(candidate.startSentence)
   const end = normaliseForMatch(candidate.endSentence)
   if (start === '' || end === '') return null
 
   const fromParagraph = paragraphs.findIndex((paragraph) => paragraph.includes(start))
   if (fromParagraph === -1) return null
+  if (isFixed(raw[fromParagraph] ?? '')) return null
 
   // The end anchor only counts from the start's paragraph onward — a segment
   // cannot run backwards, so an earlier match is a different sentence.
   const relative = paragraphs.slice(fromParagraph).findIndex((paragraph) => paragraph.includes(end))
   if (relative === -1) return null
 
-  return { chapterId: chapter.id, fromParagraph, toParagraph: fromParagraph + relative }
+  let toParagraph = fromParagraph + relative
+  for (let at = fromParagraph + 1; at <= toParagraph; at += 1) {
+    if (isFixed(raw[at] ?? '')) {
+      toParagraph = at - 1
+      break
+    }
+  }
+  return { chapterId: chapter.id, fromParagraph, toParagraph }
 }
 
 /**
@@ -732,6 +769,23 @@ export function countWords(text: string): number {
   // app is built on this number.
   const words = stripNarrationMarkup(text)
   return words === '' ? 0 : words.split(/\s+/).length
+}
+
+/**
+ * The opening's word budget at a speaking rate: the hook is half a minute
+ * (N words), the whole opening one minute (2N).
+ */
+export function openingBudget(wordsPerMinute?: number): {
+  hookWords: number
+  openingWords: number
+} {
+  const hookWords = Math.round((wordsPerMinute ?? NARRATION_WPM) / 2)
+  return { hookWords, openingWords: hookWords * 2 }
+}
+
+/** A question ends a sentence when its spoken text ends in a question mark. */
+export function endsOnQuestion(sentence: string): boolean {
+  return stripNarrationMarkup(sentence).trim().endsWith('?')
 }
 
 /**

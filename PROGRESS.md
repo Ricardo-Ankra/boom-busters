@@ -13689,3 +13689,124 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      pause between the two, two failures park, a 401 is asked once, an
      abort is asked once; `budgetStopStepId` both ways; a chapter whose
      gate carries `bridgeReason` stops in `chapter-0-bridge-parked`.
+502. **The first thirty seconds: every documentary film opens in four beats,
+     and the format's fixed line moves to the handover** (2026-12-02, owner:
+     approach A; one question allowed; every channel; the fixed line at the
+     handover; branch `worktree-opening-hook`, no migration: a Vercel deploy
+     and `PUT /api/inngest`).
+     (a) Why, from YouTube Analytics audience retention, all views to
+     1 December (Stability AI 16:02, Theranos 16:39, WeWork 18:58):
+     about 10 s 90, 99 and 96%; 20 s 81, 80 and 75%; 30 s 62, 65 and 60%;
+     50 s 49, 53 and 49%; 2.5 min 33, 39 and 43%; end 24, 24 and 15%.
+     Relative retention sits near 0.30 for the first 5% of each film and
+     climbs to about 0.80 by the end of Stability and Theranos, so the body
+     holds and the opening loses. WeWork named its subject at 0:33 and
+     Neumann at 1:24, with no stakes and no question for 30 s; Stability
+     led with the consequence but flat, then "Let's go back to the start" by
+     0:45; Theranos opened on a contradiction but with no figure and no
+     question. Eleven transcripts of 1M to 7M views (MagnatesMedia, Modern
+     MBA, Coffeezilla, Bloomberg Originals, Business Casual, Wendover, How
+     Money Works): outcome or scale inside 60 s in 7; a money figure in the
+     first 20 s in 6; subject named inside 20 s in 7; a contradiction early
+     in 7; an open question handing over to the story in 5; the chronology
+     starting at about 0:50 to 1:10. The weakest led with setting, a sponsor
+     or a rise story. Target: 30 s retention from about 60% toward 70%, 50 s
+     from about 50%, judged on the next two or three long-form uploads.
+     (b) Owner decisions of 2026-12-02: approach A (rewrite the opening
+     rules and enforce them in the script editor; three candidate openings
+     to pick from, approach B, deferred); the one-question exception (the
+     question that ends the opening is allowed, every other rhetorical
+     question stays banned); the rule applies to every channel; a format's
+     fixed opening line is spoken at the handover, after the question.
+     (c) The four beats (`script-craft.md` and `script-craft-science.md`,
+     "The first thirty seconds", held byte-identical to their embedded
+     copies): the first sentence confirms the click (subject and one
+     concrete figure or consequence, never a date, mechanism or background
+     first); the tension inside N words, N = `Math.round(wordsPerMinute / 2)`
+     (75 at 150, 80 at 160); the question that ends the opening inside 2N
+     words (one minute) at the end of a paragraph; the handover, an
+     unannounced start of the story, never "in this video", a welcome, a
+     summary or a restated hook. A format's intro rule decides voice and
+     form inside the beats; where they disagree on order or timing, the
+     beats win. "The opening is never told twice." is unchanged.
+     (d) `OutlineSchema.opening` (hook, contradiction, claims, at most 3),
+     optional and dropped when malformed, repaired like chapter claims; an
+     outline without it parses and drafts as before. The outline asks for it
+     under tension only. Under tension chapter 0's own `question` is blank
+     (`repairOutline` blanks it, noted, when a valid `opening` is present),
+     since the opening's question is the central question.
+     (e) `openingRule` always gives the four-beat default under tension and
+     appends the intro rule ("which decides voice and form inside the
+     beats"); calm still lets an intro rule replace its default.
+     `tensionContract` and `ownershipBrief` carry the opening plan for
+     chapter 0: hook, tension, N and 2N, the figures stated without
+     attribution, the owning chapter still narrating each claim in full.
+     (f) The editor: chapter 0 under tension (science included) gets six
+     opening items, a seventh only when the format has a fixed line, the
+     N and 2N line, and the format's intro rule so it flags nothing the rule
+     asks for; opening findings come first within the cap of eight; chapter
+     1 gets the rewind item only when chapter 0 ends on a question. Lint
+     (`scriptLint`'s fifth argument, after decision 498's `readingLevel`):
+     the first question in chapter 0 ending inside 2N words is not flagged;
+     every other question, and every question in a calm script, is.
+     (g) `withFixedLines(..., intent)`: under tension the intro line goes
+     straight after the first question paragraph of chapter 0, first when
+     there is none, and a line stored elsewhere moves to the handover, so a
+     second pass changes nothing. Saved scripts are never re-placed outside
+     a fresh draft or revision. Script Studio shows a fixed
+     line in the middle read-only, with an editor either side
+     (`splitFixedParagraphs` now returns head, lead, middle, body, tail).
+     Settings hides "Where the opening line is spoken" for tension formats
+     and says it is spoken at the handover; calm keeps the select.
+     (h) Calm is untouched: its craft file, opening rule, intro-rule
+     behaviour, checklist, fixed-line placement and lift fixtures are
+     byte-identical (a permanent test pins the calm prompts). Self-check,
+     Shorts and teaser requests did not move.
+     (i) Rulings made while building, none needing the owner. R1: under
+     tension the line goes to the handover whatever decision 496's
+     `introLinePlacement` says (calm is 496 byte for byte). R2: the
+     placement select is hidden for tension, not shown inert. R3: the
+     handover wording lives in 496's `fixedOpeningRule` and
+     `fixedOpeningBrief` (new `intent` argument), not in a second contract
+     line, so `hasIntroLine` was dropped from the chapter request. R4: the
+     lint's opening inputs are a fifth argument, keeping 498's call sites.
+     R5: the opening section and the question exception are in the science
+     craft too, word for word. R6: the editor's opening items append to every
+     non-calm checklist, science included. An opening with more than three
+     claims keeps the first three, the rest noted. `hook` and
+     `contradiction` are required trimmed strings (at most 500). The
+     passage-regenerate lift case and the preview test move with the craft
+     text because they embed it.
+     (j) Deviation from the spec's section 5: the regenerate action does not
+     build a chapter request (it composes the passage prompt, which has no
+     opening), and `script-answers.ts` forwards its caller's input, so
+     neither needed `wordsPerMinute`; the script runner passes the format's
+     value to the draft, the revision and the craft check, inside their
+     steps, so a run parked before the deploy replays as it did.
+     (k) Fixtures: 15 tension script lift cases re-captured in one commit
+     (outline, outline-search, outline-no-claims, chapter first, middle,
+     last, bare-outline, partial-close, close-echo-only, close-open-thread-
+     only, empty-close, scenes, revise, craft-check, regenerate); the
+     preview test reads the same files. No calm, Shorts, teaser or other
+     fixture moved.
+     (l) Tests: the craft section and byte identity; the outline asking for
+     `opening` under tension only; the layered intro rule; the contract at
+     150 and 160 wpm; the fixed-line sentence only with a line; the editor
+     items, the rewind item and the intro rule shown; the lint exception;
+     `withFixedLines` placement, idempotence and the split and join round
+     trip; Script Studio with a line in the middle; the runner passing the
+     format's rate.
+     (m) Not changed: the calm intent, Shorts, the teaser, the self-check,
+     the bible's hook and opening examples, visuals and title cards, the
+     fixed closing line. Known and open: an old outline without `opening`
+     still gets the opening question allowed on chapter 0.
+     (n) The final review's fixes. F1: the opening's figures keep their
+     hedge (an ALLEGED claim), their standing (a study) and never include
+     an UNVERIFIED figure, in the contract, the ownership brief, the outline
+     guard and both craft files; the question-engine bullet now says "with
+     the one exception below" and a lead-in line stops a rule reading as a
+     fifth beat. F2: chapter 0's question is blanked only when the opening
+     survives the schema. F3: `resolveCandidateSegment` takes an optional
+     fixed-line test and ends a segment before a fixed line. F4: the
+     Settings copy says where the line goes when the opening asks no
+     question. The 15 tension script lift cases were re-captured again.
