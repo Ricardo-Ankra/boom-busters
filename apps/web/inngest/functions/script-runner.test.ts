@@ -14,6 +14,7 @@ import {
   getLatestScript,
   getProject,
   latestShortsCandidates,
+  listScriptEdits,
   projects,
   requireTestDatabase,
   runs,
@@ -1624,6 +1625,40 @@ describeDb('the craft loop (decision 464)', () => {
     } finally {
       restore()
     }
+  })
+
+  it('keeps the first draft in the edit trail as an automatic edit', async () => {
+    const chapterId = await savedChapter()
+    live(text.replace(finding.sentence, 'EY did not sign.'))
+    await engine.executeStep('craft-revise-0', {
+      events: approved(),
+      steps: [
+        ...upTo(chapterId),
+        { id: 'craft-check-0', handler: () => ({ ok: true, findings: [finding] }) },
+      ],
+    })
+    const trail = await listScriptEdits(db, scriptId)
+    expect(trail).toHaveLength(1)
+    expect(trail[0]).toMatchObject({
+      chapterId,
+      editType: 'automatic',
+      beforeText: text,
+      afterText: (await getChapter(db, chapterId))!.contentMd,
+    })
+    expect(trail[0]!.afterText).toContain('EY did not sign.')
+  })
+
+  it('leaves no edit when the revision is refused', async () => {
+    const chapterId = await savedChapter()
+    live('Here is the fix.')
+    await engine.executeStep('craft-revise-0', {
+      events: approved(),
+      steps: [
+        ...upTo(chapterId),
+        { id: 'craft-check-0', handler: () => ({ ok: true, findings: [finding] }) },
+      ],
+    })
+    expect(await listScriptEdits(db, scriptId)).toEqual([])
   })
 
   it("hands the revision to the self-check and stores the recheck's findings as advisory craft warnings", async () => {

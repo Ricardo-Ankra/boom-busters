@@ -175,6 +175,33 @@ export async function editChapter(
   })
 }
 
+/** Every edit to a script's chapters, oldest first. */
+export async function listScriptEdits(
+  db: Database,
+  scriptId: string,
+): Promise<
+  {
+    chapterId: string
+    editType: EditType
+    beforeText: string
+    afterText: string
+    createdAt: Date
+  }[]
+> {
+  return db
+    .select({
+      chapterId: scriptEdits.chapterId,
+      editType: scriptEdits.editType,
+      beforeText: scriptEdits.beforeText,
+      afterText: scriptEdits.afterText,
+      createdAt: scriptEdits.createdAt,
+    })
+    .from(scriptEdits)
+    .innerJoin(chapters, eq(chapters.id, scriptEdits.chapterId))
+    .where(eq(chapters.scriptId, scriptId))
+    .orderBy(asc(scriptEdits.createdAt), asc(scriptEdits.id))
+}
+
 export async function setChapterWarnings(
   db: Database,
   chapterId: string,

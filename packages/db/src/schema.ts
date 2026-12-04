@@ -147,7 +147,13 @@ export const claimConfidenceEnum = pgEnum('claim_confidence', [
 ])
 
 export const scriptStatusEnum = pgEnum('script_status', ['draft', 'self_checked', 'approved'])
-export const editTypeEnum = pgEnum('edit_type', ['human', 'regenerate'])
+export const editTypeEnum = pgEnum('edit_type', [
+  'human',
+  'regenerate',
+  // The run's own revisions (the craft pass, the review loop). Not the owner's
+  // curation: anything that counts owner edits must leave these out.
+  'automatic',
+])
 
 export const voiceTakeStatusEnum = pgEnum('voice_take_status', [
   'pending',

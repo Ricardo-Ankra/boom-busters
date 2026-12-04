@@ -1,6 +1,7 @@
 import {
   channelForProject,
   createScriptVersion,
+  editChapter,
   getDossier,
   getLatestScript,
   getProject,
@@ -132,6 +133,19 @@ export function readMarkedShorts(stored: MarkedShorts | ShortsCandidate[]): Mark
 }
 
 /** A stop's bare reason: without `markShortsWith`'s lead-in or a closing full stop. */
+const CRAFT_NOTE_MAX = 300
+
+/** The trail's note for a craft revision: the findings' problems, joined and bounded. */
+function craftRevisionNote(findings: readonly { problem: string }[]): string {
+  const problems: string[] = []
+  for (const finding of findings) {
+    const problem = finding.problem.trim().replace(/\.+$/, '')
+    if (problem !== '' && !problems.includes(problem)) problems.push(problem)
+  }
+  const note = `craft revision: ${problems.join('; ')}`.trim()
+  return note.length > CRAFT_NOTE_MAX ? `${note.slice(0, CRAFT_NOTE_MAX - 3)}...` : note
+}
+
 function stopReason(message: string): string {
   const lead = `${SHORTS_UNMARKED}: `
   return (message.startsWith(lead) ? message.slice(lead.length) : message).replace(/\.$/, '')
@@ -707,11 +721,13 @@ export const scriptRunner = inngest.createFunction(
                   outline.chapters.length,
                   channel.format,
                 )
-                await saveChapter(db, {
-                  scriptId: setup.scriptId,
-                  index,
-                  title: chapter.title,
-                  contentMd: stored,
+                // Through the edit trail, so the first draft is kept. A run parked
+                // before this deploy replays the memoised result and never gets here.
+                await editChapter(db, {
+                  chapterId: drafted.chapterId,
+                  afterText: stored,
+                  editType: 'automatic',
+                  note: craftRevisionNote(first.findings),
                   estRuntimeSec: estimateRuntimeSec(stored, channel.format.wordsPerMinute),
                 })
                 return { ok: true, contentMd: stored }
