@@ -6,6 +6,8 @@ import { createProjectFromCase } from './projects'
 import {
   findResearchDocumentsByUrl,
   getResearchDocuments,
+  insertResearchDocumentIfAbsent,
+  linkDossierDocument,
   linkDossierDocuments,
   listDossierDocumentSummaries,
   listDossierDocuments,
@@ -85,6 +87,24 @@ suite('research documents', () => {
     expect(again.finalUrl).toBeNull()
   })
 
+  it('inserts a document once and never overwrites one already stored at its url', async () => {
+    const first = await insertResearchDocumentIfAbsent(
+      db,
+      doc({ url: 'https://doi.org/10.1/x', text: 'The full paper.' }),
+    )
+    const again = await insertResearchDocumentIfAbsent(db, {
+      ...doc({ url: 'https://doi.org/10.1/x', text: 'A one-line citation.' }),
+      kind: 'scholarly',
+      meta: { source: 'crossref' },
+    })
+    expect(again.id).toBe(first.id)
+    expect(again.text).toBe('The full paper.')
+    expect(again.kind).toBe('reporting')
+    expect(again.meta).toBeNull()
+    const [row] = await findResearchDocumentsByUrl(db, ['https://doi.org/10.1/x'])
+    expect(row!.text).toBe('The full paper.')
+  })
+
   it('reads documents back by id and by url', async () => {
     const a = await upsertResearchDocument(db, doc({ url: 'https://example.com/a' }))
     await upsertResearchDocument(db, doc({ url: 'https://example.com/b' }))
@@ -108,6 +128,26 @@ suite('research documents', () => {
 
     await linkDossierDocuments(db, projectId, [{ documentId: b.id, rank: 1, tier: 2 }])
     expect((await listDossierDocuments(db, projectId)).map((r) => r.id)).toEqual([b.id])
+  })
+
+  it('links one document without touching the other links, and twice leaves one row', async () => {
+    const a = await upsertResearchDocument(db, doc({ url: 'https://example.com/a', tier: 1 }))
+    const b = await upsertResearchDocument(db, doc({ url: 'https://example.com/b' }))
+    await linkDossierDocuments(db, projectId, [{ documentId: a.id, rank: 1, tier: 1 }])
+
+    await linkDossierDocument(db, projectId, { documentId: b.id, rank: null, tier: 1 })
+    await linkDossierDocument(db, projectId, { documentId: b.id, rank: null, tier: 1 })
+
+    const rows = await listDossierDocuments(db, projectId)
+    expect(rows.map((r) => [r.id, r.rank]).sort()).toEqual(
+      [
+        [a.id, 1],
+        [b.id, null],
+      ].sort(),
+    )
+    // A document already ranked keeps its rank when it is linked again.
+    await linkDossierDocument(db, projectId, { documentId: a.id, rank: null, tier: 1 })
+    expect((await listDossierDocuments(db, projectId)).find((r) => r.id === a.id)!.rank).toBe(1)
   })
 
   it('lists a corpus without its text, in the same order', async () => {

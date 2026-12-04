@@ -48,6 +48,7 @@ import type {
 import { z } from 'zod'
 import { fillSlots, literalBibleText, noun } from './bible'
 import { PROFILE_PROMPTS } from './dossier-profiles'
+import { NAME_AS_PRINTED_RULE, QUOTE_ONLY_RULE, REFERENCE_LIST_RULE } from './dossier-rules'
 import { formatIssues, parseJsonCompletion } from './json'
 import { capList, dropItems, ignoreRepairs, overLimit, trimField } from './repair'
 import type { Note } from './repair'
@@ -512,6 +513,8 @@ const CLAIM_SHAPE_BASE = `{"text": string,
   "series": {"label": string, "unit": string, "currency": string|null,
     "points": [{"at": string, "value": number, "asWritten": string}]} | null}`
 
+export { NAME_AS_PRINTED_RULE, QUOTE_ONLY_RULE, REFERENCE_LIST_RULE }
+
 const CLAIM_RULES_BASE = `- \`text\` is one fact in one plain sentence, as a script could narrate it.
   Figures, dates and quotes each get their own claim.
 - \`supports\` are the documents that say it, the strongest first: a filing, a
@@ -536,7 +539,10 @@ const CLAIM_RULES_BASE = `- \`text\` is one fact in one plain sentence, as a scr
   in unit "EUR billion" is 1.9); \`currency\` is an ISO code or null. A figure
   claim's first support is the document that prints the numbers, even where
   another document is stronger, and every point's \`asWritten\` must appear in
-  it. A claim without a figure has \`series\` null.`
+  it. A claim without a figure has \`series\` null.
+- ${NAME_AS_PRINTED_RULE}
+- ${QUOTE_ONLY_RULE}
+- ${REFERENCE_LIST_RULE}`
 
 const LEGAL_SHAPE_LINE = `  "legal": {"status": "ruled"|"alleged"|"none", "date": string, "doc": number} | null,\n`
 const LEGAL_RULE_END = `"alleged", so do not guess it.\n`
@@ -599,7 +605,7 @@ the list already told.
   \`asOf\` is YYYY-MM-DD, YYYY-MM or YYYY: the date of that newest document.
 - \`cast\` are the people and organisations the story follows. \`wanted\` is
   what that person wanted, in one sentence ("[[example:dossier-wanted-example]]"), not their job title. \`scene\` is the document and the quote that
-  show them wanting it; null when no document shows it.
+  show them wanting it; null when no document shows it. ${NAME_AS_PRINTED_RULE}
 - \`toldAlready\` lists the beats existing videos already cover, so the angle
   can be checked against them. Take them ONLY from documents of kind \`video\`;
   with no video documents in the list, it is []. \`beat\` is the beat in your
@@ -727,7 +733,7 @@ export function buildScenesRequest(
   not a legal chronology: leave out filings and procedural steps unless that
   moment changes the story.
 - \`when\` may be imprecise where the document is ("late 2019", "March 2001").
-- \`who\` is who acted or who was in the room.
+- \`who\` is who acted or who was in the room. ${NAME_AS_PRINTED_RULE}
 - \`what\` is what was said or done, concretely, as a viewer would see it.
 - \`why\` is why it matters to the arc: what it sets up, reveals or breaks.
 - \`doc\` and \`quote\` are the document the scene is on record in and the

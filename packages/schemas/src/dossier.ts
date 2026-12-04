@@ -202,6 +202,22 @@ export const ClaimsSchema = z.object({
 })
 
 /**
+ * The support check's answer: one verdict per claim, numbered by its position
+ * in the list the request printed. `text` is the claim cut to what its quotes
+ * say, and belongs to a `trimmed` verdict only.
+ */
+export const SupportCheckSchema = z.object({
+  verdicts: z.array(
+    z.object({
+      n: z.number().int().min(1),
+      verdict: z.enum(['ok', 'trimmed', 'unsupported']),
+      text: z.string().trim().min(1).max(600).optional(),
+    }),
+  ),
+})
+export type SupportCheck = z.infer<typeof SupportCheckSchema>
+
+/**
  * A person or organisation the script follows, with what they were after.
  * Named `BriefCast*` because `cast.ts` already owns `CastMemberSchema` (the
  * visual cast with reference photos), and both are re-exported from the index.

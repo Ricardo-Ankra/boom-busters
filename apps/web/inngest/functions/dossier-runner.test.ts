@@ -276,6 +276,8 @@ function stored(options: { repairs?: Record<string, unknown[]>; claims?: Grounde
         research: RESEARCH,
         claims: options.claims ?? [grounded('doc-ft')],
         repairs: repairs['research-ground-0'] ?? [],
+        // A grounding written since the checks were deployed: they run after it.
+        checks: true,
       }),
     },
   ]
@@ -342,19 +344,61 @@ describeDb('dossier-runner', () => {
 
     expect(saveDossier).toHaveBeenCalledTimes(1)
     expect(recordRepairs).toHaveBeenCalledTimes(1)
-    expect(recordRepairs).toHaveBeenCalledWith(DOSSIER, [
-      { action: 'trimmed', field: "the brief's summary" },
-      { action: 'dropped', field: 'scene 4', reason: 'its date ran over 100 characters' },
-      { action: 'dropped', field: 'claim 17', reason: 'its text ran over 1,000 characters' },
-      { action: 'capped', field: 'claims', kept: 20 },
-      { action: 'trimmed', field: 'the answer to question 1' },
-      { action: 'trimmed', field: 'the answer to question 2' },
-      {
-        action: 'dropped',
-        field: 'claim 2 support 1',
-        reason: 'cites a document that was not given',
-      },
-    ])
+    expect(recordRepairs).toHaveBeenCalledWith(
+      DOSSIER,
+      [
+        { action: 'trimmed', field: "the brief's summary" },
+        { action: 'dropped', field: 'scene 4', reason: 'its date ran over 100 characters' },
+        { action: 'dropped', field: 'claim 17', reason: 'its text ran over 1,000 characters' },
+        { action: 'capped', field: 'claims', kept: 20 },
+        { action: 'trimmed', field: 'the answer to question 1' },
+        { action: 'trimmed', field: 'the answer to question 2' },
+        {
+          action: 'dropped',
+          field: 'claim 2 support 1',
+          reason: 'cites a document that was not given',
+        },
+      ],
+      [],
+    )
+  })
+
+  it("gives each claim the checks changed a notice of its own beside the passes' notice", async () => {
+    await engine.executeStep('save-dossier', {
+      events: created(),
+      steps: [
+        ...stored(),
+        // The wording check corrected claim 1 (the support check ships switched off).
+        {
+          id: 'research-wording-0',
+          handler: () => ({
+            claims: [grounded('doc-ft', { text: 'Wirecard filed for insolvency.' })],
+            research: RESEARCH,
+            repairs: [
+              {
+                action: 'corrected',
+                field: 'claim 1',
+                from: 'Wirecard filed for insolvency in June 2020.',
+                to: 'Wirecard filed for insolvency.',
+              },
+            ],
+          }),
+        },
+      ],
+    })
+
+    expect(recordRepairs).toHaveBeenCalledTimes(1)
+    expect(recordRepairs).toHaveBeenCalledWith(
+      DOSSIER,
+      [],
+      [
+        {
+          kind: 'trimmed',
+          message:
+            'claim 1: "Wirecard filed for insolvency in June 2020." corrected to "Wirecard filed for insolvency.".',
+        },
+      ],
+    )
   })
 
   it('completes a run whose memoised load-case has no channelId, resolving the project channel B for its settings and mirror', async () => {
@@ -497,7 +541,7 @@ describeDb('dossier-runner', () => {
       projectId: FIXTURE_PROJECT_ID,
       claims: [expect.objectContaining({ text: 'Wirecard filed for insolvency in June 2020.' })],
     })
-    expect(recordRepairs).toHaveBeenCalledWith(DOSSIER, [])
+    expect(recordRepairs).toHaveBeenCalledWith(DOSSIER, [], [])
   })
 
   it('saves supports and research, then opens the gate and waits even when every claim is grounded on a fetched document', async () => {
@@ -522,6 +566,8 @@ describeDb('dossier-runner', () => {
       'research-answers-0-1',
       'research-answers-0-2',
       'research-ground-0',
+      // No research-support step: the support check ships switched off.
+      'research-wording-0',
       'save-dossier',
       'open-gate',
     ])

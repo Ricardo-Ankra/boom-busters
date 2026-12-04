@@ -13840,3 +13840,108 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      phrase. The calm hash pin from decision 502 was re-captured once and its
      comment says so. 16 lift fixtures moved: the 15 tension script cases and
      `script-craft-check-calm`.
+504. **Script grounding, phase 1: a claim says what its quotes say, and a
+     name or number is on a page** (2026-12-03, a production claim invented a
+     first name, "Albert Modigliani" from "Modigliani, A. (1968)"; branch
+     `worktree-script-grounding-research`, no migration: a Vercel deploy and
+     `PUT /api/inngest`).
+     (a) Tasks 1 to 4: the claims, cast and scene rules print a person's name
+     only as the source prints it, state only what the quotes say, and let a
+     reference list support only the fact of publication; `checkWording` (see
+     (d)); `looksLikeReferenceList`; the support-check prompt, parser and
+     mock; a Crossref client with a limiter, `matchCrossref` and
+     `citationLine`.
+     (b) Task 5 wires three steps after `research-ground-${round}`:
+     `research-support-${round}-${part}` (one model call per up to 40 claims
+     that have a found quote; `ok`, `trimmed` or `unsupported`; switched off,
+     see (f)),
+     `research-wording-${round}` (code: claims against the pages their found
+     quotes are on, cast and scenes against their ref document) and
+     `research-crossref-${round}` (science profile only, never in mock mode).
+     Mock mode makes no support call and no request. The ground step's result
+     carries `checks: true`; a replayed grounding without it (a run parked at
+     the gate before this deploy) runs none of the three steps and keeps the
+     dossier it was approved on. The three steps' repairs travel as
+     `checkRepairs`, apart from the passes' `repairs`, and the save step gives
+     each changed claim, cast member or scene a notice of its own
+     (`checkNotices`; one per change when a field's changes together run past
+     the 1,000-character notice limit), so no change is cut off.
+     (c) Decisions made during the build. D1: two new repair variants:
+     `corrected` (field, from, to), shown as
+     `claim 4: "from" corrected to "to".`, and `noted` (field, reason), shown
+     as `claim 4: reason.` with no word "Dropped", for a claim kept as
+     written: no verdict from the support check, a paper not checked against
+     Crossref, a confidence that fell to unverified ("its confidence fell to
+     unverified: ..."). D2: a claim the
+     support check's answer leaves out keeps its text and is noted ("the
+     support check gave no verdict"); the check reads a figure claim's text
+     without its series line and puts the line back after a trim; a trim that
+     changes nothing records nothing. D3: Crossref's `matchCrossref` counts the
+     work's journal words with its title words (a real APA entry prints the
+     journal), returns null when two works with different DOIs tie, and every
+     request has a 10 s timeout, which counts as "not checked". D4: a Crossref
+     candidate is the first name in the claim's text followed within its
+     sentence by a year that a found quote also carries, else a name and year
+     in a found quote on a scholarly document; a news claim naming a company
+     and a year is queried too, but only a claim resting on a paper (a found
+     quote on a scholarly document, or one that reads as a citation: a
+     surname, then a year in brackets) is noted as "not checked". D5:
+     Crossref's given name is added only when it prints a full given name (an
+     initial is kept as the claim has it, and only stand-alone initials
+     directly in front of the surname are replaced). The DOI support is added
+     with `found: true`, but confidence stays as grounding set it: a DOI
+     record and the paper or reference page it confirms are one work, not two
+     publishers (controller ruling R5, reversed). D6: the wording check leaves
+     a claim's series line out (its label and period labels are the model's
+     own words). D7: the Crossref record is saved through `deps.saveDocument`
+     (default `crossrefDocumentSaver(db)`: kind `scholarly`, URL
+     `https://doi.org/<doi>`, text the citation line,
+     `meta.source: 'crossref'`) and linked to the dossier unranked at the
+     scholarly tier through `linkDossierDocument`, which adds one row without
+     touching the rest. A row already at that URL is never written over
+     (`insertResearchDocumentIfAbsent`): a gathered page there is reused, and
+     cited only if it prints the citation line; otherwise the claim gets the
+     name correction and a note, and no DOI support. `loadCorpus` does not
+     count a Crossref record as "gathered not read". A failure in the Crossref
+     step is logged as `[dossier] crossref check failed` before it is noted.
+     (d) The wording check, narrowed by the owner on 2026-12-04. The first
+     version made a claim `unverified` when a name token or a number was on
+     none of its pages. A read-only back-test on production found it wrongly
+     blocked 68 of 531 real claims (13%): dates that live in a page's
+     publication date or URL (a WSJ "In July" with 2016 only in the URL),
+     names a data file never prints (SEC companyfacts never says "WeWork"),
+     Spanish sources printing 250.000 and "Comité Olímpico", demonyms
+     ("French", "Paraguayans"), and two bad drops ("United States" became
+     "States", "Former Inflection" became "Inflection"). `checkWording` now
+     never makes a claim, cast member or scene unverified, and has no number
+     check. It drops a given name in front of a surname only when a found
+     page prints the surname in citation form with initials ("Modigliani,
+     A.", "A. B. Modigliani") and the given name nowhere; a title or
+     descriptor in front stays ("Psychologist Albert Modigliani" becomes
+     "Psychologist Modigliani"). Nothing else is changed. A given name is
+     never a lone word opening a sentence, a common sentence opener, a
+     month, an institution word, a title (Dr, Mr, Mrs, Ms, Prof, Sir, St),
+     an all-caps word of two to five letters or a hyphenated word with a
+     lower-case part. The judgements the code gave up moved to the support
+     check: each quote is printed with its page's title, publication date
+     and address, and its rules count a date, year, place, organisation or
+     person named there as supported, and let a quote in another language
+     support its faithful English translation, numbers with that language's
+     separators included. In the reference-list check, full given names
+     count as citation starts.
+     (e) Not changed: the investigation profile never calls Crossref; the
+     support check does not carry the owner's revision note.
+     (f) The support check ships switched off (owner decision 2026-12-04):
+     `SUPPORT_CHECK_ENABLED = false` in `dossier-research.ts`, overridable
+     with `deps.supportCheck` (its tests run with it on). A live sample on the
+     64-claim embarrassing-moments dossier ($0 through the subscription
+     bridge) trimmed 34 of 64 claims. It fixed the invented "Albert
+     Modigliani named the trait ..." claim and removed several added
+     interpretations, but most trims stripped attribution the script needs
+     ("In Kleck and Strenta's 1980 study, volunteers ... reported" became
+     "Volunteers perceived ..."; "Savitsky, Epley and Gilovich found" lost
+     every name) and reworded for nothing ("put on" became "throw on",
+     "Thomas Gilovich" became "Tom Gilovich"). Off, no `research-support-*`
+     step runs and no call is made; the name check and Crossref run as
+     above. It is to be retuned as its own change, keeping attribution and
+     never rewording what the quotes support.

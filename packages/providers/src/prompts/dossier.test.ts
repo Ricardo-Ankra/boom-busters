@@ -19,6 +19,9 @@ import {
   buildScenesRequest,
   claimRules,
   claimShape,
+  NAME_AS_PRINTED_RULE,
+  QUOTE_ONLY_RULE,
+  REFERENCE_LIST_RULE,
   parseAnswers,
   parseBrief,
   parseClaims,
@@ -279,6 +282,27 @@ describe('the research prompts', () => {
     expect(scenes_).toMatch(/what was said or done/)
     expect(scenes_).toMatch(/why it matters to the arc/)
     expect(scenes_).toMatch(/not a legal chronology/)
+  })
+
+  it('tells the claims pass to name people only as the document prints them', () => {
+    const text = asked(
+      buildClaimsRequest(caseContext, corpus, brief, scenes, claimsPart, FIRST_CHANNEL_IN_USE),
+    )
+    expect(text).toContain(NAME_AS_PRINTED_RULE)
+    expect(text).toContain(QUOTE_ONLY_RULE)
+    expect(text).toContain(REFERENCE_LIST_RULE)
+  })
+
+  it('gives the brief pass the name rule for its cast', () => {
+    expect(asked(buildBriefRequest(caseContext, corpus, FIRST_CHANNEL_IN_USE))).toContain(
+      NAME_AS_PRINTED_RULE,
+    )
+  })
+
+  it('gives the scenes pass the name rule', () => {
+    expect(asked(buildScenesRequest(caseContext, corpus, brief, FIRST_CHANNEL_IN_USE))).toContain(
+      NAME_AS_PRINTED_RULE,
+    )
   })
 
   it('asks every quoting pass for a quote long enough for the check to find', () => {

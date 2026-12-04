@@ -21,6 +21,7 @@ import { events } from '../events'
 import { requireCompleteBible } from '../lib/channel'
 import { markStageFailed, openReviewGate, type GateContext } from '../lib/gates'
 import { awaitDossierApproval } from '../lib/dossier-approval'
+import { checkNotices } from '../lib/dossier-checks'
 import { nameSubjectIfMissing } from '../lib/name-subject'
 import { gatherCorpus } from '../lib/dossier-gather'
 import { inngestSteps } from '../lib/steps'
@@ -32,6 +33,8 @@ import {
   loadCorpus,
   predatesCorpus,
   replayedCase,
+  crossrefDocumentLinker,
+  crossrefDocumentSaver,
   researchDossier,
   toDraftClaims,
   withOutlierLinks,
@@ -287,7 +290,11 @@ export const dossierReviser = inngest.createFunction(
         documents,
         corpus,
       },
-      { bible: async () => requireCompleteBible(await channelForProject(db, projectId)) },
+      {
+        bible: async () => requireCompleteBible(await channelForProject(db, projectId)),
+        saveDocument: crossrefDocumentSaver(db),
+        linkDocument: crossrefDocumentLinker(db, projectId),
+      },
     )
 
     const overBudget = research.budgetGate
@@ -317,7 +324,11 @@ export const dossierReviser = inngest.createFunction(
       })
       // What the revision's passes trimmed or dropped, on the dossier review; a
       // clean revision retires the last notice (decision 293).
-      await recordRepairs({ projectId, subject: 'dossier', subjectId: null }, research.repairs)
+      await recordRepairs(
+        { projectId, subject: 'dossier', subjectId: null },
+        research.repairs,
+        checkNotices(research.checkRepairs),
+      )
       return gateCounts(saved.claims, research.claims, documents)
     })
 

@@ -55,6 +55,7 @@ import {
   buildWinnersRequest,
 } from '../search-brief'
 import { buildStretchRequest } from '../stretch'
+import { buildSupportCheckRequest } from '../support-check'
 import { buildNameSubjectRequest } from '../subject'
 
 /**
@@ -1599,6 +1600,41 @@ const dossierCases: LiftCase[] = [
       { index: 1, of: 1, from: 1, to: 24 },
       { ...inUse, bible: { ...inUse.bible, researchProfile: 'science' } },
     ),
+  ),
+  liftAware('support-check', (bible) =>
+    buildSupportCheckRequest({
+      bible,
+      claims: [
+        {
+          n: 1,
+          text: 'Albert Modigliani named the trait that decides who keeps replaying a moment.',
+          quotes: [
+            {
+              text: 'Modigliani, A. (1968). Embarrassment and embarrassability.',
+              kind: 'scholarly',
+              referenceList: true,
+              title: 'Embarrassment references',
+              publishedAt: null,
+              url: 'https://example.org/embarrassment-references',
+            },
+          ],
+        },
+        {
+          n: 2,
+          text: 'Wirecard reported 1.9 billion euros held in trust accounts in the Philippines.',
+          quotes: [
+            {
+              text: 'the company said 1.9 billion euros were held in trust accounts',
+              kind: 'reporting',
+              referenceList: false,
+              title: 'Wirecard says 1.9 billion euros missing',
+              publishedAt: '2020-06-18',
+              url: 'https://www.ft.com/content/wirecard-missing-cash',
+            },
+          ],
+        },
+      ],
+    }),
   ),
   liftAware('dossier-answers-science', (inUse) =>
     buildAnswersRequest(
