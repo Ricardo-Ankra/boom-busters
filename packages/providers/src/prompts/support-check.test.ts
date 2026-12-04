@@ -13,6 +13,9 @@ const CLAIMS = [
         text: 'Modigliani, A. (1968). Embarrassment and embarrassability.',
         kind: 'scholarly' as const,
         referenceList: true,
+        title: 'Embarrassment references',
+        publishedAt: null,
+        url: 'https://example.org/references',
       },
     ],
   },
@@ -24,6 +27,9 @@ const CLAIMS = [
         text: 'participants rated how embarrassed they felt',
         kind: 'reporting' as const,
         referenceList: false,
+        title: 'How embarrassment works',
+        publishedAt: '2016-07-12',
+        url: 'https://www.wsj.com/articles/2016/07/embarrassment',
       },
     ],
   },
@@ -50,6 +56,25 @@ describe('buildSupportCheckRequest', () => {
     expect(text).toContain('Claim 2:')
     expect(text).toContain('scholarly')
     expect(text).toContain('Modigliani, A. (1968). Embarrassment and embarrassability.')
+  })
+
+  it("prints each quote's page title, publication date and address under it", () => {
+    const text = user(request)
+    expect(text).toContain(
+      '    Page: title "How embarrassment works"; published 2016-07-12; address https://www.wsj.com/articles/2016/07/embarrassment',
+    )
+    expect(text).toContain(
+      '    Page: title "Embarrassment references"; address https://example.org/references',
+    )
+  })
+
+  it('counts what the page title, date or address names as supported, and a faithful translation', () => {
+    expect(request.system).toContain(
+      "A date, year, place, organisation or person named by a quote's page title, publication date or address counts as supported, as if the quote said it.",
+    )
+    expect(request.system).toContain(
+      "A quote in another language supports its faithful English translation, including numbers written with that language's separators (250.000 is 250,000).",
+    )
   })
 
   it('marks a quote from a reference-list page, and only that quote', () => {

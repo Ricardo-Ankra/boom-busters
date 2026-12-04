@@ -22,6 +22,10 @@ export interface SupportCheckQuote {
   kind: DocumentKind
   /** The page looks like a reference list (`looksLikeReferenceList`); only printed here. */
   referenceList: boolean
+  /** The page's title, publication date and address: a date or a name often lives only there. */
+  title: string | null
+  publishedAt: string | null
+  url: string
 }
 
 export interface SupportCheckClaim {
@@ -41,8 +45,13 @@ const TRIMMED_TEXT_MAX = 600
 
 const SYSTEM = `You check research claims against the words that are meant to prove them. Each claim below is a sentence written from one or more quotes copied out of source documents. Your job is to compare the sentence with its quotes, and nothing else: you know nothing about the subject beyond what the quotes say.
 
+What counts as support:
+- What a quote says.
+- A date, year, place, organisation or person named by a quote's page title, publication date or address counts as supported, as if the quote said it.
+- A quote in another language supports its faithful English translation, including numbers written with that language's separators (250.000 is 250,000).
+
 For each claim, answer with one verdict:
-- "ok": every name, number, date and assertion in the claim is stated by its quotes.
+- "ok": every name, number, date and assertion in the claim is supported.
 - "trimmed": part of the claim goes beyond its quotes. Return "text", the claim cut down to what the quotes say.
 - "unsupported": the quotes do not support the claim at all, or nothing is left of it once the unsupported part is cut.
 
@@ -55,10 +64,20 @@ Rules for a trimmed claim:
 
 Answer with JSON only, no prose around it: {"verdicts": [{"n": number, "verdict": "ok"|"trimmed"|"unsupported", "text": string}]}. Give one verdict for every claim, by its number. Leave "text" out unless the verdict is "trimmed".`
 
+/** The line under a quote naming its page: title, publication date and address, as known. */
+function pageLine(quote: SupportCheckQuote): string {
+  const parts = [
+    quote.title ? `title ${JSON.stringify(quote.title)}` : null,
+    quote.publishedAt ? `published ${quote.publishedAt}` : null,
+    `address ${quote.url}`,
+  ]
+  return `    Page: ${parts.filter(Boolean).join('; ')}`
+}
+
 function claimBlock(claim: SupportCheckClaim): string {
   const quotes = claim.quotes.map((quote) => {
     const mark = quote.referenceList ? ', REFERENCE LIST' : ''
-    return `  Quote (${quote.kind}${mark}): ${JSON.stringify(quote.text)}`
+    return `  Quote (${quote.kind}${mark}): ${JSON.stringify(quote.text)}\n${pageLine(quote)}`
   })
   return [`Claim ${claim.n}: ${claim.text}`, ...quotes].join('\n')
 }

@@ -853,6 +853,23 @@ describe('the support check', () => {
     expect(result.checkRepairs.some((r) => r.field === 'claim 2')).toBe(false)
   })
 
+  it("prints each quote's page title, publication date and address", async () => {
+    const asked: string[] = []
+    const complete: AnswerComplete = async (request) => {
+      if (passOf(request) === 'support') asked.push(request.messages.at(-1)!.content)
+      return { text: fixtureFor(request) }
+    }
+
+    await researchDossier(inlineSteps, input, { complete, mocked: false })
+
+    expect(asked[0]).toContain(
+      'Page: title "Wirecard files for insolvency"; published 2020-06-25; address https://www.ft.com/content/wirecard',
+    )
+    expect(asked[0]).toContain(
+      'Page: title "Wirecard applies for insolvency"; published 2020-06-25; address https://www.reuters.com/wirecard',
+    )
+  })
+
   it('marks a quote from a reference-list page', async () => {
     const asked: string[] = []
     const entries = Array.from(

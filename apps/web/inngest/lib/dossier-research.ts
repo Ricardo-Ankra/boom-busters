@@ -565,7 +565,16 @@ export async function researchDossier(
             quotes: claim.supports.flatMap((support) => {
               const doc = documents.find((d) => d.id === support.documentId)
               if (!support.found || !doc) return []
-              return [{ text: support.quote, kind: doc.kind, referenceList: isReferenceList(doc) }]
+              return [
+                {
+                  text: support.quote,
+                  kind: doc.kind,
+                  referenceList: isReferenceList(doc),
+                  title: doc.title,
+                  publishedAt: doc.publishedAt,
+                  url: doc.url,
+                },
+              ]
             }),
           }))
           return guarded('The support check could not be made', async () =>
