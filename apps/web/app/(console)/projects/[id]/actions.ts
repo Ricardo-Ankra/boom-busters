@@ -47,6 +47,7 @@ import {
   RECHECK_ALREADY_RUNNING,
   RECHECK_NOT_AT_GATE,
   RECHECK_RUNNER_NOT_AT_GATE,
+  RECHECK_RUNNING,
 } from '@/lib/script-review-messages'
 
 /**
@@ -370,6 +371,8 @@ export async function reorderScriptChapters(
   if (!script || script.script.id !== scriptId) {
     return { ok: false, error: 'That script is not the current one for this project' }
   }
+  // The recheck reads and saves chapters by their place: a reorder under it would mix them up.
+  if (reviewRunning(script.script)) return { ok: false, error: RECHECK_RUNNING }
 
   const before = script.chapters.map((chapter) => chapter.id)
   const result = await reorderChapters(db, scriptId, orderedChapterIds)

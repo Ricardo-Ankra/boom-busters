@@ -24,7 +24,12 @@ import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ANSWER_CUT_OFF } from '@/lib/answer'
 import { db } from '@/lib/db'
-import { regenerateSection, requestScriptReview, scriptReviewStatus } from './actions'
+import {
+  regenerateSection,
+  reorderScriptChapters,
+  requestScriptReview,
+  scriptReviewStatus,
+} from './actions'
 
 /**
  * The Regenerate button's rewrite (decision 293) against the test database:
@@ -290,6 +295,25 @@ describeDb('requestScriptReview and scriptReviewStatus (spec 3.4)', () => {
       .set({ reviewStartedAt: new Date(Date.now() - 21 * 60_000) })
       .where(eq(scripts.id, scriptId))
     expect(await scriptReviewStatus(projectId, scriptId)).toEqual({ running: false })
+  })
+
+  it('refuses to reorder the chapters while a recheck is running', async () => {
+    const second = await saveChapter(db, {
+      scriptId,
+      index: 1,
+      title: 'The fall',
+      contentMd: 'The shares collapsed in nine days.',
+      estRuntimeSec: 10,
+    })
+    const first = (await getLatestScript(db, projectId))!.chapters[0]!.id
+    await setReviewStarted(db, scriptId)
+
+    expect(await reorderScriptChapters(projectId, scriptId, [second.id, first])).toEqual({
+      ok: false,
+      error: 'A recheck is running',
+    })
+    const order = (await getLatestScript(db, projectId))!.chapters.map((chapter) => chapter.id)
+    expect(order).toEqual([first, second.id])
   })
 
   it('refuses a malformed id', async () => {

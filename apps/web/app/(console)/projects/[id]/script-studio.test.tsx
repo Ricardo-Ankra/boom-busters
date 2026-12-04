@@ -370,6 +370,8 @@ describe('Recheck and fix (spec 3.4)', () => {
       scriptStatus?: 'draft' | 'self_checked' | 'approved'
       runnerAtGate?: boolean
       reviewRunning?: boolean
+      chapters?: never[]
+      fixedLines?: { introLine: string; outroLine: string }
     } = {},
   ) => (
     <ScriptStudio
@@ -377,19 +379,22 @@ describe('Recheck and fix (spec 3.4)', () => {
       channelId="01J000000000000000000000H1"
       projectId="01J0000000000000000000000P"
       scriptId="01J000000000000000000000S1"
-      chapters={[chapter]}
+      chapters={extra.chapters ?? [chapter]}
       targetRuntimeMin={10}
       shorts={[]}
       usedFallbackModel={false}
       scriptStatus={extra.scriptStatus ?? 'self_checked'}
       runnerAtGate={extra.runnerAtGate ?? true}
       reviewRunning={extra.reviewRunning ?? false}
+      {...(extra.fixedLines ? { fixedLines: extra.fixedLines } : {})}
     />
   )
 
   beforeEach(() => {
     vi.mocked(requestScriptReview).mockReset()
     vi.mocked(scriptReviewStatus).mockReset()
+    vi.mocked(saveChapterText).mockReset()
+    vi.mocked(saveChapterText).mockResolvedValue({ ok: true } as never)
     refresh.mockReset()
   })
 
@@ -489,6 +494,106 @@ describe('Recheck and fix (spec 3.4)', () => {
     await advance(5100)
     expect(scriptReviewStatus).toHaveBeenCalledTimes(1)
     expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
+  it("shows the review's revised text once the refreshed page lands, and the next save builds on it", async () => {
+    vi.mocked(scriptReviewStatus).mockResolvedValue({ running: false })
+    vi.mocked(saveChapterText).mockResolvedValue({ ok: true } as never)
+    const fixedLines = { introLine: 'Settle in.', outroLine: '' }
+    const loaded = { ...(chapter as object), contentMd: 'Hook?\n\nSettle in.\n\nStory.' } as never
+    // The review rewrote the opening, before the fixed line; the owner then edits after it.
+    const revised = {
+      ...(chapter as object),
+      contentMd: 'Hook, revised.\n\nSettle in.\n\nStory.',
+    } as never
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const { rerender } = render(studio({ reviewRunning: true, chapters: [loaded], fixedLines }))
+    const lead = 'The audit narration before the fixed line'
+    expect(await screen.findByLabelText(lead)).toHaveTextContent('Hook?')
+
+    await advance(5100)
+    expect(refresh).toHaveBeenCalledTimes(1)
+    // The refreshed page: the mark is gone and the chapter holds the review's revision.
+    rerender(studio({ reviewRunning: false, chapters: [revised], fixedLines }))
+
+    await waitFor(() => expect(screen.getByLabelText(lead)).toHaveTextContent('Hook, revised.'))
+    expect(screen.getByLabelText(lead)).toHaveAttribute('contenteditable', 'true')
+    act(() => editorHooks.at(-1)!.onUpdate({ editor: { getText: () => 'Story, edited.' } }))
+    await advance(600)
+    await waitFor(() =>
+      expect(vi.mocked(saveChapterText).mock.calls.at(-1)![2]).toBe(
+        'Hook, revised.\n\nSettle in.\n\nStory, edited.',
+      ),
+    )
+  })
+
+  it('keeps the editor locked until the refreshed page lands after the poll', async () => {
+    vi.mocked(scriptReviewStatus).mockResolvedValue({ running: false })
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    render(studio({ reviewRunning: true }))
+    await screen.findByLabelText('The audit narration')
+    await advance(5100)
+    expect(refresh).toHaveBeenCalledTimes(1)
+    // The refresh has not landed: typing now would save over the review's revision.
+    expect(editorOf()).toHaveAttribute('contenteditable', 'false')
+  })
+
+  it('saves a pending keystroke before it sends the recheck', async () => {
+    let landed: (value: never) => void = () => {}
+    vi.mocked(saveChapterText).mockImplementation(
+      () => new Promise((resolve) => (landed = resolve as never)),
+    )
+    vi.mocked(requestScriptReview).mockResolvedValue({ ok: true })
+    render(studio())
+    await screen.findByLabelText('The audit narration')
+    act(() => editorHooks.at(-1)!.onUpdate({ editor: { getText: () => 'EY refused, typed.' } }))
+
+    // Pressed before the autosave's 500 ms debounce has fired.
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Recheck and fix' }))
+    })
+    expect(saveChapterText).toHaveBeenCalledWith(
+      '01J0000000000000000000000P',
+      '01J000000000000000000000C1',
+      'EY refused, typed.',
+    )
+    expect(requestScriptReview).not.toHaveBeenCalled()
+
+    await act(async () => {
+      landed({ ok: true } as never)
+    })
+    await waitFor(() => expect(requestScriptReview).toHaveBeenCalledTimes(1))
+    expect(saveChapterText).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not send the recheck when the pending keystroke fails to save', async () => {
+    vi.mocked(saveChapterText).mockResolvedValue({ ok: false, error: 'Database down' } as never)
+    render(studio())
+    await screen.findByLabelText('The audit narration')
+    act(() => editorHooks.at(-1)!.onUpdate({ editor: { getText: () => 'EY refused, typed.' } }))
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Recheck and fix' }))
+    })
+    expect(saveChapterText).toHaveBeenCalledTimes(1)
+    expect(requestScriptReview).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Recheck and fix' })).toBeEnabled()
+  })
+
+  it('locks the reorder handles while it runs, and says why', async () => {
+    const second = { ...(chapter as object), id: '01J000000000000000000000C2', index: 1 } as never
+    vi.mocked(scriptReviewStatus).mockResolvedValue({ running: true })
+    const { rerender } = render(studio({ reviewRunning: true, chapters: [chapter, second] }))
+    await screen.findByLabelText('The audit narration')
+    for (const handle of screen.getAllByRole('button', { name: /^Reorder The audit/ })) {
+      expect(handle).toBeDisabled()
+    }
+    expect(screen.getByText(/A recheck is running/)).toBeInTheDocument()
+
+    rerender(studio({ reviewRunning: false, chapters: [chapter, second] }))
+    for (const handle of screen.getAllByRole('button', { name: /^Reorder The audit/ })) {
+      expect(handle).toBeEnabled()
+    }
+    expect(screen.queryByText(/A recheck is running/)).toBeNull()
   })
 
   it('stops polling when it unmounts', async () => {
