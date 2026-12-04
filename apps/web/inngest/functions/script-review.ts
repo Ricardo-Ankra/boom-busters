@@ -16,12 +16,12 @@ import {
   OutlineSchema,
   parseEventData,
   researchProfileOf,
-  sentenceHash,
-  splitSentences,
+  resolveCandidateSegment,
+  type NewNotice,
   type NoticeTarget,
 } from '@boom-busters/schemas'
 import { db } from '@/lib/db'
-import { recordRepairs, recordStop } from '@/lib/notices'
+import { recordNotices, recordStop } from '@/lib/notices'
 import { protectedSentences } from '@/lib/protected-sentences'
 import { toScriptClaim } from '@/lib/script-claim'
 import { inngest } from '../client'
@@ -51,7 +51,10 @@ import { reviewScript } from '../lib/script-review'
  * is shown and the owner decides.
  *
  * The mark (`scripts.review_started_at`) keeps the editor and the button busy
- * while the loop writes. It is cleared at the end, at a budget stop, by
+ * while the loop writes. Each round and each save re-stamp it (`heartbeat`),
+ * so a review longer than the 20-minute window keeps it. Should the owner type
+ * anyway, a revision is saved only over the text it revised (`expectBefore`),
+ * and their chapter is left as they wrote it. It is cleared at the end, at a budget stop, by
  * `onFailure`, and for a cancel (which runs no `onFailure`) by
  * `script-review-cancelled` below; a mark older than 20 minutes reads as not
  * running anyway (`reviewRunning`), so a lost run never locks the editor.
@@ -66,20 +69,21 @@ const stripOf = (projectId: string): NoticeTarget => ({
   subjectId: null,
 })
 
-/** The strip's line for Shorts candidates a recheck dropped. */
+/** The strip's line for Shorts candidates a recheck dropped. Nothing marks them again on its own. */
 function shortsDropped(count: number): string {
   const what =
     count === 1
       ? '1 Shorts candidate was dropped because the recheck changed its text'
       : `${count} Shorts candidates were dropped because the recheck changed their text`
-  return `${what}. The Shorts stage will mark them again.`
+  return `${what}. You can mark Shorts again from the Shorts stage if you need them.`
 }
 
 /**
- * Drop each stored Shorts candidate whose start or end sentence the recheck
- * rewrote out of its chapter (matched by the gutter's sentence hash), keep
- * the rest, and say how many went. Only chapters the review changed are read;
- * no model call. Returns the number dropped.
+ * Drop each stored Shorts candidate the recheck's text no longer holds, keep
+ * the rest, and return how many went. A candidate on a changed chapter stays
+ * while `resolveCandidateSegment` still places it, the same anchor matching
+ * (containment in the normal form, the end at or after the start) the Shorts
+ * stage cuts with. Only chapters the review changed are read; no model call.
  */
 async function dropStaleShorts(
   scriptId: string,
@@ -90,23 +94,19 @@ async function dropStaleShorts(
   if (changedChapters.length === 0) return 0
   const latest = await getLatestScript(db, projectId)
   if (!latest || latest.script.id !== scriptId) return 0
-  const sentencesOf = new Map(
-    chapters
-      .filter((chapter) => changedChapters.includes(chapter.index))
-      .map((chapter) => [
-        chapter.index,
-        new Set(splitSentences(chapter.contentMd).map(sentenceHash)),
-      ]),
-  )
+  // Indexed by chapter index, as the resolver reads it; only the changed chapters are filled.
+  const changed: { id: string; contentMd: string }[] = []
+  for (const chapter of chapters) {
+    if (changedChapters.includes(chapter.index)) {
+      changed[chapter.index] = { id: String(chapter.index), contentMd: chapter.contentMd }
+    }
+  }
   const candidates = latest.script.shortsCandidates
-  const kept = candidates.filter((candidate) => {
-    const hashes = sentencesOf.get(candidate.chapterIndex)
-    if (hashes === undefined) return true
-    return (
-      hashes.has(sentenceHash(candidate.startSentence)) &&
-      hashes.has(sentenceHash(candidate.endSentence))
-    )
-  })
+  const kept = candidates.filter(
+    (candidate) =>
+      !changedChapters.includes(candidate.chapterIndex) ||
+      resolveCandidateSegment(candidate, changed) !== null,
+  )
   if (kept.length === candidates.length) return 0
   await setShortsCandidates(db, scriptId, kept)
   return candidates.length - kept.length
@@ -210,6 +210,8 @@ export const scriptReview = inngest.createFunction(
       craftLeft: {},
       protectedSentences: loaded.protectedSentences,
       mocked: mockProvidersEnabled(),
+      // Each round and each save re-stamps the mark, so a long review never outlives it.
+      heartbeat: () => setReviewStarted(db, scriptId),
     })
 
     if (!review.ok) {
@@ -227,20 +229,21 @@ export const scriptReview = inngest.createFunction(
       return { projectId, scriptId, outcome: 'over-budget' as const }
     }
 
-    // The review's notices replace the strip's, as a landed run writes them (decision 293).
+    // Its own step, memoised before any notice is written: a retried finish still knows the count.
+    const dropped = await step.run('drop-stale-shorts', () =>
+      dropStaleShorts(scriptId, projectId, review.changedChapters, review.chapters),
+    )
+
+    // Added beside the strip's notes, never replacing them: the run's list of
+    // automatic changes still describes the script (decision 293's rule).
     await step.run('finish-review', async () => {
-      const dropped = await dropStaleShorts(
-        scriptId,
-        projectId,
-        review.changedChapters,
-        review.chapters,
-      )
-      const notices =
+      const notices: NewNotice[] =
         dropped > 0
-          ? [...review.notices, { kind: 'dropped' as const, message: shortsDropped(dropped) }]
+          ? [...review.notices, { kind: 'dropped', message: shortsDropped(dropped) }]
           : review.notices
-      await recordRepairs(stripOf(projectId), [], notices)
+      // The mark first: the notices write never throws, so a retry cannot add them twice.
       await clearReviewStarted(db, scriptId)
+      await recordNotices(stripOf(projectId), notices)
     })
 
     return {

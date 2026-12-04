@@ -4,6 +4,7 @@ import { createCase, truncateCases } from './cases'
 import { createDb } from './client'
 import {
   addNotice,
+  addNotices,
   dismissNotice,
   listCaseNotices,
   listProjectNotices,
@@ -47,6 +48,23 @@ suite('notices', () => {
       'The redraft stopped: first.',
     ])
     expect(listed[0]).toMatchObject({ subject: 'direction', subjectId: null, kind: 'stopped' })
+  })
+
+  it('appends a list of notices beside the open ones, retiring none', async () => {
+    const script = { projectId, subject: 'script' as const, subjectId: null }
+    await replaceNotices(db, script, [{ kind: 'trimmed', message: 'Chapter 1 revised in review.' }])
+    await addNotices(db, script, [
+      { kind: 'trimmed', message: 'Chapter 2 revised in review.' },
+      { kind: 'dropped', message: '1 Shorts candidate was dropped.' },
+    ])
+    await addNotices(db, script, [])
+    expect(
+      (await listProjectNotices(db, projectId)).map((notice) => notice.message).sort(),
+    ).toEqual([
+      '1 Shorts candidate was dropped.',
+      'Chapter 1 revised in review.',
+      'Chapter 2 revised in review.',
+    ])
   })
 
   it("retires the subject's open notices when the next answer has none", async () => {

@@ -245,7 +245,7 @@ export async function stopShorts(
   await recordStop(
     target,
     'stopped',
-    `Shorts marking stopped: ${reason}. The Shorts stage will mark them again.`,
+    `Shorts marking stopped: ${reason}. You can mark Shorts again from the Shorts stage if you need them.`,
   )
   return { ok: true, candidates: [] }
 }

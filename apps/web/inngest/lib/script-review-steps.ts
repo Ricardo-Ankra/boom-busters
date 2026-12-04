@@ -52,6 +52,14 @@ export type ReviewContext = {
   claims: readonly ScriptClaim[]
   mocked: boolean
   protectedSentences: readonly string[]
+  /**
+   * Script Studio's review (spec 3.4): a revision is saved only over the text
+   * it revised, so a chapter the owner changed meanwhile keeps their words.
+   * The run (absent or `'run'`) saves unconditionally, as before.
+   */
+  source?: 'run' | 'studio'
+  /** Re-stamps a studio review's busy mark: each round's first step and each save call it. */
+  heartbeat?: () => Promise<void>
 }
 
 export type ReviewChapter = { index: number; title: string; chapterId: string; contentMd: string }
@@ -115,6 +123,8 @@ export async function wholeScriptStep(
   second: SecondCall,
   job?: StepBridgeJob,
 ): Promise<WholeScript | ReviewGate> {
+  // Each round opens here, so a studio review's busy mark is re-stamped once a round.
+  await ctx.heartbeat?.()
   const channel = await channelForProject(db, ctx.projectId)
   const frozen = requireCompleteBible(channel)
   const { format } = channel
@@ -300,7 +310,11 @@ export function reviewRevisionNote(round: number, findings: readonly ReviewFindi
 export const CHANGED_PROTECTED = 'the revision changed a sentence you edited'
 
 export type ReviseStep =
-  { ok: true; contentMd: string; spoken: string } | { ok: true; refused: string } | ReviewGate
+  | { ok: true; contentMd: string; spoken: string }
+  | { ok: true; refused: string }
+  /** A studio review's chapter changed in the database while it was revised: nothing saved. */
+  | { ok: true; chapterChanged: true }
+  | ReviewGate
 
 /**
  * One revision of a chapter against every fixable finding at once. The fixed
@@ -385,12 +399,21 @@ export async function reviseStep(
   if (refusal !== null) return { ok: true, refused: refusal }
 
   const stored = placeFixedLines(revised, chapter.index, input.chapterCount, format)
-  await editChapter(db, {
+  // A studio review's mark is re-stamped just before it writes, after the model's wait.
+  await ctx.heartbeat?.()
+  const save = {
     chapterId: chapter.chapterId,
     afterText: stored,
-    editType: 'automatic',
+    editType: 'automatic' as const,
     note: reviewRevisionNote(input.round, input.findings),
     estRuntimeSec: estimateRuntimeSec(stored, format.wordsPerMinute),
-  })
+  }
+  if (ctx.source === 'studio') {
+    // Only over the text the review revised: what the owner typed since stays, untouched and unrecorded.
+    const saved = await editChapter(db, { ...save, expectBefore: chapter.contentMd })
+    if (saved === undefined) return { ok: true, chapterChanged: true }
+  } else {
+    await editChapter(db, save)
+  }
   return { ok: true, contentMd: stored, spoken: revised }
 }

@@ -59,7 +59,7 @@ const candidate: ShortsCandidate = {
 }
 
 const STOPPED =
-  'Shorts marking stopped: the answer was cut off at its length limit. The Shorts stage will mark them again.'
+  'Shorts marking stopped: the answer was cut off at its length limit. You can mark Shorts again from the Shorts stage if you need them.'
 
 describe('the Shorts strip (decision 293)', () => {
   beforeEach(() => {

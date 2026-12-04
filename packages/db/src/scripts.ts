@@ -123,6 +123,9 @@ export async function saveChapter(
  *
  * The edit row is written in the same transaction as the change. A trail that
  * can be missing entries for the edits that mattered is not a trail.
+ *
+ * Undefined when the chapter no longer exists, or, with `expectBefore`, when
+ * its stored text is no longer the text expected.
  */
 export async function editChapter(
   db: Database,
@@ -132,6 +135,12 @@ export async function editChapter(
     editType: EditType
     note?: string | null
     estRuntimeSec: number
+    /**
+     * Save only over this text (Script Studio's recheck, spec 3.4): when the
+     * stored text differs, the owner changed the chapter while the review
+     * worked on an older copy, so nothing is saved and nothing is recorded.
+     */
+    expectBefore?: string
   },
 ): Promise<ChapterRow | undefined> {
   return db.transaction(async (tx) => {
@@ -140,8 +149,13 @@ export async function editChapter(
       .from(chapters)
       .where(eq(chapters.id, input.chapterId))
       .limit(1)
+      // Held until the save, so no other write lands between the comparison and it.
+      .for('update')
 
     if (!before) return undefined
+    if (input.expectBefore !== undefined && before.contentMd !== input.expectBefore) {
+      return undefined
+    }
     // A save that changed nothing is not an edit. Recording it would bury the
     // real edits under autosave noise.
     if (before.contentMd === input.afterText) {

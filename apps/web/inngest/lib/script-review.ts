@@ -72,6 +72,11 @@ export interface ReviewInput {
   /** The owner's own sentences, never revised; empty for a run. */
   protectedSentences: string[]
   mocked: boolean
+  /**
+   * Script Studio's review only: re-stamps its busy mark at the start of each
+   * round and before each save, so a long review never outlives its mark.
+   */
+  heartbeat?: () => Promise<void>
 }
 
 export type ReviewResult =
@@ -109,6 +114,8 @@ export async function reviewScript(
     claims: input.claims,
     mocked: input.mocked,
     protectedSentences: input.protectedSentences,
+    source: input.source,
+    ...(input.heartbeat ? { heartbeat: input.heartbeat } : {}),
   }
   const protectedSet: ReadonlySet<string> = new Set(input.protectedSentences)
   const order = [...input.chapters].sort((a, b) => a.index - b.index)
@@ -127,6 +134,8 @@ export async function reviewScript(
   /** The fixable findings a chapter's revision came back unchanged for; a refusal is not recorded, so it is retried. */
   const unchangedFor = new Map<number, string>()
   const empty = new Set<number>()
+  /** Studio chapters the owner changed while the review ran: never revised again. */
+  const ownerChanged = new Set<number>()
   const notices: NewNotice[] = []
 
   const current = (index: number): ReviewChapter => {
@@ -259,7 +268,7 @@ export async function reviewScript(
     // left alone included: the whole-script read may have found something new on it.
     const next: number[] = []
     for (const { index } of order) {
-      if (empty.has(index)) continue
+      if (empty.has(index) || ownerChanged.has(index)) continue
       const findings = latest.get(index) ?? []
       const fixable = findings.filter((finding) => isFixable(finding, protectedSet).fixable)
       if (fixable.length === 0) continue
@@ -279,6 +288,16 @@ export async function reviewScript(
       )
       if (!revision.ok) return revision
       tries.set(index, (tries.get(index) ?? 0) + 1)
+      if ('chapterChanged' in revision) {
+        // The owner typed while the review worked on an older copy: their text stands.
+        ownerChanged.add(index)
+        notices.push(
+          stopped(
+            `Chapter ${index + 1} changed while rechecking, so its automatic fix was not saved.`,
+          ),
+        )
+        continue
+      }
       if ('refused' in revision) {
         refused.set(index, revision.refused)
         notices.push(
@@ -328,6 +347,7 @@ export async function reviewScript(
         // the final check, which `round: 0` words as found there.
         round: made,
         final: true,
+        ownerChanged: ownerChanged.has(chapter.index),
       }).warnings,
     }
   })

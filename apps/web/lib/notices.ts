@@ -1,4 +1,4 @@
-import { addNotice, replaceNotices } from '@boom-busters/db'
+import { addNotice, addNotices, replaceNotices } from '@boom-busters/db'
 import { describeRepairs } from '@boom-busters/providers'
 import type { Repair } from '@boom-busters/providers'
 import { serialiseError } from '@boom-busters/schemas'
@@ -26,6 +26,23 @@ export async function recordRepairs(
     : 'trimmed'
   try {
     await replaceNotices(db, target, [...(message === null ? [] : [{ kind, message }]), ...extra])
+  } catch (error) {
+    console.error('[notices] could not record a notice', target, serialiseError(error))
+  }
+}
+
+/**
+ * Notices added beside the subject's open ones, retiring none: Script
+ * Studio's recheck adds its notes to the strip, where the run's list of
+ * automatic changes still describes the script. Best-effort, as the others.
+ */
+export async function recordNotices(
+  target: NoticeTarget,
+  list: readonly NewNotice[],
+): Promise<void> {
+  if (list.length === 0) return
+  try {
+    await addNotices(db, target, list)
   } catch (error) {
     console.error('[notices] could not record a notice', target, serialiseError(error))
   }

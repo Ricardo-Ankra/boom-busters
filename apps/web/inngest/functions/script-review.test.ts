@@ -37,11 +37,12 @@ import { scriptReview, scriptReviewCancelled } from './script-review'
 
 const notify = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/notify', () => ({ notify }))
-const { recordRepairs, recordStop } = vi.hoisted(() => ({
+const { recordNotices, recordRepairs, recordStop } = vi.hoisted(() => ({
+  recordNotices: vi.fn(),
   recordRepairs: vi.fn(),
   recordStop: vi.fn(),
 }))
-vi.mock('@/lib/notices', () => ({ recordRepairs, recordStop }))
+vi.mock('@/lib/notices', () => ({ recordNotices, recordRepairs, recordStop }))
 const reviewScript = vi.hoisted(() => vi.fn())
 vi.mock('../lib/script-review', async (importOriginal) => {
   const actual = await importOriginal<typeof Review>()
@@ -70,6 +71,7 @@ describeDb('script-review (spec 3.4)', () => {
 
   beforeEach(async () => {
     forgetRunRows()
+    recordNotices.mockReset()
     recordRepairs.mockReset()
     recordStop.mockReset()
     notify.mockReset()
@@ -143,6 +145,7 @@ describeDb('script-review (spec 3.4)', () => {
         craftLeft: {},
         protectedSentences: [OWNER_SENTENCE],
         mocked: true,
+        heartbeat: expect.any(Function),
         chapters: [
           expect.objectContaining({ index: 0, chapterId: chapterIds[0] }),
           expect.objectContaining({
@@ -157,6 +160,9 @@ describeDb('script-review (spec 3.4)', () => {
     expect(markDuringLoop.length).toBeGreaterThan(1)
     expect(markDuringLoop.slice(0, -1).every((mark) => mark instanceof Date)).toBe(true)
     expect(markDuringLoop.at(-1)).toBeNull()
+    // The heartbeat re-stamped it as the rounds went on.
+    const stamps = markDuringLoop.slice(0, -1).map((mark) => mark!.getTime())
+    expect(stamps.at(-1)!).toBeGreaterThan(stamps[0]!)
 
     const ids = stepIds(ctx)
     expect(ids[0]).toBe('mark-started')
@@ -180,8 +186,9 @@ describeDb('script-review (spec 3.4)', () => {
     )
     expect(after.script.reviewStartedAt).toBeNull()
     expect(after.script.status).toBe('self_checked')
-    // The review's notices replace the strip, as the run writes them.
-    expect(recordRepairs).toHaveBeenCalledWith(target(), [], expect.any(Array))
+    // The review's notices are added beside the strip's, never replacing the run's list.
+    expect(recordNotices).toHaveBeenCalledWith(target(), expect.any(Array))
+    expect(recordRepairs).not.toHaveBeenCalled()
     expect(recordStop).not.toHaveBeenCalled()
   })
 
@@ -198,7 +205,14 @@ describeDb('script-review (spec 3.4)', () => {
       endSentence: 'Nobody asked why.',
       hookRationale: 'The silence.',
     }
-    await setShortsCandidates(db, scriptId, [onUnchanged, onRevised])
+    // Anchored on parts of sentences, as a model may mark them: found inside the revised text.
+    const onRevisedStillThere = {
+      chapterIndex: 1,
+      startSentence: 'the money went through Malta',
+      endSentence: 'a single question',
+      hookRationale: 'Still there.',
+    }
+    await setShortsCandidates(db, scriptId, [onUnchanged, onRevised, onRevisedStillThere])
     // The revision rewrites chapter 2's closing sentence, the candidate's end.
     const revised = `${AUTOMATIC_SENTENCE} Nobody asked a single question.`
 
@@ -213,16 +227,18 @@ describeDb('script-review (spec 3.4)', () => {
     })
 
     expect(result).toMatchObject({ outcome: 'reviewed', changedChapters: [1] })
-    expect(stepIds(ctx)).toContain('finish-review')
-    expect((await scriptRow()).script.shortsCandidates).toEqual([onUnchanged])
-    expect(recordRepairs).toHaveBeenCalledWith(
+    // Dropped in a step of its own, before the notices are written.
+    const ids = stepIds(ctx)
+    expect(ids.indexOf('drop-stale-shorts')).toBeGreaterThan(-1)
+    expect(ids.indexOf('drop-stale-shorts')).toBeLessThan(ids.indexOf('finish-review'))
+    expect((await scriptRow()).script.shortsCandidates).toEqual([onUnchanged, onRevisedStillThere])
+    expect(recordNotices).toHaveBeenCalledWith(
       target(),
-      [],
       expect.arrayContaining([
         {
           kind: 'dropped',
           message:
-            '1 Shorts candidate was dropped because the recheck changed its text. The Shorts stage will mark them again.',
+            '1 Shorts candidate was dropped because the recheck changed its text. You can mark Shorts again from the Shorts stage if you need them.',
         },
       ]),
     )
@@ -244,7 +260,7 @@ describeDb('script-review (spec 3.4)', () => {
     // Mock revisions come back unchanged, so no chapter changes.
     expect(result).toMatchObject({ outcome: 'reviewed', changedChapters: [] })
     expect((await scriptRow()).script.shortsCandidates).toEqual([candidate])
-    const written = recordRepairs.mock.calls[0]![2] as { kind: string }[]
+    const written = recordNotices.mock.calls[0]![1] as { kind: string }[]
     expect(written.some((notice) => notice.kind === 'dropped')).toBe(false)
   })
 
@@ -303,6 +319,7 @@ describeDb('script-review (spec 3.4)', () => {
       expect.stringContaining('stopped at the budget limit'),
     )
     expect(recordRepairs).not.toHaveBeenCalled()
+    expect(recordNotices).not.toHaveBeenCalled()
   })
 
   it('reviews nothing for a script no longer waiting at its gate', async () => {

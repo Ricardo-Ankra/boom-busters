@@ -60,6 +60,20 @@ export async function addNotice(
   await db.insert(notices).values(toRow(target, notice))
 }
 
+/**
+ * Several notices added beside the subject's open ones, in one insert, so a
+ * retried write never leaves half the list. Nothing is retired: a Script
+ * Studio recheck's notes sit beside the run's list of automatic changes.
+ */
+export async function addNotices(
+  db: Database,
+  target: NoticeTarget,
+  list: readonly NewNotice[],
+): Promise<void> {
+  if (list.length === 0) return
+  await db.insert(notices).values(list.map((notice) => toRow(target, notice)))
+}
+
 export async function listProjectNotices(db: Database, projectId: string): Promise<Notice[]> {
   const rows = await db
     .select()

@@ -181,6 +181,39 @@ suite('scripts and the edit trail', () => {
       expect(await editsFor(chapterId)).toHaveLength(0)
     })
 
+    it('saves over the text it expected and refuses, recording nothing, when the chapter changed', async () => {
+      // Script Studio's recheck revised the text it loaded; the owner typed since.
+      await editChapter(db, {
+        chapterId,
+        afterText: 'The owner typed this.',
+        editType: 'human',
+        estRuntimeSec: 1,
+      })
+
+      const refused = await editChapter(db, {
+        chapterId,
+        afterText: 'The recheck revised this.',
+        editType: 'automatic',
+        estRuntimeSec: 1,
+        expectBefore: 'The original text.',
+      })
+      expect(refused).toBeUndefined()
+      expect((await getLatestScript(db, projectId))?.chapters[0]?.contentMd).toBe(
+        'The owner typed this.',
+      )
+      expect((await editsFor(chapterId)).map((edit) => edit.editType)).toEqual(['human'])
+
+      const saved = await editChapter(db, {
+        chapterId,
+        afterText: 'The recheck revised this.',
+        editType: 'automatic',
+        estRuntimeSec: 1,
+        expectBefore: 'The owner typed this.',
+      })
+      expect(saved?.contentMd).toBe('The recheck revised this.')
+      expect((await editsFor(chapterId))[0]?.editType).toBe('automatic')
+    })
+
     it('builds a trail in newest-first order', async () => {
       await editChapter(db, { chapterId, afterText: 'v2', editType: 'human', estRuntimeSec: 1 })
       await editChapter(db, { chapterId, afterText: 'v3', editType: 'human', estRuntimeSec: 1 })
