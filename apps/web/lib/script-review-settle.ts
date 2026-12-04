@@ -1,5 +1,10 @@
 import { trimText } from '@boom-busters/providers'
-import { NOTICE_MESSAGE_MAX, sentenceHash, splitSentences } from '@boom-busters/schemas'
+import {
+  NOTICE_MESSAGE_MAX,
+  SEAM_BLOCKING_KINDS,
+  sentenceHash,
+  splitSentences,
+} from '@boom-busters/schemas'
 import type { GutterWarning, NewNotice, SeamCheckFinding } from '@boom-busters/schemas'
 
 /** The gutter's message limit, which `GutterWarningSchema` enforces. */
@@ -60,35 +65,92 @@ const droppedSeam = (): NewNotice => ({
   message: 'Dropped: a seam note quoted a sentence that is not in the script.',
 })
 
+const keptOpeningQuestion = (): NewNotice => ({
+  kind: 'dropped',
+  message:
+    "Dropped: a seam note asked the opening to stop ending on a question, but the opening's central question stays.",
+})
+
+/** A sentence that ends on a question mark, a closing quote or bracket after it allowed. */
+const ASKS = /\?["'”’)\]]*$/
+
+/**
+ * A blocking finding whose quoted sentence the chapter does not hold, kept on
+ * that chapter: a leak on its first sentence (where a reveal comes too early),
+ * any other kind on its last (where a reveal or a reconciling line belongs).
+ * The problem says the model's sentence was not found.
+ */
+function anchored(finding: SeamCheckFinding, contentMd: string): SeamCheckFinding | null {
+  const sentences = splitSentences(contentMd)
+  const first = finding.kind === 'leak'
+  const sentence = first ? sentences[0] : sentences.at(-1)
+  if (sentence === undefined) return null
+  return {
+    ...finding,
+    sentence,
+    problem: `The model's quoted sentence was not found in this chapter, so this note sits on its ${
+      first ? 'first' : 'last'
+    } sentence. ${finding.problem}`,
+  }
+}
+
 /**
  * Puts each seam finding on the chapter that holds its sentence. A finding whose
  * sentence is in the chapter it names stays there; one found in exactly one other
- * chapter moves there; one found nowhere, or in several chapters none of them the
- * named one, is dropped with a notice. This guards a 1-based chapter number from
- * the model and a paraphrased sentence. "In the chapter" is the gutter's meaning:
- * the sentence hash against the chapter's split sentences.
+ * chapter moves there. Otherwise a blocking finding (a leak, a missing reveal, a
+ * contradiction) on a chapter the script has stays on it, anchored by `anchored`,
+ * so a paraphrase cannot let the gate auto-approve; an advisory one is dropped
+ * with a notice. This guards a 1-based chapter number from the model and a
+ * paraphrased sentence. "In the chapter" is the gutter's meaning: the sentence
+ * hash against the chapter's split sentences.
+ *
+ * With `openingAsksQuestion` (a tension format, decision 502), a hand-off finding
+ * on the opening chapter's question is dropped with a notice: the opening ends
+ * its first minute on the film's central question on purpose.
  */
 export function placeSeamFindings(
   findings: readonly SeamCheckFinding[],
   chapters: readonly { index: number; contentMd: string }[],
+  opening: { openingAsksQuestion: boolean; openingIndex: number } = {
+    openingAsksQuestion: false,
+    openingIndex: 0,
+  },
 ): { placed: { chapterIndex: number; finding: SeamCheckFinding }[]; notices: NewNotice[] } {
   const hashes = new Map(
     chapters.map((c) => [c.index, new Set(splitSentences(c.contentMd).map(sentenceHash))]),
   )
   const placed: { chapterIndex: number; finding: SeamCheckFinding }[] = []
   const notices: NewNotice[] = []
+  const place = (chapterIndex: number, finding: SeamCheckFinding) => {
+    if (
+      opening.openingAsksQuestion &&
+      chapterIndex === opening.openingIndex &&
+      finding.kind === 'hand-off' &&
+      ASKS.test(finding.sentence.trim())
+    ) {
+      notices.push(keptOpeningQuestion())
+      return
+    }
+    placed.push({ chapterIndex, finding })
+  }
   for (const finding of findings) {
     const hash = sentenceHash(finding.sentence)
     if (hashes.get(finding.chapterIndex)?.has(hash)) {
-      placed.push({ chapterIndex: finding.chapterIndex, finding })
+      place(finding.chapterIndex, finding)
       continue
     }
     const holders = chapters.filter((c) => hashes.get(c.index)!.has(hash))
     if (holders.length === 1) {
-      placed.push({ chapterIndex: holders[0]!.index, finding })
-    } else {
-      notices.push(droppedSeam())
+      place(holders[0]!.index, finding)
+      continue
     }
+    const named = chapters.find((c) => c.index === finding.chapterIndex)
+    const kept =
+      named && SEAM_BLOCKING_KINDS.includes(finding.kind)
+        ? anchored(finding, named.contentMd)
+        : null
+    if (kept) placed.push({ chapterIndex: named!.index, finding: kept })
+    else notices.push(droppedSeam())
   }
   return { placed, notices }
 }

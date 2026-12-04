@@ -95,6 +95,12 @@ export type WholeScript = {
   coded: { chapterIndex: number; finding: ReviewFinding }[]
   /** The model's seam findings, the retry its first answer earned, or why it stopped. */
   seam: { findings: SeamCheckFinding[] } | { retry: AnswerRetry } | { stopped: string }
+  /**
+   * The format's opening ends on its central question (any intent but calm,
+   * decision 502). Read from the format inside the step; optional so a result
+   * stored before the field existed reads as false.
+   */
+  openingAsksQuestion?: boolean
 }
 
 /**
@@ -120,6 +126,7 @@ export async function wholeScriptStep(
   const live = spoken.filter((chapter) => chapter.contentMd.trim() !== '')
   const project = await getProject(db, ctx.projectId)
   const indexes = chapters.map((chapter) => chapter.index)
+  const openingAsksQuestion = format.intent !== 'calm'
 
   const coded: WholeScript['coded'] = [
     ...scriptLint(
@@ -133,7 +140,7 @@ export async function wholeScriptStep(
       finding: { warning, source: 'lint' as const },
     })),
     ...seamLint(live, {
-      openingAsksQuestion: format.intent !== 'calm',
+      openingAsksQuestion,
       openingIndex: Math.min(...indexes),
       finalIndex: Math.max(...indexes),
     }).map(({ chapterIndex, warning }) => ({
@@ -148,7 +155,9 @@ export async function wholeScriptStep(
   ]
   const text = spoken.map(({ index, contentMd }) => ({ index, contentMd }))
 
-  if (ctx.mocked) return { ok: true, spoken: text, coded, seam: mockSeamCheck() }
+  if (ctx.mocked) {
+    return { ok: true, spoken: text, coded, seam: mockSeamCheck(), openingAsksQuestion }
+  }
   try {
     const answer = await seamCheckWith(
       completeForProject(ctx.projectId, {}, job),
@@ -160,7 +169,7 @@ export async function wholeScriptStep(
       : answer.retry
         ? { retry: answer.retry }
         : { stopped: answer.issue }
-    return { ok: true, spoken: text, coded, seam }
+    return { ok: true, spoken: text, coded, seam, openingAsksQuestion }
   } catch (error) {
     return gateOr(error)
   }

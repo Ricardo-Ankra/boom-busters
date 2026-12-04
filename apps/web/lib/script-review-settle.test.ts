@@ -164,6 +164,110 @@ describe('placeSeamFindings', () => {
     const { placed } = placeSeamFindings([seam(9, 'Nobody looked.')], chapters)
     expect(placed).toEqual([])
   })
+
+  const blocking = (
+    chapterIndex: number,
+    kind: SeamCheckFinding['kind'],
+    sentence: string,
+  ): SeamCheckFinding => ({
+    chapterIndex,
+    kind,
+    sentence,
+    problem: 'The reveal never lands.',
+    fix: 'State it plainly.',
+  })
+
+  it('keeps a paraphrased missing reveal blocking on its chapter, on the last sentence', () => {
+    const f = blocking(1, 'missing-reveal', 'The chapter never says the accounts were empty.')
+    const { placed, notices } = placeSeamFindings([f], chapters)
+    expect(notices).toEqual([])
+    expect(placed).toHaveLength(1)
+    expect(placed[0]!.chapterIndex).toBe(1)
+    expect(placed[0]!.finding.kind).toBe('missing-reveal')
+    expect(placed[0]!.finding.sentence).toBe('Nobody looked.')
+    const warning = seamWarning(placed[0]!.finding)
+    expect(warning.severity).toBe('blocking')
+    expect(warning.message).toContain("The model's quoted sentence was not found in this chapter")
+    expect(warning.message).toContain('The reveal never lands.')
+  })
+
+  it('anchors a paraphrased leak to the first sentence of its chapter', () => {
+    const f = blocking(2, 'leak', 'It tells us the trial is undated.')
+    const { placed } = placeSeamFindings([f], chapters)
+    expect(placed[0]!.chapterIndex).toBe(2)
+    expect(placed[0]!.finding.sentence).toBe('Nobody looked.')
+    expect(seamWarning(placed[0]!.finding).severity).toBe('blocking')
+  })
+
+  it('still drops a paraphrased blocking finding on a chapter that does not exist', () => {
+    const { placed, notices } = placeSeamFindings(
+      [blocking(9, 'contradiction', 'Something paraphrased.')],
+      chapters,
+    )
+    expect(placed).toEqual([])
+    expect(notices).toHaveLength(1)
+  })
+
+  it('still drops a paraphrased advisory finding, with a notice', () => {
+    const f = { ...seam(1, 'Something paraphrased.'), kind: 'no-antecedent' as const }
+    const { placed, notices } = placeSeamFindings([f], chapters)
+    expect(placed).toEqual([])
+    expect(notices).toHaveLength(1)
+    expect(notices[0]!.message).toContain('a seam note quoted a sentence that is not in the script')
+  })
+
+  describe("the opening's central question", () => {
+    const opening = [
+      { index: 0, contentMd: 'The money was gone. Where did 1.9 billion euros go?' },
+      { index: 1, contentMd: 'The accounts were empty. Nobody looked.' },
+    ]
+    const handOff = seam(0, 'Where did 1.9 billion euros go?')
+
+    it('drops a hand-off finding on the opening question when the opening asks one', () => {
+      const { placed, notices } = placeSeamFindings([handOff], opening, {
+        openingAsksQuestion: true,
+        openingIndex: 0,
+      })
+      expect(placed).toEqual([])
+      expect(notices).toHaveLength(1)
+      expect(notices[0]!.kind).toBe('dropped')
+      expect(notices[0]!.message).toContain("the opening's central question")
+    })
+
+    it('keeps it for a calm format', () => {
+      const { placed } = placeSeamFindings([handOff], opening, {
+        openingAsksQuestion: false,
+        openingIndex: 0,
+      })
+      expect(placed).toEqual([{ chapterIndex: 0, finding: handOff }])
+    })
+
+    it('keeps a hand-off on a question in a later chapter, and one on a statement', () => {
+      const later = [
+        opening[0]!,
+        { index: 1, contentMd: 'The accounts were empty. Who signed them?' },
+      ]
+      const onLater = seam(1, 'Who signed them?')
+      const onStatement = seam(0, 'The money was gone.')
+      const { placed } = placeSeamFindings([onLater, onStatement], later, {
+        openingAsksQuestion: true,
+        openingIndex: 0,
+      })
+      expect(placed).toEqual([
+        { chapterIndex: 1, finding: onLater },
+        { chapterIndex: 0, finding: onStatement },
+      ])
+    })
+
+    it('keeps a leak on the opening question', () => {
+      const leak = { ...handOff, kind: 'leak' as const }
+      const { placed } = placeSeamFindings([leak], opening, {
+        openingAsksQuestion: true,
+        openingIndex: 0,
+      })
+      expect(placed).toEqual([{ chapterIndex: 0, finding: leak }])
+    })
+  })
 })
 
 describe('settleChapter', () => {

@@ -37,12 +37,12 @@ const GUTTER_MESSAGE_MAX = 500
 
 /** What each kind means, one line per kind, in the order the schema lists them. */
 const KIND_LINES: Record<SeamFindingKind, string> = {
-  'hand-off': `"hand-off": a chapter's last sentences do not hand off to the next chapter's opening: it ends on a caveat, a summary, a question to the audience or an announcement that more is coming. ${HAND_OFF_RULE}`,
+  'hand-off': `"hand-off": a chapter's last sentences do not hand off to the next chapter's opening: it ends on a caveat, a summary, a question to the audience (except the opening chapter, which ends its first minute on the film's central question) or an announcement that more is coming. ${HAND_OFF_RULE}`,
   'no-antecedent':
     '"no-antecedent": a sentence points back to something nothing earlier introduced: a list that was never announced ("the first part"), a "this", "that", "they" or "he" with no one before it, a name used as if already met.',
   leak: '"leak": a chapter states a fact the outline withholds from it for a later chapter, so the later reveal lands on nothing.',
   'missing-reveal':
-    '"missing-reveal": a chapter the outline says reveals a fact never states it, or states it so softly a listener would not notice.',
+    '"missing-reveal": a chapter the outline says reveals a fact never states it, or states it so softly a listener would not notice. For a missing reveal, quote the last sentence of the chapter that should have revealed it.',
   'repeat-caveat':
     '"repeat-caveat": the same caveat, hedge or disclaimer is said in full in more than one chapter. Report the later telling.',
   contradiction:
@@ -111,11 +111,11 @@ export function buildSeamCheckRequest(input: {
   return {
     task: 'scripting',
     system: fillSlots(
-      `You are the script editor reading the finished script from start to end, as a listener hears it once. You do not judge a chapter alone: another check has done that. You report only the seams, the places where one chapter does not meet the next, and you never judge facts.
+      `You are the script editor reading the finished script from start to end, as a listener hears it once. You do not judge a chapter alone: another check has done that. You report only the seams, the places where one chapter does not meet the next, and you never judge facts against sources.
 
 The rules the writer drafted under:
 
-${houseStyle(input.bible.bible)}
+${houseStyle(input.bible.bible, { openingQuestion: input.intent !== 'calm' })}
 
 ${craftFor(input.intent, input.bible.bible)}${scriptRules(input.bible)}
 

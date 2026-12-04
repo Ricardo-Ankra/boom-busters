@@ -9,6 +9,7 @@ import {
   type Outline,
   type ScriptCraftFinding,
   type SeamCheckFinding,
+  sentenceHash,
 } from '@boom-busters/schemas'
 import { db } from '@/lib/db'
 import {
@@ -46,8 +47,9 @@ import {
  * check (`review-final-*`) self-checks the chapters round 2 changed, so no
  * revision is settled without a recheck. The whole-script step reads every
  * chapter in every round, and each revision round revises every chapter with
- * a fixable finding, one the last round left alone included. A round that
- * changes nothing ends the loop. In a run, round 1 reuses the
+ * a fixable finding, one the last round left alone included, except one whose
+ * last revision came back unchanged for the same fixable findings (a refused
+ * revision is retried). A round that changes nothing ends the loop. In a run, round 1 reuses the
  * draft-time craft findings (`craftLeft`) and makes no craft call; a studio
  * review checks craft on every chapter in round 1. A chapter that is only the
  * format's fixed lines is never checked or revised.
@@ -94,6 +96,14 @@ export const REVIEW_ROUNDS = 2
 
 const stopped = (message: string): NewNotice => ({ kind: 'stopped', message })
 
+/** A set of findings by source, kind and sentence hash (the gutter's matching), order-free. */
+function findingsKey(findings: readonly ReviewFinding[]): string {
+  const keys = findings.map(
+    ({ source, warning }) => `${source}:${warning.kind}:${sentenceHash(warning.sentence)}`,
+  )
+  return [...new Set(keys)].sort().join('\n')
+}
+
 export async function reviewScript(
   answered: Answered,
   run: StepRunner,
@@ -120,6 +130,8 @@ export async function reviewScript(
   const latest = new Map<number, ReviewFinding[]>()
   const tries = new Map<number, number>()
   const refused = new Map<number, string | null>()
+  /** The fixable findings a chapter's revision came back unchanged for; a refusal is not recorded, so it is retried. */
+  const unchangedFor = new Map<number, string>()
   const empty = new Set<number>()
   const notices: NewNotice[] = []
 
@@ -214,6 +226,8 @@ export async function reviewScript(
     const placed = placeSeamFindings(
       seamFindings,
       whole.spoken.filter((chapter) => !empty.has(chapter.index)),
+      // The opening chapter is the first, as the seam lint counts it.
+      { openingAsksQuestion: whole.openingAsksQuestion === true, openingIndex: order[0]!.index },
     )
     notices.push(...placed.notices)
 
@@ -255,6 +269,9 @@ export async function reviewScript(
       const findings = latest.get(index) ?? []
       const fixable = findings.filter((finding) => isFixable(finding, protectedSet).fixable)
       if (fixable.length === 0) continue
+      // A revision that came back unchanged would come back unchanged again for the same findings.
+      const key = findingsKey(fixable)
+      if (unchangedFor.get(index) === key) continue
       const chapter = current(index)
       const revision = await answered(
         `review-${label}-revise-${index}`,
@@ -286,7 +303,10 @@ export async function reviewScript(
         continue
       }
       refused.set(index, null)
-      if (revision.contentMd === text.get(index)) continue
+      if (revision.contentMd === text.get(index)) {
+        unchangedFor.set(index, key)
+        continue
+      }
       pending.set(index, { before: spoken.get(index) ?? '', after: revision.spoken, findings })
       text.set(index, revision.contentMd)
       next.push(index)

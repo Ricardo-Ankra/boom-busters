@@ -318,6 +318,91 @@ describe('reviewScript', () => {
     expect(stored('ch-1')).toEqual([])
   })
 
+  it("drops a hand-off note on the opening's central question and never revises it away", async () => {
+    const QUESTION = 'Where did the wages go?'
+    const chapters = input().chapters.map((chapter, index) =>
+      index === 0 ? { ...chapter, contentMd: `${chapter.contentMd} ${QUESTION}` } : chapter,
+    )
+    model.seam = (script) =>
+      script.includes(QUESTION)
+        ? [
+            {
+              chapterIndex: 0,
+              kind: 'hand-off',
+              sentence: QUESTION,
+              problem: 'It ends on a question to the audience.',
+              fix: 'End on a statement.',
+            },
+          ]
+        : []
+
+    const result = await reviewScript(answered, run, input({ chapters }))
+
+    expect(steps.some((id) => id.endsWith('-revise-0'))).toBe(false)
+    expect(model.revisions).toHaveLength(0)
+    if (!result.ok) throw new Error('expected ok')
+    expect(result.chapters[0]!.contentMd).toContain(QUESTION)
+    expect(stored('ch-0')).toEqual([])
+    expect(
+      result.notices.some(
+        (n) => n.kind === 'dropped' && n.message.includes("the opening's central question"),
+      ),
+    ).toBe(true)
+  })
+
+  it('does not re-send in round 2 a chapter whose revision came back unchanged for the same findings', async () => {
+    const SLOWED = 'Then the payments slowed.'
+    model.flag = flagging(UNSOURCED)
+    model.seam = (script) =>
+      script.includes(SLOWED)
+        ? [
+            {
+              chapterIndex: 1,
+              kind: 'hand-off',
+              sentence: SLOWED,
+              problem: 'It ends on a summary, not the hand-off.',
+              fix: 'End on the fact that opens the bank chapter.',
+            },
+          ]
+        : []
+    // Chapter 2's revision comes back as it was sent; chapter 1's changes, so round 2 runs.
+    model.revise = (draft) => draft.replace(SLOWED, 'Then the payments slowed to a trickle.')
+
+    await reviewScript(answered, run, input())
+
+    expect(steps).toContain('review-r2-seam')
+    expect(revisionsOf(UNSOURCED)).toHaveLength(1)
+    expect(steps).not.toContain('review-r2-revise-2')
+    expect(stored('ch-2')[0]!.message).toMatch(/\(tried once\)$/)
+  })
+
+  it('retries in round 2 a chapter whose round-1 revision was refused', async () => {
+    const SLOWED = 'Then the payments slowed.'
+    model.flag = flagging(UNSOURCED)
+    model.seam = (script) =>
+      script.includes(SLOWED)
+        ? [
+            {
+              chapterIndex: 1,
+              kind: 'hand-off',
+              sentence: SLOWED,
+              problem: 'It ends on a summary, not the hand-off.',
+              fix: 'End on the fact that opens the bank chapter.',
+            },
+          ]
+        : []
+    // Chapter 2's revision adds a year and is refused; chapter 1's is accepted.
+    model.revise = (draft) =>
+      draft
+        .replace(SLOWED, 'Then the payments slowed to a trickle.')
+        .replace('The bank asked no questions at first.', 'The bank asked no questions until 1999.')
+
+    await reviewScript(answered, run, input())
+
+    expect(steps).toContain('review-r2-revise-2')
+    expect(revisionsOf(UNSOURCED)).toHaveLength(2)
+  })
+
   it('revises in round 2 a chapter round 1 left alone when the whole-script check now flags it', async () => {
     const WINTER = 'Winter came early that year.'
     model.flag = flagging(UNSOURCED)

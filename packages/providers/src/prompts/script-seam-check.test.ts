@@ -89,6 +89,35 @@ describe('buildSeamCheckRequest', () => {
     for (const kind of SEAM_FINDING_KINDS) expect(request.system).toContain(`"${kind}"`)
   })
 
+  it('lets a tension opening end on its central question, in the house style and the hand-off kind', () => {
+    const request = buildSeamCheckRequest({ ...input, intent: 'tension' })
+    expect(request.system).toContain(
+      "No rhetorical questions, except the one that ends a documentary's opening and asks its central question;",
+    )
+    expect(request.system).not.toContain('No rhetorical questions, no "buckle up"')
+    expect(request.system).toContain(
+      "except the opening chapter, which ends its first minute on the film's central question",
+    )
+    expect(buildSeamCheckRequest(input).system).toContain(
+      "except the opening chapter, which ends its first minute on the film's central question",
+    )
+  })
+
+  it('keeps the bare no-questions rule for a calm request', () => {
+    const request = buildSeamCheckRequest({ ...input, intent: 'calm' })
+    expect(request.system).toContain('No rhetorical questions, no "buckle up"')
+  })
+
+  it('names the sentence to quote for a missing reveal', () => {
+    expect(buildSeamCheckRequest(input).system).toContain(
+      'For a missing reveal, quote the last sentence of the chapter that should have revealed it.',
+    )
+  })
+
+  it('judges seams and never facts against sources', () => {
+    expect(buildSeamCheckRequest(input).system).toContain('you never judge facts against sources.')
+  })
+
   it('leaves the hand-off and leak kinds out of a calm request', () => {
     const request = buildSeamCheckRequest({ ...input, intent: 'calm' })
     expect(request.system).not.toContain('"hand-off"')

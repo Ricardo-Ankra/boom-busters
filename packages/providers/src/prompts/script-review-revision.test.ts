@@ -75,7 +75,7 @@ describe('buildReviewRevisionRequest', () => {
 
   it('says the chapter contract wins over a finding that forbids it', () => {
     expect(last).toContain(
-      "Where a finding asks for something this chapter's contract forbids (revealing a withheld fact before its reveal chapter, moving the film's caveat), the contract wins: leave that sentence as it is.",
+      "Where a finding asks for something this chapter's contract forbids (revealing a withheld fact before its reveal chapter, moving the film's caveat, turning the opening's central question into a statement), the contract wins: leave that sentence as it is.",
     )
   })
 
