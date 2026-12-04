@@ -68,9 +68,12 @@ stop the script only for what it could not fix in two rounds.
 ## Goals
 
 - A claim names people, and states numbers and years, only as its sources
-  print them. A claim that says more than its quotes is trimmed to what they
-  say, automatically, with a repair note. A claim that cannot be repaired is
-  `unverified` and blocks the dossier gate as unverified claims do today.
+  print them. The support check (1.2) judges this, with each quote's page
+  title, date and address in front of it: a claim that says more than its
+  quotes is trimmed to what they say, automatically, with a repair note, and
+  a claim its quotes do not support is `unverified` and blocks the dossier
+  gate as unverified claims do today. Code changes only one thing: a first
+  name the source prints as an initial is dropped (1.3).
 - Papers in a science-profile dossier are checked against Crossref: author,
   year and journal; a name or year that disagrees is corrected from the
   record, with the DOI kept as a support.
@@ -189,12 +192,21 @@ the matching cast and scene rules:
 A new step after `research-ground-${round}` in
 `apps/web/inngest/lib/dossier-research.ts`: `research-support-${round}`.
 One call (split into parts of about 40 claims, as the other passes split)
-lists each claim with its found quotes and each quote's document kind and
-whether the page looks like a reference list (1.4). The model answers per
-claim: `ok`, `trimmed` with the claim cut to what the quotes say, or
-`unsupported`. Rules: a trimmed claim keeps the quotes' wording for names,
-numbers and dates; it never adds words the quotes lack other than joining
-words.
+lists each claim with its found quotes and, for each quote, its document's
+kind, whether the page looks like a reference list (1.4), and the page's
+title, publication date and address. The model answers per claim: `ok`,
+`trimmed` with the claim cut to what the quotes say, or `unsupported`.
+
+What counts as support: what a quote says; a date, year, place,
+organisation or person named by the quote's page title, publication date or
+address (a news page often prints "In July" with the year only in its date
+or URL); and, for a quote in another language, its faithful English
+translation, numbers written with that language's separators included
+("250.000" is 250,000, "Comité Olímpico" is "Olympic Committee"). Rules: a
+trimmed claim keeps the quotes' wording for names, numbers and dates; a name
+is kept as the quote prints it and an initial stays an initial; a
+reference-list quote supports only the fact of publication; it never adds
+words the quotes lack other than joining words.
 
 - `trimmed`: the claim's text is replaced; a repair note records the old
   and new text.
@@ -205,31 +217,44 @@ words.
 New prompt builder `buildSupportCheckRequest` and parser with repair, mock
 `mockSupportCheck` (returns all `ok`), lift fixture.
 
-#### 1.3 The name and number check (code, no model)
+#### 1.3 The name check (code, no model)
 
-A pure function `checkClaimWording(claim, foundDocs)` run after the support
-check, in the same step as Crossref (1.5) or its own step:
+Revised by the owner on 2026-12-04. The first version also checked that
+every name token and every number in a claim appeared in a found document,
+and made the claim `unverified` when one did not. A read-only back-test on
+production found it wrongly blocked 68 of 531 real claims (13%): dates that
+live in a page's publication date or URL rather than its text (a WSJ page
+printing "In July" with 2016 only in the URL), entity names a data file
+never prints (the SEC companyfacts JSON never says "WeWork"), Spanish
+sources printing 250.000 for 250,000 and "Comité Olímpico" for "Olympic
+Committee", demonyms ("French", "Paraguayans"), and two bad name drops
+("United States" became "States", "Former Inflection" became
+"Inflection"). Those judgements need reading, so they moved to the support
+check (1.2), which now sees each page's title, date and address.
 
-- **Names.** Candidate person names are runs of capitalised words in the
-  claim text that are not sentence-initial common words, months, or names
-  of the documents' publishers. Each token of a candidate must appear in
-  the folded text of at least one document whose quote was found. A given
-  name absent from every document while the surname is present is removed
-  ("Albert Modigliani" becomes "Modigliani"), with a repair note. A surname
-  absent from every document makes the claim `unverified`.
-- **Numbers and years.** Every digit run in the claim text (and every
-  spelled-out year) must appear in a found document, using the padded
-  boundary match `groundSeries` already uses. A missing one makes the claim
-  `unverified` with a note; the code does not guess a replacement.
-- The same name check runs on cast members (`brief.cast`, against their
-  ref document) and on scene text (against the scene's ref document); a
-  failure there drops the unsupported given name with a note, as above.
+What the code does now, in `checkWording` (claims against the documents
+their found quotes are on; cast members and scene text against their ref
+document):
 
-The builder chooses the token rules and a small allowlist; the tests must
-include: "Albert Modigliani" against "Modigliani, A. (1968)" (given name
-dropped), a surname absent (unverified), "1999 to 2000" against a page that
-prints only 2000 (unverified), a name split across a line break in the
-document, and accented names folded ("Sören" against "Soren").
+- It never makes a claim, cast member or scene `unverified`.
+- It drops a given name in front of a surname only when a found document
+  prints that surname in citation form with initials ("Modigliani, A.",
+  "Modigliani, A. B.", "A. Modigliani", "A. B. Modigliani") and prints the
+  given name nowhere. "Albert Modigliani" against "Modigliani, A. (1968)"
+  becomes "Modigliani", with a repair note; a title or descriptor in front
+  stays ("Psychologist Albert Modigliani" becomes "Psychologist
+  Modigliani"). Nothing else is ever dropped or changed.
+- Name candidates are runs of capitalised words; a lone word opening a
+  sentence, a common sentence opener, a month, a title (Dr, Mr, Mrs, Ms,
+  Prof, Sir, St), an all-caps word of two to five letters and a hyphenated
+  word with a lower-case part are never a given name. Accents are folded
+  ("Schröder" against "Schroder, A.").
+
+Tests include: "Albert Modigliani named it" against "Modigliani, A. (1968)"
+(dropped); "Thomas Gilovich" against a page printing "Thomas Gilovich",
+"the United States" against "US", "Former Inflection scientist Jordan
+Hoffmann", "In July 2016" against a page without 2016, and a surname no
+source prints (all unchanged, none unverified).
 
 #### 1.4 Reference-list pages
 
@@ -267,7 +292,7 @@ and the title shares most of its significant words with the quote.
   match and makes no request.
 
 Order inside a round: quote grounding (as today), support check (1.2), name
-and number check (1.3), Crossref (1.5). Crossref runs last so a name it
+check (1.3), Crossref (1.5). Crossref runs last so a name it
 corrects is not then stripped by 1.3: a name that came from Crossref is
 marked as sourced by the DOI support.
 

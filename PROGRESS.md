@@ -13848,10 +13848,9 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      parallel sessions collide on numbers.
      (a) Tasks 1 to 4: the claims, cast and scene rules print a person's name
      only as the source prints it, state only what the quotes say, and let a
-     reference list support only the fact of publication; `checkWording` (a
-     name or figure must be in a source, an unprinted given name next to its
-     surname is dropped); `looksLikeReferenceList`; the support-check prompt,
-     parser and mock; a Crossref client with a limiter, `matchCrossref` and
+     reference list support only the fact of publication; `checkWording` (see
+     (d)); `looksLikeReferenceList`; the support-check prompt, parser and
+     mock; a Crossref client with a limiter, `matchCrossref` and
      `citationLine`.
      (b) Task 5 wires three steps after `research-ground-${round}`:
      `research-support-${round}-${part}` (one model call per up to 40 claims
@@ -13905,21 +13904,30 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      name correction and a note, and no DOI support. `loadCorpus` does not
      count a Crossref record as "gathered not read". A failure in the Crossref
      step is logged as `[dossier] crossref check failed` before it is noted.
-     (d) Rulings on what the spec left open, all in `checkWording` and
-     `personNameSpans`: a lone capitalised word opening a sentence is never a
-     name; institution words (University, College, Journal ...) are ignored
-     when a name is matched; a title (Dr, Mr, Mrs, Ms, Prof, Sir, St) is never
-     part of a name and its stop ends no sentence; an all-caps word of two to
-     five letters is no name (it matches "U.S." for "US", and one no page
-     prints is let pass); a hyphenated word with a lower-case part is judged
-     by its capitalised parts ("US-based" by "US"); an unprinted given name is
-     dropped even behind a descriptor ("Psychologist Albert Modigliani"
-     becomes "Psychologist Modigliani", "Dr Albert Modigliani" becomes "Dr
-     Modigliani"). Numbers: a decade matches its year either way; a figure the
-     page glues to a currency or unit counts ("€1.9bn" prints 1.9); digit
-     grouping is ignored on both sides ("2,000" = "2000" = "2 000"); a year
-     ending a two-digit range on the page counts ("2018-19" prints 2019);
-     digits inside a letter-and-digit word ("H1N1", "B12") are no figure. In
-     the reference-list check, full given names count as citation starts.
+     (d) The wording check, narrowed by the owner on 2026-12-04. The first
+     version made a claim `unverified` when a name token or a number was on
+     none of its pages. A read-only back-test on production found it wrongly
+     blocked 68 of 531 real claims (13%): dates that live in a page's
+     publication date or URL (a WSJ "In July" with 2016 only in the URL),
+     names a data file never prints (SEC companyfacts never says "WeWork"),
+     Spanish sources printing 250.000 and "Comité Olímpico", demonyms
+     ("French", "Paraguayans"), and two bad drops ("United States" became
+     "States", "Former Inflection" became "Inflection"). `checkWording` now
+     never makes a claim, cast member or scene unverified, and has no number
+     check. It drops a given name in front of a surname only when a found
+     page prints the surname in citation form with initials ("Modigliani,
+     A.", "A. B. Modigliani") and the given name nowhere; a title or
+     descriptor in front stays ("Psychologist Albert Modigliani" becomes
+     "Psychologist Modigliani"). Nothing else is changed. A given name is
+     never a lone word opening a sentence, a common sentence opener, a
+     month, an institution word, a title (Dr, Mr, Mrs, Ms, Prof, Sir, St),
+     an all-caps word of two to five letters or a hyphenated word with a
+     lower-case part. The judgements the code gave up moved to the support
+     check: each quote is printed with its page's title, publication date
+     and address, and its rules count a date, year, place, organisation or
+     person named there as supported, and let a quote in another language
+     support its faithful English translation, numbers with that language's
+     separators included. In the reference-list check, full given names
+     count as citation starts.
      (e) Not changed: the investigation profile never calls Crossref; the
      support check does not carry the owner's revision note.
