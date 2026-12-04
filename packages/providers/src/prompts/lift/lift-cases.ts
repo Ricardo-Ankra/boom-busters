@@ -39,6 +39,7 @@ import { buildScoringRequest } from '../scoring'
 import { buildStoryboardRequest } from '../storyboard'
 import { buildTechniqueProposalRequest } from '../technique-proposal'
 import { buildCraftCheckRequest, buildChapterRevisionRequest } from '../script-craft-check'
+import { buildSeamCheckRequest } from '../script-seam-check'
 import {
   buildChapterRequest,
   buildOutlineRequest,
@@ -787,6 +788,16 @@ const scriptCases: LiftCase[] = [
       previousChapters: [CHAPTER_ONE],
       contentMd: CHAPTER_TWO.contentMd,
       intent: 'calm',
+    }),
+  ),
+  liftAware('script-seam-check', (bible) =>
+    buildSeamCheckRequest({
+      bible,
+      outline: OUTLINE,
+      chapters: [
+        { index: 0, ...CHAPTER_ONE },
+        { index: 1, ...CHAPTER_TWO },
+      ],
     }),
   ),
   liftAware('script-chapter-revise', (bible) =>

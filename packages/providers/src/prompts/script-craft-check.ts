@@ -59,6 +59,10 @@ const TENSION_CHECKLIST = [
   'a figure, name or attribution the listener has already heard, repeated in full',
 ]
 
+/** What a fix may do. One line, shared with the seam check so the two cannot drift. */
+export const FIX_ADDS_NOTHING =
+  'A fix never adds a fact, a figure, a name or a quote: it cuts, moves or rewords.'
+
 /**
  * The documentary list for a science channel's film (decision 497), with the
  * two faults the embarrassing-moments script showed: studies told for their
@@ -184,7 +188,7 @@ ${craftFor(input.intent, input.bible.bible)}${scriptRules(input.bible)}${reading
 Look for:
 ${checklist}
 
-Report at most eight findings, and only what you would make the writer fix. A chapter with nothing worth fixing gets an empty list. A fix never adds a fact, a figure, a name or a quote: it cuts, moves or rewords.${handOffNote}${openingNote}
+Report at most eight findings, and only what you would make the writer fix. A chapter with nothing worth fixing gets an empty list. ${FIX_ADDS_NOTHING}${handOffNote}${openingNote}
 
 The text may contain bracketed narration tags — [pause], [long pause], [sighs] and the like: direction for the narrator, not words. Never quote one in a sentence, and flag them only under the tag line above.
 
