@@ -186,6 +186,8 @@ export const WARNING_KINDS = [
   'style',
   /** The script runs well over or under its target length. */
   'off-target-length',
+  /** How a chapter starts or hands off: mid-sentence, a trailing question, an announcement. */
+  'seam',
 ] as const
 export const WarningKindSchema = z.enum(WARNING_KINDS)
 export type WarningKind = z.infer<typeof WarningKindSchema>
@@ -219,6 +221,7 @@ export const WARNING_SEVERITY_DEFAULTS: Record<WarningKind, WarningSeverity> = {
   craft: 'advisory',
   style: 'advisory',
   'off-target-length': 'advisory',
+  seam: 'advisory',
 }
 
 /** The stored severity, else the kind's default, else blocking for a kind the defaults lack. */
