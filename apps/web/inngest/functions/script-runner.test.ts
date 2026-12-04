@@ -68,16 +68,20 @@ vi.mock('@/lib/notices', () => ({ recordRepairs, recordStop }))
 const scriptableClaims = vi.hoisted(() => vi.fn())
 const channelForProject = vi.hoisted(() => vi.fn())
 const shortsEnabledForProject = vi.hoisted(() => vi.fn())
+// The real query unless a test hands in its own quotes.
+const claimQuotes = vi.hoisted(() => vi.fn())
 vi.mock('@boom-busters/db', async (importOriginal) => {
   const actual = await importOriginal<typeof Db>()
   scriptableClaims.mockImplementation(actual.scriptableClaims)
   channelForProject.mockImplementation(actual.channelForProject)
   shortsEnabledForProject.mockImplementation(actual.shortsEnabledForProject)
+  claimQuotes.mockImplementation(actual.claimQuotes)
   return {
     ...actual,
     scriptableClaims: (...args: unknown[]) => scriptableClaims(...args),
     channelForProject: (...args: unknown[]) => channelForProject(...args),
     shortsEnabledForProject: (...args: unknown[]) => shortsEnabledForProject(...args),
+    claimQuotes: (...args: unknown[]) => claimQuotes(...args),
   }
 })
 
@@ -1780,6 +1784,217 @@ describeDb('the craft loop (decision 464)', () => {
         actual.shortsEnabledForProject(args[0] as never, args[1] as string),
       )
     }
+  })
+})
+
+/**
+ * The run reviews the whole script before the gate (spec 2.4, Task 15). A
+ * new run's `load-dossier` memo carries `reviewLoop`, and the review loop takes
+ * the place of the per-chapter self-check; a run whose memo has no flag, parked
+ * before the deploy, replays the self-check path. Its own project, deleted
+ * after each test, as the craft loop suite does; a fresh engine per execution.
+ */
+describeDb('the run reviews the whole script (Task 15)', () => {
+  let scriptId = ''
+  let projectId = ''
+  let chapterId = ''
+  const engine = () => new InngestTestEngine({ function: scriptRunner })
+  const approved = (): [{ name: string; data: Record<string, unknown> }] => [
+    { name: 'gate/dossier.approved', data: { projectId } },
+  ]
+  const text = chapters[0]!.contentMd
+  const revised = 'EY did not sign the accounts. The shares collapsed in nine days.'
+  const blocking = {
+    kind: 'unsourced-claim' as const,
+    sentence: 'EY refused to sign the accounts.',
+    message: 'No claim says EY refused.',
+  }
+
+  /** The steps a run replays up to its last chapter; `reviewLoop` as a new run's memo has it. */
+  const drafted = (reviewLoop: boolean) => [
+    {
+      id: 'load-dossier',
+      handler: () => ({
+        scriptId,
+        caseTitle: 'Wirecard',
+        targetRuntimeMin: 10,
+        dossierMd: 'The dossier.',
+        claims: [],
+        craftLoop: true,
+        ...(reviewLoop ? { reviewLoop: true } : {}),
+      }),
+    },
+    {
+      id: 'outline',
+      handler: () => ({
+        ok: true,
+        outline: { chapters: [{ title: 'The audit', beat: 'x'.repeat(30), targetWords: 300 }] },
+      }),
+    },
+    { id: 'save-outline', handler: () => undefined },
+    { id: 'draft-chapter-0', handler: () => ({ ok: true, chapterId, contentMd: text }) },
+    { id: 'craft-check-0', handler: () => ({ ok: true, findings: [] }) },
+  ]
+  const stepIds = (ctx: { step: { run: unknown } }): string[] =>
+    (ctx.step.run as { mock: { calls: unknown[][] } }).mock.calls.map((call) => String(call[0]))
+
+  beforeEach(async () => {
+    forgetRunRows()
+    callLlm.mockReset()
+    recordRepairs.mockReset()
+    recordStop.mockReset()
+    notify.mockReset()
+    vi.stubEnv('MOCK_PROVIDERS', '1')
+    await seed(db)
+    projectId = (
+      await createProjectFromCase(db, { caseId: FIXTURE_CASE_ID, title: 'Review loop test' })
+    ).id
+    scriptId = (await createScriptVersion(db, projectId)).id
+    chapterId = (
+      await saveChapter(db, {
+        scriptId,
+        index: 0,
+        title: 'The audit',
+        contentMd: text,
+        estRuntimeSec: 60,
+      })
+    ).id
+  })
+
+  afterEach(async () => {
+    vi.unstubAllEnvs()
+    try {
+      await deleteProject(db, projectId)
+    } finally {
+      await db.delete(runs).where(eq(runs.functionName, 'script-runner'))
+    }
+  })
+
+  it("loads a new run with the review loop on and each claim's quotes", async () => {
+    await saveDossier(db, { projectId, contentMd: '# The dossier', claims: [] })
+    const row = (id: string): ClaimRow => ({
+      id,
+      dossierId: 'dossier-1',
+      text: `Claim ${id}.`,
+      sourceUrl: 'https://www.bafin.de/ruling',
+      sourceType: 'regulator',
+      confidence: 'sourced',
+      quarantined: false,
+      legalStatus: 'none',
+      legalStatusDate: null,
+      legalStatusDocumentId: null,
+      evidenceStatus: null,
+      evidenceDocumentId: null,
+      series: null,
+      createdAt: new Date('2026-10-01'),
+      updatedAt: new Date('2026-10-01'),
+    })
+    scriptableClaims.mockResolvedValueOnce([row('quoted'), row('bare')])
+    claimQuotes.mockResolvedValueOnce(new Map([['quoted', ['EY could not verify the cash.']]]))
+
+    const { result } = await engine().executeStep('load-dossier', { events: approved() })
+
+    expect(result).toMatchObject({ reviewLoop: true, craftLoop: true })
+    expect(claimQuotes).toHaveBeenCalledWith(expect.anything(), ['quoted', 'bare'])
+    const claims = (result as { claims: { id: string; quotes?: string[] }[] }).claims
+    expect(claims[0]).toMatchObject({ id: 'quoted', quotes: ['EY could not verify the cash.'] })
+    expect(claims[1]).not.toHaveProperty('quotes')
+  })
+
+  it('reviews in place of the self-check, marks Shorts on the reviewed text and auto-approves on zero blocking', async () => {
+    const { result, ctx } = await engine().execute({
+      events: approved(),
+      steps: [
+        ...drafted(true),
+        { id: 'review-r1-self-check-0', handler: () => ({ ok: true, warnings: [blocking] }) },
+        {
+          id: 'review-r1-revise-0',
+          handler: () => ({ ok: true, contentMd: revised, spoken: revised }),
+        },
+        { id: 'review-r2-self-check-0', handler: () => ({ ok: true, warnings: [] }) },
+        { id: 'advance-to-voice', handler: () => undefined },
+      ],
+    })
+
+    expect(result).toMatchObject({ outcome: 'auto-approved', blocking: 0 })
+    const ids = stepIds(ctx)
+    expect(ids).toContain('review-r1-seam')
+    expect(ids).toContain('review-save-warnings')
+    expect(ids).not.toContain('self-check-0')
+    expect(await latestShortsCandidates(db, projectId)).toEqual([
+      expect.objectContaining({ chapterIndex: 0, startSentence: 'EY did not sign the accounts.' }),
+    ])
+    // The review's notices reach the strip beside the outline's repairs and the craft notices.
+    expect(recordRepairs).toHaveBeenCalledWith(
+      { projectId, subject: 'script', subjectId: null },
+      [],
+      [
+        expect.objectContaining({
+          kind: 'trimmed',
+          message: expect.stringContaining('Chapter 1 revised in review'),
+        }),
+      ],
+    )
+  })
+
+  it("parks the run at the gate on a blocking survivor, with the summary's blocking count", async () => {
+    const { ctx } = await engine().executeStep('open-gate', {
+      events: approved(),
+      steps: [
+        ...drafted(true),
+        { id: 'review-r1-self-check-0', handler: () => ({ ok: true, warnings: [blocking] }) },
+        {
+          id: 'review-r1-revise-0',
+          handler: () => ({ ok: true, refused: 'it added a name the claims do not hold' }),
+        },
+      ],
+    })
+
+    expect(stepIds(ctx)).toContain('open-gate')
+    expect(stepIds(ctx)).not.toContain('auto-approve')
+    const stored = (await getChapter(db, chapterId))!.warnings
+    expect(countBySeverity([{ warnings: stored }]).blocking).toBe(1)
+    expect(stored.find((w) => w.kind === 'unsourced-claim')?.message).toContain(
+      'the automatic fix was refused: it added a name the claims do not hold',
+    )
+    expect(notify).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'gate-open', body: expect.stringContaining('1 blocking') }),
+    )
+  })
+
+  it('replays the self-check path for a run whose memo has no review flag', async () => {
+    const { ctx } = await engine().executeStep('open-gate', {
+      events: approved(),
+      steps: drafted(false),
+    })
+
+    const ids = stepIds(ctx)
+    expect(ids).toContain('self-check-0')
+    expect(ids.filter((id) => id.startsWith('review-'))).toEqual([])
+    expect(ids).toContain('mark-shorts')
+  })
+
+  it('parks the stage over budget when the review hits the budget', async () => {
+    const { result, ctx } = await engine().execute({
+      events: approved(),
+      steps: [
+        ...drafted(true),
+        {
+          id: 'review-r1-seam',
+          handler: () => ({
+            ok: false,
+            gate: { gate: 'budget', message: 'The monthly spend ceiling would be crossed.' },
+          }),
+        },
+      ],
+    })
+
+    expect(result).toMatchObject({ outcome: 'over-budget' })
+    const ids = stepIds(ctx)
+    expect(ids).toContain('review-over-budget')
+    expect(ids).not.toContain('mark-shorts')
+    expect(ids).not.toContain('finish-draft')
+    expect((await getProject(db, projectId))?.stageStatus).toBe('failed')
   })
 })
 

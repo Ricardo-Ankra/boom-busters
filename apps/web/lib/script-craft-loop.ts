@@ -28,18 +28,37 @@ const stop = (message: string): NewNotice => ({ kind: 'stopped', message })
  * as fixed. A revision that landed always leaves a notice, bare when no
  * finding counts as fixed.
  */
-export function settleCraft(input: {
+export function settleCraft(input: CraftSettleInput): {
+  warnings: GutterWarning[]
+  notices: NewNotice[]
+} {
+  const { findings, notices } = settleCraftFindings(input)
+  return { warnings: findings.map(craftWarning), notices }
+}
+
+type CraftSettleInput = {
   chapterNumber: number
   draftMd: string
   first: CraftPass
   revisedMd: string | null
   reviseStopped?: string
   recheck: CraftPass | null
-}): { warnings: GutterWarning[]; notices: NewNotice[] } {
+}
+
+/**
+ * `settleCraft` with the surviving findings as the editor wrote them, before
+ * they become gutter warnings. The run's review loop takes them as each
+ * chapter's craft findings in its first round, which makes no craft call of
+ * its own (spec 2.4).
+ */
+export function settleCraftFindings(input: CraftSettleInput): {
+  findings: ScriptCraftFinding[]
+  notices: NewNotice[]
+} {
   const { chapterNumber: n, draftMd, first, revisedMd, reviseStopped, recheck } = input
   if (first.stopped !== undefined) {
     return {
-      warnings: [],
+      findings: [],
       notices: [
         stop(
           `Chapter ${n}: the craft check stopped: ${first.stopped}. The chapter keeps its first draft.`,
@@ -47,12 +66,12 @@ export function settleCraft(input: {
       ],
     }
   }
-  if (first.findings.length === 0) return { warnings: [], notices: [] }
+  if (first.findings.length === 0) return { findings: [], notices: [] }
 
-  const all = first.findings.map(craftWarning)
+  const all = first.findings
   if (reviseStopped !== undefined) {
     return {
-      warnings: all,
+      findings: all,
       notices: [
         stop(
           `Chapter ${n}: the craft revision stopped: ${reviseStopped}. Its craft notes are in the gutter.`,
@@ -60,7 +79,7 @@ export function settleCraft(input: {
       ],
     }
   }
-  if (revisedMd === null) return { warnings: all, notices: [] }
+  if (revisedMd === null) return { findings: all, notices: [] }
 
   const problems: string[] = []
   for (const finding of first.findings) {
@@ -79,13 +98,10 @@ export function settleCraft(input: {
   ]
 
   if (recheck !== null && recheck.stopped === undefined) {
-    return { warnings: recheck.findings.map(craftWarning), notices }
+    return { findings: recheck.findings, notices }
   }
   if (recheck !== null && recheck.stopped !== undefined) {
     notices.push(stop(`Chapter ${n}: the craft recheck stopped: ${recheck.stopped}.`))
   }
-  return {
-    warnings: first.findings.filter((f) => sentenceIn(revisedMd, f)).map(craftWarning),
-    notices,
-  }
+  return { findings: first.findings.filter((f) => sentenceIn(revisedMd, f)), notices }
 }

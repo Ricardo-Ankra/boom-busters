@@ -69,8 +69,9 @@ const gateOr = (error: unknown): ReviewGate => {
 
 /**
  * One chapter's text with the format's fixed lines, as the whole script holds
- * them: the runner's own placement (the opening line on chapter 0, the
- * closing line on the last).
+ * them: the opening line on chapter 0 (first or last, as the format places
+ * it), the closing line on the last. The one placement the runner's draft and
+ * craft revision and the review's revision all use.
  */
 export function placeFixedLines(
   contentMd: string,
@@ -211,10 +212,13 @@ function withReading(
 }
 
 /**
- * The craft check on one chapter, as the runner's draft-time check makes it:
- * the first call hands back a retry it earned, and the caller makes it in a
- * step of its own. `measureReading` adds the measured reading notes, for a
- * first pass only.
+ * The craft check on one chapter, without the format's fixed lines: the one
+ * implementation behind the runner's draft-time check and the review's. Its two
+ * calls never share a step (decision 461): the first hands back the retry a bad
+ * answer earned (`firstOnly`), and the caller makes it in a step of its own
+ * (`resume`), so a slow route cannot pass the function's ceiling.
+ * `measureReading` adds the measured reading notes (decision 498), for a first
+ * pass only; they are read inside the step, from the format.
  */
 export async function craftStep(
   ctx: ReviewContext,
@@ -249,6 +253,7 @@ export async function craftStep(
         wordsPerMinute: format.wordsPerMinute,
         introRule: format.introRule,
         hasIntroLine: format.introLine.trim() !== '',
+        // Chapter 1 starts the story when chapter 0 ended on the opening's question.
         openingEndsChapter:
           index === 1 &&
           input.previousChapters[0] !== undefined &&
@@ -257,6 +262,7 @@ export async function craftStep(
       second,
     )
     if (answer.ok) return { ok: true, findings: withReading(answer.value.findings, reading) }
+    // A retry is still due: no `stopped`, so the caller makes it in its own step.
     if (answer.retry) return { ok: true, findings: [], retry: answer.retry }
     return { ok: true, findings: [], stopped: answer.issue }
   } catch (error) {
