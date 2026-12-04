@@ -58,7 +58,10 @@ export type ReviewContext = {
    * The run (absent or `'run'`) saves unconditionally, as before.
    */
   source?: 'run' | 'studio'
-  /** Re-stamps a studio review's busy mark: each round's first step and each save call it. */
+  /**
+   * Re-stamps a studio review's busy mark: each round's first step, each
+   * self-check and craft step, and each save call it.
+   */
   heartbeat?: () => Promise<void>
 }
 
@@ -195,6 +198,8 @@ export async function selfCheckStep(
   chapter: ReviewChapter,
   job?: StepBridgeJob,
 ): Promise<{ ok: true; warnings: GutterWarning[] } | ReviewGate> {
+  // Round 1 checks every chapter before its first save: each check keeps a studio mark alive.
+  await ctx.heartbeat?.()
   const channel = await channelForProject(db, ctx.projectId)
   const frozen = requireCompleteBible(channel)
   const checked = dropFixedParagraphs(chapter.contentMd, channel.format)
@@ -249,6 +254,7 @@ export async function craftStep(
   second: SecondCall,
   job?: StepBridgeJob,
 ): Promise<CraftStep> {
+  await ctx.heartbeat?.()
   const channel = await channelForProject(db, ctx.projectId)
   const frozen = requireCompleteBible(channel)
   const { format } = channel

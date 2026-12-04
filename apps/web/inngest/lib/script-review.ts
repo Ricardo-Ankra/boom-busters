@@ -74,7 +74,8 @@ export interface ReviewInput {
   mocked: boolean
   /**
    * Script Studio's review only: re-stamps its busy mark at the start of each
-   * round and before each save, so a long review never outlives its mark.
+   * round, in each self-check and craft step, and before each save, so a long
+   * review never outlives its mark. Ignored for a run.
    */
   heartbeat?: () => Promise<void>
 }
@@ -115,7 +116,8 @@ export async function reviewScript(
     mocked: input.mocked,
     protectedSentences: input.protectedSentences,
     source: input.source,
-    ...(input.heartbeat ? { heartbeat: input.heartbeat } : {}),
+    // A studio review's mark only: a run has no mark to keep alive.
+    ...(input.heartbeat && input.source === 'studio' ? { heartbeat: input.heartbeat } : {}),
   }
   const protectedSet: ReadonlySet<string> = new Set(input.protectedSentences)
   const order = [...input.chapters].sort((a, b) => a.index - b.index)

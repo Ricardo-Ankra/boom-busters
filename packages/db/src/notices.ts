@@ -12,6 +12,9 @@ import type { NoticeRow } from './schema'
  * open notices once and pick theirs with `noticesFor`.
  */
 
+/** A transaction a notice write can join (Script Studio's recheck finishes in one). */
+export type NoticeTransaction = Parameters<Parameters<Database['transaction']>[0]>[0]
+
 function toNotice(row: NoticeRow): Notice {
   return NoticeSchema.parse({
     id: row.id,
@@ -66,7 +69,7 @@ export async function addNotice(
  * Studio recheck's notes sit beside the run's list of automatic changes.
  */
 export async function addNotices(
-  db: Database,
+  db: Database | NoticeTransaction,
   target: NoticeTarget,
   list: readonly NewNotice[],
 ): Promise<void> {

@@ -2,6 +2,8 @@
 
 import { eq, inArray } from 'drizzle-orm'
 import {
+  addNotice,
+  clearReviewStarted,
   createProjectFromCase,
   createScriptVersion,
   deleteProject,
@@ -9,6 +11,7 @@ import {
   ensureRun,
   FIXTURE_CASE_ID,
   getLatestScript,
+  listProjectNotices,
   requireTestDatabase,
   runs,
   saveChapter,
@@ -44,8 +47,13 @@ const { recordNotices, recordRepairs, recordStop } = vi.hoisted(() => ({
 }))
 vi.mock('@/lib/notices', () => ({ recordNotices, recordRepairs, recordStop }))
 const reviewScript = vi.hoisted(() => vi.fn())
+/** The real loop, put back before each test so a stubbed one never leaks into the next. */
+const realReview = vi.hoisted(() => ({
+  fn: undefined as ((...args: unknown[]) => unknown) | undefined,
+}))
 vi.mock('../lib/script-review', async (importOriginal) => {
   const actual = await importOriginal<typeof Review>()
+  realReview.fn = actual.reviewScript as never
   reviewScript.mockImplementation(actual.reviewScript)
   return { ...actual, reviewScript: (...args: unknown[]) => reviewScript(...args) }
 })
@@ -76,6 +84,7 @@ describeDb('script-review (spec 3.4)', () => {
     recordStop.mockReset()
     notify.mockReset()
     reviewScript.mockClear()
+    reviewScript.mockImplementation(realReview.fn!)
     vi.stubEnv('MOCK_PROVIDERS', '1')
     await seed(db)
     projectId = (
@@ -186,10 +195,50 @@ describeDb('script-review (spec 3.4)', () => {
     )
     expect(after.script.reviewStartedAt).toBeNull()
     expect(after.script.status).toBe('self_checked')
-    // The review's notices are added beside the strip's, never replacing the run's list.
-    expect(recordNotices).toHaveBeenCalledWith(target(), expect.any(Array))
+    // The review's notices are added beside the strip's, never replacing the run's
+    // list, in the transaction that clears the mark (not the best-effort helpers).
+    expect(recordNotices).not.toHaveBeenCalled()
     expect(recordRepairs).not.toHaveBeenCalled()
     expect(recordStop).not.toHaveBeenCalled()
+  })
+
+  it('keeps the run list and adds its notices beside it as the mark clears', async () => {
+    await addNotice(db, target() as never, { kind: 'trimmed', message: 'The run trimmed this.' })
+    reviewScript.mockImplementation(async () => ({
+      ok: true,
+      blocking: 0,
+      advisory: 1,
+      changedChapters: [],
+      chapters: [],
+      notices: [{ kind: 'trimmed', message: 'Chapter 2 revised in review.' }],
+    }))
+
+    await new InngestTestEngine({ function: scriptReview }).execute({ events: requested() })
+
+    expect((await scriptRow()).script.reviewStartedAt).toBeNull()
+    const messages = (await listProjectNotices(db, projectId)).map((notice) => notice.message)
+    expect(messages).toEqual(
+      expect.arrayContaining(['The run trimmed this.', 'Chapter 2 revised in review.']),
+    )
+    // Written once, though the harness replays the function after each step.
+    expect(messages.filter((m) => m === 'Chapter 2 revised in review.')).toHaveLength(1)
+  })
+
+  it('hands the loop a heartbeat that never brings back a mark a cancel cleared', async () => {
+    const marks: (Date | null)[] = []
+    reviewScript.mockImplementation(async (...args: unknown[]) => {
+      const input = args[2] as { heartbeat: () => Promise<void> }
+      // A step in flight as `script-review-cancelled` clears the mark.
+      await clearReviewStarted(db, scriptId)
+      await input.heartbeat()
+      marks.push((await scriptRow()).script.reviewStartedAt)
+      return { ok: false, gate: { gate: 'budget' } }
+    })
+
+    await new InngestTestEngine({ function: scriptReview }).execute({ events: requested() })
+
+    expect(marks.length).toBeGreaterThan(0)
+    expect(marks.every((mark) => mark === null)).toBe(true)
   })
 
   it('drops the Shorts candidates whose text the recheck changed and keeps the rest', async () => {
@@ -232,15 +281,13 @@ describeDb('script-review (spec 3.4)', () => {
     expect(ids.indexOf('drop-stale-shorts')).toBeGreaterThan(-1)
     expect(ids.indexOf('drop-stale-shorts')).toBeLessThan(ids.indexOf('finish-review'))
     expect((await scriptRow()).script.shortsCandidates).toEqual([onUnchanged, onRevisedStillThere])
-    expect(recordNotices).toHaveBeenCalledWith(
-      target(),
-      expect.arrayContaining([
-        {
-          kind: 'dropped',
-          message:
-            '1 Shorts candidate was dropped because the recheck changed its text. You can mark Shorts again from the Shorts stage if you need them.',
-        },
-      ]),
+    expect(await listProjectNotices(db, projectId)).toContainEqual(
+      expect.objectContaining({
+        subject: 'script',
+        kind: 'dropped',
+        message:
+          '1 Shorts candidate was dropped because the recheck changed its text. You can mark Shorts again from the Shorts stage if you need them.',
+      }),
     )
   })
 
@@ -260,7 +307,7 @@ describeDb('script-review (spec 3.4)', () => {
     // Mock revisions come back unchanged, so no chapter changes.
     expect(result).toMatchObject({ outcome: 'reviewed', changedChapters: [] })
     expect((await scriptRow()).script.shortsCandidates).toEqual([candidate])
-    const written = recordNotices.mock.calls[0]![1] as { kind: string }[]
+    const written = await listProjectNotices(db, projectId)
     expect(written.some((notice) => notice.kind === 'dropped')).toBe(false)
   })
 

@@ -707,7 +707,30 @@ describe('reviewScript', () => {
     expect(around('review-final-seam')).toEqual(['review-final-seam', 'heartbeat'])
     const saves = steps.flatMap((id, at) => (id === 'save' ? [steps[at - 1]] : []))
     expect(saves).toEqual(['heartbeat', 'heartbeat'])
-    expect(heartbeat).toHaveBeenCalledTimes(5)
+    // Three rounds' seam steps and two saves, plus one per self-check and craft step.
+    const checks = steps.filter((id) => /-(self-check|craft)-\d+(-retry)?$/.test(id)).length
+    expect(heartbeat).toHaveBeenCalledTimes(5 + checks)
+  })
+
+  it('re-stamps a studio review inside every self-check and craft step, and never a run review', async () => {
+    const heartbeat = vi.fn(async () => {
+      steps.push('heartbeat')
+    })
+
+    await reviewScript(answered, run, input({ source: 'studio', heartbeat }))
+
+    // Round 1 checks every chapter: a slow route must not let the mark lapse between saves.
+    const checks = steps.filter((id) => /^review-r1-(self-check|craft)-\d+$/.test(id))
+    expect(checks).toHaveLength(8)
+    for (const id of checks) {
+      expect(steps[steps.indexOf(id) + 1], `after ${id}`).toBe('heartbeat')
+    }
+
+    steps = []
+    heartbeat.mockClear()
+    await reviewScript(answered, run, input({ source: 'run', heartbeat }))
+    expect(steps.some((id) => id.includes('-self-check-'))).toBe(true)
+    expect(heartbeat).not.toHaveBeenCalled()
   })
 
   it('saves a studio revision only over the text it revised, and leaves a chapter the owner changed meanwhile', async () => {

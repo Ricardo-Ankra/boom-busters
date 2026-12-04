@@ -1,6 +1,7 @@
-import { and, asc, desc, eq, sql } from 'drizzle-orm'
-import type { GutterWarning, ShortsCandidate } from '@boom-busters/schemas'
+import { and, asc, desc, eq, isNotNull, sql } from 'drizzle-orm'
+import type { GutterWarning, NewNotice, NoticeTarget, ShortsCandidate } from '@boom-busters/schemas'
 import type { Database } from './client'
+import { addNotices } from './notices'
 import { chapters, dossiers, projects, scriptEdits, scripts } from './schema'
 import type { ChapterRow, EditType, ScriptRow, ScriptStatus } from './schema'
 
@@ -153,11 +154,10 @@ export async function editChapter(
       .for('update')
 
     if (!before) return undefined
-    if (input.expectBefore !== undefined && before.contentMd !== input.expectBefore) {
-      return undefined
-    }
     // A save that changed nothing is not an edit. Recording it would bury the
-    // real edits under autosave noise.
+    // real edits under autosave noise. Checked before `expectBefore`: a studio
+    // save retried after it committed finds its own text stored, and that is
+    // a save that landed, not an owner's change.
     if (before.contentMd === input.afterText) {
       const [unchanged] = await tx
         .select()
@@ -165,6 +165,9 @@ export async function editChapter(
         .where(eq(chapters.id, input.chapterId))
         .limit(1)
       return unchanged
+    }
+    if (input.expectBefore !== undefined && before.contentMd !== input.expectBefore) {
+      return undefined
     }
 
     await tx.insert(scriptEdits).values({
@@ -241,6 +244,37 @@ export const REVIEW_RUNNING_MS = 20 * 60_000
 /** Script Studio's review has started on this script (spec 3.4): the editor is busy. */
 export async function setReviewStarted(db: Database, scriptId: string): Promise<void> {
   await db.update(scripts).set({ reviewStartedAt: new Date() }).where(eq(scripts.id, scriptId))
+}
+
+/**
+ * The review is still working (its heartbeat): move the mark forward, but only
+ * while it is set. A step in flight when the review was cancelled must not put
+ * back a mark the cancel cleared, which would lock the editor and Approve for
+ * twenty minutes with nothing running.
+ */
+export async function touchReviewStarted(db: Database, scriptId: string): Promise<void> {
+  await db
+    .update(scripts)
+    .set({ reviewStartedAt: new Date() })
+    .where(and(eq(scripts.id, scriptId), isNotNull(scripts.reviewStartedAt)))
+}
+
+/**
+ * A studio review finished: its notices are added beside the strip's and the
+ * mark is cleared in one transaction. A poll that reads "not running" then
+ * refreshes onto the notices, and a retry after a failed write finds neither
+ * half done, so it never adds them twice.
+ */
+export async function finishReview(
+  db: Database,
+  scriptId: string,
+  target: NoticeTarget,
+  list: readonly NewNotice[],
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    await addNotices(tx, target, list)
+    await tx.update(scripts).set({ reviewStartedAt: null }).where(eq(scripts.id, scriptId))
+  })
 }
 
 /** The review ended, failed or was cancelled: the editor is free again. */

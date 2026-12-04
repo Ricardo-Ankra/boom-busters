@@ -2,12 +2,14 @@ import {
   channelForProject,
   claimQuotes,
   clearReviewStarted,
+  finishReview,
   getLatestScript,
   hasLiveRun,
   listScriptEdits,
   scriptableClaims,
   setReviewStarted,
   setShortsCandidates,
+  touchReviewStarted,
 } from '@boom-busters/db'
 import { mockProvidersEnabled } from '@boom-busters/providers'
 import type { ScriptClaim } from '@boom-busters/providers'
@@ -21,7 +23,7 @@ import {
   type NoticeTarget,
 } from '@boom-busters/schemas'
 import { db } from '@/lib/db'
-import { recordNotices, recordStop } from '@/lib/notices'
+import { recordStop } from '@/lib/notices'
 import { protectedSentences } from '@/lib/protected-sentences'
 import { toScriptClaim } from '@/lib/script-claim'
 import { inngest } from '../client'
@@ -51,8 +53,10 @@ import { reviewScript } from '../lib/script-review'
  * is shown and the owner decides.
  *
  * The mark (`scripts.review_started_at`) keeps the editor and the button busy
- * while the loop writes. Each round and each save re-stamp it (`heartbeat`),
- * so a review longer than the 20-minute window keeps it. Should the owner type
+ * while the loop writes. Each round, each self-check and craft step and each
+ * save re-stamp it (`heartbeat`, `touchReviewStarted`), so a review longer
+ * than the 20-minute window keeps it; the touch moves only a mark that is set,
+ * so a step in flight at a cancel never brings it back. Should the owner type
  * anyway, a revision is saved only over the text it revised (`expectBefore`),
  * and their chapter is left as they wrote it. It is cleared at the end, at a budget stop, by
  * `onFailure`, and for a cancel (which runs no `onFailure`) by
@@ -210,8 +214,9 @@ export const scriptReview = inngest.createFunction(
       craftLeft: {},
       protectedSentences: loaded.protectedSentences,
       mocked: mockProvidersEnabled(),
-      // Each round and each save re-stamps the mark, so a long review never outlives it.
-      heartbeat: () => setReviewStarted(db, scriptId),
+      // Each round, check and save re-stamps the mark, so a long review never outlives it;
+      // only while it is set, so a step in flight at a cancel never puts it back.
+      heartbeat: () => touchReviewStarted(db, scriptId),
     })
 
     if (!review.ok) {
@@ -241,9 +246,9 @@ export const scriptReview = inngest.createFunction(
         dropped > 0
           ? [...review.notices, { kind: 'dropped', message: shortsDropped(dropped) }]
           : review.notices
-      // The mark first: the notices write never throws, so a retry cannot add them twice.
-      await clearReviewStarted(db, scriptId)
-      await recordNotices(stripOf(projectId), notices)
+      // One transaction: a poll reading "not running" refreshes onto the notices,
+      // and a retry after a failed write finds neither done, so never adds them twice.
+      await finishReview(db, scriptId, stripOf(projectId), notices)
     })
 
     return {
