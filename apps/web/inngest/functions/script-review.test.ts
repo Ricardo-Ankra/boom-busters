@@ -17,6 +17,7 @@ import {
   setReviewStarted,
   setScriptOutline,
   setScriptStatus,
+  setShortsCandidates,
 } from '@boom-busters/db'
 import { mockOutline } from '@boom-busters/providers'
 import { InngestTestEngine } from '@inngest/test'
@@ -182,6 +183,69 @@ describeDb('script-review (spec 3.4)', () => {
     // The review's notices replace the strip, as the run writes them.
     expect(recordRepairs).toHaveBeenCalledWith(target(), [], expect.any(Array))
     expect(recordStop).not.toHaveBeenCalled()
+  })
+
+  it('drops the Shorts candidates whose text the recheck changed and keeps the rest', async () => {
+    const onUnchanged = {
+      chapterIndex: 0,
+      startSentence: OWNER_SENTENCE,
+      endSentence: 'The books looked clean.',
+      hookRationale: 'Nobody came.',
+    }
+    const onRevised = {
+      chapterIndex: 1,
+      startSentence: AUTOMATIC_SENTENCE,
+      endSentence: 'Nobody asked why.',
+      hookRationale: 'The silence.',
+    }
+    await setShortsCandidates(db, scriptId, [onUnchanged, onRevised])
+    // The revision rewrites chapter 2's closing sentence, the candidate's end.
+    const revised = `${AUTOMATIC_SENTENCE} Nobody asked a single question.`
+
+    const { result, ctx } = await new InngestTestEngine({ function: scriptReview }).execute({
+      events: requested(),
+      steps: [
+        {
+          id: 'review-r1-revise-1',
+          handler: () => ({ ok: true, contentMd: revised, spoken: revised }),
+        },
+      ],
+    })
+
+    expect(result).toMatchObject({ outcome: 'reviewed', changedChapters: [1] })
+    expect(stepIds(ctx)).toContain('finish-review')
+    expect((await scriptRow()).script.shortsCandidates).toEqual([onUnchanged])
+    expect(recordRepairs).toHaveBeenCalledWith(
+      target(),
+      [],
+      expect.arrayContaining([
+        {
+          kind: 'dropped',
+          message:
+            '1 Shorts candidate was dropped because the recheck changed its text. The Shorts stage will mark them again.',
+        },
+      ]),
+    )
+  })
+
+  it('leaves every Shorts candidate alone when the recheck changes no chapter', async () => {
+    const candidate = {
+      chapterIndex: 1,
+      startSentence: AUTOMATIC_SENTENCE,
+      endSentence: 'Nobody asked why.',
+      hookRationale: 'The silence.',
+    }
+    await setShortsCandidates(db, scriptId, [candidate])
+
+    const { result } = await new InngestTestEngine({ function: scriptReview }).execute({
+      events: requested(),
+    })
+
+    // Mock revisions come back unchanged, so no chapter changes.
+    expect(result).toMatchObject({ outcome: 'reviewed', changedChapters: [] })
+    expect((await scriptRow()).script.shortsCandidates).toEqual([candidate])
+    const written = recordRepairs.mock.calls[0]![2] as { kind: string }[]
+    expect(written.some((notice) => notice.kind === 'dropped')).toBe(false)
   })
 
   it('leaves the mark for onFailure when the loop fails, and onFailure clears it', async () => {

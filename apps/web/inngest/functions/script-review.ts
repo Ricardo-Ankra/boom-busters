@@ -7,6 +7,7 @@ import {
   listScriptEdits,
   scriptableClaims,
   setReviewStarted,
+  setShortsCandidates,
 } from '@boom-busters/db'
 import { mockProvidersEnabled } from '@boom-busters/providers'
 import type { ScriptClaim } from '@boom-busters/providers'
@@ -15,6 +16,8 @@ import {
   OutlineSchema,
   parseEventData,
   researchProfileOf,
+  sentenceHash,
+  splitSentences,
   type NoticeTarget,
 } from '@boom-busters/schemas'
 import { db } from '@/lib/db'
@@ -62,6 +65,52 @@ const stripOf = (projectId: string): NoticeTarget => ({
   subject: 'script',
   subjectId: null,
 })
+
+/** The strip's line for Shorts candidates a recheck dropped. */
+function shortsDropped(count: number): string {
+  const what =
+    count === 1
+      ? '1 Shorts candidate was dropped because the recheck changed its text'
+      : `${count} Shorts candidates were dropped because the recheck changed their text`
+  return `${what}. The Shorts stage will mark them again.`
+}
+
+/**
+ * Drop each stored Shorts candidate whose start or end sentence the recheck
+ * rewrote out of its chapter (matched by the gutter's sentence hash), keep
+ * the rest, and say how many went. Only chapters the review changed are read;
+ * no model call. Returns the number dropped.
+ */
+async function dropStaleShorts(
+  scriptId: string,
+  projectId: string,
+  changedChapters: readonly number[],
+  chapters: readonly { index: number; contentMd: string }[],
+): Promise<number> {
+  if (changedChapters.length === 0) return 0
+  const latest = await getLatestScript(db, projectId)
+  if (!latest || latest.script.id !== scriptId) return 0
+  const sentencesOf = new Map(
+    chapters
+      .filter((chapter) => changedChapters.includes(chapter.index))
+      .map((chapter) => [
+        chapter.index,
+        new Set(splitSentences(chapter.contentMd).map(sentenceHash)),
+      ]),
+  )
+  const candidates = latest.script.shortsCandidates
+  const kept = candidates.filter((candidate) => {
+    const hashes = sentencesOf.get(candidate.chapterIndex)
+    if (hashes === undefined) return true
+    return (
+      hashes.has(sentenceHash(candidate.startSentence)) &&
+      hashes.has(sentenceHash(candidate.endSentence))
+    )
+  })
+  if (kept.length === candidates.length) return 0
+  await setShortsCandidates(db, scriptId, kept)
+  return candidates.length - kept.length
+}
 
 export const scriptReview = inngest.createFunction(
   {
@@ -180,7 +229,17 @@ export const scriptReview = inngest.createFunction(
 
     // The review's notices replace the strip's, as a landed run writes them (decision 293).
     await step.run('finish-review', async () => {
-      await recordRepairs(stripOf(projectId), [], review.notices)
+      const dropped = await dropStaleShorts(
+        scriptId,
+        projectId,
+        review.changedChapters,
+        review.chapters,
+      )
+      const notices =
+        dropped > 0
+          ? [...review.notices, { kind: 'dropped' as const, message: shortsDropped(dropped) }]
+          : review.notices
+      await recordRepairs(stripOf(projectId), [], notices)
       await clearReviewStarted(db, scriptId)
     })
 
