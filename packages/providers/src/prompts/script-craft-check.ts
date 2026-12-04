@@ -52,6 +52,7 @@ const TENSION_CHECKLIST = [
   'a rhetorical question, other than the one that ends the opening',
   "the chapter's planted question answered in the same chapter",
   'a withheld fact leaked',
+  'a chapter that does not end on the hand-off its outline question needs',
   'a stand-alone caveat sentence',
   'metronomic sentences',
   'tags that gasp at everything',
@@ -156,6 +157,9 @@ export function buildCraftCheckRequest(input: {
   const openingNote = opening
     ? `\n\nThe first minute is ${openingWords} words, its first half ${hookWords}. Report the opening findings first when you must choose, since the opening items count against the eight. The format's fixed lines are already taken out of the text you read.`
     : ''
+  const handOffNote = tension
+    ? '\n\nA withheld-answer announcement at a chapter end ("that part comes later") is a fault. In the fix the sentence is replaced with a statement that makes the next question inevitable, never deleted bare: a bare cut leaves the chapter with no hand-off.'
+    : ''
   const brief = [ownership, contract, ruleBrief].filter((part) => part !== '').join('\n\n')
   // The chapters are joined as the writer's own "script so far" joins them,
   // without its instruction to the writer.
@@ -180,7 +184,7 @@ ${craftFor(input.intent, input.bible.bible)}${scriptRules(input.bible)}${reading
 Look for:
 ${checklist}
 
-Report at most eight findings, and only what you would make the writer fix. A chapter with nothing worth fixing gets an empty list. A fix never adds a fact, a figure, a name or a quote: it cuts, moves or rewords.${openingNote}
+Report at most eight findings, and only what you would make the writer fix. A chapter with nothing worth fixing gets an empty list. A fix never adds a fact, a figure, a name or a quote: it cuts, moves or rewords.${handOffNote}${openingNote}
 
 The text may contain bracketed narration tags — [pause], [long pause], [sighs] and the like: direction for the narrator, not words. Never quote one in a sentence, and flag them only under the tag line above.
 

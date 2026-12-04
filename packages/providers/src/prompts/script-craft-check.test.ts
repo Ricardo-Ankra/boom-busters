@@ -77,6 +77,19 @@ describe('buildCraftCheckRequest', () => {
     expect(tension.system).toContain('a withheld fact leaked')
   })
 
+  it('holds a chapter to the hand-off, and replaces a withheld-answer announcement instead of deleting it', () => {
+    const tension = buildCraftCheckRequest(checkInput)
+    expect(tension.system).toContain(
+      'a chapter that does not end on the hand-off its outline question needs',
+    )
+    expect(tension.system).toContain(
+      'replaced with a statement that makes the next question inevitable, never deleted bare',
+    )
+    const calm = buildCraftCheckRequest({ ...checkInput, intent: 'calm' })
+    expect(calm.system).not.toContain('the hand-off its outline question needs')
+    expect(calm.system).not.toContain('never deleted bare')
+  })
+
   it("checks the format's reading level when it has one", () => {
     const leveled = buildCraftCheckRequest({ ...checkInput, readingLevel: 'grade-6-7' })
     expect(leveled.system).toContain('## Reading level')

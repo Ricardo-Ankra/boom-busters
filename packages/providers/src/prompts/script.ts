@@ -509,8 +509,9 @@ ${
 about: a subject, not a puzzle. Each chapter takes up one thread, settles it
 and rests; none is larger or more urgent than the last.`
     : `${openingPlanRules(input.wordsPerMinute)}The tension contract, per chapter:
-- "question": the open question this chapter plants and must NOT answer; the
-  next chapter answers it. The opening chapter's "question" is an empty string:
+- "question": the open question this chapter raises and must NOT answer; the
+  next chapter answers it. The field is never narrated as a question: the
+  chapter ends on a statement that makes it inevitable. The opening chapter's "question" is an empty string:
   the opening ends on "centralQuestion" itself, so the second chapter is never
   told to answer a question of the first.
 - "withhold": the fact this chapter deliberately does not say, and which later
@@ -747,7 +748,7 @@ export function tensionContract(
   }
   if (chapter.question) {
     lines.push(
-      `- Plant this question early and do NOT answer it — the next chapter does: ` +
+      `- Raise this question without asking it, and end the chapter on the statement that makes it inevitable. Do NOT answer it: the next chapter does. ` +
         chapter.question,
     )
   }

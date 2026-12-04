@@ -480,6 +480,28 @@ describe('buildOutlineRequest with a search brief', () => {
   })
 })
 
+describe('one hand-off rule', () => {
+  it('has the tension contract raise the question without asking it', () => {
+    const contract = tensionContract(outline, 0)
+    expect(contract).toContain(
+      'Raise this question without asking it, and end the chapter on the statement that makes it inevitable.',
+    )
+    expect(contract).toContain('Why did the auditors keep signing?')
+    expect(contract).not.toContain('Plant this question early')
+  })
+
+  it('tells the outline writer the question field is never narrated as a question', () => {
+    const { system } = buildOutlineRequest({
+      bible: FIRST_CHANNEL_IN_USE,
+      caseTitle: 'Enron',
+      dossierMd: '# Enron',
+      claims,
+      targetRuntimeMin: 18,
+    })
+    expect(system).toContain('is never narrated as a question')
+  })
+})
+
 describe('tensionContract', () => {
   it('composes the chapter contract from the outline fields', () => {
     const contract = tensionContract(outline, 0)

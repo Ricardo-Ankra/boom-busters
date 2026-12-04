@@ -73,8 +73,11 @@ These rules hold for all four beats:
 
 - The film has ONE central question, and only the final chapter answers it.
   Every chapter serves it.
-- Every chapter plants one open question of its own, early, and does not
+- Every chapter raises one open question of its own, early, and does not
   answer it. A chapter answers its predecessor's question, never its own.
+
+A chapter ends on its hand-off: a statement, the fact or contrast that makes the next chapter's question feel inevitable. Never a question to the audience, never an announcement that more is coming ("that part comes later", "more on that soon").
+
 - Questions are implicit, raised by sequencing and withheld facts, never
   asked aloud. The house style bans rhetorical questions to the audience,
   and that ban holds, with the one exception below. [[example:script-implicit-question]] raises

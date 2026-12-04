@@ -1,4 +1,11 @@
 /**
+ * The one definition of how a chapter ends (spec 2.2), shared by the tension and
+ * science craft, the outline contract and the craft check. One source line.
+ */
+export const HAND_OFF_RULE =
+  'A chapter ends on its hand-off: a statement, the fact or contrast that makes the next chapter\'s question feel inevitable. Never a question to the audience, never an announcement that more is coming ("that part comes later", "more on that soon").'
+
+/**
  * The script-writing skill (decision 216): narrative craft the outline and
  * every chapter draft follow — stakes before context, a question engine,
  * deliberate withholding, escalation. The human-editable source of truth is
@@ -83,8 +90,11 @@ These rules hold for all four beats:
 
 - The film has ONE central question, and only the final chapter answers it.
   Every chapter serves it.
-- Every chapter plants one open question of its own, early, and does not
+- Every chapter raises one open question of its own, early, and does not
   answer it. A chapter answers its predecessor's question, never its own.
+
+${HAND_OFF_RULE}
+
 - Questions are implicit, raised by sequencing and withheld facts, never
   asked aloud. The house style bans rhetorical questions to the audience,
   and that ban holds, with the one exception below. [[example:script-implicit-question]] raises
@@ -343,11 +353,14 @@ These rules hold for all four beats:
 
 ## The question engine
 
-- Every chapter plants one open question of its own, early, and does not
+- Every chapter raises one open question of its own, early, and does not
   answer it. The next chapter does. The strongest question is the one the last
   answer raises: if that is the cause, why does it last, or why does it hit
   some people harder? A chapter answers its predecessor's question, never its
   own.
+
+${HAND_OFF_RULE}
+
 - Questions are implicit, raised by sequencing and withheld facts, never
   asked aloud. The house style bans rhetorical questions to the audience, and
   that ban holds, with the one exception below.
