@@ -13843,9 +13843,8 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
 504. **Script grounding, phase 1: a claim says what its quotes say, and a
      name or number is on a page** (2026-12-03, a production claim invented a
      first name, "Albert Modigliani" from "Modigliani, A. (1968)"; branch
-     `script-grounding-research`, no migration). The number 504 is provisional,
-     and sub-decisions D1 to D7 below are to be numbered at merge, since
-     parallel sessions collide on numbers.
+     `worktree-script-grounding-research`, no migration: a Vercel deploy and
+     `PUT /api/inngest`).
      (a) Tasks 1 to 4: the claims, cast and scene rules print a person's name
      only as the source prints it, state only what the quotes say, and let a
      reference list support only the fact of publication; `checkWording` (see
@@ -13867,7 +13866,7 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      each changed claim, cast member or scene a notice of its own
      (`checkNotices`; one per change when a field's changes together run past
      the 1,000-character notice limit), so no change is cut off.
-     (c) Decisions to be numbered at merge. D1: two new repair variants:
+     (c) Decisions made during the build. D1: two new repair variants:
      `corrected` (field, from, to), shown as
      `claim 4: "from" corrected to "to".`, and `noted` (field, reason), shown
      as `claim 4: reason.` with no word "Dropped", for a claim kept as
