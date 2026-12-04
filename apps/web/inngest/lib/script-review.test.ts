@@ -1,0 +1,508 @@
+// @vitest-environment node
+import type * as Db from '@boom-busters/db'
+import type { LLMTaskRequest, ScriptClaim } from '@boom-busters/providers'
+import {
+  BudgetExceededError,
+  defaultFormat,
+  FIRST_CHANNEL_IN_USE,
+  type ChannelFormat,
+  type GutterWarning,
+  type Outline,
+} from '@boom-busters/schemas'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { StepBridgeJob, StepRunner } from './bridge-jobs'
+import { reviewScript, type ReviewInput } from './script-review'
+
+/**
+ * The review loop (spec 2.4) with its steps run inline: `answered` and `run`
+ * call each body at once and record the step id, the model is a stub that
+ * answers by request, and the database calls are spies.
+ */
+
+const { channelForProject, getProject, editChapter, setChapterWarnings } = vi.hoisted(() => ({
+  channelForProject: vi.fn(),
+  getProject: vi.fn(),
+  editChapter: vi.fn(),
+  setChapterWarnings: vi.fn(),
+}))
+vi.mock('@boom-busters/db', async (importOriginal) => ({
+  ...(await importOriginal<typeof Db>()),
+  channelForProject: (...args: unknown[]) => channelForProject(...args),
+  getProject: (...args: unknown[]) => getProject(...args),
+  editChapter: (...args: unknown[]) => editChapter(...args),
+  setChapterWarnings: (...args: unknown[]) => setChapterWarnings(...args),
+}))
+const complete = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/answer-call', () => ({ completeForProject: () => complete }))
+vi.mock('@/lib/dossier-scenes', () => ({ scenesForProject: async () => [] }))
+
+// ---------------------------------------------------------------------------
+// The script
+// ---------------------------------------------------------------------------
+
+const UNSOURCED = 'Halvorsen paid the crew in cash.'
+const CLERKS = 'Clerks started to whisper in corridors.'
+const VAULT = 'The vault filled faster than the books.'
+
+const CHAPTER_TEXTS = [
+  'The factory opened on a cold morning. Workers lined up at the gate. Nobody knew the owner yet. The smoke rose over the river.',
+  'The first orders came from the coast. Trucks left before dawn each day. The ledgers grew thick with promises. Then the payments slowed.',
+  `${UNSOURCED} The bank asked no questions at first. ${VAULT} ${CLERKS}`,
+  [
+    'Winter came early that year.',
+    'The gates stayed shut for weeks.',
+    'Snow piled against the loading doors.',
+    'Families waited in the cold for news.',
+    'A letter arrived from the city.',
+    'It promised help that never came.',
+    'The foreman read it aloud twice.',
+    'Some men left for the mines.',
+    'Others stayed and mended the roof.',
+    'By spring the river had flooded.',
+    'Water reached the lower offices.',
+    'Old files floated out into the yard.',
+    'Children gathered the soaked pages.',
+    'Nobody could read the ink anymore.',
+    'The records of those years were gone.',
+    'Only the stories of the workers remained.',
+  ].join(' '),
+]
+
+const outline: Outline = {
+  centralQuestion: 'Where did the wages go?',
+  storylines: ['The money'],
+  chapters: CHAPTER_TEXTS.map((_, index) => ({
+    title: `Chapter ${index + 1}`,
+    beat: 'What happened next at the factory.',
+    storyline: 'The money',
+    claims: [],
+    question: '',
+    withhold: '',
+    stakes: 'The wages.',
+    constraints: '',
+    // No per-chapter length target; the final chapter keeps its close allowance.
+    targetWords: 0,
+  })),
+} as Outline
+
+const claims: ScriptClaim[] = [
+  {
+    id: 'claim-1',
+    text: 'The factory paid its workers late.',
+    sourceUrl: null,
+    confidence: 'high',
+    quotes: ['wages were paid weeks late'],
+  },
+]
+
+function input(over: Partial<ReviewInput> = {}): ReviewInput {
+  return {
+    projectId: 'project-1',
+    scriptId: 'script-1',
+    source: 'run',
+    outline,
+    claims,
+    chapters: CHAPTER_TEXTS.map((contentMd, index) => ({
+      index,
+      title: `Chapter ${index + 1}`,
+      chapterId: `ch-${index}`,
+      contentMd,
+    })),
+    craftLeft: {},
+    protectedSentences: [],
+    mocked: false,
+    ...over,
+  }
+}
+
+function withFormat(format: ChannelFormat) {
+  channelForProject.mockResolvedValue({
+    channelId: '01J00000000000000000000CH1',
+    name: 'Test',
+    handle: null,
+    slug: 'first',
+    settings: {},
+    bibleId: 'bible-1',
+    bibleVersion: 1,
+    formatKey: format.key,
+    format,
+    ...FIRST_CHANNEL_IN_USE,
+  })
+}
+
+// ---------------------------------------------------------------------------
+// The model stub
+// ---------------------------------------------------------------------------
+
+type Flag = (text: string) => GutterWarning[]
+type Revise = (draft: string, call: number) => string
+
+const model = {
+  flag: (() => []) as Flag,
+  revise: ((draft) => draft) as Revise,
+  craftFindings: [] as { sentence: string; problem: string; fix: string }[],
+  seam: (() => []) as (script: string) => unknown[],
+  requests: [] as LLMTaskRequest[],
+  revisions: [] as string[],
+}
+
+const lastMessage = (request: LLMTaskRequest): string =>
+  String(request.messages[request.messages.length - 1]?.content ?? '')
+
+const isSelfCheck = (r: LLMTaskRequest) => r.system.startsWith("You are the script's reviewer")
+const isCraft = (r: LLMTaskRequest) =>
+  r.system.startsWith('You are the script editor, not the writer')
+const isSeam = (r: LLMTaskRequest) => r.system.includes('reading the finished script')
+const isRevision = (r: LLMTaskRequest) => lastMessage(r).startsWith('Revise this draft once')
+
+function answer(request: LLMTaskRequest): string {
+  if (isSelfCheck(request)) {
+    const text = lastMessage(request).replace(/^Chapter "[^"]*":\n\n/, '')
+    return JSON.stringify({ warnings: model.flag(text) })
+  }
+  if (isCraft(request)) return JSON.stringify({ findings: model.craftFindings })
+  if (isSeam(request)) return JSON.stringify({ findings: model.seam(lastMessage(request)) })
+  if (isRevision(request)) {
+    const message = lastMessage(request)
+    const draft = message.slice(
+      message.indexOf('The draft:\n\n') + 'The draft:\n\n'.length,
+      message.indexOf('\n\nThe findings:'),
+    )
+    model.revisions.push(message)
+    return model.revise(draft, model.revisions.length)
+  }
+  throw new Error(`unexpected request: ${request.system.slice(0, 60)}`)
+}
+
+const revisionsOf = (sentence: string) => model.revisions.filter((m) => m.includes(sentence))
+
+// ---------------------------------------------------------------------------
+// Inline steps
+// ---------------------------------------------------------------------------
+
+let steps: string[] = []
+const run: StepRunner = async (id, fn) => {
+  steps.push(id)
+  return fn()
+}
+const answered = async <T>(
+  id: string,
+  _what: string,
+  body: (job: StepBridgeJob) => Promise<T>,
+): Promise<T> => {
+  steps.push(id)
+  return body({ scope: `run-1/${id}`, startedAt: 0 })
+}
+
+const stored = (chapterId: string): GutterWarning[] => {
+  const call = setChapterWarnings.mock.calls.find((c) => c[1] === chapterId)
+  if (!call) throw new Error(`no warnings saved for ${chapterId}`)
+  return call[2] as GutterWarning[]
+}
+
+const flagging =
+  (...sentences: string[]): Flag =>
+  (text) =>
+    sentences
+      .filter((sentence) => text.includes(sentence))
+      .map((sentence) => ({
+        kind: 'unsourced-claim' as const,
+        sentence,
+        message: 'No claim names who paid the crew.',
+      }))
+
+beforeEach(() => {
+  steps = []
+  model.flag = () => []
+  model.revise = (draft) => draft
+  model.craftFindings = []
+  model.seam = () => []
+  model.requests = []
+  model.revisions = []
+  complete.mockReset()
+  complete.mockImplementation(async (request: LLMTaskRequest) => {
+    model.requests.push(request)
+    return { text: answer(request) }
+  })
+  channelForProject.mockReset()
+  withFormat(defaultFormat())
+  getProject.mockReset()
+  getProject.mockResolvedValue({ id: 'project-1', title: 'The factory', targetRuntimeMin: 0 })
+  editChapter.mockReset()
+  editChapter.mockResolvedValue(undefined)
+  setChapterWarnings.mockReset()
+  setChapterWarnings.mockResolvedValue(undefined)
+})
+
+describe('reviewScript', () => {
+  it('fixes one unsourced sentence in round 1 and rechecks only that chapter in round 2', async () => {
+    model.flag = flagging(UNSOURCED)
+    model.revise = (draft) => draft.replace(`${UNSOURCED} `, '')
+
+    const result = await reviewScript(answered, run, input())
+
+    expect(model.revisions).toHaveLength(1)
+    expect(model.revisions[0]).toContain(UNSOURCED)
+    expect(steps).toContain('review-r1-revise-2')
+    expect(steps.filter((id) => id.startsWith('review-r1-revise-'))).toEqual(['review-r1-revise-2'])
+    expect(steps.filter((id) => id.startsWith('review-r2-self-check-'))).toEqual([
+      'review-r2-self-check-2',
+    ])
+    expect(steps).toContain('review-r2-seam')
+    // Round 2 re-runs the craft check on the revised chapter only.
+    expect(steps.filter((id) => id.includes('-craft-'))).toEqual(['review-r2-craft-2'])
+    expect(model.requests.filter(isSelfCheck)).toHaveLength(5)
+    expect(model.requests.filter(isSeam)).toHaveLength(2)
+    expect(steps.some((id) => id.startsWith('review-final-'))).toBe(false)
+    expect(steps.at(-1)).toBe('review-save-warnings')
+
+    for (const index of [0, 1, 2, 3]) expect(stored(`ch-${index}`)).toEqual([])
+    expect(editChapter).toHaveBeenCalledTimes(1)
+    expect(editChapter.mock.calls[0]![1]).toMatchObject({
+      chapterId: 'ch-2',
+      editType: 'automatic',
+      afterText: CHAPTER_TEXTS[2]!.replace(`${UNSOURCED} `, ''),
+    })
+    expect(editChapter.mock.calls[0]![1].note).toMatch(/^review round 1: /)
+
+    expect(result).toMatchObject({ ok: true, blocking: 0, advisory: 0, changedChapters: [2] })
+    if (!result.ok) throw new Error('expected ok')
+    expect(result.chapters[2]!.contentMd).not.toContain(UNSOURCED)
+    const fixes = result.notices.filter((notice) => notice.kind === 'trimmed')
+    expect(fixes).toHaveLength(1)
+    expect(fixes[0]!.message).toContain(
+      'Chapter 3 revised in review: No claim names who paid the crew',
+    )
+  })
+
+  it('revises a chapter for a seam finding, placed by its sentence, and reads the whole script again', async () => {
+    const SLOWED = 'Then the payments slowed.'
+    model.seam = (script) =>
+      script.includes(SLOWED)
+        ? [
+            {
+              // A 1-based answer: the sentence is in chapter index 1.
+              chapterIndex: 2,
+              kind: 'hand-off',
+              sentence: SLOWED,
+              problem: 'It ends on a summary, not the hand-off.',
+              fix: 'End on the fact that opens the bank chapter.',
+            },
+          ]
+        : []
+    model.revise = (draft) => draft.replace(SLOWED, 'Then the payments slowed to a trickle.')
+
+    const result = await reviewScript(answered, run, input())
+
+    expect(steps).toContain('review-r1-revise-1')
+    expect(steps.filter((id) => id.endsWith('-revise-2'))).toEqual([])
+    expect(model.revisions[0]).toContain(`"${SLOWED}" (seam): hand-off: It ends on a summary`)
+    // Round 2 rechecks chapter 1 alone, but the seam check reads all four chapters.
+    const seams = model.requests.filter(isSeam)
+    expect(seams).toHaveLength(2)
+    for (const text of CHAPTER_TEXTS.slice(2)) expect(lastMessage(seams[1]!)).toContain(text)
+    expect(result).toMatchObject({ ok: true, changedChapters: [1], blocking: 0, advisory: 0 })
+    expect(stored('ch-1')).toEqual([])
+  })
+
+  it('refuses a revision that adds a year, keeps the chapter and says why in the gutter', async () => {
+    model.flag = flagging(UNSOURCED)
+    model.revise = (draft) =>
+      draft.replace(
+        'The bank asked no questions at first.',
+        'The bank asked no questions until 1999.',
+      )
+
+    const result = await reviewScript(answered, run, input())
+
+    expect(editChapter).not.toHaveBeenCalled()
+    if (!result.ok) throw new Error('expected ok')
+    expect(result.chapters[2]!.contentMd).toBe(CHAPTER_TEXTS[2])
+    expect(result.changedChapters).toEqual([])
+    const [warning] = stored('ch-2')
+    expect(warning!.message).toContain('the automatic fix was refused: the revision added 1999')
+    expect(steps.some((id) => id.startsWith('review-r2-'))).toBe(false)
+    expect(result.notices.some((notice) => notice.kind === 'stopped')).toBe(true)
+  })
+
+  it('keeps a finding that survives round 2 as tried twice, with its severity, after two revisions', async () => {
+    model.flag = flagging(CLERKS)
+    const much = 'The vault filled much faster than the books.'
+    // Each revision rewords another sentence and leaves the flagged one.
+    model.revise = (draft, call) =>
+      call === 1
+        ? draft.replace(VAULT, much)
+        : draft.replace(much, 'The vault filled far faster than the books.')
+
+    const result = await reviewScript(answered, run, input())
+
+    expect(revisionsOf(CLERKS)).toHaveLength(2)
+    expect(steps).toContain('review-r2-revise-2')
+    expect(steps).toContain('review-final-self-check-2')
+    expect(steps).toContain('review-final-seam')
+    const warnings = stored('ch-2')
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]!.kind).toBe('unsourced-claim')
+    expect(warnings[0]!.severity).toBeUndefined()
+    expect(warnings[0]!.message).toContain('(tried twice)')
+    expect(result).toMatchObject({ ok: true, blocking: 1, changedChapters: [2] })
+    expect(editChapter).toHaveBeenCalledTimes(2)
+  })
+
+  it('never revises a protected sentence and says it is the owner edit', async () => {
+    model.flag = flagging(UNSOURCED)
+
+    const result = await reviewScript(
+      answered,
+      run,
+      input({ source: 'studio', protectedSentences: [UNSOURCED] }),
+    )
+
+    expect(model.revisions).toHaveLength(0)
+    expect(steps.some((id) => id.includes('-revise-'))).toBe(false)
+    const [warning] = stored('ch-2')
+    expect(warning!.message).toContain('your edit; not changed automatically')
+    expect(result).toMatchObject({ ok: true, blocking: 1 })
+  })
+
+  it('refuses a revision that rewrites a protected sentence on the way to another fix', async () => {
+    model.flag = flagging(UNSOURCED)
+    model.revise = (draft) =>
+      draft
+        .replace(`${UNSOURCED} `, '')
+        .replace(VAULT, 'The vault filled up faster than the books.')
+
+    const result = await reviewScript(
+      answered,
+      run,
+      input({ source: 'studio', protectedSentences: [VAULT] }),
+    )
+
+    expect(model.revisions).toHaveLength(1)
+    expect(model.revisions[0]).toContain(`Keep these sentences exactly as they are:\n- ${VAULT}`)
+    expect(editChapter).not.toHaveBeenCalled()
+    if (!result.ok) throw new Error('expected ok')
+    expect(result.chapters[2]!.contentMd).toBe(CHAPTER_TEXTS[2])
+    expect(stored('ch-2')[0]!.message).toContain(
+      'the automatic fix was refused: the revision changed a sentence you edited',
+    )
+  })
+
+  it('neither checks nor revises a chapter that is only the format fixed lines', async () => {
+    withFormat({ ...defaultFormat(), introLine: 'Settle in.' })
+    model.flag = (text) =>
+      text.includes('Settle in.')
+        ? [{ kind: 'unsourced-claim', sentence: 'Settle in.', message: 'This was checked.' }]
+        : []
+    const chapters = input().chapters.map((chapter, index) =>
+      index === 0 ? { ...chapter, contentMd: 'Settle in.' } : chapter,
+    )
+
+    const result = await reviewScript(answered, run, input({ chapters, source: 'studio' }))
+
+    expect(steps).not.toContain('review-r1-self-check-0')
+    expect(steps).not.toContain('review-r1-craft-0')
+    expect(steps.some((id) => id.endsWith('-revise-0'))).toBe(false)
+    expect(
+      model.requests.filter((r) => isSelfCheck(r) && lastMessage(r).includes('Settle in.')),
+    ).toHaveLength(0)
+    expect(stored('ch-0')).toEqual([])
+    if (!result.ok) throw new Error('expected ok')
+    expect(result.chapters[0]!.contentMd).toBe('Settle in.')
+  })
+
+  it('stores a length warning and never sends it to a revision', async () => {
+    const chapters = input().chapters.map((chapter, index) =>
+      index === 3
+        ? { ...chapter, contentMd: 'Winter came early that year. The gates stayed shut.' }
+        : chapter,
+    )
+
+    const result = await reviewScript(answered, run, input({ chapters }))
+
+    expect(model.revisions).toHaveLength(0)
+    const warnings = stored('ch-3')
+    expect(warnings.map((w) => w.kind)).toContain('off-target-length')
+    expect(warnings.find((w) => w.kind === 'off-target-length')!.message).toContain('(length)')
+    expect(result).toMatchObject({ ok: true, blocking: 0 })
+  })
+
+  it('reuses the draft-time craft findings in a run, and checks craft per chapter in a studio review', async () => {
+    const left = {
+      sentence: 'Trucks left before dawn each day.',
+      problem: 'A flat sentence that adds nothing.',
+      fix: 'Cut it or join it to the next.',
+    }
+    await reviewScript(answered, run, input({ craftLeft: { 1: [left] } }))
+
+    expect(model.requests.filter(isCraft)).toHaveLength(0)
+    expect(steps.some((id) => id.startsWith('review-r1-craft-'))).toBe(false)
+    expect(revisionsOf('A flat sentence that adds nothing.')).toHaveLength(1)
+    expect(steps).toContain('review-r1-revise-1')
+
+    steps = []
+    model.requests = []
+    model.revisions = []
+    await reviewScript(answered, run, input({ source: 'studio' }))
+
+    expect(model.requests.filter(isCraft)).toHaveLength(4)
+    expect(steps.filter((id) => id.startsWith('review-r1-craft-'))).toEqual([
+      'review-r1-craft-0',
+      'review-r1-craft-1',
+      'review-r1-craft-2',
+      'review-r1-craft-3',
+    ])
+  })
+
+  it('returns the budget gate from a revise step and keeps the chapters already saved', async () => {
+    model.flag = flagging('Then the payments slowed.', UNSOURCED)
+    complete.mockImplementation(async (request: LLMTaskRequest) => {
+      model.requests.push(request)
+      if (isRevision(request) && lastMessage(request).includes(UNSOURCED)) {
+        throw new BudgetExceededError({
+          provider: 'anthropic',
+          operation: 'scripting',
+          budgetUsd: 10,
+          monthSpendUsd: 10,
+          estimateUsd: 0.5,
+        })
+      }
+      if (isRevision(request)) {
+        const message = lastMessage(request)
+        model.revisions.push(message)
+        return {
+          text: CHAPTER_TEXTS[1]!.replace(
+            'Then the payments slowed.',
+            'Then the payments slowed to a trickle.',
+          ),
+        }
+      }
+      return { text: answer(request) }
+    })
+
+    const result = await reviewScript(answered, run, input())
+
+    expect(result).toMatchObject({ ok: false, gate: { gate: 'budget' } })
+    expect(editChapter).toHaveBeenCalledTimes(1)
+    expect(editChapter.mock.calls[0]![1]).toMatchObject({
+      chapterId: 'ch-1',
+      editType: 'automatic',
+    })
+    expect(setChapterWarnings).not.toHaveBeenCalled()
+    expect(steps).not.toContain('review-save-warnings')
+  })
+
+  it('in mock mode calls no model and stores the mock self-check warnings', async () => {
+    const result = await reviewScript(answered, run, input({ mocked: true }))
+
+    expect(complete).not.toHaveBeenCalled()
+    expect(editChapter).not.toHaveBeenCalled()
+    for (const index of [0, 1, 2, 3]) {
+      const warnings = stored(`ch-${index}`)
+      expect(warnings).toHaveLength(1)
+      expect(warnings[0]).toMatchObject({ kind: 'unsourced-claim' })
+      expect(warnings[0]!.message).toContain('Mock warning')
+    }
+    expect(result).toMatchObject({ ok: true, blocking: 4, changedChapters: [] })
+  })
+})

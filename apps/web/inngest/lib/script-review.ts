@@ -1,0 +1,333 @@
+import { setChapterWarnings } from '@boom-busters/db'
+import type { ScriptClaim } from '@boom-busters/providers'
+import { seamWarning } from '@boom-busters/providers'
+import {
+  countBySeverity,
+  craftWarning,
+  type GutterWarning,
+  type NewNotice,
+  type Outline,
+  type ScriptCraftFinding,
+  type SeamCheckFinding,
+} from '@boom-busters/schemas'
+import { db } from '@/lib/db'
+import {
+  isFixable,
+  placeSeamFindings,
+  settleChapter,
+  type ReviewFinding,
+} from '@/lib/script-review-settle'
+import type { StepBridgeJob, StepRunner } from './bridge-jobs'
+import {
+  craftStep,
+  reviseStep,
+  selfCheckStep,
+  wholeScriptStep,
+  type CraftStep,
+  type ReviewChapter,
+  type ReviewContext,
+  type ReviewGate,
+  type WholeScript,
+} from './script-review-steps'
+
+/**
+ * The review loop (spec 2.4): check the whole script, revise each failing
+ * chapter once with all its findings, check again, at most two rounds, and
+ * keep only what survives, each warning with the reason it survived. The
+ * script run calls it after its last chapter (Task 15); Script Studio's
+ * Recheck and fix calls it from its own function (Phase 3). The caller owns
+ * the step runner and the bridge helper, as with the dossier passes.
+ *
+ * One round: a whole-script step (the lint, the seam lint and the repeated
+ * phrases from the current text, then the model's seam check), then each
+ * chapter's self-check and craft check, then one revision per chapter with a
+ * fixable finding. Round 1 checks every chapter; round 2 only the chapters
+ * round 1 changed; a final check (`review-final-*`) reads the chapters round
+ * 2 changed, so no revision is settled without a recheck. The whole-script
+ * step reads every chapter in every round. In a run, round 1 reuses the
+ * draft-time craft findings (`craftLeft`) and makes no craft call; a studio
+ * review checks craft on every chapter in round 1. A chapter that is only the
+ * format's fixed lines is never checked or revised.
+ *
+ * Step ids: `review-<r>-seam` (and `-seam-retry`), `review-<r>-self-check-<i>`,
+ * `review-<r>-craft-<i>` (and `-retry`), `review-<r>-revise-<i>`, where `<r>`
+ * is `r1`, `r2` or `final`, and `review-save-warnings`.
+ */
+
+export interface ReviewInput {
+  projectId: string
+  scriptId: string
+  source: 'run' | 'studio'
+  outline: Outline
+  /** With their quotes. */
+  claims: ScriptClaim[]
+  chapters: { index: number; title: string; chapterId: string; contentMd: string }[]
+  /** The draft-time craft findings by chapter index; empty for a studio review. */
+  craftLeft: Record<number, ScriptCraftFinding[]>
+  /** The owner's own sentences, never revised; empty for a run. */
+  protectedSentences: string[]
+  mocked: boolean
+}
+
+export type ReviewResult =
+  | {
+      ok: true
+      blocking: number
+      advisory: number
+      changedChapters: number[]
+      chapters: { index: number; contentMd: string }[]
+      notices: NewNotice[]
+    }
+  | { ok: false; gate: Record<string, unknown> }
+
+type Answered = <T>(
+  id: string,
+  what: string,
+  body: (job: StepBridgeJob) => Promise<T>,
+) => Promise<T>
+
+/** Revision rounds; a final check follows the last one that changed a chapter. */
+export const REVIEW_ROUNDS = 2
+
+const stopped = (message: string): NewNotice => ({ kind: 'stopped', message })
+
+export async function reviewScript(
+  answered: Answered,
+  run: StepRunner,
+  input: ReviewInput,
+): Promise<ReviewResult> {
+  const ctx: ReviewContext = {
+    projectId: input.projectId,
+    outline: input.outline,
+    claims: input.claims,
+    mocked: input.mocked,
+    protectedSentences: input.protectedSentences,
+  }
+  const protectedSet: ReadonlySet<string> = new Set(input.protectedSentences)
+  const order = [...input.chapters].sort((a, b) => a.index - b.index)
+  const chapterCount = order.length
+
+  /** The stored text, fixed lines included, as each revision leaves it. */
+  const text = new Map(order.map((chapter) => [chapter.index, chapter.contentMd]))
+  /** The text without fixed lines, as the latest whole-script step read it. */
+  const spoken = new Map<number, string>()
+  /** The latest self-check and craft findings, kept for a chapter not checked again. */
+  const own = new Map<number, ReviewFinding[]>()
+  /** Every finding on a chapter at its latest check. */
+  const latest = new Map<number, ReviewFinding[]>()
+  const tries = new Map<number, number>()
+  const refused = new Map<number, string | null>()
+  const empty = new Set<number>()
+  const notices: NewNotice[] = []
+
+  const current = (index: number): ReviewChapter => {
+    const chapter = order.find((c) => c.index === index)!
+    return { ...chapter, contentMd: text.get(index)! }
+  }
+  const before = (index: number) =>
+    order
+      .filter((c) => c.index < index)
+      .map((c) => ({ title: c.title, contentMd: text.get(c.index)! }))
+
+  /** The whole-script step and the retry its seam answer earned, each a step of its own. */
+  const wholePass = async (label: string): Promise<WholeScript | ReviewGate> => {
+    const id = `review-${label}-seam`
+    const what = 'The whole-script check'
+    const snapshot = order.map((c) => current(c.index))
+    const first = await answered(id, what, (job) =>
+      wholeScriptStep(ctx, snapshot, { firstOnly: true }, job),
+    )
+    if (!first.ok || !('retry' in first.seam)) return first
+    const due = first.seam.retry
+    return answered(`${id}-retry`, what, (job) =>
+      wholeScriptStep(ctx, snapshot, { resume: due }, job),
+    )
+  }
+
+  const craftPass = async (
+    label: string,
+    index: number,
+    measureReading: boolean,
+  ): Promise<CraftStep> => {
+    const id = `review-${label}-craft-${index}`
+    const what = `Chapter ${index + 1}'s craft check`
+    const request = { chapter: current(index), previousChapters: before(index), measureReading }
+    const first = await answered(id, what, (job) =>
+      craftStep(ctx, request, { firstOnly: true }, job),
+    )
+    if (!first.ok || first.retry === undefined) return first
+    const due = first.retry
+    return answered(`${id}-retry`, what, (job) => craftStep(ctx, request, { resume: due }, job))
+  }
+
+  /** Revisions waiting for the recheck that tells what they fixed. */
+  let pending = new Map<number, { before: string; after: string; findings: ReviewFinding[] }>()
+  let active = order.map((c) => c.index)
+
+  for (let round = 1; ; round += 1) {
+    const label = round > REVIEW_ROUNDS ? 'final' : `r${round}`
+
+    const whole = await wholePass(label)
+    if (!whole.ok) return whole
+    for (const chapter of whole.spoken) {
+      spoken.set(chapter.index, chapter.contentMd)
+      if (chapter.contentMd.trim() === '') empty.add(chapter.index)
+    }
+    active = active.filter((index) => !empty.has(index))
+
+    for (const index of active) {
+      const chapter = current(index)
+      const self = await answered(
+        `review-${label}-self-check-${index}`,
+        `${chapter.title}'s self-check`,
+        (job) => selfCheckStep(ctx, chapter, job),
+      )
+      if (!self.ok) return self
+      let craft: ScriptCraftFinding[]
+      if (round === 1 && input.source === 'run') {
+        craft = input.craftLeft[index] ?? []
+      } else {
+        // A studio review's first pass carries the measured reading notes, as the draft-time check does.
+        const check = await craftPass(label, index, round === 1)
+        if (!check.ok) return check
+        if (check.stopped !== undefined) {
+          notices.push(stopped(`Chapter ${index + 1}: the craft check stopped: ${check.stopped}.`))
+        }
+        craft = check.findings
+      }
+      own.set(index, [
+        ...self.warnings.map((warning) => ({ warning, source: 'self-check' as const })),
+        ...craft.map((finding) => ({ warning: craftWarning(finding), source: 'craft' as const })),
+      ])
+    }
+
+    let seamFindings: SeamCheckFinding[] = []
+    if ('stopped' in whole.seam) {
+      notices.push(stopped(`The whole-script check stopped: ${whole.seam.stopped}.`))
+    } else if ('findings' in whole.seam) {
+      seamFindings = whole.seam.findings
+    }
+    const placed = placeSeamFindings(
+      seamFindings,
+      whole.spoken.filter((chapter) => !empty.has(chapter.index)),
+    )
+    notices.push(...placed.notices)
+
+    for (const { index } of order) {
+      if (empty.has(index)) continue
+      latest.set(index, [
+        ...(own.get(index) ?? []),
+        ...whole.coded.filter((c) => c.chapterIndex === index).map((c) => c.finding),
+        ...placed.placed
+          .filter((p) => p.chapterIndex === index)
+          .map((p) => ({ warning: seamWarning(p.finding), source: 'seam' as const })),
+      ])
+    }
+
+    // What each revision fixed, now that its chapter has been checked again.
+    for (const [index, revision] of pending) {
+      notices.push(
+        ...settleChapter({
+          chapterNumber: index + 1,
+          before: revision.before,
+          after: revision.after,
+          refused: null,
+          findings: revision.findings,
+          recheck: latest.get(index) ?? [],
+          protectedSentences: protectedSet,
+          round: tries.get(index) ?? 1,
+          final: false,
+        }).notices,
+      )
+    }
+    pending = new Map()
+    if (round > REVIEW_ROUNDS) break
+
+    const next: number[] = []
+    for (const index of active) {
+      const findings = latest.get(index) ?? []
+      const fixable = findings.filter((finding) => isFixable(finding, protectedSet).fixable)
+      if (fixable.length === 0) continue
+      const chapter = current(index)
+      const revision = await answered(
+        `review-${label}-revise-${index}`,
+        `${chapter.title}'s review revision`,
+        (job) =>
+          reviseStep(
+            ctx,
+            { chapter, chapterCount, round, previousChapters: before(index), findings: fixable },
+            job,
+          ),
+      )
+      if (!revision.ok) return revision
+      tries.set(index, (tries.get(index) ?? 0) + 1)
+      if ('refused' in revision) {
+        refused.set(index, revision.refused)
+        notices.push(
+          ...settleChapter({
+            chapterNumber: index + 1,
+            before: spoken.get(index) ?? '',
+            after: null,
+            refused: revision.refused,
+            findings,
+            recheck: null,
+            protectedSentences: protectedSet,
+            round,
+            final: false,
+          }).notices,
+        )
+        continue
+      }
+      refused.set(index, null)
+      if (revision.contentMd === text.get(index)) continue
+      pending.set(index, { before: spoken.get(index) ?? '', after: revision.spoken, findings })
+      text.set(index, revision.contentMd)
+      next.push(index)
+    }
+    if (next.length === 0) break
+    active = next
+  }
+
+  // Each chapter keeps its latest findings, each with the reason it survived.
+  const settled: { chapterId: string; warnings: GutterWarning[] }[] = order.map((chapter) => {
+    if (empty.has(chapter.index)) return { chapterId: chapter.chapterId, warnings: [] }
+    const made = tries.get(chapter.index) ?? 0
+    return {
+      chapterId: chapter.chapterId,
+      warnings: settleChapter({
+        chapterNumber: chapter.index + 1,
+        before: spoken.get(chapter.index) ?? '',
+        after: null,
+        refused: refused.get(chapter.index) ?? null,
+        findings: latest.get(chapter.index) ?? [],
+        recheck: null,
+        protectedSentences: protectedSet,
+        round: made,
+        // A finding no revision was asked to fix carries no "tried" reason.
+        final: made > 0,
+      }).warnings,
+    }
+  })
+
+  const counts = await run('review-save-warnings', async () => {
+    for (const chapter of settled) {
+      await setChapterWarnings(db, chapter.chapterId, chapter.warnings)
+    }
+    return countBySeverity(settled)
+  })
+
+  const seen = new Set<string>()
+  return {
+    ok: true,
+    blocking: counts.blocking,
+    advisory: counts.advisory,
+    changedChapters: order.filter((c) => text.get(c.index) !== c.contentMd).map((c) => c.index),
+    chapters: order.map((c) => ({ index: c.index, contentMd: text.get(c.index)! })),
+    notices: notices.filter((notice) => {
+      const key = `${notice.kind}:${notice.message}`
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    }),
+  }
+}
