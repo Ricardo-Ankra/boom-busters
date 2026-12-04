@@ -1,0 +1,286 @@
+import { seamWarning } from '@boom-busters/providers'
+import { scriptLint, severityOf } from '@boom-busters/schemas'
+import type { GutterWarning, SeamCheckFinding } from '@boom-busters/schemas'
+import { describe, expect, it } from 'vitest'
+import { isFixable, placeSeamFindings, settleChapter } from './script-review-settle'
+import type { ReviewFinding } from './script-review-settle'
+
+const noTarget = { chapters: [] }
+const words = (n: number, w: string) => Array.from({ length: n }, () => w).join(' ')
+
+const lint = (contentMd: string, readingLevel?: 'grade-5'): ReviewFinding[] =>
+  scriptLint([{ index: 1, contentMd }], noTarget, 0, readingLevel).map((l) => ({
+    warning: l.warning,
+    source: 'lint' as const,
+  }))
+
+const grounding = (
+  sentence: string,
+  kind: GutterWarning['kind'] = 'unsourced-claim',
+): ReviewFinding => ({
+  warning: { kind, sentence, message: 'No claim says this.' },
+  source: 'self-check',
+})
+
+describe('isFixable', () => {
+  const none = new Set<string>()
+
+  const cases: { part: string; text: string; level?: 'grade-5' }[] = [
+    { part: 'A rhetorical question', text: 'Why did nobody look? The books stayed shut.' },
+    { part: 'Banned word', text: 'The firm was a robust operation.' },
+    { part: 'Spell it out', text: 'The firm lost 450 million in a year.' },
+    { part: '-word limit for', text: `${words(40, 'word')}.`, level: 'grade-5' },
+    {
+      part: 'reads at Flesch',
+      text: 'Notwithstanding considerable bureaucratic complications, administrators systematically disregarded fundamental regulatory requirements.',
+      level: 'grade-5',
+    },
+    {
+      part: 'narration tags in',
+      text: `A [pause] b. ${words(10, 'x')} [pause] c. ${words(10, 'y')} [pause] d.`,
+    },
+    {
+      part: '[long pause] more than once',
+      text: `The books were closed [long pause] by March. ${words(120, 'x')} The sums were wrong [long pause] again.`,
+    },
+  ]
+
+  it.each(cases)('the lint message for "$part" is fixable', ({ part, text, level }) => {
+    const found = lint(text, level).filter((f) => f.warning.message.includes(part))
+    expect(found.length).toBeGreaterThan(0)
+    for (const f of found) expect(isFixable(f, none)).toEqual({ fixable: true })
+  })
+
+  it('never fixes a length finding', () => {
+    const body = `${words(40, 'a')}. ${words(39, 'b')}. Last word here.`
+    const found = scriptLint(
+      [{ index: 0, contentMd: body }],
+      { chapters: [{ targetWords: 117 }] },
+      0,
+    )
+    expect(found).toHaveLength(1)
+    expect(isFixable({ warning: found[0]!.warning, source: 'lint' }, none)).toEqual({
+      fixable: false,
+      reason: 'length',
+    })
+  })
+
+  it('leaves the sentence-run note as a style note', () => {
+    const run = scriptLint(
+      [
+        {
+          index: 0,
+          contentMd: `${words(9, 'a')}. ${words(9, 'b')}. ${words(9, 'c')}. Short one.`,
+        },
+      ],
+      noTarget,
+      0,
+    ).find((l) => l.warning.message.includes('in a row'))
+    expect(run).toBeDefined()
+    expect(isFixable({ warning: run!.warning, source: 'lint' }, none)).toEqual({
+      fixable: false,
+      reason: 'style',
+    })
+  })
+
+  it('refuses a finding on a protected sentence', () => {
+    const f = grounding('The accounts were empty.')
+    expect(isFixable(f, new Set(['The accounts were empty.']))).toEqual({
+      fixable: false,
+      reason: 'protected',
+    })
+  })
+
+  it('fixes an unsourced claim and the craft and seam findings', () => {
+    expect(isFixable(grounding('Nobody looked.'), none)).toEqual({ fixable: true })
+    const craft: ReviewFinding = {
+      warning: { kind: 'craft', sentence: 'x.', message: 'Flat. Instead: sharpen.' },
+      source: 'craft',
+    }
+    expect(isFixable(craft, none)).toEqual({ fixable: true })
+  })
+})
+
+const seam = (chapterIndex: number, sentence: string): SeamCheckFinding => ({
+  chapterIndex,
+  kind: 'hand-off',
+  sentence,
+  problem: 'It opens cold.',
+  fix: 'Add a hand-off.',
+})
+
+describe('placeSeamFindings', () => {
+  const chapters = [
+    { index: 0, contentMd: 'The auditors signed. Money vanished.' },
+    { index: 1, contentMd: 'The accounts were empty. Nobody looked.' },
+    { index: 2, contentMd: 'Nobody looked. The trial has no date.' },
+  ]
+
+  it('keeps a finding in the chapter it names', () => {
+    const f = seam(1, 'The accounts were empty.')
+    expect(placeSeamFindings([f], chapters)).toEqual({
+      placed: [{ chapterIndex: 1, finding: f }],
+      notices: [],
+    })
+  })
+
+  it('moves a finding to the one other chapter that holds its sentence', () => {
+    const f = seam(2, 'The accounts were empty.')
+    const { placed, notices } = placeSeamFindings([f], chapters)
+    expect(placed).toEqual([{ chapterIndex: 1, finding: f }])
+    expect(notices).toEqual([])
+  })
+
+  it('drops a finding whose sentence is in no chapter, with a notice', () => {
+    const { placed, notices } = placeSeamFindings([seam(0, 'Something paraphrased.')], chapters)
+    expect(placed).toEqual([])
+    expect(notices).toHaveLength(1)
+    expect(notices[0]!.message).toContain('a seam note quoted a sentence that is not in the script')
+  })
+
+  it('keeps a sentence found in several chapters where the model put it', () => {
+    const f = seam(1, 'Nobody looked.')
+    expect(placeSeamFindings([f], chapters).placed).toEqual([{ chapterIndex: 1, finding: f }])
+  })
+
+  it('drops a several-chapter sentence the named chapter does not hold', () => {
+    const { placed, notices } = placeSeamFindings([seam(0, 'Nobody looked.')], chapters)
+    expect(placed).toEqual([])
+    expect(notices).toHaveLength(1)
+  })
+
+  it('drops a finding aimed at a chapter that does not exist', () => {
+    const { placed } = placeSeamFindings([seam(9, 'Nobody looked.')], chapters)
+    expect(placed).toEqual([])
+  })
+})
+
+describe('settleChapter', () => {
+  const before = 'The accounts were empty. Nobody looked. The year was 2019.'
+  const base = { chapterNumber: 2, before, refused: null, round: 1, final: false }
+
+  it('lists each fixed finding in one trimmed notice', () => {
+    const findings = [grounding('Nobody looked.'), grounding('The accounts were empty.', 'craft')]
+    const out = settleChapter({
+      ...base,
+      after: 'The year was 2019.',
+      findings,
+      recheck: [],
+    })
+    expect(out.warnings).toEqual([])
+    expect(out.notices).toHaveLength(1)
+    expect(out.notices[0]!.kind).toBe('trimmed')
+    expect(out.notices[0]!.message).toContain('Chapter 2')
+    expect(out.notices[0]!.message.match(/No claim says this/g)).toHaveLength(1)
+  })
+
+  it('keeps a blocking survivor blocking and says it was tried twice after round 2', () => {
+    const out = settleChapter({
+      ...base,
+      round: 2,
+      final: true,
+      after: 'The accounts were empty. Nobody looked. A year passed.',
+      findings: [grounding('Nobody looked.')],
+      recheck: [grounding('Nobody looked.')],
+    })
+    expect(out.warnings).toHaveLength(1)
+    expect(out.warnings[0]!.message).toContain('(tried twice)')
+    expect(severityOf(out.warnings[0]!)).toBe('blocking')
+  })
+
+  it('gives no suffix to a survivor between rounds', () => {
+    const out = settleChapter({
+      ...base,
+      after: 'Nobody looked.',
+      findings: [grounding('Nobody looked.')],
+      recheck: [grounding('Nobody looked.')],
+    })
+    expect(out.warnings[0]!.message).toBe('No claim says this.')
+  })
+
+  it('on a refusal keeps the findings and says why', () => {
+    const out = settleChapter({
+      ...base,
+      after: null,
+      refused: 'the revision added a figure',
+      final: true,
+      findings: [grounding('Nobody looked.')],
+      recheck: null,
+    })
+    expect(out.warnings).toHaveLength(1)
+    expect(out.warnings[0]!.message).toContain(
+      '(the automatic fix was refused: the revision added a figure)',
+    )
+    expect(out.notices).toHaveLength(1)
+    expect(out.notices[0]!.kind).toBe('stopped')
+  })
+
+  it('labels findings the loop could not touch', () => {
+    const out = settleChapter({
+      ...base,
+      after: null,
+      final: true,
+      findings: [
+        { ...grounding('Nobody looked.'), notFixed: 'protected' },
+        {
+          warning: {
+            kind: 'off-target-length',
+            sentence: 'The year was 2019.',
+            message: '82 words.',
+          },
+          source: 'lint',
+          notFixed: 'length',
+        },
+      ],
+      recheck: null,
+    })
+    expect(out.warnings[0]!.message).toContain('(your edit; not changed automatically)')
+    expect(out.warnings[1]!.message).toContain('(length)')
+    expect(out.notices).toEqual([])
+  })
+
+  it('keeps the message within the gutter limit', () => {
+    const long: ReviewFinding = {
+      warning: { kind: 'unsourced-claim', sentence: 'Nobody looked.', message: 'x'.repeat(500) },
+      source: 'self-check',
+    }
+    const out = settleChapter({
+      ...base,
+      round: 2,
+      final: true,
+      after: 'Nobody looked.',
+      findings: [long],
+      recheck: [long],
+    })
+    expect(out.warnings[0]!.message.length).toBeLessThanOrEqual(500)
+    expect(out.warnings[0]!.message).toContain('(tried twice)')
+  })
+
+  it('without a recheck, keeps findings whose sentence is still in the revision', () => {
+    const out = settleChapter({
+      ...base,
+      final: true,
+      after: 'Nobody looked.',
+      findings: [grounding('Nobody looked.'), grounding('The accounts were empty.')],
+      recheck: null,
+    })
+    expect(out.warnings.map((w) => w.sentence)).toEqual(['Nobody looked.'])
+  })
+})
+
+describe('seamWarning survives settling', () => {
+  it('keeps its own severity', () => {
+    const w = seamWarning({ ...seam(0, 'Money vanished.'), kind: 'leak' })
+    const out = settleChapter({
+      chapterNumber: 1,
+      before: 'Money vanished.',
+      after: 'Money vanished.',
+      refused: null,
+      findings: [{ warning: w, source: 'seam' }],
+      recheck: [{ warning: w, source: 'seam' }],
+      round: 2,
+      final: true,
+    })
+    expect(out.warnings[0]!.severity).toBe('blocking')
+  })
+})

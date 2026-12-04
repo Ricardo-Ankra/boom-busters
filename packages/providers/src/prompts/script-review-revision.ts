@@ -37,6 +37,7 @@ export function buildReviewRevisionRequest(
     'Never add a figure, a date, a name, a quote or an event that the draft does not already hold.',
     'A sentence you cannot fix without adding something is cut.',
     'Change only what the findings name, and keep the rest of the chapter as written.',
+    "Where a finding asks for something this chapter's contract forbids (revealing a withheld fact before its reveal chapter, moving the film's caveat), the contract wins: leave that sentence as it is.",
     'Keep the paragraph breaks.',
   ].join('\n')
   return {

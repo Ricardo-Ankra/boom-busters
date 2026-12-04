@@ -73,6 +73,12 @@ describe('buildReviewRevisionRequest', () => {
     expect(last).toContain('Keep the paragraph breaks')
   })
 
+  it('says the chapter contract wins over a finding that forbids it', () => {
+    expect(last).toContain(
+      "Where a finding asks for something this chapter's contract forbids (revealing a withheld fact before its reveal chapter, moving the film's caveat), the contract wins: leave that sentence as it is.",
+    )
+  })
+
   it('omits the protected list when there is none', () => {
     const bare = buildReviewRevisionRequest({ ...input, protectedSentences: undefined })
     expect(bare.messages.at(-1)!.content).not.toContain('Keep these sentences exactly')
