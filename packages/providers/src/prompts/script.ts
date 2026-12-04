@@ -18,6 +18,8 @@ import {
   TeaserScriptSchema,
   ValidationError,
   claimCarriesArticle,
+  CLOSE_WORDS,
+  chapterTargetWords,
   claimCarriesPost,
   countWords,
   openingBudget,
@@ -473,6 +475,8 @@ Produce a chapter plan totalling about ${targetWords} words${chapterSizeRule(tar
    "reveals": string, "stakes": string, "constraints": string,
    "targetWords": number}]}
 
+The close has its own allowance: the final chapter may carry up to ${CLOSE_WORDS} words more. Do not shrink the other chapters to make room for it.
+
 The plan, per chapter:
 - "beat": one to three sentences on what the chapter accomplishes. Never a
   list of facts: the facts are the claims it owns.
@@ -497,6 +501,7 @@ ${
   the chapter that carries it. Nothing else: a claim with no legal marker
   needs no attribution and no caveat. They shape the words and are never
   narrated. Put the dossier's corrections here, not in the beat.
+  The film's one caveat lives in exactly one field: the "constraints" of the one chapter that carries it, and no other chapter repeats it.
 
 ${
   calm
@@ -937,6 +942,8 @@ export function buildChapterRequest(input: {
   readingLevel?: ReadingLevel
 }): LLMTaskRequest {
   const chapter = input.outline.chapters[input.chapterIndex]!
+  // The final chapter also carries the close, so its target is raised.
+  const targetWords = chapterTargetWords(input.outline, input.chapterIndex)
   const fixedOpening = fixedOpeningBrief(
     input.chapterIndex,
     input.introLine,
@@ -972,7 +979,7 @@ bullet points, no lists — the words are read aloud exactly as written, and
 the bracketed narration tags the house style describes are the one thing in
 the text that is direction rather than words. Place them inline as you draft.
 
-Write between ${chapter.targetWords} and ${Math.round(chapter.targetWords * 1.1)} words. Under ${chapter.targetWords} is too short.${input.chapterIndex === 0 ? openingExamples(input.bible) : ''}`,
+Aim for about ${targetWords} words. Up to a quarter more is fine where the chapter needs it to land. Never pad to reach ${targetWords} and never drop a beat to stay under it.${input.chapterIndex === 0 ? openingExamples(input.bible) : ''}`,
       input.bible,
     ),
     messages: [
@@ -992,7 +999,7 @@ Write between ${chapter.targetWords} and ${Math.round(chapter.targetWords * 1.1)
     ],
     cacheablePrefixMessages: 1,
     // A truncated chapter reads as a chapter that stops mid-sentence.
-    maxTokens: outputBudget(Math.round(chapter.targetWords * 2.2), SCRIPT_THINKING_TOKENS),
+    maxTokens: outputBudget(Math.round(targetWords * 2.2), SCRIPT_THINKING_TOKENS),
   }
 }
 

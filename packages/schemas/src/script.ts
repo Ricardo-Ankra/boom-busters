@@ -805,6 +805,21 @@ export function scriptTargetWords(
   )
 }
 
+/** The words the final chapter gets on top of its own beat for the close: answer, echo and open thread. */
+export const CLOSE_WORDS = 110
+
+/**
+ * A chapter's word target: the outline's own, and on the last chapter the close
+ * allowance besides, so the ending is not squeezed into one chapter's share.
+ */
+export function chapterTargetWords(
+  outline: { chapters: readonly { targetWords: number }[] },
+  index: number,
+): number {
+  const target = outline.chapters[index]?.targetWords ?? 0
+  return index === outline.chapters.length - 1 ? target + CLOSE_WORDS : target
+}
+
 export function estimateRuntimeSec(text: string, wordsPerMinute = NARRATION_WPM): number {
   return Math.round((countWords(text) / wordsPerMinute) * 60)
 }

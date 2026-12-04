@@ -25,6 +25,7 @@ import {
 import type { Repair, ScriptClaim } from '@boom-busters/providers'
 import {
   countBySeverity,
+  chapterTargetWords,
   countWords,
   evidenceLabel,
   hedgeDensity,
@@ -556,7 +557,7 @@ export const scriptRunner = inngest.createFunction(
               contentMd = await draftChapterWith(
                 completeForProject(
                   projectId,
-                  { estimateOutputTokens: Math.round(chapter.targetWords * 1.6) },
+                  { estimateOutputTokens: Math.round(chapterTargetWords(outline, index) * 1.6) },
                   job,
                 ),
                 {
@@ -671,7 +672,7 @@ export const scriptRunner = inngest.createFunction(
                 const answer = await reviseChapterWith(
                   completeForProject(
                     projectId,
-                    { estimateOutputTokens: Math.round(chapter.targetWords * 1.6) },
+                    { estimateOutputTokens: Math.round(chapterTargetWords(outline, index) * 1.6) },
                     job,
                   ),
                   {

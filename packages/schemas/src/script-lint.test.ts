@@ -3,6 +3,7 @@ import {
   BANNED_WORDS,
   CHAPTER_LENGTH_CEILING,
   CHAPTER_LENGTH_FLOOR,
+  SCRIPT_LENGTH_CEILING,
   SCRIPT_LENGTH_FLOOR,
   TAG_WORDS,
   scriptLint,
@@ -31,9 +32,10 @@ const noTarget = { chapters: [] }
 describe('the lint thresholds', () => {
   it('are the spec numbers', () => {
     expect(TAG_WORDS).toBe(120)
-    expect(CHAPTER_LENGTH_FLOOR).toBe(0.9)
-    expect(CHAPTER_LENGTH_CEILING).toBe(1.2)
-    expect(SCRIPT_LENGTH_FLOOR).toBe(0.9)
+    expect(CHAPTER_LENGTH_FLOOR).toBe(0.75)
+    expect(CHAPTER_LENGTH_CEILING).toBe(1.35)
+    expect(SCRIPT_LENGTH_FLOOR).toBe(0.85)
+    expect(SCRIPT_LENGTH_CEILING).toBe(1.25)
   })
 
   it('carry the house style banned list verbatim', () => {
@@ -338,7 +340,61 @@ describe('scriptLint', () => {
 
   it('flags a chapter under its floor or over its ceiling, anchored to its last sentence', () => {
     const body = `${filler(40, 'a')}. ${filler(39, 'b')}. Last word here.`
-    // 40 + 39 + 3 = 82 words against 100 is 82%, under the 90% floor.
+    // 40 + 39 + 3 = 82 words against 100 is 82%, over the 75% floor: nothing.
+    expect(
+      scriptLint(
+        [{ index: 0, contentMd: body }],
+        { chapters: [{ targetWords: 100 }, { targetWords: 100 }] },
+        0,
+      ),
+    ).toEqual([])
+    // 82 words against 117 is 70%, under the 75% floor.
+    expect(
+      scriptLint(
+        [{ index: 0, contentMd: body }],
+        { chapters: [{ targetWords: 117 }, { targetWords: 100 }] },
+        0,
+      ),
+    ).toEqual([
+      {
+        chapterIndex: 0,
+        warning: {
+          kind: 'off-target-length',
+          sentence: 'Last word here.',
+          message: '82 words against a target of 117 (70%).',
+        },
+      },
+    ])
+    // 82 words against 63 is 130%, inside the 135% ceiling: nothing.
+    expect(
+      scriptLint(
+        [{ index: 0, contentMd: body }],
+        { chapters: [{ targetWords: 63 }, { targetWords: 100 }] },
+        0,
+      ),
+    ).toEqual([])
+    // 82 words against 58 is 141%, over the ceiling.
+    expect(
+      scriptLint(
+        [{ index: 0, contentMd: body }],
+        { chapters: [{ targetWords: 58 }, { targetWords: 100 }] },
+        0,
+      ),
+    ).toEqual([
+      {
+        chapterIndex: 0,
+        warning: {
+          kind: 'off-target-length',
+          sentence: 'Last word here.',
+          message: '82 words against a target of 58 (141%).',
+        },
+      },
+    ])
+  })
+
+  it('measures the last chapter against its target plus the close allowance', () => {
+    const body = `${filler(40, 'a')}. ${filler(39, 'b')}. Last word here.`
+    // 82 words against 100 + 110 is 39%: short.
     expect(
       scriptLint([{ index: 0, contentMd: body }], { chapters: [{ targetWords: 100 }] }, 0),
     ).toEqual([
@@ -347,44 +403,60 @@ describe('scriptLint', () => {
         warning: {
           kind: 'off-target-length',
           sentence: 'Last word here.',
-          message: '82 words against a target of 100 (82%).',
+          message: '82 words against a target of 210 (39%).',
         },
       },
     ])
-    // 82 words against 60 is 137%, over the 120% ceiling.
+    // A 110-word body sits on a target of 0 + 110.
+    const full = `${filler(107, 'c')}. Last word here.`
     expect(
-      scriptLint([{ index: 0, contentMd: body }], { chapters: [{ targetWords: 60 }] }, 0),
-    ).toEqual([
-      {
-        chapterIndex: 0,
-        warning: {
-          kind: 'off-target-length',
-          sentence: 'Last word here.',
-          message: '82 words against a target of 60 (137%).',
-        },
-      },
-    ])
+      scriptLint([{ index: 0, contentMd: full }], { chapters: [{ targetWords: 0 }] }, 0),
+    ).toEqual([])
   })
 
-  it('flags a whole script under 90% of its target, anchored to the last chapter', () => {
+  it('flags a script over its ceiling on the last sentence, and nothing near the target', () => {
     const first = `${filler(30, 'a')}. Then stop.`
-    const last = `${filler(20, 'b')}. The end.`
+    const last = `${filler(117, 'b')}. The end.`
+    const outline = { chapters: [{ targetWords: 32 }, { targetWords: 10 }] }
+    const chapters = [
+      { index: 0, contentMd: first },
+      { index: 1, contentMd: last },
+    ]
+    // 32 + 119 = 151 words against 120 is 126%, over the 125% ceiling.
+    expect(scriptLint(chapters, outline, 120)).toEqual([
+      {
+        chapterIndex: 1,
+        warning: {
+          kind: 'off-target-length',
+          sentence: 'The end.',
+          message: 'The script is 151 words against a target of 120 (126%).',
+        },
+      },
+    ])
+    // 151 words against 130 is 116%, and against 177 is 85.3%: nothing either way.
+    expect(scriptLint(chapters, outline, 130)).toEqual([])
+    expect(scriptLint(chapters, outline, 177)).toEqual([])
+  })
+
+  it('flags a whole script under 85% of its target, anchored to the last chapter', () => {
+    const first = `${filler(30, 'a')}. Then stop.`
+    const last = `${filler(117, 'b')}. The end.`
     const lint = scriptLint(
       [
         { index: 0, contentMd: first },
         { index: 1, contentMd: last },
       ],
-      { chapters: [{ targetWords: 34 }, { targetWords: 24 }] },
-      100,
+      { chapters: [{ targetWords: 32 }, { targetWords: 10 }] },
+      250,
     )
-    // 32 + 22 = 54 words against 100.
+    // 32 + 119 = 151 words against 250.
     expect(lint).toEqual([
       {
         chapterIndex: 1,
         warning: {
           kind: 'off-target-length',
           sentence: 'The end.',
-          message: 'The script is 54 words against a target of 100 (54%).',
+          message: 'The script is 151 words against a target of 250 (60%).',
         },
       },
     ])
@@ -399,7 +471,11 @@ describe('scriptLint', () => {
     const target = countWords(contentMd)
     expect(splitSentences(contentMd)).toHaveLength(5)
     expect(
-      scriptLint([{ index: 0, contentMd }], { chapters: [{ targetWords: target }] }, target),
+      scriptLint(
+        [{ index: 0, contentMd }],
+        { chapters: [{ targetWords: target }, { targetWords: 100 }] },
+        target,
+      ),
     ).toEqual([])
   })
 

@@ -2,6 +2,7 @@ import { readability, spokenWords } from './readability'
 import { readingTarget } from './reading-levels'
 import type { ReadingLevel } from './reading-levels'
 import {
+  chapterTargetWords,
   countWords,
   endsOnQuestion,
   narrationTags,
@@ -60,11 +61,13 @@ export const BANNED_WORDS: readonly string[] = [
 /** One narration tag per this many words, rounded up. */
 export const TAG_WORDS = 120
 /** A chapter under this share of its outline target is short. */
-export const CHAPTER_LENGTH_FLOOR = 0.9
+export const CHAPTER_LENGTH_FLOOR = 0.75
 /** A chapter over this share of its outline target is long. */
-export const CHAPTER_LENGTH_CEILING = 1.2
+export const CHAPTER_LENGTH_CEILING = 1.35
 /** A whole script under this share of its target is short. */
-export const SCRIPT_LENGTH_FLOOR = 0.9
+export const SCRIPT_LENGTH_FLOOR = 0.85
+/** A whole script over this share of its target is long. */
+export const SCRIPT_LENGTH_CEILING = 1.25
 
 /** Sentences longer than this count towards a run of same-length sentences. */
 const RUN_MIN_WORDS = 8
@@ -289,7 +292,12 @@ function chapterLength(words: number, target: number | undefined, lastSentence: 
 }
 
 function scriptLength(totalWords: number, targetWords: number, lastSentence: string): Found {
-  if (targetWords <= 0 || totalWords >= SCRIPT_LENGTH_FLOOR * targetWords) return []
+  if (
+    targetWords <= 0 ||
+    (totalWords >= SCRIPT_LENGTH_FLOOR * targetWords &&
+      totalWords <= SCRIPT_LENGTH_CEILING * targetWords)
+  )
+    return []
   return [
     offTarget(
       lastSentence,
@@ -337,7 +345,13 @@ export function scriptLint(
     push(chapter.index, readingLevelWarnings(chapter.contentMd, sentences, readingLevel))
     push(
       chapter.index,
-      chapterLength(words, outline.chapters[chapter.index]?.targetWords, sentences.at(-1)!),
+      chapterLength(
+        words,
+        chapter.index < outline.chapters.length
+          ? chapterTargetWords(outline, chapter.index)
+          : undefined,
+        sentences.at(-1)!,
+      ),
     )
   }
 
