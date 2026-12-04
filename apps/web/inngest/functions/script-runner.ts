@@ -99,9 +99,10 @@ import { toScriptClaim } from '@/lib/script-claim'
 /**
  * script-runner (build spec section 7.2).
  *
- * `gate/dossier.approved` → outline → chapters drafted **sequentially** → a
- * self-check pass per chapter writing gutter warnings →
- * Shorts-candidate marking → gate.
+ * `gate/dossier.approved` → outline → chapters drafted **sequentially** → the
+ * review loop over the whole script (a run whose memo carries `reviewLoop`) or,
+ * for a run from before it, a self-check pass per chapter, either writing the
+ * gutter warnings → Shorts-candidate marking → gate.
  *
  * Chapters are sequential rather than fanned out because each one is fed the
  * tail of the previous chapter: a script whose chapters were written in
