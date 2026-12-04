@@ -4,12 +4,16 @@ import {
   blockingClaims,
   channelForProject,
   claimQuotes,
+  clearReviewStarted,
   editChapter,
   getChapter,
   getLatestScript,
+  hasLiveRun,
   reorderChapters,
   projectIdForChapter,
+  reviewRunning,
   scriptableClaims,
+  setReviewStarted,
   setClaimQuarantined,
   updateClaimText,
   verifyClaim,
@@ -30,6 +34,8 @@ import {
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 import { auth } from '@/auth'
+import { inngest } from '@/inngest/client'
+import { events } from '@/inngest/events'
 import { requireCompleteBible } from '@/inngest/lib/channel'
 import { db } from '@/lib/db'
 import { callForText } from '@/lib/answer'
@@ -37,6 +43,11 @@ import { completeForProject } from '@/lib/answer-call'
 import { scenesForProject } from '@/lib/dossier-scenes'
 import { toScriptClaim } from '@/lib/script-claim'
 import { proposalRefusal } from '@/lib/script-editing'
+import {
+  RECHECK_ALREADY_RUNNING,
+  RECHECK_NOT_AT_GATE,
+  RECHECK_RUNNER_NOT_AT_GATE,
+} from '@/lib/script-review-messages'
 
 /**
  * Claim actions on the dossier review screen (build spec section 11.3).
@@ -372,4 +383,67 @@ export async function reorderScriptChapters(
 
   revalidatePath(`/projects/${projectId}`)
   return { ok: true, reseamNeeded }
+}
+
+/**
+ * Start Script Studio's recheck (spec 3.4): the review loop on the current
+ * text, as the `script-review` function.
+ *
+ * Refuses unless the script is the project's current one, is `self_checked`,
+ * has the script stage's own run parked at its gate, and no recheck is already
+ * running. The screen offers the button only then, but a server action is a
+ * POST endpoint, so each is checked again here.
+ *
+ * The busy mark is set here, before the event is sent, and not left to the
+ * function's first step: the function starts a moment later, and a poll in
+ * between would read "not running" and unlock the editor under a recheck that
+ * is about to begin. A send that fails clears it again.
+ */
+export async function requestScriptReview(
+  projectId: string,
+  scriptId: string,
+): Promise<ActionResult> {
+  await requireOwner()
+  const invalid = badIds(projectId, scriptId)
+  if (invalid) return invalid
+
+  const latest = await getLatestScript(db, projectId)
+  if (!latest || latest.script.id !== scriptId) {
+    return { ok: false, error: 'That script is not the current one for this project' }
+  }
+  if (latest.script.status !== 'self_checked') return { ok: false, error: RECHECK_NOT_AT_GATE }
+  if (!(await hasLiveRun(db, projectId, { functionName: 'script-runner' }))) {
+    return { ok: false, error: RECHECK_RUNNER_NOT_AT_GATE }
+  }
+  if (reviewRunning(latest.script)) return { ok: false, error: RECHECK_ALREADY_RUNNING }
+
+  await setReviewStarted(db, scriptId)
+  try {
+    await inngest.send(events.scriptReviewRequested.create({ projectId, scriptId }))
+  } catch (error) {
+    console.error('[script-studio] could not send the recheck request', error)
+    await clearReviewStarted(db, scriptId)
+    return {
+      ok: false,
+      error:
+        'Could not reach Inngest to start the recheck. ' +
+        'Start the dev server with `npx inngest-cli@latest dev`, or check INNGEST_EVENT_KEY.',
+    }
+  }
+
+  revalidatePath(`/projects/${projectId}`)
+  return { ok: true }
+}
+
+/** Whether a recheck still holds the script; the screen polls this every 5 s. */
+export async function scriptReviewStatus(
+  projectId: string,
+  scriptId: string,
+): Promise<{ running: boolean }> {
+  await requireOwner()
+  if (badIds(projectId, scriptId)) return { running: false }
+
+  const latest = await getLatestScript(db, projectId)
+  if (!latest || latest.script.id !== scriptId) return { running: false }
+  return { running: reviewRunning(latest.script) }
 }

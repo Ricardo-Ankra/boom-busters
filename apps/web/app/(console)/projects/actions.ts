@@ -18,6 +18,7 @@ import {
   projectDeletionSummary,
   renameProject,
   renderInFlight,
+  reviewRunning,
   setProjectStage,
   setVisualsPhase,
   shotSlotStatuses,
@@ -42,6 +43,7 @@ import { brokerConfigured, cancelRender } from '@/lib/broker'
 import { channelWriteRefusal } from '@/lib/channel-lookup'
 import { db } from '@/lib/db'
 import { settleRenderLedger } from '@/inngest/lib/render-ledger'
+import { RECHECK_RUNNING } from '@/lib/script-review-messages'
 import { hasLiveStretch, STRETCH_RUNNING } from '@/lib/stretch-jobs'
 import { dossierChangesRefusal } from '@/lib/run-state'
 
@@ -403,6 +405,14 @@ export async function approveGate(
   // re-plan design, 3.3): the write must not land on an approved list.
   if (parsedStage.data === 'visuals' && (await hasLiveStretch(projectId))) {
     return { ok: false, error: STRETCH_RUNNING }
+  }
+
+  // Script Studio's recheck rewrites chapters under the owner's feet (spec
+  // 3.4): an approval must not land on text it is about to change. The Approve
+  // button says so too, but a stale tab can still send this.
+  if (parsedStage.data === 'script') {
+    const latest = await getLatestScript(db, projectId)
+    if (latest && reviewRunning(latest.script)) return { ok: false, error: RECHECK_RUNNING }
   }
 
   /**

@@ -1,6 +1,6 @@
 'use client'
 
-import type { ChapterWithWarnings } from '@boom-busters/db'
+import type { ChapterWithWarnings, ScriptStatus } from '@boom-busters/db'
 import {
   EXPRESSION_TAGS,
   joinFixedParagraphs,
@@ -16,6 +16,7 @@ import {
   ChevronRight,
   Clapperboard,
   GripVertical,
+  Loader2,
   Sparkles,
   Timer,
   Volume2,
@@ -50,8 +51,11 @@ import {
   applyRegeneratedText,
   regenerateSection,
   reorderScriptChapters,
+  requestScriptReview,
   saveChapterText,
+  scriptReviewStatus,
 } from './actions'
+import { RECHECK_RUNNING } from '@/lib/script-review-messages'
 
 /**
  * Script Studio (build spec section 11.3, amended 2026-08-28 — decision 197):
@@ -79,6 +83,9 @@ import {
 
 const AUTOSAVE_MS = 500
 
+/** How often the screen asks whether a recheck has finished (spec 3.4). */
+const RECHECK_POLL_MS = 5000
+
 const NO_FIXED_LINES: FixedLines = { introLine: '', outroLine: '' }
 
 type SaveState = 'idle' | 'dirty' | 'saving' | 'saved' | 'error'
@@ -95,7 +102,16 @@ export function ScriptStudio({
   fixedLines = NO_FIXED_LINES,
   shortsOff = false,
   hedgingRules,
+  scriptStatus = 'draft',
+  runnerAtGate = false,
+  reviewRunning = false,
 }: {
+  /** The script's status: Recheck and fix is offered only at `self_checked` (spec 3.4). */
+  scriptStatus?: ScriptStatus
+  /** The script stage's own run is parked at its gate: the recheck has a gate to serve. */
+  runnerAtGate?: boolean
+  /** A recheck holds the script right now (the busy mark, spec 3.4). */
+  reviewRunning?: boolean
   /** The project's frozen bible's hedging rules; the hedge fix quotes them to the model. */
   hedgingRules: string
   channelId: string
@@ -116,6 +132,8 @@ export function ScriptStudio({
   const active = chapters[activeIndex]
 
   const { totalSec, targetSec, deltaSec } = runtimeDelta(chapters, targetRuntimeMin)
+  const recheck = useRecheck({ projectId, scriptId, reviewRunning })
+  const canRecheck = scriptStatus === 'self_checked' && runnerAtGate
 
   return (
     <div className="flex flex-col gap-3">
@@ -147,11 +165,25 @@ export function ScriptStudio({
           </span>
         </div>
 
-        {usedFallbackModel ? (
-          <span className="rounded-[4px] bg-[var(--color-warning)]/15 px-2 py-1 text-[12px] text-[var(--color-warning)]">
-            Written with a fallback model
-          </span>
-        ) : null}
+        <div className="flex flex-wrap items-center gap-3">
+          {usedFallbackModel ? (
+            <span className="rounded-[4px] bg-[var(--color-warning)]/15 px-2 py-1 text-[12px] text-[var(--color-warning)]">
+              Written with a fallback model
+            </span>
+          ) : null}
+
+          {canRecheck || recheck.running ? (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={recheck.running}
+              onClick={() => void recheck.start()}
+            >
+              {recheck.running ? <Loader2 className="animate-spin" aria-hidden /> : null}
+              {recheck.running ? 'Rechecking...' : 'Recheck and fix'}
+            </Button>
+          ) : null}
+        </div>
       </header>
 
       {/* 260px, not the original 200px: chapter titles were wrapping to three
@@ -175,6 +207,7 @@ export function ScriptStudio({
               chapter={active}
               fixedLines={fixedLines}
               hedgingRules={hedgingRules}
+              locked={recheck.running}
             />
             {shortsOff && shorts.length === 0 && notices.length === 0 ? null : (
               <ShortsStrip
@@ -194,6 +227,69 @@ export function ScriptStudio({
       </div>
     </div>
   )
+}
+
+/**
+ * Script Studio's recheck (spec 3.4): start it, hold the editor while it runs,
+ * and ask every 5 s whether it has finished. When it has, the page is
+ * refreshed so the gutter, the notices and the text show what the review did.
+ *
+ * `reviewRunning` is the server's view at render: true when the page loads in
+ * the middle of a recheck, and again after the refresh that follows a start.
+ * The poll stops on unmount and the moment the answer is "not running".
+ */
+function useRecheck({
+  projectId,
+  scriptId,
+  reviewRunning,
+}: {
+  projectId: string
+  scriptId: string
+  reviewRunning: boolean
+}) {
+  const router = useRouter()
+  const { toast } = useToast()
+  const [running, setRunning] = React.useState(reviewRunning)
+
+  React.useEffect(() => {
+    setRunning(reviewRunning)
+  }, [reviewRunning])
+
+  React.useEffect(() => {
+    if (!running) return
+    let cancelled = false
+    const timer = window.setInterval(async () => {
+      let status: { running: boolean }
+      try {
+        status = await scriptReviewStatus(projectId, scriptId)
+      } catch {
+        // A dropped poll is asked again in 5 s.
+        return
+      }
+      if (cancelled || status.running) return
+      window.clearInterval(timer)
+      setRunning(false)
+      router.refresh()
+    }, RECHECK_POLL_MS)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [running, projectId, scriptId, router])
+
+  async function start(): Promise<void> {
+    setRunning(true)
+    const result = await requestScriptReview(projectId, scriptId)
+    if (!result.ok) {
+      setRunning(false)
+      toast({ title: 'Could not start the recheck', description: result.error, variant: 'error' })
+      return
+    }
+    // The page re-reads the busy mark, so the Approve bar locks too.
+    router.refresh()
+  }
+
+  return { running, start }
 }
 
 function ChapterList({
@@ -371,12 +467,15 @@ function ChapterEditor({
   chapter,
   fixedLines,
   hedgingRules,
+  locked,
 }: {
   channelId: string
   projectId: string
   chapter: ChapterWithWarnings
   fixedLines: FixedLines
   hedgingRules: string
+  /** A recheck is running: nothing here can be typed, rewritten or applied (spec 3.4). */
+  locked: boolean
 }) {
   const router = useRouter()
   const { toast } = useToast()
@@ -432,7 +531,7 @@ function ChapterEditor({
         <SavedState state={state} />
       </CardHeader>
       <CardContent className="flex flex-col gap-2">
-        {isPronounceable(selection) && !proposal ? (
+        {isPronounceable(selection) && !proposal && !locked ? (
           <PronounceBar
             channelId={channelId}
             term={selection.trim()}
@@ -440,7 +539,7 @@ function ChapterEditor({
           />
         ) : null}
 
-        {selection.trim().length >= 20 && !proposal ? (
+        {selection.trim().length >= 20 && !proposal && !locked ? (
           <RegenerateBar
             projectId={projectId}
             chapterId={chapter.id}
@@ -461,6 +560,10 @@ function ChapterEditor({
             diff={proposal.diff}
             addedFacts={proposal.addedFacts ?? []}
             onApply={async (accepted) => {
+              if (locked) {
+                toast({ title: RECHECK_RUNNING, variant: 'error' })
+                return
+              }
               const next = applyHunks(proposal.diff, accepted)
               const result = await applyRegeneratedText(projectId, chapter.id, next, proposal.note)
               if (result.ok) {
@@ -488,6 +591,7 @@ function ChapterEditor({
                   label={`${chapter.title} narration before the fixed line`}
                   value={lead}
                   compact
+                  locked={locked}
                   warnedSentences={placed.filter((w) => w.start >= 0).map((w) => w.sentence)}
                   onChange={(next) => {
                     setLead(next)
@@ -506,6 +610,7 @@ function ChapterEditor({
                   : `${chapter.title} narration`
               }
               value={body}
+              locked={locked}
               warnedSentences={placed.filter((w) => w.start >= 0).map((w) => w.sentence)}
               onChange={(next) => {
                 setBody(next)
@@ -521,7 +626,7 @@ function ChapterEditor({
         {placed.length > 0 ? (
           <GutterWarnings
             warnings={placed}
-            busy={hedging !== null}
+            busy={hedging !== null || locked}
             hedgingSentence={hedging}
             hedgingRules={hedgingRules}
             onFix={async (sentence, instruction) => {
@@ -691,11 +796,14 @@ function ProseEditor({
   value,
   warnedSentences,
   compact = false,
+  locked = false,
   onChange,
   onSelectionChange,
 }: {
   label: string
   value: string
+  /** Read-only while a recheck runs (spec 3.4). */
+  locked?: boolean
   compact?: boolean
   warnedSentences: string[]
   onChange: (text: string) => void
@@ -705,6 +813,7 @@ function ProseEditor({
     // Rendered on the client only: ProseMirror needs a DOM, and letting it
     // render on the server produces a hydration mismatch on every load.
     immediatelyRender: false,
+    editable: !locked,
     extensions: [
       StarterKit.configure({ heading: false, bulletList: false, orderedList: false }),
       WarningHighlight.configure({ sentences: warnedSentences }),
@@ -730,6 +839,10 @@ function ProseEditor({
     },
   })
 
+  React.useEffect(() => {
+    editor?.setEditable(!locked)
+  }, [editor, locked])
+
   // Keep the highlight in step with the warnings as the text changes.
   React.useEffect(() => {
     editor?.view.dispatch(editor.state.tr.setMeta('warnedSentences', warnedSentences))
@@ -749,6 +862,7 @@ function ProseEditor({
             type="button"
             variant="ghost"
             size="icon"
+            disabled={locked}
             onClick={() => editor?.chain().focus().insertContent(` ${tag} `).run()}
           >
             <Timer className="size-4" aria-hidden />
@@ -764,6 +878,7 @@ function ProseEditor({
             type="button"
             variant="ghost"
             size="icon"
+            disabled={locked}
             onClick={() => editor?.chain().focus().insertContent(` ${tag} `).run()}
           >
             <Sparkles className="size-4" aria-hidden />

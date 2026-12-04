@@ -52,6 +52,8 @@ export const STALE_PROJECT_TITLE = 'Script written from an older dossier (E2E)'
 export const BEYOND_RUNNERS_TITLE = 'Past the last runner we have built (E2E)'
 export const NO_DOSSIER_TITLE = 'Script stage, no dossier to write from (E2E)'
 export const DENSE_WARNINGS_TITLE = 'A chapter with every warning kind (E2E)'
+/** A script self-checked and parked at its gate, for Script Studio's Recheck and fix. */
+export const RECHECK_TITLE = 'Script waiting at its gate for a recheck (E2E)'
 export const NARRATED_PROJECT_TITLE = 'Narration ready for review (E2E)'
 export const FLAGGED_TAKE_TITLE = 'Narration with a flagged take (E2E)'
 export const VISUAL_BOARD_TITLE = 'Visual board ready for review (E2E)'
@@ -165,6 +167,7 @@ export default async function globalSetup(): Promise<void> {
     seed,
     storeTakeAudio,
     setChapterWarnings,
+    setScriptStatus,
     setProjectStage,
     setRunStatus,
     truncateRunMirror,
@@ -441,6 +444,38 @@ export default async function globalSetup(): Promise<void> {
       stage: 'script',
       stageStatus: 'approved',
     })
+
+    // 3b. A script at its gate as the runner leaves it: self-checked, the
+    //     project awaiting review, and the script runner parked on the gate.
+    const recheck = await createProjectFromCase(connection.db, {
+      caseId: FIXTURE_CASE_ID,
+      title: RECHECK_TITLE,
+    })
+    await saveDossier(connection.db, {
+      projectId: recheck.id,
+      contentMd: '# The research behind a script that can be rechecked.',
+      claims: [],
+    })
+    const recheckScript = await createScriptVersion(connection.db, recheck.id)
+    await saveChapter(connection.db, {
+      scriptId: recheckScript.id,
+      index: 0,
+      title: 'The audit',
+      contentMd: 'The auditors signed the accounts. Nobody asked where the cash sat.',
+      estRuntimeSec: 20,
+    })
+    await setScriptStatus(connection.db, recheckScript.id, 'self_checked')
+    await setProjectStage(connection.db, recheck.id, {
+      stage: 'script',
+      stageStatus: 'awaiting_review',
+    })
+    const recheckRunId = await ensureRun(connection.db, {
+      inngestRunId: '01E2ESETUP00000000000RCHK0',
+      functionName: 'script-runner',
+      projectId: recheck.id,
+      stage: 'script',
+    })
+    await setRunStatus(connection.db, recheckRunId, 'awaiting_gate')
 
     /**
      * 4 and 5. Narration, in the two states the voice gate cares about.

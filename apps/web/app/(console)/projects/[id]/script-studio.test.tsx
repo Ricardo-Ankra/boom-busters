@@ -1,9 +1,14 @@
 import type * as TiptapReact from '@tiptap/react'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { Notice, ShortsCandidate } from '@boom-busters/schemas'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { regenerateSection, saveChapterText } from './actions'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  regenerateSection,
+  requestScriptReview,
+  saveChapterText,
+  scriptReviewStatus,
+} from './actions'
 import { hedgeInstruction } from '@/lib/script-editing'
 import { ScriptStudio, ShortsStrip } from './script-studio'
 
@@ -24,7 +29,9 @@ vi.mock('./actions', () => ({
   applyRegeneratedText: vi.fn(),
   regenerateSection: vi.fn(),
   reorderScriptChapters: vi.fn(),
+  requestScriptReview: vi.fn(),
   saveChapterText: vi.fn(),
+  scriptReviewStatus: vi.fn(),
 }))
 vi.mock('@/app/(console)/c/[slug]/settings/voice-actions', () => ({ addPronunciation: vi.fn() }))
 const dismissNoticeAction = vi.fn()
@@ -345,5 +352,154 @@ describe('the gutter shows blocking and advisory warnings apart (decision 458)',
 
   it('states the channel rules in the hedge instruction', () => {
     expect(hedgeInstruction('Kilroy.').endsWith('Kilroy.')).toBe(true)
+  })
+})
+
+describe('Recheck and fix (spec 3.4)', () => {
+  const chapter = {
+    id: '01J000000000000000000000C1',
+    index: 0,
+    title: 'The audit',
+    contentMd: 'EY refused to sign the accounts.',
+    warnings: [],
+    estRuntimeSec: 12,
+  } as never
+
+  const studio = (
+    extra: {
+      scriptStatus?: 'draft' | 'self_checked' | 'approved'
+      runnerAtGate?: boolean
+      reviewRunning?: boolean
+    } = {},
+  ) => (
+    <ScriptStudio
+      hedgingRules=""
+      channelId="01J000000000000000000000H1"
+      projectId="01J0000000000000000000000P"
+      scriptId="01J000000000000000000000S1"
+      chapters={[chapter]}
+      targetRuntimeMin={10}
+      shorts={[]}
+      usedFallbackModel={false}
+      scriptStatus={extra.scriptStatus ?? 'self_checked'}
+      runnerAtGate={extra.runnerAtGate ?? true}
+      reviewRunning={extra.reviewRunning ?? false}
+    />
+  )
+
+  beforeEach(() => {
+    vi.mocked(requestScriptReview).mockReset()
+    vi.mocked(scriptReviewStatus).mockReset()
+    refresh.mockReset()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  const editorOf = () => screen.getByLabelText('The audit narration')
+  const advance = (ms: number) =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(ms)
+    })
+
+  it('offers the button in the header for a script waiting at its gate', async () => {
+    render(studio())
+    await screen.findByLabelText('The audit narration')
+    expect(screen.getByRole('button', { name: 'Recheck and fix' })).toBeEnabled()
+  })
+
+  it('is absent when the script is not self-checked, or its runner is not at the gate', () => {
+    const { unmount } = render(studio({ scriptStatus: 'approved' }))
+    expect(screen.queryByRole('button', { name: /Recheck and fix/ })).toBeNull()
+    unmount()
+    const second = render(studio({ scriptStatus: 'draft' }))
+    expect(screen.queryByRole('button', { name: /Recheck and fix/ })).toBeNull()
+    second.unmount()
+    render(studio({ runnerAtGate: false }))
+    expect(screen.queryByRole('button', { name: /Recheck and fix/ })).toBeNull()
+  })
+
+  it('locks the button and every editor while it runs, polls every 5 s, then refreshes and unlocks', async () => {
+    vi.mocked(requestScriptReview).mockResolvedValue({ ok: true })
+    vi.mocked(scriptReviewStatus)
+      .mockResolvedValueOnce({ running: true })
+      .mockResolvedValueOnce({ running: false })
+    render(studio())
+    await screen.findByLabelText('The audit narration')
+    expect(editorOf()).toHaveAttribute('contenteditable', 'true')
+    vi.useFakeTimers()
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Recheck and fix' }))
+    })
+
+    expect(requestScriptReview).toHaveBeenCalledWith(
+      '01J0000000000000000000000P',
+      '01J000000000000000000000S1',
+    )
+    expect(screen.getByRole('button', { name: 'Rechecking...' })).toBeDisabled()
+    expect(editorOf()).toHaveAttribute('contenteditable', 'false')
+
+    await advance(4900)
+    expect(scriptReviewStatus).not.toHaveBeenCalled()
+    await advance(200)
+    expect(scriptReviewStatus).toHaveBeenCalledTimes(1)
+    expect(scriptReviewStatus).toHaveBeenCalledWith(
+      '01J0000000000000000000000P',
+      '01J000000000000000000000S1',
+    )
+    expect(screen.getByRole('button', { name: 'Rechecking...' })).toBeDisabled()
+    const refreshedWhileRunning = refresh.mock.calls.length
+
+    await advance(5000)
+    expect(scriptReviewStatus).toHaveBeenCalledTimes(2)
+    expect(refresh.mock.calls.length).toBe(refreshedWhileRunning + 1)
+    expect(screen.getByRole('button', { name: 'Recheck and fix' })).toBeEnabled()
+    expect(editorOf()).toHaveAttribute('contenteditable', 'true')
+
+    // Done: the polling stops.
+    await advance(20000)
+    expect(scriptReviewStatus).toHaveBeenCalledTimes(2)
+  })
+
+  it('stays unlocked and offers the button again when the request is refused', async () => {
+    vi.mocked(requestScriptReview).mockResolvedValue({
+      ok: false,
+      error: 'A recheck is already running',
+    })
+    render(studio())
+    await screen.findByLabelText('The audit narration')
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Recheck and fix' }))
+    })
+    expect(screen.getByRole('button', { name: 'Recheck and fix' })).toBeEnabled()
+    expect(editorOf()).toHaveAttribute('contenteditable', 'true')
+  })
+
+  it('opens locked and polling when a recheck is already running on load', async () => {
+    vi.mocked(scriptReviewStatus).mockResolvedValue({ running: false })
+    // Fake timers from the start, since the poll begins at first render; the
+    // real clock still ticks so findBy can wait for the editor.
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    render(studio({ reviewRunning: true }))
+    await screen.findByLabelText('The audit narration')
+    expect(screen.getByRole('button', { name: 'Rechecking...' })).toBeDisabled()
+    expect(editorOf()).toHaveAttribute('contenteditable', 'false')
+    await advance(5100)
+    expect(scriptReviewStatus).toHaveBeenCalledTimes(1)
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
+  it('stops polling when it unmounts', async () => {
+    vi.mocked(scriptReviewStatus).mockResolvedValue({ running: true })
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const { unmount } = render(studio({ reviewRunning: true }))
+    await screen.findByLabelText('The audit narration')
+    await advance(5100)
+    expect(scriptReviewStatus).toHaveBeenCalledTimes(1)
+    unmount()
+    await advance(30000)
+    expect(scriptReviewStatus).toHaveBeenCalledTimes(1)
   })
 })

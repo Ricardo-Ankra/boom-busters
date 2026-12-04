@@ -5,18 +5,26 @@ import {
   createProjectFromCase,
   createScriptVersion,
   deleteProject,
+  ensureRun,
   FIXTURE_CASE_ID,
   FIXTURE_PROJECT_ID,
+  getLatestScript,
   requireTestDatabase,
   saveChapter,
   saveDossier,
+  scripts,
   seed,
+  setReviewStarted,
+  setRunStatus,
+  setScriptStatus,
+  truncateRunMirror,
 } from '@boom-busters/db'
 import { FIRST_CHANNEL_ID } from '@boom-busters/schemas'
+import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ANSWER_CUT_OFF } from '@/lib/answer'
 import { db } from '@/lib/db'
-import { regenerateSection } from './actions'
+import { regenerateSection, requestScriptReview, scriptReviewStatus } from './actions'
 
 /**
  * The Regenerate button's rewrite (decision 293) against the test database:
@@ -30,6 +38,10 @@ vi.mock('@/auth', () => ({
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 const callLlm = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/llm', () => ({ callLlm }))
+const inngest = vi.hoisted(() => ({ send: vi.fn() }))
+vi.mock('@/inngest/client', () => ({
+  inngest: { send: (...args: unknown[]) => inngest.send(...args) },
+}))
 
 const describeDb = requireTestDatabase() ? describe : describe.skip
 
@@ -168,5 +180,120 @@ describeDb('regenerateSection (decision 293)', () => {
       proposal: 'By June 1999, nobody could say where the money had gone.',
       addedFacts: ['1999'],
     })
+  })
+})
+
+describeDb('requestScriptReview and scriptReviewStatus (spec 3.4)', () => {
+  let projectId = ''
+  let scriptId = ''
+
+  beforeEach(async () => {
+    inngest.send.mockReset()
+    inngest.send.mockResolvedValue(undefined)
+    await seed(db)
+    await truncateRunMirror(db)
+    projectId = (
+      await createProjectFromCase(db, { caseId: FIXTURE_CASE_ID, title: 'Recheck request (unit)' })
+    ).id
+    const script = await createScriptVersion(db, projectId)
+    scriptId = script.id
+    await saveChapter(db, {
+      scriptId,
+      index: 0,
+      title: 'The audit',
+      contentMd: 'EY refused to sign the accounts.',
+      estRuntimeSec: 10,
+    })
+    await setScriptStatus(db, scriptId, 'self_checked')
+    // The script stage's runner, parked at its gate.
+    const runId = await ensureRun(db, {
+      inngestRunId: `script-${projectId}`,
+      functionName: 'script-runner',
+      projectId,
+      stage: 'script',
+    })
+    await setRunStatus(db, runId, 'awaiting_gate')
+  })
+
+  afterEach(async () => {
+    await deleteProject(db, projectId)
+  })
+
+  const markOf = async () => (await getLatestScript(db, projectId))!.script.reviewStartedAt
+
+  it('sends script/review.requested once for a script waiting at its gate, and marks it busy', async () => {
+    expect(await requestScriptReview(projectId, scriptId)).toEqual({ ok: true })
+    expect(inngest.send).toHaveBeenCalledTimes(1)
+    expect(inngest.send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'script/review.requested',
+        data: { projectId, scriptId },
+      }),
+    )
+    // Marked before the function's own first step runs, so the first poll
+    // cannot read "not running" and the editor is locked at once.
+    expect(await markOf()).not.toBeNull()
+    expect(await scriptReviewStatus(projectId, scriptId)).toEqual({ running: true })
+  })
+
+  it('refuses an approved script', async () => {
+    await setScriptStatus(db, scriptId, 'approved')
+    expect(await requestScriptReview(projectId, scriptId)).toEqual({
+      ok: false,
+      error: 'The script can be rechecked only while it waits for your approval',
+    })
+    expect(inngest.send).not.toHaveBeenCalled()
+  })
+
+  it('refuses while the script stage has no run waiting at its gate', async () => {
+    await truncateRunMirror(db)
+    const result = await requestScriptReview(projectId, scriptId)
+    expect(result.ok).toBe(false)
+    expect(result.error).toMatch(/not waiting at its gate/)
+    expect(inngest.send).not.toHaveBeenCalled()
+  })
+
+  it('refuses while a recheck is already running', async () => {
+    await setReviewStarted(db, scriptId)
+    expect(await requestScriptReview(projectId, scriptId)).toEqual({
+      ok: false,
+      error: 'A recheck is already running',
+    })
+    expect(inngest.send).not.toHaveBeenCalled()
+  })
+
+  it('refuses a script that is not the current version', async () => {
+    const newer = await createScriptVersion(db, projectId)
+    const result = await requestScriptReview(projectId, scriptId)
+    expect(result).toEqual({
+      ok: false,
+      error: 'That script is not the current one for this project',
+    })
+    expect(newer.id).not.toBe(scriptId)
+    expect(inngest.send).not.toHaveBeenCalled()
+  })
+
+  it('clears the mark and says so when the event cannot be sent', async () => {
+    inngest.send.mockRejectedValue(new Error('no inngest'))
+    const result = await requestScriptReview(projectId, scriptId)
+    expect(result.ok).toBe(false)
+    expect(result.error).toMatch(/Could not reach Inngest/)
+    expect(await markOf()).toBeNull()
+  })
+
+  it('reports not running for a script with no mark, and for a mark older than 20 minutes', async () => {
+    expect(await scriptReviewStatus(projectId, scriptId)).toEqual({ running: false })
+    await setReviewStarted(db, scriptId)
+    expect(await scriptReviewStatus(projectId, scriptId)).toEqual({ running: true })
+    await db
+      .update(scripts)
+      .set({ reviewStartedAt: new Date(Date.now() - 21 * 60_000) })
+      .where(eq(scripts.id, scriptId))
+    expect(await scriptReviewStatus(projectId, scriptId)).toEqual({ running: false })
+  })
+
+  it('refuses a malformed id', async () => {
+    expect((await requestScriptReview('nope', scriptId)).ok).toBe(false)
+    expect(await scriptReviewStatus('nope', scriptId)).toEqual({ running: false })
   })
 })
