@@ -89,7 +89,13 @@ test('a running recheck locks the editor and Approve, and the page unlocks when 
   await expect(page.getByRole('button', { name: 'Rechecking...' })).toBeDisabled()
   await expect(page.getByLabel('The audit narration')).toHaveAttribute('contenteditable', 'false')
   await expect(page.getByRole('button', { name: 'Approve' })).toBeDisabled()
-  await expect(page.getByText('A recheck is running')).toBeVisible()
+  // Approve's reason, and the outline's note that reordering waits for the recheck.
+  await expect(page.getByText('A recheck is running', { exact: true })).toBeVisible()
+  const reorderNote = page.getByText(
+    'A recheck is running: the chapters can be reordered again when it finishes.',
+    { exact: true },
+  )
+  await expect(reorderNote).toBeVisible()
 
   // The function clears the mark when it ends; the page's poll sees it within
   // 5 s and refreshes, so both unlock without a manual reload.
@@ -99,7 +105,8 @@ test('a running recheck locks the editor and Approve, and the page unlocks when 
   })
   await expect(page.getByLabel('The audit narration')).toHaveAttribute('contenteditable', 'true')
   await expect(page.getByRole('button', { name: 'Approve' })).toBeEnabled()
-  await expect(page.getByText('A recheck is running')).toHaveCount(0)
+  await expect(page.getByText('A recheck is running', { exact: true })).toHaveCount(0)
+  await expect(reorderNote).toHaveCount(0)
 })
 
 test('the header fits a phone while a recheck runs', async ({ page }) => {
