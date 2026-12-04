@@ -28,9 +28,15 @@ const FIGURE = String.raw`\d{1,3}(?:[, ]\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?`
 
 /**
  * A figure in a claim: not inside a word made of letters and digits ("H1N1",
- * "COVID19", "B12", "3rd"), with an optional decade "s" ("1990s").
+ * "COVID19", "B12", "3rd"), with an optional decade "s" ("1990s") or unit
+ * suffix ("€1.9bn", "$2m", "300k"). The suffix is matched so the figure is
+ * checked whole: without it "1.9bn" would fall back to "1", and "$2m" would
+ * not be checked at all. Nor may the figure stop in front of a decimal part.
  */
-const CLAIM_FIGURE = new RegExp(String.raw`(?<![\p{L}\p{N}.,])(${FIGURE})s?(?![\p{L}\p{N}])`, 'gu')
+const CLAIM_FIGURE = new RegExp(
+  String.raw`(?<![\p{L}\p{N}.,])(${FIGURE})(?:[sS]|[bBmMtT][nN]|[tT][rR]|[mMkKbB])?(?![\p{L}\p{N}]|[.,]\p{N})`,
+  'gu',
+)
 
 /** A figure on a page: a currency or unit may be glued to it ("€1.9bn", "$2m", "1990s"). */
 const PAGE_FIGURE = new RegExp(String.raw`(?<![\p{N}]|\p{N}[.,])(${FIGURE})`, 'gu')

@@ -41,6 +41,25 @@ describe('checkWording', () => {
     expect(checkWording('It grew in 1990.', docs('It grew in the 1990s.')).unverified).toBeNull()
   })
 
+  it('checks a claim figure glued to its unit whole', () => {
+    for (const [claim, page] of [
+      ['It lost €1.9bn in 2018.', 'It lost €1.9bn in 2018.'],
+      ['It lost €1.9bn.', 'It lost 1.9 billion euros.'],
+      ['It raised $2.5m.', 'It raised $2.5m.'],
+      ['It raised $2m.', 'It raised $2m.'],
+      ['It grew in the 1990s.', 'It grew in the 1990s.'],
+      ['The H1N1 virus spread.', 'The H1N1 virus spread.'],
+    ]) {
+      expect(checkWording(claim!, docs(page!)).unverified).toBeNull()
+    }
+    expect(
+      checkWording('Revenue reached €7.4bn.', docs('Revenue reached €1.9bn.')).unverified,
+    ).toBe('"7.4" is not in any source')
+    expect(checkWording('It raised $3m.', docs('It raised $2m.')).unverified).toBe(
+      '"3" is not in any source',
+    )
+  })
+
   it('matches a figure the page glues to a currency or a unit', () => {
     for (const page of ['It lost €1.9bn.', 'It lost 1.9bn euros.', 'It lost EUR1.9 billion.']) {
       expect(checkWording('It lost 1.9 billion euros.', docs(page)).unverified).toBeNull()

@@ -315,8 +315,9 @@ export function withCrossrefName(text: string, work: CrossrefWork, surname: stri
       while (k > 0 && plausibleGivenName(span.tokens[k - 1]!)) k--
       start = span.starts[k]!
     }
-    // Only stand-alone initials directly in front: "WWII. Modigliani" keeps its "I.".
-    const initials = /(?<![\p{L}\p{N}])(?:\p{Lu}\.[^\S\n]*)+$/u.exec(text.slice(0, start))
+    // Only stand-alone initials, each followed by a space, directly in front:
+    // "WWII. Modigliani" keeps its "I." and "the U.S. Modigliani" its "U.S.".
+    const initials = /(?<![\p{L}\p{N}.])(?:\p{Lu}\.[^\S\n]+)+$/u.exec(text.slice(0, start))
     if (initials) start -= initials[0].length
     const end = mention.index + mention[0].length
     out = out.slice(0, start) + `${given} ${mention[0]}` + out.slice(end)

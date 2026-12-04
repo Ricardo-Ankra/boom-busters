@@ -101,6 +101,12 @@ describe('withCrossrefName', () => {
     )
   })
 
+  it('keeps an abbreviation ending the sentence before, such as "U.S."', () => {
+    expect(
+      withCrossrefName('He moved to the U.S. Modigliani then wrote it.', work, 'Modigliani'),
+    ).toBe('He moved to the U.S. Andre Modigliani then wrote it.')
+  })
+
   it('replaces initials directly in front of the surname', () => {
     expect(withCrossrefName('In 1968 A. B. Modigliani named it.', work, 'Modigliani')).toBe(
       'In 1968 Andre Modigliani named it.',
