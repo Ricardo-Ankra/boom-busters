@@ -73,7 +73,8 @@ stop the script only for what it could not fix in two rounds.
   quotes is trimmed to what they say, automatically, with a repair note, and
   a claim its quotes do not support is `unverified` and blocks the dossier
   gate as unverified claims do today. Code changes only one thing: a first
-  name the source prints as an initial is dropped (1.3).
+  name the source prints as an initial is dropped (1.3). The support check
+  ships switched off until a retune keeps attribution (1.2).
 - Papers in a science-profile dossier are checked against Crossref: author,
   year and journal; a name or year that disagrees is corrected from the
   record, with the DOI kept as a support.
@@ -216,6 +217,23 @@ words the quotes lack other than joining words.
 
 New prompt builder `buildSupportCheckRequest` and parser with repair, mock
 `mockSupportCheck` (returns all `ok`), lift fixture.
+
+**Ships switched off (owner decision 2026-12-04).** A live sample through
+the subscription bridge on the 64-claim embarrassing-moments dossier ($0
+recorded) trimmed 34 of 64 claims. It fixed the claim this spec began
+with ("Albert Modigliani named the trait that decides ..." became
+"Embarrassability is a person's general susceptibility to embarrassment.")
+and removed several added interpretations. But most trims stripped
+attribution the script needs ("In Kleck and Strenta's 1980 study,
+volunteers ... reported" became "Volunteers perceived ..."; "Savitsky, Epley
+and Gilovich found" lost every name; "Gilovich's summary is" lost the name)
+and reworded for nothing ("put on" became "throw on", "Thomas Gilovich"
+became "Tom Gilovich"). `SUPPORT_CHECK_ENABLED` in `dossier-research.ts` is
+`false`, so no `research-support-*` step runs and no call is made; the name
+check (1.3) and Crossref (1.5) run as described. The code, prompt, parser,
+mock and tests stay. It is retuned as its own change: a trim must keep the
+claim's attribution (who found, said or studied it, and when) and never
+reword what the quotes already support.
 
 #### 1.3 The name check (code, no model)
 

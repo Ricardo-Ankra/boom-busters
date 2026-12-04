@@ -13854,7 +13854,8 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      `citationLine`.
      (b) Task 5 wires three steps after `research-ground-${round}`:
      `research-support-${round}-${part}` (one model call per up to 40 claims
-     that have a found quote; `ok`, `trimmed` or `unsupported`),
+     that have a found quote; `ok`, `trimmed` or `unsupported`; switched off,
+     see (f)),
      `research-wording-${round}` (code: claims against the pages their found
      quotes are on, cast and scenes against their ref document) and
      `research-crossref-${round}` (science profile only, never in mock mode).
@@ -13931,3 +13932,17 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      count as citation starts.
      (e) Not changed: the investigation profile never calls Crossref; the
      support check does not carry the owner's revision note.
+     (f) The support check ships switched off (owner decision 2026-12-04):
+     `SUPPORT_CHECK_ENABLED = false` in `dossier-research.ts`, overridable
+     with `deps.supportCheck` (its tests run with it on). A live sample on the
+     64-claim embarrassing-moments dossier ($0 through the subscription
+     bridge) trimmed 34 of 64 claims. It fixed the invented "Albert
+     Modigliani named the trait ..." claim and removed several added
+     interpretations, but most trims stripped attribution the script needs
+     ("In Kleck and Strenta's 1980 study, volunteers ... reported" became
+     "Volunteers perceived ..."; "Savitsky, Epley and Gilovich found" lost
+     every name) and reworded for nothing ("put on" became "throw on",
+     "Thomas Gilovich" became "Tom Gilovich"). Off, no `research-support-*`
+     step runs and no call is made; the name check and Crossref run as
+     above. It is to be retuned as its own change, keeping attribution and
+     never rewording what the quotes support.
