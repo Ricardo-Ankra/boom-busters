@@ -22,6 +22,7 @@ import { NonRetriableError } from 'inngest'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AnswerComplete } from '@/lib/answer'
 import {
+  SUPPORT_CHECK_ENABLED,
   crossrefDocumentSaver,
   gateSubject,
   gateSummary,
@@ -43,12 +44,18 @@ import { inlineSteps, type Steps } from './steps'
  * the save steps do, and the runner's and reviser's tests cover them.
  */
 
-/** The research as the stage runs it, reading the first channel's bible in each step. */
+/**
+ * The research as the stage runs it, reading the first channel's bible in each
+ * step, with the support check switched on: these tests cover the enabled path.
+ * The stage ships with it off (`SUPPORT_CHECK_ENABLED`); the test of that default
+ * calls `research` with no `supportCheck`.
+ */
 const researchDossier = (
   steps: Steps,
   given: Parameters<typeof research>[1],
   deps: Partial<Parameters<typeof research>[2]> = {},
-) => research(steps, given, { bible: async () => FIRST_CHANNEL_IN_USE, ...deps })
+) =>
+  research(steps, given, { bible: async () => FIRST_CHANNEL_IN_USE, supportCheck: true, ...deps })
 
 const replaying = (stored: Record<string, unknown>): Steps => ({
   run: async <T>(id: string) => stored[id] as T,
@@ -1358,6 +1365,35 @@ The paper's full text.`
 
     expect(fetchImpl).not.toHaveBeenCalled()
     expect(ids.some((id) => id.startsWith('research-crossref'))).toBe(false)
+  })
+
+  it('ships with the support check off: no support step or call, while wording and Crossref run', async () => {
+    expect(SUPPORT_CHECK_ENABLED).toBe(false)
+    const ids: string[] = []
+    const recording: Steps = {
+      run: (id, fn) => {
+        ids.push(id)
+        return fn()
+      },
+    }
+    const complete = vi.fn(answering(withPaperClaim('Albert Modigliani named it in 1968.')))
+    const fetchImpl = crossrefFetch()
+
+    // The default deps, as the runner and the reviser pass them: no `supportCheck`.
+    const result = await research(recording, science, {
+      bible: async () => FIRST_CHANNEL_IN_USE,
+      complete,
+      mocked: false,
+      fetchImpl,
+      saveDocument: saveDocument(),
+      linkDocument: link(),
+    })
+
+    expect(ids.some((id) => id.startsWith('research-support'))).toBe(false)
+    expect(complete.mock.calls.some(([request]) => passOf(request) === 'support')).toBe(false)
+    expect(ids.slice(-2)).toEqual(['research-wording-0', 'research-crossref-0'])
+    expect(fetchImpl).toHaveBeenCalled()
+    expect(result.claims[1]!.text).toBe('Andre Modigliani named it in 1968.')
   })
 
   it('makes no Crossref request in mock mode', async () => {

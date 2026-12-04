@@ -368,14 +368,20 @@ describeDb('dossier-runner', () => {
       events: created(),
       steps: [
         ...stored(),
-        // The support check trimmed claim 1.
+        // The wording check corrected claim 1 (the support check ships switched off).
         {
-          id: 'research-support-0-1',
+          id: 'research-wording-0',
           handler: () => ({
-            ok: true,
-            value: {
-              verdicts: [{ n: 1, verdict: 'trimmed', text: 'Wirecard filed for insolvency.' }],
-            },
+            claims: [grounded('doc-ft', { text: 'Wirecard filed for insolvency.' })],
+            research: RESEARCH,
+            repairs: [
+              {
+                action: 'corrected',
+                field: 'claim 1',
+                from: 'Wirecard filed for insolvency in June 2020.',
+                to: 'Wirecard filed for insolvency.',
+              },
+            ],
           }),
         },
       ],
@@ -560,7 +566,7 @@ describeDb('dossier-runner', () => {
       'research-answers-0-1',
       'research-answers-0-2',
       'research-ground-0',
-      'research-support-0-1',
+      // No research-support step: the support check ships switched off.
       'research-wording-0',
       'save-dossier',
       'open-gate',

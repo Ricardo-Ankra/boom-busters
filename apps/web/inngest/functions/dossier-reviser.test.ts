@@ -267,8 +267,9 @@ describeDb('dossier-reviser', () => {
     })
 
     expect(stepIds(ctx).filter((id) => id.startsWith('gather-'))).toEqual([])
-    // Brief, scenes, then two claims parts and two answers parts.
-    expect(callLlm).toHaveBeenCalledTimes(7)
+    // Brief, scenes, then two claims parts and two answers parts; the support
+    // check ships switched off, so it makes no call.
+    expect(callLlm).toHaveBeenCalledTimes(6)
     for (const [request] of (callLlm.mock.calls as [LLMTaskRequest][]).filter(
       ([r]) => !r.messages.at(-1)!.content.startsWith('Check these'),
     )) {
@@ -324,7 +325,7 @@ describeDb('dossier-reviser', () => {
       steps: [named, corpusLoad],
     })
 
-    expect(callLlm).toHaveBeenCalledTimes(7)
+    expect(callLlm).toHaveBeenCalledTimes(6)
     for (const [request] of (callLlm.mock.calls as [LLMTaskRequest][]).filter(
       ([r]) => !r.messages.at(-1)!.content.startsWith('Check these'),
     )) {

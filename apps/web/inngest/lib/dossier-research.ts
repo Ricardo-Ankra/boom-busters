@@ -177,6 +177,19 @@ type Guarded<T> =
  */
 const PARTS = 2
 
+/**
+ * The support check (spec 1.2) ships switched off (owner decision 2026-12-04).
+ * A live sample on the 64-claim embarrassing-moments dossier trimmed 34 claims.
+ * It fixed the invented "Albert Modigliani named the trait ..." and removed
+ * several added interpretations, but most trims stripped attribution the script
+ * needs ("In Kleck and Strenta's 1980 study, volunteers ... reported" became
+ * "Volunteers perceived ..."; "Savitsky, Epley and Gilovich found" lost every
+ * name) and reworded for nothing ("put on" became "throw on", "Thomas Gilovich"
+ * became "Tom Gilovich"). It is retuned later as its own change; until then no
+ * `research-support-*` step runs. `deps.supportCheck` overrides it in tests.
+ */
+export const SUPPORT_CHECK_ENABLED = false
+
 /** The support check's share of claims per step, as the other passes split. */
 const SUPPORT_CLAIMS_PER_PART = 40
 
@@ -346,6 +359,8 @@ export async function researchDossier(
     linkDocument?: LinkDocument
     /** The fetch Crossref is asked with; a test passes a stub. */
     fetchImpl?: typeof fetch
+    /** Whether the support check runs; `SUPPORT_CHECK_ENABLED` by default. */
+    supportCheck?: boolean
   },
 ): Promise<ResearchResult> {
   const { caseContext, round, note, documents } = input
@@ -537,7 +552,8 @@ export async function researchDossier(
   }
 
   // Support check (spec 1.2): one call per up to 40 claims with a found quote.
-  const checked = claimsToCheck(grounded.claims)
+  // Switched off, it asks about no claim, so no step runs at all.
+  const checked = (deps.supportCheck ?? SUPPORT_CHECK_ENABLED) ? claimsToCheck(grounded.claims) : []
   const kinds = new Map(documents.map((doc) => [doc.id, doc.kind]))
   const listing = new Map<string, boolean>()
   const isReferenceList = (doc: CorpusDocument) => {
