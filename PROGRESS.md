@@ -13946,8 +13946,8 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      above. It is to be retuned as its own change, keeping attribution and
      never rewording what the quotes support.
 505. **Script grounding, phase 2: the run reviews the whole script and fixes
-     what it finds before the gate** (2026-12-04; number provisional, checked
-     against origin/master at merge; branch `worktree-script-review-loop`.
+     what it finds before the gate** (2026-12-04; branch
+     `worktree-script-review-loop`.
      Migration 0065 adds the `automatic` edit type, which the production
      build applies; after the deploy, `PUT /api/inngest`, as a precaution
      only: this phase adds steps inside script-runner, no new function or
