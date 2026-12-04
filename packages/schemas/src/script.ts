@@ -186,6 +186,8 @@ export const WARNING_KINDS = [
   'style',
   /** The script runs well over or under its target length. */
   'off-target-length',
+  /** How a chapter starts or hands off: mid-sentence, a trailing question, an announcement. */
+  'seam',
 ] as const
 export const WarningKindSchema = z.enum(WARNING_KINDS)
 export type WarningKind = z.infer<typeof WarningKindSchema>
@@ -219,6 +221,7 @@ export const WARNING_SEVERITY_DEFAULTS: Record<WarningKind, WarningSeverity> = {
   craft: 'advisory',
   style: 'advisory',
   'off-target-length': 'advisory',
+  seam: 'advisory',
 }
 
 /** The stored severity, else the kind's default, else blocking for a kind the defaults lack. */
@@ -289,6 +292,45 @@ export function craftWarning(finding: ScriptCraftFinding): GutterWarning {
         : message,
   }
 }
+
+// ---------------------------------------------------------------------------
+// The seam check: one read of the whole script (design section 2.3)
+// ---------------------------------------------------------------------------
+
+export const SEAM_FINDING_KINDS = [
+  'hand-off',
+  'no-antecedent',
+  'leak',
+  'missing-reveal',
+  'repeat-caveat',
+  'contradiction',
+] as const
+export type SeamFindingKind = (typeof SEAM_FINDING_KINDS)[number]
+
+/** The kinds that park the gate: a leak, a reveal that never comes, a contradiction. */
+export const SEAM_BLOCKING_KINDS: readonly SeamFindingKind[] = [
+  'leak',
+  'missing-reveal',
+  'contradiction',
+]
+
+/** The seam check keeps at most this many findings on one chapter. */
+export const SEAM_FINDINGS_PER_CHAPTER_MAX = 6
+
+export const SeamCheckFindingSchema = z.object({
+  chapterIndex: z.number().int().min(0),
+  kind: z.enum(SEAM_FINDING_KINDS),
+  /** The exact sentence, as it appears in the chapter. */
+  sentence: z.string().trim().min(1).max(2000),
+  problem: z.string().trim().min(5).max(300),
+  fix: z.string().trim().min(5).max(300),
+})
+export type SeamCheckFinding = z.infer<typeof SeamCheckFindingSchema>
+
+export const SeamCheckSchema = z.object({
+  findings: z.array(SeamCheckFindingSchema),
+})
+export type SeamCheck = z.infer<typeof SeamCheckSchema>
 
 // ---------------------------------------------------------------------------
 // Shorts candidates
@@ -803,6 +845,21 @@ export function scriptTargetWords(
     0,
     Math.round(targetRuntimeMin * (format.wordsPerMinute ?? 150) * 0.95) - fixedWords,
   )
+}
+
+/** The words the final chapter gets on top of its own beat for the close: answer, echo and open thread. */
+export const CLOSE_WORDS = 110
+
+/**
+ * A chapter's word target: the outline's own, and on the last chapter the close
+ * allowance besides, so the ending is not squeezed into one chapter's share.
+ */
+export function chapterTargetWords(
+  outline: { chapters: readonly { targetWords: number }[] },
+  index: number,
+): number {
+  const target = outline.chapters[index]?.targetWords ?? 0
+  return index === outline.chapters.length - 1 ? target + CLOSE_WORDS : target
 }
 
 export function estimateRuntimeSec(text: string, wordsPerMinute = NARRATION_WPM): number {

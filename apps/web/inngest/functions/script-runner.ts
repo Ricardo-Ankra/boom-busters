@@ -1,6 +1,8 @@
 import {
   channelForProject,
+  claimQuotes,
   createScriptVersion,
+  editChapter,
   getDossier,
   getLatestScript,
   getProject,
@@ -15,7 +17,6 @@ import {
 } from '@boom-busters/db'
 import {
   mockChapter,
-  mockCraftCheck,
   mockOutline,
   mockSelfCheck,
   mockShortsCandidates,
@@ -25,10 +26,11 @@ import {
 import type { Repair, ScriptClaim } from '@boom-busters/providers'
 import {
   countBySeverity,
+  chapterTargetWords,
   countWords,
+  craftWarning,
   evidenceLabel,
   hedgeDensity,
-  readingFindings,
   researchProfileOf,
   scriptLint,
   scriptTargetWords,
@@ -47,20 +49,16 @@ import {
   dropFixedParagraphs,
   estimateRuntimeSec,
   findRepeats,
-  paragraphAsks,
   parseEventData,
   serialiseError,
-  withFixedLines,
 } from '@boom-busters/schemas'
 import { NonRetriableError } from 'inngest'
 import { db } from '@/lib/db'
-import type { AnswerRetry } from '@/lib/answer'
 import { completeForProject } from '@/lib/answer-call'
 import { scenesForProject } from '@/lib/dossier-scenes'
 import { recordRepairs, recordStop } from '@/lib/notices'
-import { CRAFT_REVISION_FLOOR, settleCraft, type CraftPass } from '@/lib/script-craft-loop'
+import { CRAFT_REVISION_FLOOR, settleCraftFindings, type CraftPass } from '@/lib/script-craft-loop'
 import {
-  craftCheckWith,
   draftChapterWith,
   draftOutlineWith,
   markShortsWith,
@@ -89,14 +87,22 @@ import {
   openReviewGate,
   type GateContext,
 } from '../lib/gates'
+import { reviewScript } from '../lib/script-review'
+import {
+  craftStep,
+  placeFixedLines,
+  type CraftStep,
+  type ReviewContext,
+} from '../lib/script-review-steps'
 import { toScriptClaim } from '@/lib/script-claim'
 
 /**
  * script-runner (build spec section 7.2).
  *
- * `gate/dossier.approved` → outline → chapters drafted **sequentially** → a
- * self-check pass per chapter writing gutter warnings →
- * Shorts-candidate marking → gate.
+ * `gate/dossier.approved` → outline → chapters drafted **sequentially** → the
+ * review loop over the whole script (a run whose memo carries `reviewLoop`) or,
+ * for a run from before it, a self-check pass per chapter, either writing the
+ * gutter warnings → Shorts-candidate marking → gate.
  *
  * Chapters are sequential rather than fanned out because each one is fed the
  * tail of the previous chapter: a script whose chapters were written in
@@ -109,6 +115,13 @@ import { toScriptClaim } from '@/lib/script-claim'
  * Each drafted chapter then passes a craft check, one revision round against
  * its findings and a recheck before the next chapter is drafted (decision 464).
  * The loop runs only for a run whose `load-dossier` memo carries `craftLoop`.
+ *
+ * After the last chapter the review loop (spec 2.4, `reviewScript`) checks the
+ * whole script, revises each chapter with a fixable finding, checks again and
+ * stores only what survives, in place of the self-check per chapter. Shorts
+ * are marked on the reviewed text. It runs only for a run whose `load-dossier`
+ * memo carries `reviewLoop`; a run parked before that deploy replays the
+ * per-chapter self-check.
  *
  * Like the dossier-runner, this waits on approval only; `gate/script.
  * changes_requested` is a Script Studio concern, where a human edits the text
@@ -131,6 +144,19 @@ export function readMarkedShorts(stored: MarkedShorts | ShortsCandidate[]): Mark
 }
 
 /** A stop's bare reason: without `markShortsWith`'s lead-in or a closing full stop. */
+const CRAFT_NOTE_MAX = 300
+
+/** The trail's note for a craft revision: the findings' problems, joined and bounded. */
+function craftRevisionNote(findings: readonly { problem: string }[]): string {
+  const problems: string[] = []
+  for (const finding of findings) {
+    const problem = finding.problem.trim().replace(/\.+$/, '')
+    if (problem !== '' && !problems.includes(problem)) problems.push(problem)
+  }
+  const note = `craft revision: ${problems.join('; ')}`.trim()
+  return note.length > CRAFT_NOTE_MAX ? `${note.slice(0, CRAFT_NOTE_MAX - 3)}...` : note
+}
+
 function stopReason(message: string): string {
   const lead = `${SHORTS_UNMARKED}: `
   return (message.startsWith(lead) ? message.slice(lead.length) : message).replace(/\.$/, '')
@@ -236,101 +262,6 @@ function writeStrip(
     : recordRepairs(target, repairs)
 }
 
-type CraftStepResult =
-  | { ok: true; findings: ScriptCraftFinding[]; stopped?: string; retry?: AnswerRetry }
-  | { ok: false; gate: Record<string, unknown> }
-
-/**
- * One craft check, on the chapter without the format's fixed lines. Its two
- * calls never share a step (decision 461): the first step hands back the
- * retry a bad answer earned (`firstOnly`), and a step of its own makes it
- * (`resume`), so a slow route cannot pass the function's ceiling.
- */
-async function craftCheckStep(
-  projectId: string,
-  mocked: boolean,
-  input: {
-    outline: Outline
-    chapterIndex: number
-    claimCount: number
-    previousChapters: { title: string; contentMd: string }[]
-    contentMd: string
-    /**
-     * The first pass also carries the measured reading notes (decision 498);
-     * the recheck does not, since the lint already flags what is left.
-     */
-    measureReading?: boolean
-  },
-  second: { firstOnly: true } | { resume: AnswerRetry },
-  /** The step's bridge job (decision 494). */
-  job?: StepBridgeJob,
-): Promise<CraftStepResult> {
-  const channel = await channelForProject(db, projectId)
-  const frozen = requireCompleteBible(channel)
-  const contentMd = dropFixedParagraphs(input.contentMd, channel.format)
-  // Read inside the step, from the format, so a run parked before this deploy replays as it did.
-  const reading = input.measureReading
-    ? readingFindings(contentMd, channel.format.readingLevel)
-    : []
-  if (mocked)
-    return { ok: true, findings: withReading(mockCraftCheck(contentMd).findings, reading) }
-  try {
-    const answer = await craftCheckWith(
-      completeForProject(projectId, {}, job),
-      {
-        bible: frozen,
-        outline: input.outline,
-        chapterIndex: input.chapterIndex,
-        claimCount: input.claimCount,
-        previousChapters: input.previousChapters,
-        contentMd,
-        intent: channel.format.intent,
-        readingLevel: channel.format.readingLevel,
-        wordsPerMinute: channel.format.wordsPerMinute,
-        introRule: channel.format.introRule,
-        hasIntroLine: channel.format.introLine.trim() !== '',
-        // Chapter 1 starts the story when chapter 0 ended on the opening's question.
-        openingEndsChapter:
-          input.chapterIndex === 1 &&
-          input.previousChapters[0] !== undefined &&
-          paragraphAsks(dropFixedParagraphs(input.previousChapters[0].contentMd, channel.format)),
-      },
-      second,
-    )
-    if (answer.ok) return { ok: true, findings: withReading(answer.value.findings, reading) }
-    // A retry is still due: no `stopped`, so the caller makes it in its own step.
-    if (answer.retry) return { ok: true, findings: [], retry: answer.retry }
-    return { ok: true, findings: [], stopped: answer.issue }
-  } catch (error) {
-    if (error instanceof BudgetExceededError) return { ok: false, gate: budgetGateData(error) }
-    throw error
-  }
-}
-
-/** The editor's notes, then the measured reading notes for sentences it did not already name. */
-function withReading(
-  findings: ScriptCraftFinding[],
-  reading: ScriptCraftFinding[],
-): ScriptCraftFinding[] {
-  const named = new Set(findings.map((finding) => finding.sentence.trim()))
-  return [...findings, ...reading.filter((finding) => !named.has(finding.sentence.trim()))]
-}
-
-/**
- * One chapter's text with the format's fixed lines, as the whole script would
- * hold them: the opening line on chapter 0 (first or last, as the format
- * places it), the closing line on the last.
- */
-function placeFixedLines(
-  contentMd: string,
-  index: number,
-  chapterCount: number,
-  format: Parameters<typeof withFixedLines>[1],
-): string {
-  const slots = Array.from({ length: chapterCount }, (_, at) => (at === index ? contentMd : ''))
-  return withFixedLines(slots, format)[index] ?? contentMd
-}
-
 /** A calm telling's outline with every tension field blank: nothing planted, held back or left open. */
 function withoutTension(outline: Outline): Outline {
   return {
@@ -422,6 +353,11 @@ export const scriptRunner = inngest.createFunction(
 
       // The quarantine rule, read from the one query that enforces it.
       const usable = await scriptableClaims(db, projectId)
+      // Each claim's verified source quotes, which the review's self-check reads (Task 6).
+      const quotes = await claimQuotes(
+        db,
+        usable.map((claim) => claim.id),
+      )
 
       // The channel's research profile decides how a claim's evidence standing
       // is worded; a bible stored before profiles reads as the investigation.
@@ -439,8 +375,10 @@ export const scriptRunner = inngest.createFunction(
         dossierMd: dossier.contentMd,
         // The craft loop runs only for a run that loaded after this deploy (decision 464).
         craftLoop: true,
+        // The review loop runs only for a run that loaded after this deploy (spec 2.4).
+        reviewLoop: true,
         claims: usable.map((claim) => ({
-          ...toScriptClaim(claim),
+          ...toScriptClaim(claim, quotes.get(claim.id)),
           standing: evidenceLabel(profile, claim.evidenceStatus, 'script') ?? undefined,
         })) satisfies ScriptClaim[],
       }
@@ -528,6 +466,8 @@ export const scriptRunner = inngest.createFunction(
       contentMd: string
       chapterId: string
       craft: GutterWarning[]
+      /** The same craft findings as the editor wrote them: the review's first round reuses them. */
+      craftLeft: ScriptCraftFinding[]
     }[] = []
     /** The craft loop's notice lines, written to the strip by mark-shorts. */
     const craftNotices: NewNotice[] = []
@@ -556,7 +496,7 @@ export const scriptRunner = inngest.createFunction(
               contentMd = await draftChapterWith(
                 completeForProject(
                   projectId,
-                  { estimateOutputTokens: Math.round(chapter.targetWords * 1.6) },
+                  { estimateOutputTokens: Math.round(chapterTargetWords(outline, index) * 1.6) },
                   job,
                 ),
                 {
@@ -608,35 +548,42 @@ export const scriptRunner = inngest.createFunction(
       }
 
       let contentMd = drafted.contentMd
-      let craft: GutterWarning[] = []
+      let craftLeft: ScriptCraftFinding[] = []
 
       // Only a run whose `load-dossier` memo says so: a memo from before this
       // deploy has no field, and an unmemoised step id would be executed, so
       // such a run must make no craft step call at all (decision 464).
       if (setup.craftLoop === true) {
         const previousChapters = written.map(({ title, contentMd }) => ({ title, contentMd }))
-        // A check and its retry, each in a step of its own with a fresh deadline.
+        // The review loop's own craft check, so the draft-time check and the review's are one.
+        const craftCtx: ReviewContext = {
+          projectId,
+          outline,
+          claims: setup.claims,
+          mocked,
+          protectedSentences: [],
+        }
+        // A check and its retry, each in a step of its own with a fresh deadline (decision 461).
+        // The first pass also carries the measured reading notes (decision 498); the
+        // recheck does not, since the lint already flags what is left.
         const craftPass = async (
           name: string,
           text: string,
           measureReading = false,
-        ): Promise<CraftStepResult> => {
+        ): Promise<CraftStep> => {
           const request = {
-            outline,
-            chapterIndex: index,
-            claimCount: setup.claims.length,
+            chapter: { index, title: chapter.title, chapterId: drafted.chapterId, contentMd: text },
             previousChapters,
-            contentMd: text,
             measureReading,
           }
           const what = `Chapter ${index + 1}'s craft check`
-          const firstCall: CraftStepResult = await answered(name, what, (job) =>
-            craftCheckStep(projectId, mocked, request, { firstOnly: true }, job),
+          const firstCall: CraftStep = await answered(name, what, (job) =>
+            craftStep(craftCtx, request, { firstOnly: true }, job),
           )
           if (!firstCall.ok || firstCall.retry === undefined) return firstCall
           const due = firstCall.retry
           return answered(`${name}-retry`, what, (job) =>
-            craftCheckStep(projectId, mocked, request, { resume: due }, job),
+            craftStep(craftCtx, request, { resume: due }, job),
           )
         }
         const check = await craftPass(`craft-check-${index}`, drafted.contentMd, true)
@@ -671,7 +618,7 @@ export const scriptRunner = inngest.createFunction(
                 const answer = await reviseChapterWith(
                   completeForProject(
                     projectId,
-                    { estimateOutputTokens: Math.round(chapter.targetWords * 1.6) },
+                    { estimateOutputTokens: Math.round(chapterTargetWords(outline, index) * 1.6) },
                     job,
                   ),
                   {
@@ -706,11 +653,13 @@ export const scriptRunner = inngest.createFunction(
                   outline.chapters.length,
                   channel.format,
                 )
-                await saveChapter(db, {
-                  scriptId: setup.scriptId,
-                  index,
-                  title: chapter.title,
-                  contentMd: stored,
+                // Through the edit trail, so the first draft is kept. A run parked
+                // before this deploy replays the memoised result and never gets here.
+                await editChapter(db, {
+                  chapterId: drafted.chapterId,
+                  afterText: stored,
+                  editType: 'automatic',
+                  note: craftRevisionNote(first.findings),
                   estRuntimeSec: estimateRuntimeSec(stored, channel.format.wordsPerMinute),
                 })
                 return { ok: true, contentMd: stored }
@@ -750,7 +699,7 @@ export const scriptRunner = inngest.createFunction(
         // Deterministic over the memoised results, so outside any step. The
         // fixed lines stay in both texts: a finding's sentence is the model's
         // own wording from text that never carried them.
-        const settled = settleCraft({
+        const settled = settleCraftFindings({
           chapterNumber: index + 1,
           draftMd: drafted.contentMd,
           first,
@@ -758,7 +707,7 @@ export const scriptRunner = inngest.createFunction(
           ...(reviseStopped !== undefined ? { reviseStopped } : {}),
           recheck,
         })
-        craft = settled.warnings
+        craftLeft = settled.findings
         craftNotices.push(...settled.notices)
         if (revisedMd !== null) contentMd = revisedMd
       }
@@ -768,70 +717,118 @@ export const scriptRunner = inngest.createFunction(
         title: chapter.title,
         contentMd,
         chapterId: drafted.chapterId,
-        craft,
+        craft: craftLeft.map(craftWarning),
+        craftLeft,
       })
     }
 
     // -----------------------------------------------------------------------
-    // Self-check, per chapter
+    // The review loop (spec 2.4), or the self-check per chapter
     // -----------------------------------------------------------------------
 
-    // The whole-script repetition check (decision 296): deterministic, so it
-    // is computed from the replayed chapters rather than inside a step, and
-    // stored with each chapter's self-check warnings so a repeat parks the
-    // gate like any other warning.
-    const repeats = findRepeats(written)
+    /** The chapters as the Shorts marking reads them: reviewed, when the review ran. */
+    let finished: { index: number; title: string; contentMd: string }[] = written
+    /** The notices the review leaves for the strip, after the craft loop's. */
+    let reviewNotices: NewNotice[] = []
 
-    for (const chapter of written) {
-      await answered(
-        `self-check-${chapter.index}`,
-        `${chapter.title}'s self-check`,
-        async (job) => {
-          const channel = await channelForProject(db, projectId)
-          const frozen = requireCompleteBible(channel)
-          // The fixed lines are the owner's words, not claims: the check never sees them.
-          const checked = dropFixedParagraphs(chapter.contentMd, channel.format)
-          // Read inside the step, so a run parked before this deploy replays safely.
-          const scenes = await scenesForProject(projectId)
-          const check = mocked
-            ? mockSelfCheck(checked)
-            : await selfCheckWith(completeForProject(projectId, {}, job), {
-                bible: frozen,
-                chapterTitle: chapter.title,
-                contentMd: checked,
-                claims: setup.claims,
-                intent: channel.format.intent,
-                scenes,
-              })
+    // Only a run whose `load-dossier` memo says so: a run parked before this
+    // deploy has no flag and replays the self-check below, its step ids unchanged.
+    if (setup.reviewLoop === true) {
+      const review = await reviewScript(answered, run, {
+        projectId,
+        scriptId: setup.scriptId,
+        source: 'run',
+        outline,
+        claims: setup.claims,
+        chapters: written.map(({ index, title, chapterId, contentMd }) => ({
+          index,
+          title,
+          chapterId,
+          contentMd,
+        })),
+        // Round 1 reuses what the draft-time craft loop left and makes no craft call.
+        craftLeft: Object.fromEntries(written.map((chapter) => [chapter.index, chapter.craftLeft])),
+        protectedSentences: [],
+        mocked,
+      })
+      if (!review.ok) {
+        // The revisions already saved stay, and no warning is written: a run's
+        // chapters hold none until `review-save-warnings`. A re-run of the stage
+        // starts a new script version (`load-dossier` creates it), so a partly
+        // revised chapter and whatever it stores are never reviewed against.
+        await step.run(budgetStopStepId('review', review.gate), () =>
+          markStageFailed(ctx, review.gate),
+        )
+        return { projectId, outcome: 'over-budget' as const, chaptersWritten: written.length }
+      }
+      finished = written.map((chapter) => ({
+        index: chapter.index,
+        title: chapter.title,
+        contentMd:
+          review.chapters.find((c) => c.index === chapter.index)?.contentMd ?? chapter.contentMd,
+      }))
+      reviewNotices = review.notices
+    } else {
+      // The whole-script repetition check (decision 296): deterministic, so it
+      // is computed from the replayed chapters rather than inside a step, and
+      // stored with each chapter's self-check warnings so a repeat parks the
+      // gate like any other warning.
+      const repeats = findRepeats(written)
 
-          const own = repeats
-            .filter((repeat) => repeat.chapterIndex === chapter.index)
-            .map((repeat) => repeat.warning)
-          // The channel's research profile decides how blocking an overstated standing is.
-          const modelWarnings = withStandingSeverity(
-            researchProfileOf(frozen.bible),
-            check.warnings,
-          )
-          // The fixed lines are the owner's words too: the code checks never see them,
-          // so a question or a number in the intro never warns and the word counts hold only drafted text.
-          const coded = lintOf(
-            written.map((c) => ({
-              ...c,
-              contentMd: dropFixedParagraphs(c.contentMd, channel.format),
-            })),
-            outline,
-            scriptTargetWords(setup.targetRuntimeMin, channel.format),
-            chapter.index,
-            channel.format.readingLevel,
-            { intent: channel.format.intent, wordsPerMinute: channel.format.wordsPerMinute },
-          )
-          const all = [...modelWarnings, ...own, ...(chapter.craft ?? []), ...coded]
-          await setChapterWarnings(db, chapter.chapterId, all)
+      for (const chapter of written) {
+        await answered(
+          `self-check-${chapter.index}`,
+          `${chapter.title}'s self-check`,
+          async (job) => {
+            const channel = await channelForProject(db, projectId)
+            const frozen = requireCompleteBible(channel)
+            // The fixed lines are the owner's words, not claims: the check never sees them.
+            const checked = dropFixedParagraphs(chapter.contentMd, channel.format)
+            // Read inside the step, so a run parked before this deploy replays safely.
+            const scenes = await scenesForProject(projectId)
+            const check = mocked
+              ? mockSelfCheck(checked)
+              : await selfCheckWith(completeForProject(projectId, {}, job), {
+                  bible: frozen,
+                  chapterTitle: chapter.title,
+                  contentMd: checked,
+                  claims: setup.claims,
+                  intent: channel.format.intent,
+                  scenes,
+                })
 
-          return { warnings: all.length }
-        },
-      )
+            const own = repeats
+              .filter((repeat) => repeat.chapterIndex === chapter.index)
+              .map((repeat) => repeat.warning)
+            // The channel's research profile decides how blocking an overstated standing is.
+            const modelWarnings = withStandingSeverity(
+              researchProfileOf(frozen.bible),
+              check.warnings,
+            )
+            // The fixed lines are the owner's words too: the code checks never see them,
+            // so a question or a number in the intro never warns and the word counts hold only drafted text.
+            const coded = lintOf(
+              written.map((c) => ({
+                ...c,
+                contentMd: dropFixedParagraphs(c.contentMd, channel.format),
+              })),
+              outline,
+              scriptTargetWords(setup.targetRuntimeMin, channel.format),
+              chapter.index,
+              channel.format.readingLevel,
+              { intent: channel.format.intent, wordsPerMinute: channel.format.wordsPerMinute },
+            )
+            const all = [...modelWarnings, ...own, ...(chapter.craft ?? []), ...coded]
+            await setChapterWarnings(db, chapter.chapterId, all)
+
+            return { warnings: all.length }
+          },
+        )
+      }
     }
+
+    // The craft loop's notices, then the review's, as the strip lists them.
+    const notices = [...craftNotices, ...reviewNotices]
 
     // -----------------------------------------------------------------------
     // Shorts candidates
@@ -840,22 +837,23 @@ export const scriptRunner = inngest.createFunction(
     const marking = await untilAnswered(run, 'mark-shorts', () =>
       asBridgeStep(`${runId}/mark-shorts`, async (job): Promise<MarkedShorts> => {
         // A format with Shorts off pays for no marking, mock or live (ruling 18).
-        // The outline's repairs and the craft notices still reach the strip (decision 464).
+        // The outline's repairs, the craft notices and the review's still reach the strip.
         const target: NoticeTarget = { projectId, subject: 'script', subjectId: null }
         if (!(await shortsEnabledForProject(db, projectId))) {
-          await writeStrip(target, outlineRepairs, craftNotices)
+          await writeStrip(target, outlineRepairs, notices)
           return { ok: true, candidates: [] }
         }
         if (mocked) {
           // A landed answer retires the strip's old notes, in mock mode too.
-          await writeStrip(target, [], craftNotices)
-          return { ok: true, candidates: mockShortsCandidates(written) }
+          await writeStrip(target, [], notices)
+          return { ok: true, candidates: mockShortsCandidates(finished) }
         }
+        // The reviewed text: a Short is never cut from a sentence the review rewrote.
         return markShortsStep(
           projectId,
-          { chapters: written, tension: tensionFromOutline(outline) },
+          { chapters: finished, tension: tensionFromOutline(outline) },
           outlineRepairs,
-          craftNotices,
+          notices,
           job,
         )
       }),
@@ -865,7 +863,7 @@ export const scriptRunner = inngest.createFunction(
     // the Shorts are optional here, the chapters are paid for.
     const settledMarking = isPending(marking)
       ? await step.run('mark-shorts-gave-up', () =>
-          stopShorts(projectId, NO_ANSWER, outlineRepairs, craftNotices),
+          stopShorts(projectId, NO_ANSWER, outlineRepairs, notices),
         )
       : (marking as MarkedShorts | ShortsCandidate[])
 

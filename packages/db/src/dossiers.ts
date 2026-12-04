@@ -332,6 +332,37 @@ export async function scriptableClaims(db: Database, projectId: string): Promise
     .orderBy(asc(claims.createdAt))
 }
 
+/** Most quotes the self-check sees per claim, and the longest one it sees. */
+const SELF_CHECK_QUOTES_PER_CLAIM = 2
+const SELF_CHECK_QUOTE_LENGTH = 200
+
+/**
+ * The verified source quotes behind each claim, for the script's self-check:
+ * found quotes only, in rank order, two at most, each cut to 200 characters.
+ * A claim with none has no entry.
+ */
+export async function claimQuotes(
+  db: Database,
+  claimIds: readonly string[],
+): Promise<Map<string, string[]>> {
+  const byClaim = new Map<string, string[]>()
+  if (claimIds.length === 0) return byClaim
+
+  const rows = await db
+    .select({ claimId: claimSupports.claimId, quote: claimSupports.quote })
+    .from(claimSupports)
+    .where(and(inArray(claimSupports.claimId, [...claimIds]), eq(claimSupports.found, true)))
+    .orderBy(asc(claimSupports.claimId), asc(claimSupports.rank))
+
+  for (const row of rows) {
+    const quotes = byClaim.get(row.claimId) ?? []
+    if (quotes.length >= SELF_CHECK_QUOTES_PER_CLAIM) continue
+    quotes.push(row.quote.slice(0, SELF_CHECK_QUOTE_LENGTH))
+    byClaim.set(row.claimId, quotes)
+  }
+  return byClaim
+}
+
 /**
  * Stamp the approval, and start the revision count again.
  *

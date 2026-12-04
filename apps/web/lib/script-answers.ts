@@ -3,15 +3,18 @@ import {
   buildChapterRevisionRequest,
   buildCraftCheckRequest,
   buildOutlineRequest,
+  buildReviewRevisionRequest,
+  buildSeamCheckRequest,
   buildSelfCheckRequest,
   buildShortsRequest,
   parseCraftCheck,
   parseOutline,
+  parseSeamCheck,
   parseSelfCheck,
   parseShortsCandidates,
 } from '@boom-busters/providers'
 import type { Repair } from '@boom-busters/providers'
-import type { CraftCheck, Outline, ShortsCandidate } from '@boom-busters/schemas'
+import type { CraftCheck, Outline, SeamCheck, ShortsCandidate } from '@boom-busters/schemas'
 import {
   answerOrStop,
   callForAnswer,
@@ -117,6 +120,34 @@ export function craftCheckWith(
     ...(second.firstOnly ? { firstOnly: true } : {}),
     ...(second.resume ? { resume: second.resume } : {}),
   })
+}
+
+/**
+ * The whole-script seam check (spec 2.3), returned like the craft check: an
+ * answer that cannot be read stops only the model half of that round's seam
+ * check. A finding on a chapter the script does not have is dropped, so the
+ * request carries every chapter, an empty one included.
+ */
+export function seamCheckWith(
+  complete: AnswerComplete,
+  input: Parameters<typeof buildSeamCheckRequest>[0],
+  second: { firstOnly?: boolean; resume?: AnswerRetry } = {},
+): Promise<Answer<SeamCheck>> {
+  return callForAnswer({
+    request: buildSeamCheckRequest(input),
+    parse: (text, note) => parseSeamCheck(text, note, input.chapters.length),
+    complete,
+    ...(second.firstOnly ? { firstOnly: true } : {}),
+    ...(second.resume ? { resume: second.resume } : {}),
+  })
+}
+
+/** The review loop's one revision of a chapter against all its findings: plain text, returned. */
+export function reviewReviseWith(
+  complete: AnswerComplete,
+  input: Parameters<typeof buildReviewRevisionRequest>[0],
+): Promise<Answer<string>> {
+  return callForText({ request: buildReviewRevisionRequest(input), complete })
 }
 
 /** The chapter's revision against its craft notes: plain text, returned like the check. */

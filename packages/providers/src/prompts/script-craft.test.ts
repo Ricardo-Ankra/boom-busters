@@ -4,7 +4,36 @@ import { fileURLToPath } from 'node:url'
 import { FIRST_CHANNEL_IN_USE } from '@boom-busters/schemas'
 import { describe, expect, it } from 'vitest'
 import { buildChapterRequest, craftFor } from './script'
-import { SCRIPT_CRAFT, SCRIPT_CRAFT_CALM, SCRIPT_CRAFT_SCIENCE } from './script-craft'
+import {
+  HAND_OFF_RULE,
+  SCRIPT_CRAFT,
+  SCRIPT_CRAFT_CALM,
+  SCRIPT_CRAFT_SCIENCE,
+} from './script-craft'
+
+describe('HAND_OFF_RULE', () => {
+  it('is the one definition of how a chapter ends, in the tension and science craft only', () => {
+    expect(HAND_OFF_RULE).toBe(
+      'A chapter ends on its hand-off: a statement, the fact or contrast that makes the next chapter\'s question feel inevitable. Never a question to the audience, never an announcement that more is coming ("that part comes later", "more on that soon").',
+    )
+    expect(HAND_OFF_RULE).not.toContain('\n')
+    for (const craft of [SCRIPT_CRAFT, SCRIPT_CRAFT_SCIENCE]) {
+      expect(craft).toContain(HAND_OFF_RULE)
+      expect(craft).not.toContain('plant one open question of its own, early')
+    }
+    expect(SCRIPT_CRAFT_CALM).not.toContain(HAND_OFF_RULE)
+  })
+
+  it('is on one line of each markdown source', () => {
+    for (const file of ['script-craft.md', 'script-craft-science.md']) {
+      const markdown = readFileSync(
+        join(dirname(fileURLToPath(import.meta.url)), file),
+        'utf8',
+      ).replace(/\r\n/g, '\n')
+      expect(markdown.split('\n')).toContain(HAND_OFF_RULE)
+    }
+  })
+})
 
 /** The "## The first thirty seconds" section: from its heading to the next "## ". */
 function openingSection(craft: string): string {

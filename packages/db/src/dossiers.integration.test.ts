@@ -5,6 +5,7 @@ import { createCase, truncateCases } from './cases'
 import { createDb } from './client'
 import {
   blockingClaims,
+  claimQuotes,
   bumpDossierRevisions,
   countClaims,
   getDossier,
@@ -394,5 +395,36 @@ suite('dossier research, supports and legal status', () => {
       subject: null,
     })
     expect(read.brief.currentStatus).toBeNull()
+  })
+
+  it('reads the found quotes by rank, two at most, each cut to 200 characters', async () => {
+    const a = await makeDoc()
+    const at = (rank: number, quote: string, found = true) => ({
+      ...support(a.id, quote),
+      rank,
+      found,
+    })
+    const saved = await saveDossier(db, {
+      projectId,
+      contentMd: '# x',
+      research: null,
+      claims: [
+        {
+          text: 'A claim with supports.',
+          sourceType: 'other',
+          confidence: 'single_source',
+          supports: [at(2, 'second'), at(1, 'x'.repeat(300)), at(3, 'missing', false)],
+        },
+        { text: 'A claim with none.', sourceType: 'other', confidence: 'unverified' },
+      ],
+    })
+    const withSupports = saved.claims.find((c) => c.text.endsWith('supports.'))
+    const bare = saved.claims.find((c) => c.text.endsWith('none.'))
+
+    const quotes = await claimQuotes(db, [withSupports!.id, bare!.id])
+
+    expect(quotes.get(withSupports!.id)).toEqual(['x'.repeat(200), 'second'])
+    expect(quotes.has(bare!.id)).toBe(false)
+    expect((await claimQuotes(db, [])).size).toBe(0)
   })
 })

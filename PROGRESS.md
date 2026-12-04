@@ -13945,3 +13945,113 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      step runs and no call is made; the name check and Crossref run as
      above. It is to be retuned as its own change, keeping attribution and
      never rewording what the quotes support.
+505. **Script grounding, phase 2: the run reviews the whole script and fixes
+     what it finds before the gate** (2026-12-04; branch
+     `worktree-script-review-loop`.
+     Migration 0065 adds the `automatic` edit type, which the production
+     build applies; after the deploy, `PUT /api/inngest`, as a precaution
+     only: this phase adds steps inside script-runner, no new function or
+     trigger).
+     (a) What shipped (tasks 6 to 15 of the plan in
+     `docs/superpowers/specs/2026-12-03-script-grounding-and-review-loop-design.md`).
+     Task 6: `claimQuotes(db, claimIds)` reads each claim's found quotes (two
+     at most, by rank, 200 characters each); `toScriptClaim(claim, quotes)`
+     carries them, and only the self-check prints them, indented under their
+     claim. Task 7: one hand-off rule (`HAND_OFF_RULE`) for the outline, the
+     writer and the craft check: a chapter raises its question without asking
+     it and ends on the statement that makes it inevitable. Task 8: length is
+     a soft target ("Aim for about N words. Up to a quarter more is fine ...");
+     the final chapter gets `CLOSE_WORDS` (110) on top through
+     `chapterTargetWords`; the lint's chapter band is 0.75 to 1.35 of target
+     and the script's 0.85 to 1.25; the film's caveat lives in one outline
+     field. Task 9: `seamLint` and the advisory `seam` warning kind (a chapter
+     that starts mid-sentence, a non-final chapter ending on a question, an
+     announcing phrase such as "we'll get to"). Task 10: the model's seam
+     check over the whole script (hand-off, no-antecedent, leak,
+     missing-reveal, repeat-caveat, contradiction; leak, missing-reveal and
+     contradiction block the gate; a calm telling drops hand-off, leak and
+     missing-reveal). Task 11: the review revision prompt and its
+     guards (`revisionRefusal`: 70% to 130% of the chapter's words, no added
+     name, digit run or quoted span that is in neither the chapter nor the
+     claims and their quotes). Task 12: every automatic revision, the craft
+     loop's and the review's, is saved through `editChapter` as an
+     `automatic` edit so `script_edits` keeps the text it replaced
+     (`listScriptEdits`; `score-scripts` leaves automatic edits out of the
+     owner's). Task 13: `script-review-settle.ts` (`isFixable`,
+     `placeSeamFindings`, `settleChapter`). Task 14: `reviewScript`
+     (`apps/web/inngest/lib/script-review.ts` and `script-review-steps.ts`):
+     a whole-script step (lint, seam lint, repeated phrases, the model seam
+     check), each chapter's self-check (with quotes) and craft check, one
+     revision per chapter with a fixable finding, at most two rounds and a
+     final recheck; step ids `review-r1-*`, `review-r2-*`, `review-final-*`
+     and `review-save-warnings`. About 45 model calls for a typical
+     six-chapter run (about 59 for eight), roughly twice the old script
+     stage; more with retries. Task 15: the script run uses it. `load-dossier` sets `reviewLoop`
+     and loads every claim's quotes; after the last chapter the run
+     calls `reviewScript` (`source: 'run'`, round 1 reusing the draft-time
+     craft findings through the new `settleCraftFindings`) in place of the
+     per-chapter self-check, marks Shorts on the reviewed text, and puts the
+     review's notices on the strip after the outline's repairs and the craft
+     notices. The gate counts the stored warnings as before: zero blocking
+     goes on to voice. A budget stop inside the review fails the stage
+     (`markStageFailed`, in step `review-over-budget` or
+     `review-bridge-parked`). A run whose memoised
+     `load-dossier` has no `reviewLoop`, parked before this deploy, replays
+     the old `self-check-<i>` path unchanged. The runner's private craft
+     check and fixed-line placement are gone: the draft-time craft loop and
+     the review share `craftStep` and `placeFixedLines` from
+     `script-review-steps.ts`, with the same step ids and results.
+     (b) Decisions made during the build. R1: the seam lint takes the
+     script's opening and final chapter indices explicitly
+     (`openingIndex`, `finalIndex`), so a recheck of some chapters judges
+     each by its place in the whole script. R2: `openingAsksQuestion` is
+     `intent !== 'calm'`: tension and science openings end on the central
+     question (decision 502), a calm opening plants none. R3: whether a
+     craft or seam note contradicts the outline's contract (a withhold, a
+     reveal, where the caveat lives) is judged in the revision prompt, which
+     says the contract wins and the note is left, not in code; such a note
+     survives as "tried twice" rather than "kept as the outline planned".
+     R4: the framed-answer (decision 503) and tag-only paragraph lint notes
+     are fixable. R5: a seam finding is re-homed by its sentence (kept where
+     the model put it when the sentence is there, moved when exactly one
+     other chapter holds it) or dropped with a notice. R6: settling a round
+     classifies every finding itself and counts a finding as fixed by the
+     sentence hash, as the gutter matches sentences. R7: a revised chapter is
+     always rechecked after its last revision; nothing is settled as fixed
+     without that recheck. R8: round 2 revises every chapter with a fixable
+     finding, one round 1 left alone included (the whole-script read may
+     find something new on it); only the fresh self-check and craft calls
+     stay limited to the chapters the last round changed. R9: every stored
+     warning carries the reason it survived: "(length)", "(style note; left
+     for you)", "(the automatic fix was refused: ...)", "(tried once)",
+     "(tried twice)" or "(found in the final check)". From the final
+     review: R10: the opening's central question survives the model seam
+     check. The seam check's house style allows the opening's question for
+     any intent but calm, its hand-off kind names the opening chapter as the
+     exception, `placeSeamFindings` drops a hand-off finding on the opening
+     chapter's question with a `dropped` notice when `openingAsksQuestion`
+     (read from the format inside the whole-script step), and the revision
+     prompt's "contract wins" line names the opening's central question.
+     R11: a blocking seam finding (leak, missing-reveal, contradiction)
+     whose quoted sentence matches no chapter is kept on the chapter it
+     names, anchored to that chapter's last sentence (its first for a leak),
+     with its severity and a message saying the quoted sentence was not
+     found, so a paraphrase cannot let the gate auto-approve; an advisory
+     one is still re-homed or dropped. The seam prompt tells the model to
+     quote the reveal chapter's last sentence for a missing reveal. R12: the
+     self-check reads a quote as an excerpt: only a name, figure or date the
+     quote prints differently is unsourced, one it does not print is not, a
+     translation or other number separators are the same fact, and the
+     message says what the quote prints. R13: a chapter whose round-1
+     revision came back unchanged is not sent again in round 2 when its
+     fixable findings (by source, kind and sentence hash) are the same; a
+     refused revision is still retried once.
+     (c) Known and open: the survivor reason is per chapter, not per finding;
+     a refused round-1 revision is sent again in round 2 when round 2 runs; a
+     craft recheck that stops drops that chapter's earlier craft notes; a
+     self-check that cannot be read still stops the stage, after any
+     revisions are saved. A budget stop mid-review keeps the revisions
+     already saved and writes no warnings (a run's chapters hold none before
+     `review-save-warnings`); a re-run of the stage creates a new script
+     version, so a partly revised script is never reviewed against.
+     Script Studio's "Recheck and fix" (phase 3) is not built yet.

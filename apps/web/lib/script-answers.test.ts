@@ -13,7 +13,9 @@ import {
   draftChapterWith,
   draftOutlineWith,
   markShortsWith,
+  reviewReviseWith,
   reviseChapterWith,
+  seamCheckWith,
   selfCheckWith,
 } from './script-answers'
 
@@ -270,5 +272,57 @@ describe('the craft loop answers (decision 464)', () => {
     const complete = vi.fn().mockRejectedValue(over)
     await expect(craftCheckWith(complete, craftInput)).rejects.toBe(over)
     await expect(reviseChapterWith(complete, reviseInput)).rejects.toBe(over)
+  })
+})
+
+describe('the review loop answers (spec 2.4)', () => {
+  const seamInput = {
+    bible: FIRST_CHANNEL_IN_USE,
+    outline: mockOutline(6),
+    chapters: [
+      { index: 0, title: 'The audit', contentMd: 'The money was gone.' },
+      { index: 1, title: 'The fall', contentMd: 'The shares collapsed.' },
+    ],
+  }
+  const finding = (chapterIndex: number) => ({
+    chapterIndex,
+    kind: 'hand-off',
+    sentence: 'The money was gone.',
+    problem: 'It ends on a summary.',
+    fix: 'End on the fact that opens the fall.',
+  })
+
+  it('reads a seam check and drops a finding on a chapter the script does not have', async () => {
+    const complete = vi
+      .fn()
+      .mockResolvedValue({ text: JSON.stringify({ findings: [finding(0), finding(5)] }) })
+    const answer = await seamCheckWith(complete, seamInput)
+    expect(answer).toMatchObject({ ok: true, value: { findings: [finding(0)] } })
+  })
+
+  it('hands back the seam retry with firstOnly', async () => {
+    const complete = vi.fn().mockResolvedValue({ text: 'not json at all' })
+    const first = await seamCheckWith(complete, seamInput, { firstOnly: true })
+    expect(complete).toHaveBeenCalledTimes(1)
+    expect(first).toMatchObject({ ok: false, retry: { call: 'retry: refused' } })
+  })
+
+  it('revises a chapter against its review findings as plain text', async () => {
+    const complete = vi.fn().mockResolvedValue({ text: 'The accounts were empty.' })
+    const answer = await reviewReviseWith(complete, {
+      bible: FIRST_CHANNEL_IN_USE,
+      caseTitle: 'Case',
+      outline: mockOutline(10),
+      chapterIndex: 1,
+      previousChapters: [],
+      claims: [],
+      draft: 'The accounts were empty. And that was the lesson.',
+      findings: [{ sentence: 'And that was the lesson.', kind: 'craft', message: 'A moral.' }],
+    })
+    expect(answer).toEqual({ ok: true, value: 'The accounts were empty.', calls: 1 })
+    const request = complete.mock.calls[0]![0] as { messages: { content: string }[] }
+    expect(request.messages.at(-1)!.content).toContain(
+      '"And that was the lesson." (craft): A moral.',
+    )
   })
 })

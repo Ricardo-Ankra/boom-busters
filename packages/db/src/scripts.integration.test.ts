@@ -10,6 +10,7 @@ import {
   createScriptVersion,
   editChapter,
   getLatestScript,
+  listScriptEdits,
   projectIdForChapter,
   reorderChapters,
   saveChapter,
@@ -119,6 +120,48 @@ suite('scripts and the edit trail', () => {
       })
 
       expect((await editsFor(chapterId))[0]?.note).toBe('Too breathless')
+    })
+
+    it('records an automatic edit with the text it replaced and its note', async () => {
+      await editChapter(db, {
+        chapterId,
+        afterText: 'The revised text.',
+        editType: 'automatic',
+        note: 'craft revision: a flat statement',
+        estRuntimeSec: 1,
+      })
+
+      const [edit] = await editsFor(chapterId)
+      expect(edit?.editType).toBe('automatic')
+      expect(edit?.beforeText).toBe('The original text.')
+      expect(edit?.note).toBe('craft revision: a flat statement')
+    })
+
+    it("lists a script's edits oldest first and leaves other scripts out", async () => {
+      const other = await createScriptVersion(db, projectId)
+      const otherChapter = await saveChapter(db, {
+        scriptId: other.id,
+        index: 0,
+        title: 'Other',
+        contentMd: 'Other original.',
+        estRuntimeSec: 1,
+      })
+      await editChapter(db, { chapterId, afterText: 'v2', editType: 'automatic', estRuntimeSec: 1 })
+      await editChapter(db, {
+        chapterId: otherChapter.id,
+        afterText: 'Other edited.',
+        editType: 'human',
+        estRuntimeSec: 1,
+      })
+      await editChapter(db, { chapterId, afterText: 'v3', editType: 'human', estRuntimeSec: 1 })
+
+      const trail = await listScriptEdits(db, scriptId)
+      expect(trail.map((e) => [e.editType, e.beforeText, e.afterText])).toEqual([
+        ['automatic', 'The original text.', 'v2'],
+        ['human', 'v2', 'v3'],
+      ])
+      expect(trail.every((e) => e.chapterId === chapterId)).toBe(true)
+      expect(trail[0]?.createdAt).toBeInstanceOf(Date)
     })
 
     it('does not record an edit that changed nothing', async () => {

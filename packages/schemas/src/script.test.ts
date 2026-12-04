@@ -13,6 +13,8 @@ import {
   estimateRuntimeSec,
   openingBudget,
   narrationTags,
+  CLOSE_WORDS,
+  chapterTargetWords,
   scriptTargetWords,
   sentenceHash,
   replaceParagraph,
@@ -756,6 +758,20 @@ describe('scriptTargetWords', () => {
     ).toBe(2135)
     expect(scriptTargetWords(10, {})).toBe(1425)
     expect(scriptTargetWords(1, { introLine: 'a '.repeat(500) })).toBe(0)
+  })
+})
+
+describe('chapterTargetWords', () => {
+  const outline = { chapters: [{ targetWords: 300 }, { targetWords: 280 }, { targetWords: 300 }] }
+
+  it('is the outline target for every chapter but the last', () => {
+    expect(chapterTargetWords(outline, 0)).toBe(300)
+    expect(chapterTargetWords(outline, 1)).toBe(280)
+  })
+
+  it('adds the close allowance to the last chapter', () => {
+    expect(CLOSE_WORDS).toBe(110)
+    expect(chapterTargetWords(outline, 2)).toBe(410)
   })
 })
 

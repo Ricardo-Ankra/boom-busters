@@ -204,7 +204,7 @@ export const slotRetyper = inngest.createFunction(
                 caseTitle: project?.title ?? 'this case',
                 brief,
                 targetType,
-                claims: claims.map(toScriptClaim),
+                claims: claims.map((claim) => toScriptClaim(claim)),
                 logos: logos.map((logo) => logo.title),
               }),
               parse: (text, note) => parseRetypedBrief(text, { targetType, claims, logos }, note),

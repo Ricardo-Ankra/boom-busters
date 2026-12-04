@@ -152,7 +152,7 @@ async function main(): Promise<void> {
       const chapter = sources.chapters[args.chapter]
       if (!chapter) throw new Error(`The script has no chapter at index ${args.chapter}.`)
       const takes = await listVoiceTakes(db, args.project)
-      const claims = (await scriptableClaims(db, args.project)).map(toScriptClaim)
+      const claims = (await scriptableClaims(db, args.project)).map((claim) => toScriptClaim(claim))
 
       let call = 0
       const planned = await planChapterWith(

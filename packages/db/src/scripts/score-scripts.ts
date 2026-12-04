@@ -173,8 +173,14 @@ function scoreRows(rows: Rows): Record<string, string | number>[] {
       'tags/100w': tagDensity(parsed),
       'end on ?': endings.questions,
       'same ending': endings.sameShape,
-      'edits by kind': tally(edits.map((e) => classifyEdit(e.beforeText, e.afterText))),
+      // What the owner changed: the run's own automatic revisions are not theirs.
+      'edits by kind': tally(
+        edits
+          .filter((e) => e.editType !== 'automatic')
+          .map((e) => classifyEdit(e.beforeText, e.afterText)),
+      ),
       'edits by type': tally(edits.map((e) => e.editType)),
+      'automatic edits': edits.filter((e) => e.editType === 'automatic').length,
     }
   })
 }

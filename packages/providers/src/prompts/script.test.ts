@@ -480,6 +480,28 @@ describe('buildOutlineRequest with a search brief', () => {
   })
 })
 
+describe('one hand-off rule', () => {
+  it('has the tension contract raise the question without asking it', () => {
+    const contract = tensionContract(outline, 0)
+    expect(contract).toContain(
+      'Raise this question without asking it, and end the chapter on the statement that makes it inevitable.',
+    )
+    expect(contract).toContain('Why did the auditors keep signing?')
+    expect(contract).not.toContain('Plant this question early')
+  })
+
+  it('tells the outline writer the question field is never narrated as a question', () => {
+    const { system } = buildOutlineRequest({
+      bible: FIRST_CHANNEL_IN_USE,
+      caseTitle: 'Enron',
+      dossierMd: '# Enron',
+      claims,
+      targetRuntimeMin: 18,
+    })
+    expect(system).toContain('is never narrated as a question')
+  })
+})
+
 describe('tensionContract', () => {
   it('composes the chapter contract from the outline fields', () => {
     const contract = tensionContract(outline, 0)
@@ -589,20 +611,51 @@ describe('the script length and tag budget', () => {
     expect(system).toContain('Produce a chapter plan totalling about 2135 words')
   })
 
-  it('tells the chapter its floor and its ceiling', () => {
-    const { system } = buildChapterRequest({
+  it('gives the chapter a soft target, and the final chapter the close allowance', () => {
+    const flat = {
+      ...outline,
+      chapters: outline.chapters.map((chapter) => ({ ...chapter, targetWords: 300 })),
+    }
+    const middle = buildChapterRequest({
       bible: FIRST_CHANNEL_IN_USE,
       caseTitle: 'Enron',
-      outline: {
-        ...outline,
-        chapters: outline.chapters.map((chapter) => ({ ...chapter, targetWords: 300 })),
-      },
-      chapterIndex: 1,
+      outline: flat,
+      chapterIndex: 0,
       previousChapters: [],
       claims,
     })
-    expect(system).toContain('Write between 300 and 330 words. Under 300 is too short.')
-    expect(system).not.toContain('Target about')
+    expect(middle.system).toContain(
+      'Aim for about 300 words. Up to a quarter more is fine where the chapter needs it to land. Never pad to reach 300 and never drop a beat to stay under it.',
+    )
+    expect(middle.system).not.toContain('Under 300 is too short')
+    expect(middle.system).not.toContain('Target about')
+    const last = buildChapterRequest({
+      bible: FIRST_CHANNEL_IN_USE,
+      caseTitle: 'Enron',
+      outline: flat,
+      chapterIndex: flat.chapters.length - 1,
+      previousChapters: [],
+      claims,
+    })
+    expect(last.system).toContain('Aim for about 410 words.')
+    expect(last.system).not.toContain('Under 410 is too short')
+    expect(last.maxTokens).toBeGreaterThan(middle.maxTokens!)
+  })
+
+  it('tells the outline the close has its own allowance and the caveat lives in one field', () => {
+    const { system } = buildOutlineRequest({
+      bible: FIRST_CHANNEL_IN_USE,
+      caseTitle: 'Enron',
+      dossierMd: '# Enron',
+      claims,
+      targetRuntimeMin: 15,
+      wordsPerMinute: 150,
+    })
+    const flat = system.replace(/\s+/g, ' ')
+    expect(system).toContain(
+      'The close has its own allowance: the final chapter may carry up to 110 words more.',
+    )
+    expect(flat).toContain("The film's one caveat lives in exactly one field")
   })
 
   it('tells the writer the tag budget', () => {
@@ -936,6 +989,44 @@ describe('buildSelfCheckRequest', () => {
     })
     expect(withScenes.messages[0]?.content).toContain('Scenes:\n[S1]')
     expect(withScenes.cacheablePrefixMessages).toBe(1)
+  })
+
+  it("prints each claim's source quotes under it, in the self-check only", () => {
+    const quoted = [{ ...claims[0]!, quotes: ['Modigliani, A. (1968)'] }, ...claims.slice(1)]
+    const withQuotes = buildSelfCheckRequest({
+      bible: FIRST_CHANNEL_IN_USE,
+      chapterTitle: 'The turn',
+      contentMd: 'Some narration.',
+      claims: quoted,
+    })
+    const first = String(withQuotes.messages[0]?.content)
+    expect(first).toContain('\n    quote: "Modigliani, A. (1968)"')
+    expect(first.indexOf('quote: "Modigliani')).toBeGreaterThan(first.indexOf(claims[0]!.text))
+    expect(String(request.messages[0]?.content)).not.toContain('quote: "')
+    expect(withQuotes.system).toContain(
+      'A quote is an excerpt of its source. Only a name, figure or date that the quote prints differently is unsourced; one the quote does not print is not. A translation, or a number written with different separators, is the same fact. When you flag one, say in the message what the quote prints.',
+    )
+    expect(withQuotes.system).not.toContain("differs from the claim's quotes")
+    expect(claimList(quoted)).toBe(claimList(claims))
+  })
+
+  it('prints quotes under the right claim when a claim text holds a newline', () => {
+    const multi = [
+      { ...claims[0]!, text: 'First line\nsecond line' },
+      { ...claims[1]!, text: 'Plain claim.', quotes: ['A  quote\nover   lines'] },
+    ]
+    const content = String(
+      buildSelfCheckRequest({
+        bible: FIRST_CHANNEL_IN_USE,
+        chapterTitle: 'The turn',
+        contentMd: 'Some narration.',
+        claims: multi,
+      }).messages[0]?.content,
+    )
+    expect(content).toContain('[1] (id: ' + multi[0]!.id + ') First line\nsecond line')
+    expect(content).toContain('Plain claim.')
+    expect(content).toMatch(/\[2\] [^\n]*Plain claim\.[^\n]*\n {4}quote: "A quote over lines"/)
+    expect(content).not.toMatch(/second line[^\n]*\n\s+quote:/)
   })
 
   it('scopes missing-alleged to ALLEGED claims', () => {
@@ -2217,27 +2308,27 @@ describe('calm prompts are unchanged by the opening hook', () => {
 
   it('the outline', () => {
     expect(hash(buildOutlineRequest(ob))).toBe(
-      'fa051d8ff29d0a40b39c8f53615cad043f58f7ea3912664b7b7ff1edd9eabe68',
+      '93efd3d4faf734dc07434f982ac03913a4236efdc9386fc057db46208067b11b',
     )
     expect(hash(buildOutlineRequest({ ...ob, introRule: 'Greet.' }))).toBe(
-      'f871334ce2e0fa48ec5969cb072b232341764743db8d05974a35766e916e60ef',
+      '4200dcb7bed786165a4b50f13b93e511e064196215601a434a4e433b645a170b',
     )
   })
 
   it("the outline with a fixed opening line, at either placement (decision 496's wording)", () => {
     expect(hash(buildOutlineRequest({ ...ob, introLine: 'Hello.' }))).toBe(
-      'effc52987b81d0bba9591a624324ae32225f0b97aaf27db7cb04d5f7398f2a09',
+      'c1af9b2a378e4048f8f04602d5473e3697a3f4fc6148b33959bd9260f75b5555',
     )
     expect(
       hash(
         buildOutlineRequest({ ...ob, introLine: 'Hello.', introLinePlacement: 'after-opening' }),
       ),
-    ).toBe('93d9e906d99178f9f17296ddea5930e62fc3d9ac65965b177f681b25df918282')
+    ).toBe('182f743bf63805b47c14acd6a5983b67544b05e41c8a055074d6c565a8859648')
   })
 
   it('the chapters, with and without a fixed opening line', () => {
     expect(hash(buildChapterRequest({ ...cb, chapterIndex: 0, introLine: 'Hello.' }))).toBe(
-      '0579af76a148db4b0336a6e01a702342fbb90b3a2e48e98732b7ace3c9a64ba5',
+      'a7e232449959e8b667952b20cca65c4bdbbb2999e194a4272f4b70f5992f4a44',
     )
     expect(
       hash(
@@ -2248,9 +2339,9 @@ describe('calm prompts are unchanged by the opening hook', () => {
           introLinePlacement: 'after-opening',
         }),
       ),
-    ).toBe('c8c24bcd01b98d8b20c7ce6859423ba142d5c621f51d34f1fc8f40460d13992d')
+    ).toBe('aee41c7ebcf0b241c9aad40bd06f96e3eb7647a4a1b60c7ddc69fe8f8eee369d')
     expect(hash(buildChapterRequest({ ...cb, chapterIndex: 1 }))).toBe(
-      '1e1d2ed5d50f533866f4af5467c1dd95d31b9da207a5e109fe5106aaa7161f75',
+      'a4457c1c9f3efff57aefe274c2842ce3a66d38b4e465d6c0e495cd0f3a28839e',
     )
   })
 })

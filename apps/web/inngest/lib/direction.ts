@@ -181,7 +181,7 @@ export async function loadDirectionInputs(projectId: string): Promise<{
     withhold: outlineChapters[index]?.withhold,
   }))
 
-  const claims = (await scriptableClaims(db, projectId)).map(toScriptClaim)
+  const claims = (await scriptableClaims(db, projectId)).map((claim) => toScriptClaim(claim))
   const members = await listCastMembers(db, projectId)
   const cast = members.map((member) => ({
     name: member.name,
