@@ -33,22 +33,40 @@ function seam(sentence: string, message: string): GutterWarning {
   return { kind: 'seam', sentence, message }
 }
 
-/** The first letter or digit a viewer would hear, past tags, quotes and markdown marks. */
-function firstSpokenChar(contentMd: string): string | undefined {
-  return stripNarrationMarkup(contentMd).match(/[\p{L}\p{N}]/u)?.[0]
+/** Marks that cannot open a sentence: a closing mark, an ellipsis or a dash. */
+const MID_SENTENCE_LEAD = /^(?:[,;:)\]}]|\.\.\.|…|[-—–])/
+
+/** Quotes, opening brackets and markdown marks a sentence may open with. */
+const OPENING_MARKS = /^[\s"'“‘([{*_#>]+/
+
+/**
+ * True when the chapter, as spoken, starts mid-sentence: on a mark that cannot
+ * open a sentence, or on a lower-case word. A word with a capital after its
+ * first letter ("eBay", "iPhone") is a name. A lower-case name such as "ueno
+ * bank" is still flagged: a known limit.
+ */
+function startsMidSentence(contentMd: string): boolean {
+  const spoken = stripNarrationMarkup(contentMd).trimStart()
+  if (MID_SENTENCE_LEAD.test(spoken)) return true
+  const word = spoken.replace(OPENING_MARKS, '').match(/^[\p{L}\p{N}]+/u)?.[0]
+  if (word === undefined) return false
+  const first = word[0]!
+  if (first === first.toUpperCase() || first !== first.toLowerCase()) return false
+  return word.slice(1) === word.slice(1).toLowerCase()
 }
 
-function startsLowerCase(char: string): boolean {
-  return char !== char.toUpperCase() && char === char.toLowerCase()
-}
-
+/**
+ * Lint how chapters start and hand off. Options: `openingAsksQuestion` lets the
+ * opening chapter end on a question; `openingIndex` and `finalIndex` name the
+ * script's first and last chapter by their `index`, so a recheck of a subset of
+ * chapters judges each one by its place in the whole script, not in the subset.
+ */
 export function seamLint(
   chapters: readonly SeamChapter[],
-  options: { openingAsksQuestion: boolean },
+  options: { openingAsksQuestion: boolean; openingIndex: number; finalIndex: number },
 ): SeamFinding[] {
   const findings: SeamFinding[] = []
-  const openingIndex = chapters.reduce((low, c) => Math.min(low, c.index), Infinity)
-  const finalIndex = chapters.reduce((high, c) => Math.max(high, c.index), -Infinity)
+  const { openingIndex, finalIndex } = options
 
   for (const chapter of chapters) {
     const sentences = splitSentences(chapter.contentMd).filter(
@@ -58,8 +76,7 @@ export function seamLint(
     const isFinal = chapter.index === finalIndex
     const isOpening = chapter.index === openingIndex
 
-    const first = firstSpokenChar(chapter.contentMd)
-    if (first !== undefined && startsLowerCase(first)) {
+    if (startsMidSentence(chapter.contentMd)) {
       findings.push({
         chapterIndex: chapter.index,
         warning: seam(
@@ -84,7 +101,7 @@ export function seamLint(
 
     for (const sentence of sentences) {
       const lowered = stripNarrationMarkup(sentence).replace(/[’‘]/g, "'").toLowerCase()
-      const phrase = SEAM_ANNOUNCE_PHRASES.find((p) => lowered.includes(p))
+      const phrase = SEAM_ANNOUNCE_PHRASES.find((p) => new RegExp(`\\b${p}\\b`).test(lowered))
       if (phrase) {
         findings.push({
           chapterIndex: chapter.index,
