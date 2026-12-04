@@ -168,7 +168,15 @@ describe('placeSeamFindings', () => {
 
 describe('settleChapter', () => {
   const before = 'The accounts were empty. Nobody looked. The year was 2019.'
-  const base = { chapterNumber: 2, before, refused: null, round: 1, final: false }
+  const none = new Set<string>()
+  const base = {
+    chapterNumber: 2,
+    before,
+    refused: null,
+    round: 1,
+    final: false,
+    protectedSentences: none,
+  }
 
   it('lists each fixed finding in one trimmed notice', () => {
     const findings = [grounding('Nobody looked.'), grounding('The accounts were empty.', 'craft')]
@@ -226,28 +234,86 @@ describe('settleChapter', () => {
     expect(out.notices[0]!.kind).toBe('stopped')
   })
 
-  it('labels findings the loop could not touch', () => {
+  const length = (sentence: string): ReviewFinding => ({
+    warning: { kind: 'off-target-length', sentence, message: '82 words.' },
+    source: 'lint',
+  })
+
+  it('labels findings the loop could not touch, classifying them itself', () => {
     const out = settleChapter({
       ...base,
       after: null,
       final: true,
-      findings: [
-        { ...grounding('Nobody looked.'), notFixed: 'protected' },
-        {
-          warning: {
-            kind: 'off-target-length',
-            sentence: 'The year was 2019.',
-            message: '82 words.',
-          },
-          source: 'lint',
-          notFixed: 'length',
-        },
-      ],
+      protectedSentences: new Set(['Nobody looked.']),
+      findings: [grounding('Nobody looked.'), length('The year was 2019.')],
       recheck: null,
     })
     expect(out.warnings[0]!.message).toContain('(your edit; not changed automatically)')
     expect(out.warnings[1]!.message).toContain('(length)')
     expect(out.notices).toEqual([])
+  })
+
+  it('keeps a length finding labelled in the recheck, not tried twice', () => {
+    const out = settleChapter({
+      ...base,
+      round: 2,
+      final: true,
+      after: 'The accounts were empty. Nobody looked. The year was 2019.',
+      protectedSentences: new Set(['Nobody looked.']),
+      findings: [length('The year was 2019.'), grounding('Nobody looked.')],
+      recheck: [length('The year was 2019.'), grounding('Nobody looked.')],
+    })
+    expect(out.warnings[0]!.message).toContain('(length)')
+    expect(out.warnings[0]!.message).not.toContain('tried twice')
+    expect(out.warnings[1]!.message).toContain('(your edit; not changed automatically)')
+  })
+
+  it('never lists an unfixable finding as fixed when its sentence was rewritten', () => {
+    const out = settleChapter({
+      ...base,
+      after: 'The accounts were empty. Nobody looked. The year was 2020.',
+      findings: [length('The year was 2019.')],
+      recheck: null,
+    })
+    expect(out.notices[0]!.message).toBe('Chapter 2 revised in review.')
+  })
+
+  it('does not count a quote-style or whitespace-only change as a fix', () => {
+    const out = settleChapter({
+      ...base,
+      before: 'He said “stop” now.   Nobody looked.',
+      after: 'He said "stop" now. Nobody looked.',
+      findings: [grounding('He said “stop” now.')],
+      recheck: null,
+    })
+    expect(out.notices[0]!.message).toBe('Chapter 2 revised in review.')
+    expect(out.warnings).toHaveLength(1)
+  })
+
+  it('does not count a repeated sentence as fixed when one copy remains', () => {
+    const out = settleChapter({
+      ...base,
+      before: 'Nobody looked. The books shut. Nobody looked.',
+      after: 'Nobody looked. The books shut.',
+      findings: [grounding('Nobody looked.')],
+      recheck: null,
+    })
+    expect(out.notices[0]!.message).toBe('Chapter 2 revised in review.')
+    expect(out.warnings).toHaveLength(1)
+  })
+
+  it('caps a long refusal so the message stays within the gutter limit', () => {
+    const out = settleChapter({
+      ...base,
+      after: null,
+      refused: 'r'.repeat(600),
+      final: true,
+      findings: [grounding('Nobody looked.')],
+      recheck: null,
+    })
+    expect(out.warnings[0]!.message.length).toBeLessThanOrEqual(500)
+    expect(out.warnings[0]!.message).toContain('the automatic fix was refused:')
+    expect(out.warnings[0]!.message).not.toContain('r'.repeat(250))
   })
 
   it('keeps the message within the gutter limit', () => {
@@ -291,6 +357,7 @@ describe('seamWarning survives settling', () => {
       recheck: [{ warning: w, source: 'seam' }],
       round: 2,
       final: true,
+      protectedSentences: new Set<string>(),
     })
     expect(out.warnings[0]!.severity).toBe('blocking')
   })

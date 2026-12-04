@@ -8,15 +8,10 @@ const GUTTER_MESSAGE_MAX = 500
 export type ReviewFindingSource = 'self-check' | 'seam' | 'lint' | 'craft'
 export type NotFixedReason = 'length' | 'protected' | 'style'
 
-/**
- * One finding in a review round. `notFixed` is the reason the loop did not send
- * it to the reviser (what `isFixable` answered); the loop stamps it so the
- * settled warning can say why it stayed.
- */
+/** One finding in a review round. */
 export type ReviewFinding = {
   warning: GutterWarning
   source: ReviewFindingSource
-  notFixed?: NotFixedReason
 }
 
 /**
@@ -98,19 +93,25 @@ export function placeSeamFindings(
   return { placed, notices }
 }
 
-const sentenceIn = (text: string, finding: ReviewFinding) =>
-  text.includes(finding.warning.sentence.trim())
+const hashesOf = (text: string) => new Set(splitSentences(text).map(sentenceHash))
+
+/** The longest refusal reason a message carries. */
+const REFUSED_MAX = 200
 
 function suffixFor(
-  finding: ReviewFinding,
+  fixable: ReturnType<typeof isFixable>,
   round: number,
   final: boolean,
   refused: string | null,
 ): string {
-  if (finding.notFixed === 'length') return ' (length)'
-  if (finding.notFixed === 'protected') return ' (your edit; not changed automatically)'
-  if (finding.notFixed === 'style') return ' (style note; left for you)'
-  if (refused !== null) return ` (the automatic fix was refused: ${refused})`
+  if (!fixable.fixable) {
+    if (fixable.reason === 'length') return ' (length)'
+    if (fixable.reason === 'protected') return ' (your edit; not changed automatically)'
+    return ' (style note; left for you)'
+  }
+  if (refused !== null) {
+    return ` (the automatic fix was refused: ${trimText(refused, REFUSED_MAX)})`
+  }
   if (!final) return ''
   return round >= 2 ? ' (tried twice)' : ' (tried once)'
 }
@@ -118,10 +119,14 @@ function suffixFor(
 /** The message with its reason appended, cut so the whole stays within the gutter's limit. */
 function withSuffix(warning: GutterWarning, suffix: string): GutterWarning {
   if (suffix === '') return warning
-  const room = GUTTER_MESSAGE_MAX - suffix.length
+  const kept =
+    suffix.length > GUTTER_MESSAGE_MAX - 20
+      ? `${suffix.slice(0, GUTTER_MESSAGE_MAX - 21)}…`
+      : suffix
+  const room = GUTTER_MESSAGE_MAX - kept.length
   const message =
     warning.message.length > room ? `${warning.message.slice(0, room - 1)}…` : warning.message
-  return { ...warning, message: `${message}${suffix}` }
+  return { ...warning, message: `${message}${kept}` }
 }
 
 /** A short line for what a finding asked, for the notice. */
@@ -135,9 +140,11 @@ function describe(finding: ReviewFinding): string {
  * leaves. `before` is the text the findings were written against, `after` the
  * revision (null when none was made), `refused` the reason a revision was
  * refused, and `recheck` the findings on the revised text (null when it was not
- * rechecked). A finding counts as fixed when its sentence was in `before` and is
- * not in `after` (the craft loop's rule). Without a recheck a finding stays while
- * its sentence is still in `after`. Severity is never changed: a survivor only
+ * rechecked). It classifies every finding itself with `isFixable` and
+ * `protectedSentences`, in `findings` and in `recheck` alike. A fixable finding
+ * counts as fixed when its sentence hash (the gutter's matching) is among
+ * `before`'s sentences and not among `after`'s. Without a recheck a finding
+ * stays while its sentence is still in `after`. Severity is never changed: a survivor only
  * gains a reason in its message. A changed chapter leaves one `trimmed` notice
  * listing what was fixed; a refusal adds a `stopped` one.
  */
@@ -148,12 +155,14 @@ export function settleChapter(input: {
   refused: string | null
   findings: readonly ReviewFinding[]
   recheck: readonly ReviewFinding[] | null
+  protectedSentences: ReadonlySet<string>
   round: number
   final: boolean
 }): { warnings: GutterWarning[]; notices: NewNotice[] } {
   const { chapterNumber: n, before, after, refused, findings, recheck, round, final } = input
+  const classify = (f: ReviewFinding) => isFixable(f, input.protectedSentences)
   const keep = (list: readonly ReviewFinding[]) =>
-    list.map((f) => withSuffix(f.warning, suffixFor(f, round, final, refused)))
+    list.map((f) => withSuffix(f.warning, suffixFor(classify(f), round, final, refused)))
 
   if (refused !== null) {
     return {
@@ -162,7 +171,7 @@ export function settleChapter(input: {
         {
           kind: 'stopped',
           message: trimText(
-            `Chapter ${n}: the automatic fix was refused: ${refused}. Its findings are in the gutter.`,
+            `Chapter ${n}: the automatic fix was refused: ${trimText(refused, REFUSED_MAX)}. Its findings are in the gutter.`,
             NOTICE_MESSAGE_MAX,
           ),
         },
@@ -171,12 +180,16 @@ export function settleChapter(input: {
   }
   if (after === null) return { warnings: keep(findings), notices: [] }
 
+  const beforeHashes = hashesOf(before)
+  const afterHashes = hashesOf(after)
+  const hashOf = (f: ReviewFinding) => sentenceHash(f.warning.sentence)
+
   const notices: NewNotice[] = []
   if (after !== before) {
     const fixed: string[] = []
     for (const finding of findings) {
-      if (finding.notFixed !== undefined) continue
-      if (!sentenceIn(before, finding) || sentenceIn(after, finding)) continue
+      if (!classify(finding).fixable) continue
+      if (!beforeHashes.has(hashOf(finding)) || afterHashes.has(hashOf(finding))) continue
       const line = describe(finding)
       if (!fixed.includes(line)) fixed.push(line)
     }
@@ -189,6 +202,6 @@ export function settleChapter(input: {
     })
   }
 
-  const survivors = recheck ?? findings.filter((f) => sentenceIn(after, f))
+  const survivors = recheck ?? findings.filter((f) => afterHashes.has(hashOf(f)))
   return { warnings: keep(survivors), notices }
 }
