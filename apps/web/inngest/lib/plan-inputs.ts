@@ -45,7 +45,7 @@ export async function loadPlanInputs(projectId: string) {
       takes,
       wordsPerMinute: format.wordsPerMinute,
     }),
-    claims: claims.map(toScriptClaim),
+    claims: claims.map((claim) => toScriptClaim(claim)),
     // Who the producer has photographed (decision 253, amended). Their
     // prompts name them and carry no physical description, because the
     // photograph is the likeness.

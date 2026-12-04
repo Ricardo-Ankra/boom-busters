@@ -287,7 +287,7 @@ export const slotRebriefer = inngest.createFunction(
                   caseTitle: project.title,
                   brief,
                   targetType: brief.type,
-                  claims: claims.map(toScriptClaim),
+                  claims: claims.map((claim) => toScriptClaim(claim)),
                   logos: logos.map((logo) => logo.title),
                   ...(guidance === undefined ? {} : { guidance }),
                 }),

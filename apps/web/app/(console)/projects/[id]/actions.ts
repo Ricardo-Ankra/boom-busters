@@ -242,7 +242,7 @@ export async function regenerateSection(
   const chapter = await getChapter(db, chapterId)
   if (!chapter) return { ok: false, error: 'That chapter no longer exists' }
 
-  const claims = (await scriptableClaims(db, projectId)).map(toScriptClaim)
+  const claims = (await scriptableClaims(db, projectId)).map((claim) => toScriptClaim(claim))
   const scenes = await scenesForProject(projectId)
 
   try {

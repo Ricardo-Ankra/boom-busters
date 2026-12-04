@@ -85,6 +85,11 @@ export interface ScriptClaim {
    * evidence axis, and for a claim stored without one.
    */
   standing?: string
+  /**
+   * The claim's verified source quotes. Only the self-check prints them, so the
+   * writer's claim list stays as it was.
+   */
+  quotes?: string[]
 }
 
 function legalMarker(legal: LegalStatus | undefined): string {
@@ -1013,6 +1018,17 @@ export function standingRules(profile: ResearchProfile): string {
   )} is narrated as that label says. A sentence that narrates a ${flagged} claim as settled, proven or beyond dispute gets this kind, with the claim's label as the first word of the message. A claim with no such label is outside this rule.`
 }
 
+/** The claim list with each claim's quotes indented under it; the self-check's view. */
+function claimListWithQuotes(claims: readonly ScriptClaim[]): string {
+  if (claims.every((claim) => !claim.quotes?.length)) return claimList(claims)
+  const lines = claimList(claims).split('\n')
+  return claims
+    .map((claim, index) =>
+      [lines[index]!, ...(claim.quotes ?? []).map((quote) => `    quote: "${quote}"`)].join('\n'),
+    )
+    .join('\n')
+}
+
 export function buildSelfCheckRequest(input: {
   bible: BibleInUse
   chapterTitle: string
@@ -1042,6 +1058,7 @@ Grounding, kind "unsourced-claim". A sentence is unsourced when it states a
 checkable specific (a figure, a date, a name, a quote, an event, an action
 by a named real person) that neither the claim list nor the scene list
 supports. A sentence may rest on a claim or on a scene.
+A name, figure or date that differs from the claim's quotes is unsourced even when it matches the claim text.
 A scene marked (unplaced) supports no checkable specific.
 Never unsourced: a transition, a characterisation, an image, the channel's reading, or a
 generalisation nobody could check.
@@ -1072,7 +1089,7 @@ ${scriptRules(input.bible)}`.replace(/\n{3,}/g, '\n\n'),
     messages: [
       {
         role: 'user',
-        content: `Claims:\n${claimList(input.claims)}\n\nScenes:\n${sceneList(input.scenes ?? [])}`,
+        content: `Claims:\n${claimListWithQuotes(input.claims)}\n\nScenes:\n${sceneList(input.scenes ?? [])}`,
       },
       { role: 'user', content: `Chapter "${input.chapterTitle}":\n\n${input.contentMd}` },
     ],

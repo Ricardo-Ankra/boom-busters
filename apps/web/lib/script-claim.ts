@@ -8,6 +8,7 @@ import type { ScriptClaim } from '@boom-busters/providers'
  */
 export function toScriptClaim(
   claim: Pick<ClaimRow, 'id' | 'text' | 'sourceUrl' | 'confidence' | 'sourceType' | 'legalStatus'>,
+  quotes?: readonly string[],
 ): ScriptClaim {
   return {
     id: claim.id,
@@ -18,5 +19,7 @@ export function toScriptClaim(
     sourceType: claim.sourceType,
     // Only an accusation is marked in the claim list (spec 6.4).
     legal: claim.legalStatus,
+    // Verified source quotes, for the self-check only.
+    ...(quotes?.length ? { quotes: [...quotes] } : {}),
   }
 }

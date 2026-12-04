@@ -151,7 +151,7 @@ export const visualsRunner = inngest.createFunction(
             takes,
             wordsPerMinute: format.wordsPerMinute,
           }),
-          claims: claims.map(toScriptClaim),
+          claims: claims.map((claim) => toScriptClaim(claim)),
           logos: logos.map((row) => ({
             id: row.id,
             title: row.title ?? '',

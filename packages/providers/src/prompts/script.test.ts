@@ -938,6 +938,24 @@ describe('buildSelfCheckRequest', () => {
     expect(withScenes.cacheablePrefixMessages).toBe(1)
   })
 
+  it("prints each claim's source quotes under it, in the self-check only", () => {
+    const quoted = [{ ...claims[0]!, quotes: ['Modigliani, A. (1968)'] }, ...claims.slice(1)]
+    const withQuotes = buildSelfCheckRequest({
+      bible: FIRST_CHANNEL_IN_USE,
+      chapterTitle: 'The turn',
+      contentMd: 'Some narration.',
+      claims: quoted,
+    })
+    const first = String(withQuotes.messages[0]?.content)
+    expect(first).toContain('\n    quote: "Modigliani, A. (1968)"')
+    expect(first.indexOf('quote: "Modigliani')).toBeGreaterThan(first.indexOf(claims[0]!.text))
+    expect(String(request.messages[0]?.content)).not.toContain('quote: "')
+    expect(withQuotes.system).toContain(
+      "A name, figure or date that differs from the claim's quotes is unsourced even when it matches the claim text.",
+    )
+    expect(claimList(quoted)).toBe(claimList(claims))
+  })
+
   it('scopes missing-alleged to ALLEGED claims', () => {
     expect(request.system).toContain('marked ALLEGED')
     expect(request.system).not.toContain('NOT adjudicated')
