@@ -922,33 +922,21 @@ describe('the wording check', () => {
     })
   })
 
-  it('makes a claim unverified when its surname is on no page', async () => {
-    const result = await researchDossier(inlineSteps, PAPER_INPUT, {
-      complete: answering(withPaperClaim('In 1968 Zorbalov described embarrassability.')),
-      mocked: false,
-    })
+  it('leaves a claim whose surname or year is on no page as it was, and says nothing', async () => {
+    for (const text of [
+      'In 1968 Zorbalov described embarrassability.',
+      'Modigliani named it in 1999.',
+      'In July 2016 Modigliani named it.',
+    ]) {
+      const result = await researchDossier(inlineSteps, PAPER_INPUT, {
+        complete: answering(withPaperClaim(text)),
+        mocked: false,
+      })
 
-    expect(result.claims[1]!.confidence).toBe('unverified')
-    expect(result.claims[1]!.text).toBe('In 1968 Zorbalov described embarrassability.')
-    expect(result.checkRepairs).toContainEqual({
-      action: 'noted',
-      field: 'claim 2',
-      reason: 'its confidence fell to unverified: "Zorbalov" is not in any source',
-    })
-  })
-
-  it('makes a claim unverified when a year is on no page', async () => {
-    const result = await researchDossier(inlineSteps, PAPER_INPUT, {
-      complete: answering(withPaperClaim('Modigliani named it in 1999.')),
-      mocked: false,
-    })
-
-    expect(result.claims[1]!.confidence).toBe('unverified')
-    expect(result.checkRepairs).toContainEqual({
-      action: 'noted',
-      field: 'claim 2',
-      reason: 'its confidence fell to unverified: "1999" is not in any source',
-    })
+      expect(result.claims[1]!.text).toBe(text)
+      expect(result.claims[1]!.confidence).toBe('single_source')
+      expect(result.checkRepairs).toEqual([])
+    }
   })
 
   it('checks only the sources whose quote was found', async () => {

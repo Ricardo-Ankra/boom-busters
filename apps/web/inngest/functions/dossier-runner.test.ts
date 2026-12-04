@@ -366,11 +366,19 @@ describeDb('dossier-runner', () => {
   it("gives each claim the checks changed a notice of its own beside the passes' notice", async () => {
     await engine.executeStep('save-dossier', {
       events: created(),
-      steps: stored({
-        claims: [
-          grounded('doc-ft', { text: 'Then Albert Wirecard filed for insolvency in June 2020.' }),
-        ],
-      }),
+      steps: [
+        ...stored(),
+        // The support check trimmed claim 1.
+        {
+          id: 'research-support-0-1',
+          handler: () => ({
+            ok: true,
+            value: {
+              verdicts: [{ n: 1, verdict: 'trimmed', text: 'Wirecard filed for insolvency.' }],
+            },
+          }),
+        },
+      ],
     })
 
     expect(recordRepairs).toHaveBeenCalledTimes(1)
@@ -381,7 +389,7 @@ describeDb('dossier-runner', () => {
         {
           kind: 'trimmed',
           message:
-            'claim 1: "Then Albert Wirecard filed for insolvency in June 2020." corrected to "Then Wirecard filed for insolvency in June 2020.".',
+            'claim 1: "Wirecard filed for insolvency in June 2020." corrected to "Wirecard filed for insolvency.".',
         },
       ],
     )

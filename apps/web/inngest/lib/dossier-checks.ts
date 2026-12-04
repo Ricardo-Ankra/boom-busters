@@ -115,12 +115,12 @@ export function splitSeries(claim: GroundedClaim): { head: string; tail: string 
 }
 
 /**
- * The name and number check (spec 1.3) over claims, cast and scenes. A claim is
- * checked against the pages its found quotes are on; a cast member or scene
- * against its ref document. A given name no page prints is dropped; a missing
- * surname or figure on a claim makes it unverified. A name or figure missing from
- * a cast member or scene leaves that field as written: there is no confidence
- * to lower.
+ * The name check (spec 1.3) over claims, cast and scenes. A claim is checked
+ * against the pages its found quotes are on; a cast member or scene against its
+ * ref document. A given name is dropped only where such a page prints the
+ * surname with initials and the given name nowhere (`checkWording`); nothing
+ * else is changed, and no claim is made unverified here (owner decision
+ * 2026-12-04, after the back-test in the spec).
  *
  * A name Crossref supplies later (1.5) is printed by the DOI support's own
  * citation line, so it is sourced; the check runs first so it is never stripped
@@ -152,10 +152,6 @@ export function checkResearchWording(
     if (sources.length === 0) return claim
     const { head, tail } = splitSeries(claim)
     const result = checkWording(head, sources)
-    if (result.unverified !== null) {
-      repairs.push(fell(at + 1, result.unverified))
-      return { ...claim, confidence: 'unverified' as const }
-    }
     if (result.changes.length === 0) return claim
     const text = result.text + tail
     repairs.push({ action: 'corrected', field: `claim ${at + 1}`, from: claim.text, to: text })
@@ -167,8 +163,7 @@ export function checkResearchWording(
     if (!ref?.found || ref.documentId === null) return text
     const source = foldOf(ref.documentId)
     if (!source) return text
-    const result = checkWording(text, [source])
-    return result.unverified === null ? result.text : text
+    return checkWording(text, [source]).text
   }
 
   const cast = research.brief.cast.map((member, at) => {
