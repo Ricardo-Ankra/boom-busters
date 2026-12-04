@@ -45,6 +45,17 @@ describe('isFixable', () => {
     },
   ]
 
+  cases.push(
+    {
+      part: "The answer is framed as the channel's view",
+      text: "On this channel's reading of the record, the firm lied. Nobody looked.",
+    },
+    {
+      part: 'A tag as its own paragraph',
+      text: 'The books were closed.\n\n[long pause]\n\nNobody looked.',
+    },
+  )
+
   it.each(cases)('the lint message for "$part" is fixable', ({ part, text, level }) => {
     const found = lint(text, level).filter((f) => f.warning.message.includes(part))
     expect(found.length).toBeGreaterThan(0)

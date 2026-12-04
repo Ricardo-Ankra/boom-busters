@@ -32,6 +32,8 @@ export const FIXABLE_LINT: readonly string[] = [
   'reads at Flesch',
   'narration tags in',
   '[long pause] more than once',
+  "The answer is framed as the channel's view",
+  'A tag as its own paragraph',
 ]
 
 /**
