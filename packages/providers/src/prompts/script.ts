@@ -108,17 +108,19 @@ function legalMarker(legal: LegalStatus | undefined): string {
 export function claimList(claims: readonly ScriptClaim[]): string {
   if (claims.length === 0) return 'No claims survived review. Do not assert any specific facts.'
 
-  return claims
-    .map(
-      (claim, index) =>
-        `[${index + 1}] (id: ${claim.id}) ${claim.text}` +
-        `${legalMarker(claim.legal)}` +
-        `${claim.confidence === 'unverified' ? ' — UNVERIFIED' : ''}` +
-        `${claim.standing ? ` — ${claim.standing}` : ''}` +
-        `${claimCarriesArticle(claim) ? ' — NEWS ARTICLE' : ''}` +
-        `${claimCarriesPost(claim) ? ' (X POST)' : ''}`,
-    )
-    .join('\n')
+  return claims.map((claim, index) => claimLine(claim, index)).join('\n')
+}
+
+/** One claim's numbered line; the single place a claim's line is built. */
+function claimLine(claim: ScriptClaim, index: number): string {
+  return (
+    `[${index + 1}] (id: ${claim.id}) ${claim.text}` +
+    `${legalMarker(claim.legal)}` +
+    `${claim.confidence === 'unverified' ? ' — UNVERIFIED' : ''}` +
+    `${claim.standing ? ` — ${claim.standing}` : ''}` +
+    `${claimCarriesArticle(claim) ? ' — NEWS ARTICLE' : ''}` +
+    `${claimCarriesPost(claim) ? ' (X POST)' : ''}`
+  )
 }
 
 /**
@@ -1021,10 +1023,12 @@ export function standingRules(profile: ResearchProfile): string {
 /** The claim list with each claim's quotes indented under it; the self-check's view. */
 function claimListWithQuotes(claims: readonly ScriptClaim[]): string {
   if (claims.every((claim) => !claim.quotes?.length)) return claimList(claims)
-  const lines = claimList(claims).split('\n')
   return claims
     .map((claim, index) =>
-      [lines[index]!, ...(claim.quotes ?? []).map((quote) => `    quote: "${quote}"`)].join('\n'),
+      [
+        claimLine(claim, index),
+        ...(claim.quotes ?? []).map((quote) => `    quote: "${quote.replace(/\s+/g, ' ')}"`),
+      ].join('\n'),
     )
     .join('\n')
 }

@@ -956,6 +956,25 @@ describe('buildSelfCheckRequest', () => {
     expect(claimList(quoted)).toBe(claimList(claims))
   })
 
+  it('prints quotes under the right claim when a claim text holds a newline', () => {
+    const multi = [
+      { ...claims[0]!, text: 'First line\nsecond line' },
+      { ...claims[1]!, text: 'Plain claim.', quotes: ['A  quote\nover   lines'] },
+    ]
+    const content = String(
+      buildSelfCheckRequest({
+        bible: FIRST_CHANNEL_IN_USE,
+        chapterTitle: 'The turn',
+        contentMd: 'Some narration.',
+        claims: multi,
+      }).messages[0]?.content,
+    )
+    expect(content).toContain('[1] (id: ' + multi[0]!.id + ') First line\nsecond line')
+    expect(content).toContain('Plain claim.')
+    expect(content).toMatch(/\[2\] [^\n]*Plain claim\.[^\n]*\n {4}quote: "A quote over lines"/)
+    expect(content).not.toMatch(/second line[^\n]*\n\s+quote:/)
+  })
+
   it('scopes missing-alleged to ALLEGED claims', () => {
     expect(request.system).toContain('marked ALLEGED')
     expect(request.system).not.toContain('NOT adjudicated')
