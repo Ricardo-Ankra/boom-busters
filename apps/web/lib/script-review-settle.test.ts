@@ -207,6 +207,21 @@ describe('settleChapter', () => {
     expect(severityOf(out.warnings[0]!)).toBe('blocking')
   })
 
+  it('says a fixable finding no revision was asked to fix was found in the final check', () => {
+    const out = settleChapter({
+      ...base,
+      round: 0,
+      final: true,
+      after: null,
+      findings: [grounding('Nobody looked.'), length('The year was 2019.')],
+      recheck: null,
+    })
+    expect(out.warnings.map((w) => w.message)).toEqual([
+      'No claim says this. (found in the final check)',
+      expect.stringMatching(/\(length\)$/),
+    ])
+  })
+
   it('gives no suffix to a survivor between rounds', () => {
     const out = settleChapter({
       ...base,

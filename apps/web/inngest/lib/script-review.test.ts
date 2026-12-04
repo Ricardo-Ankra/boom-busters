@@ -9,7 +9,7 @@ import {
   type GutterWarning,
   type Outline,
 } from '@boom-busters/schemas'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StepBridgeJob, StepRunner } from './bridge-jobs'
 import { reviewScript, type ReviewInput } from './script-review'
 
@@ -234,6 +234,19 @@ beforeEach(() => {
   setChapterWarnings.mockResolvedValue(undefined)
 })
 
+/** Every reason a stored warning may give for surviving the loop. */
+const SURVIVOR_REASON =
+  /\((length|your edit; not changed automatically|style note; left for you|the automatic fix was refused: .+|tried once|tried twice|found in the final check)\)$/
+
+// Whatever the scenario, no stored warning reaches the owner without its reason.
+afterEach(() => {
+  for (const call of setChapterWarnings.mock.calls) {
+    for (const warning of call[2] as GutterWarning[]) {
+      expect(warning.message, `${String(call[1])}: ${warning.message}`).toMatch(SURVIVOR_REASON)
+    }
+  }
+})
+
 describe('reviewScript', () => {
   it('fixes one unsourced sentence in round 1 and rechecks only that chapter in round 2', async () => {
     model.flag = flagging(UNSOURCED)
@@ -303,6 +316,98 @@ describe('reviewScript', () => {
     for (const text of CHAPTER_TEXTS.slice(2)) expect(lastMessage(seams[1]!)).toContain(text)
     expect(result).toMatchObject({ ok: true, changedChapters: [1], blocking: 0, advisory: 0 })
     expect(stored('ch-1')).toEqual([])
+  })
+
+  it('revises in round 2 a chapter round 1 left alone when the whole-script check now flags it', async () => {
+    const WINTER = 'Winter came early that year.'
+    model.flag = flagging(UNSOURCED)
+    // Chapter 4's opening reads wrong only once chapter 3 has lost its first sentence.
+    model.seam = (script) =>
+      !script.includes(UNSOURCED) && script.includes(WINTER)
+        ? [
+            {
+              chapterIndex: 3,
+              kind: 'no-antecedent',
+              sentence: WINTER,
+              problem: 'That year points back to a year nobody named.',
+              fix: 'Say the winter came early, without the year.',
+            },
+          ]
+        : []
+    model.revise = (draft) =>
+      draft.replace(`${UNSOURCED} `, '').replace(WINTER, 'Winter came early.')
+
+    const result = await reviewScript(answered, run, input())
+
+    expect(steps.filter((id) => id.includes('-revise-'))).toEqual([
+      'review-r1-revise-2',
+      'review-r2-revise-3',
+    ])
+    // Chapter 4 had no fresh self-check in round 2: its round-1 one still stands.
+    expect(steps).not.toContain('review-r2-self-check-3')
+    expect(steps).toContain('review-final-seam')
+    expect(steps).toContain('review-final-self-check-3')
+    expect(steps).toContain('review-final-craft-3')
+    expect(steps).not.toContain('review-final-self-check-2')
+    expect(stored('ch-3')).toEqual([])
+    expect(result).toMatchObject({ ok: true, changedChapters: [2, 3], blocking: 0, advisory: 0 })
+    if (!result.ok) throw new Error('expected ok')
+    expect(result.notices.filter((n) => n.kind === 'trimmed').map((n) => n.message)).toEqual([
+      'Chapter 3 revised in review: No claim names who paid the crew.',
+      'Chapter 4 revised in review: no-antecedent: That year points back to a year nobody named.',
+    ])
+  })
+
+  it('never revises a chapter whose only finding is its length, in either round', async () => {
+    model.flag = flagging(UNSOURCED)
+    model.revise = (draft) => draft.replace(`${UNSOURCED} `, '')
+    const chapters = input().chapters.map((chapter, index) =>
+      index === 3
+        ? { ...chapter, contentMd: 'Winter came early that year. The gates stayed shut.' }
+        : chapter,
+    )
+
+    await reviewScript(answered, run, input({ chapters }))
+
+    expect(steps).toContain('review-r2-seam')
+    expect(steps.some((id) => id.endsWith('-revise-3'))).toBe(false)
+    const [warning] = stored('ch-3')
+    expect(warning!.kind).toBe('off-target-length')
+    expect(warning!.message).toMatch(/\(length\)$/)
+  })
+
+  it('says a fixable finding that first appears in the final check was found there', async () => {
+    const WINTER = 'Winter came early that year.'
+    const much = 'The vault filled much faster than the books.'
+    model.flag = flagging(CLERKS)
+    model.revise = (draft, call) =>
+      call === 1
+        ? draft.replace(VAULT, much)
+        : draft.replace(much, 'The vault filled far faster than the books.')
+    let reads = 0
+    model.seam = () => {
+      reads += 1
+      return reads === 3
+        ? [
+            {
+              chapterIndex: 3,
+              kind: 'repeat-caveat',
+              sentence: WINTER,
+              problem: 'The caveat about the season is said twice.',
+              fix: 'Keep it in one chapter only.',
+            },
+          ]
+        : []
+    }
+
+    await reviewScript(answered, run, input())
+
+    expect(reads).toBe(3)
+    expect(steps.some((id) => id.endsWith('-revise-3'))).toBe(false)
+    expect(stored('ch-3').map((w) => w.message)).toEqual([
+      expect.stringMatching(/repeat-caveat: .*\(found in the final check\)$/),
+    ])
+    expect(stored('ch-2')[0]!.message).toMatch(/\(tried twice\)$/)
   })
 
   it('refuses a revision that adds a year, keeps the chapter and says why in the gutter', async () => {

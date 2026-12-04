@@ -113,6 +113,8 @@ function suffixFor(
     return ` (the automatic fix was refused: ${trimText(refused, REFUSED_MAX)})`
   }
   if (!final) return ''
+  // Final with no revision made: the finding first appeared in the last check.
+  if (round === 0) return ' (found in the final check)'
   return round >= 2 ? ' (tried twice)' : ' (tried once)'
 }
 
@@ -156,6 +158,10 @@ export function settleChapter(input: {
   findings: readonly ReviewFinding[]
   recheck: readonly ReviewFinding[] | null
   protectedSentences: ReadonlySet<string>
+  /**
+   * The revisions made so far. With `final`, it words a fixable survivor's
+   * reason: tried once, tried twice, or, at 0, found in the final check.
+   */
   round: number
   final: boolean
 }): { warnings: GutterWarning[]; notices: NewNotice[] } {

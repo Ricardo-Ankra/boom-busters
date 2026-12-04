@@ -41,10 +41,13 @@ import {
  * One round: a whole-script step (the lint, the seam lint and the repeated
  * phrases from the current text, then the model's seam check), then each
  * chapter's self-check and craft check, then one revision per chapter with a
- * fixable finding. Round 1 checks every chapter; round 2 only the chapters
- * round 1 changed; a final check (`review-final-*`) reads the chapters round
- * 2 changed, so no revision is settled without a recheck. The whole-script
- * step reads every chapter in every round. In a run, round 1 reuses the
+ * fixable finding. Round 1 self-checks every chapter; round 2 only the
+ * chapters round 1 changed, the rest keeping their round-1 results; a final
+ * check (`review-final-*`) self-checks the chapters round 2 changed, so no
+ * revision is settled without a recheck. The whole-script step reads every
+ * chapter in every round, and each revision round revises every chapter with
+ * a fixable finding, one the last round left alone included. A round that
+ * changes nothing ends the loop. In a run, round 1 reuses the
  * draft-time craft findings (`craftLeft`) and makes no craft call; a studio
  * review checks craft on every chapter in round 1. A chapter that is only the
  * format's fixed lines is never checked or revised.
@@ -162,7 +165,8 @@ export async function reviewScript(
 
   /** Revisions waiting for the recheck that tells what they fixed. */
   let pending = new Map<number, { before: string; after: string; findings: ReviewFinding[] }>()
-  let active = order.map((c) => c.index)
+  /** The chapters whose self-check and craft check are run (again) this round. */
+  let fresh = order.map((c) => c.index)
 
   for (let round = 1; ; round += 1) {
     const label = round > REVIEW_ROUNDS ? 'final' : `r${round}`
@@ -173,9 +177,9 @@ export async function reviewScript(
       spoken.set(chapter.index, chapter.contentMd)
       if (chapter.contentMd.trim() === '') empty.add(chapter.index)
     }
-    active = active.filter((index) => !empty.has(index))
+    fresh = fresh.filter((index) => !empty.has(index))
 
-    for (const index of active) {
+    for (const index of fresh) {
       const chapter = current(index)
       const self = await answered(
         `review-${label}-self-check-${index}`,
@@ -243,8 +247,11 @@ export async function reviewScript(
     pending = new Map()
     if (round > REVIEW_ROUNDS) break
 
+    // Every chapter with a fixable finding is revised, a chapter the last round
+    // left alone included: the whole-script read may have found something new on it.
     const next: number[] = []
-    for (const index of active) {
+    for (const { index } of order) {
+      if (empty.has(index)) continue
       const findings = latest.get(index) ?? []
       const fixable = findings.filter((finding) => isFixable(finding, protectedSet).fixable)
       if (fixable.length === 0) continue
@@ -284,8 +291,9 @@ export async function reviewScript(
       text.set(index, revision.contentMd)
       next.push(index)
     }
+    // Nothing changed, so another read would find the same: the latest check stands.
     if (next.length === 0) break
-    active = next
+    fresh = next
   }
 
   // Each chapter keeps its latest findings, each with the reason it survived.
@@ -302,9 +310,10 @@ export async function reviewScript(
         findings: latest.get(chapter.index) ?? [],
         recheck: null,
         protectedSentences: protectedSet,
+        // Every fixable survivor was sent to a revision unless it first appeared in
+        // the final check, which `round: 0` words as found there.
         round: made,
-        // A finding no revision was asked to fix carries no "tried" reason.
-        final: made > 0,
+        final: true,
       }).warnings,
     }
   })
