@@ -39,6 +39,7 @@ import { buildScoringRequest } from '../scoring'
 import { buildStoryboardRequest } from '../storyboard'
 import { buildTechniqueProposalRequest } from '../technique-proposal'
 import { buildCraftCheckRequest, buildChapterRevisionRequest } from '../script-craft-check'
+import { buildReviewRevisionRequest } from '../script-review-revision'
 import { buildSeamCheckRequest } from '../script-seam-check'
 import {
   buildChapterRequest,
@@ -821,6 +822,30 @@ const scriptCases: LiftCase[] = [
           fix: 'Name the year and the man.',
         },
       ],
+    }),
+  ),
+  liftAware('script-review-revision', (bible) =>
+    buildReviewRevisionRequest({
+      bible,
+      caseTitle: 'Wirecard',
+      outline: OUTLINE,
+      chapterIndex: 1,
+      previousChapters: [CHAPTER_ONE],
+      claims: CLAIMS_FOUR,
+      draft: CHAPTER_TWO.contentMd,
+      findings: [
+        {
+          sentence: 'Nobody wanted to listen.',
+          kind: 'grounding',
+          message: 'No claim says nobody wanted to listen.',
+        },
+        {
+          sentence: 'Years earlier, one man had said exactly that.',
+          kind: 'seam',
+          message: 'It opens on a vague time marker.',
+        },
+      ],
+      protectedSentences: ['Years earlier, one man had said exactly that.'],
     }),
   ),
   liftAware('script-shorts', (bible) =>
