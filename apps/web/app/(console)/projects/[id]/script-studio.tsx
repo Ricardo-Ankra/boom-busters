@@ -39,7 +39,9 @@ import {
   hedgeInstruction,
   formatDuration,
   placeWarnings,
-  replaceSentence,
+  joinTokens,
+  paragraphOf,
+  replaceParagraph,
   runtimeDelta,
 } from '@/lib/script-editing'
 import type { ScriptDiff } from '@/lib/script-editing'
@@ -394,7 +396,11 @@ function ChapterEditor({
   const [body, setBody] = React.useState(parts.body)
   const [state, setState] = React.useState<SaveState>('idle')
   const [selection, setSelection] = React.useState('')
-  const [proposal, setProposal] = React.useState<{ diff: ScriptDiff; note: string } | null>(null)
+  const [proposal, setProposal] = React.useState<{
+    diff: ScriptDiff
+    note: string
+    addedFacts?: string[]
+  } | null>(null)
   const [hedging, setHedging] = React.useState<string | null>(null)
   // Autosave on a debounce. The timer is cleared on unmount and on every
   // keystroke, so switching chapters mid-edit does not fire a save against the
@@ -439,10 +445,11 @@ function ChapterEditor({
             projectId={projectId}
             chapterId={chapter.id}
             selection={selection}
-            onProposal={(newText, note) => {
+            onProposal={(newText, note, addedFacts) => {
               setProposal({
                 diff: diffChapters(text, replaceSelection(text, selection, newText)),
                 note,
+                ...(addedFacts?.length ? { addedFacts } : {}),
               })
             }}
             onCancel={() => setSelection('')}
@@ -452,6 +459,7 @@ function ChapterEditor({
         {proposal ? (
           <DiffView
             diff={proposal.diff}
+            addedFacts={proposal.addedFacts ?? []}
             onApply={async (accepted) => {
               const next = applyHunks(proposal.diff, accepted)
               const result = await applyRegeneratedText(projectId, chapter.id, next, proposal.note)
@@ -527,15 +535,24 @@ function ChapterEditor({
                */
               setHedging(sentence)
               try {
-                const result = await regenerateSection(projectId, chapter.id, sentence, instruction)
+                // The whole paragraph goes to the model: one sentence alone lost
+                // the hand-off to the next chapter and came back as a runaway.
+                const paragraph = paragraphOf(text, sentence) ?? sentence
+                const result = await regenerateSection(
+                  projectId,
+                  chapter.id,
+                  paragraph,
+                  instruction,
+                )
                 if (result.ok && result.proposal) {
-                  setSelection(sentence)
+                  setSelection(paragraph)
                   setProposal({
                     diff: diffChapters(
                       text,
-                      replaceSentence(text, sentence, result.proposal.trim()),
+                      replaceParagraph(text, paragraph, result.proposal.trim()),
                     ),
                     note: instruction,
+                    ...(result.addedFacts?.length ? { addedFacts: result.addedFacts } : {}),
                   })
                 } else {
                   toast({
@@ -948,7 +965,7 @@ function RegenerateBar({
   projectId: string
   chapterId: string
   selection: string
-  onProposal: (text: string, note: string) => void
+  onProposal: (text: string, note: string, addedFacts?: string[]) => void
   onCancel: () => void
 }) {
   const { toast } = useToast()
@@ -975,7 +992,7 @@ function RegenerateBar({
           try {
             const result = await regenerateSection(projectId, chapterId, selection, note)
             if (result.ok && result.proposal) {
-              onProposal(result.proposal, note)
+              onProposal(result.proposal, note, result.addedFacts)
             } else {
               toast({ title: 'That did not work', description: result.error, variant: 'error' })
             }
@@ -996,10 +1013,12 @@ function RegenerateBar({
 
 function DiffView({
   diff,
+  addedFacts,
   onApply,
   onDiscard,
 }: {
   diff: ScriptDiff
+  addedFacts: readonly string[]
   onApply: (accepted: Set<number>) => void
   onDiscard: () => void
 }) {
@@ -1017,10 +1036,16 @@ function DiffView({
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="max-h-[50vh] overflow-auto rounded-[8px] border border-[var(--color-border)] p-3 text-[15px] leading-relaxed">
+      {addedFacts.length > 0 ? (
+        <p className="text-[13px] font-medium text-[var(--color-warning)]">
+          <AlertTriangle aria-hidden className="mr-1 inline size-4" />
+          {`This rewrite adds: ${addedFacts.join(', ')}`}
+        </p>
+      ) : null}
+      <div className="max-h-[50vh] overflow-auto rounded-[8px] border border-[var(--color-border)] p-3 text-[15px] leading-relaxed whitespace-pre-wrap">
         {diff.parts.map((part, index) => {
           if (part.kind === 'same') {
-            return <span key={index}>{part.sentences.join(' ')} </span>
+            return <span key={index}>{joinTokens(part.sentences)} </span>
           }
 
           const on = part.hunkId !== undefined && accepted.has(part.hunkId)
@@ -1036,7 +1061,7 @@ function DiffView({
                   : 'bg-[var(--color-success)]/15 text-[var(--color-success)]'
               } ${shown ? 'line-through opacity-60' : ''}`}
             >
-              {part.sentences.join(' ')}{' '}
+              {joinTokens(part.sentences)}{' '}
             </span>
           )
         })}

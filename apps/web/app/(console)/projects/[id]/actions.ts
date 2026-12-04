@@ -3,6 +3,7 @@
 import {
   blockingClaims,
   channelForProject,
+  claimQuotes,
   editChapter,
   getChapter,
   getLatestScript,
@@ -22,6 +23,7 @@ import {
   ClaimConfidenceSchema,
   ClaimSourceTypeSchema,
   UlidSchema,
+  addedFacts,
   estimateRuntimeSec,
   serialiseError,
 } from '@boom-busters/schemas'
@@ -34,6 +36,7 @@ import { callForText } from '@/lib/answer'
 import { completeForProject } from '@/lib/answer-call'
 import { scenesForProject } from '@/lib/dossier-scenes'
 import { toScriptClaim } from '@/lib/script-claim'
+import { proposalRefusal } from '@/lib/script-editing'
 
 /**
  * Claim actions on the dossier review screen (build spec section 11.3).
@@ -213,6 +216,8 @@ export async function saveChapterText(
 export interface RegenerateResult extends ActionResult {
   /** The proposed replacement, for the diff view. Never written directly. */
   proposal?: string
+  /** Names, numbers and quotes the proposal adds, for the diff view's warning. */
+  addedFacts?: string[]
 }
 
 /**
@@ -242,7 +247,8 @@ export async function regenerateSection(
   const chapter = await getChapter(db, chapterId)
   if (!chapter) return { ok: false, error: 'That chapter no longer exists' }
 
-  const claims = (await scriptableClaims(db, projectId)).map((claim) => toScriptClaim(claim))
+  const usable = await scriptableClaims(db, projectId)
+  const claims = usable.map((claim) => toScriptClaim(claim))
   const scenes = await scenesForProject(projectId)
 
   try {
@@ -269,7 +275,23 @@ export async function regenerateSection(
       complete: completeForProject(projectId),
     })
     if (!answer.ok) return { ok: false, error: answer.issue }
-    return { ok: true, proposal: answer.value.trim() }
+    const proposal = answer.value.trim()
+
+    // A runaway or duplicating rewrite never reaches the diff view.
+    const refusal = proposalRefusal(chapter.contentMd, selection, proposal, note)
+    if (refusal) return { ok: false, error: refusal }
+
+    // A name, number or quote the rewrite adds is shown, not refused: the owner decides.
+    const quotes = await claimQuotes(
+      db,
+      usable.map((claim) => claim.id),
+    )
+    const added = addedFacts(selection, proposal, [
+      chapter.contentMd,
+      ...usable.map((claim) => claim.text),
+      ...[...quotes.values()].flat(),
+    ])
+    return { ok: true, proposal, ...(added.length > 0 ? { addedFacts: added } : {}) }
   } catch (error) {
     console.error('[script] regenerate failed', serialiseError(error))
     return {

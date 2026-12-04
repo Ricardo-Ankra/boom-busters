@@ -265,7 +265,7 @@ describe('the gutter shows blocking and advisory warnings apart (decision 458)',
     message: `A note about ${kind}.`,
     ...extra,
   })
-  const studio = (warnings: object[]) => (
+  const studio = (warnings: object[], text: string = contentMd) => (
     <ScriptStudio
       channelId="01J000000000000000000000H1"
       projectId="01J0000000000000000000000P"
@@ -276,7 +276,7 @@ describe('the gutter shows blocking and advisory warnings apart (decision 458)',
             id: '01J000000000000000000000C1',
             index: 0,
             title: 'The audit',
-            contentMd,
+            contentMd: text,
             warnings,
             estRuntimeSec: 12,
           },
@@ -309,18 +309,33 @@ describe('the gutter shows blocking and advisory warnings apart (decision 458)',
     ).toBeInTheDocument()
   })
 
-  it('sends the channel hedge instruction to the regenerate action when the button is clicked', async () => {
+  const twoParagraphs =
+    'EY refused to sign. Then it left.\n\nThe shares fell. Nobody saw it coming.'
+
+  it('sends the warning paragraph, not the sentence, with the channel hedge instruction', async () => {
     vi.mocked(regenerateSection).mockResolvedValue({ ok: true, proposal: 'Reportedly, it fell.' })
-    render(studio([warn('missing-alleged', 'The shares fell.')]))
+    render(studio([warn('missing-alleged', 'The shares fell.')], twoParagraphs))
     await userEvent.click(screen.getByRole('button', { name: /Rewrite with the channel's hedge/ }))
     await waitFor(() =>
       expect(regenerateSection).toHaveBeenCalledWith(
         '01J0000000000000000000000P',
         '01J000000000000000000000C1',
-        'The shares fell.',
+        'The shares fell. Nobody saw it coming.',
         hedgeInstruction('Kilroy.'),
       ),
     )
+  })
+
+  it('shows what a rewrite adds, and still lets the owner accept', async () => {
+    vi.mocked(regenerateSection).mockResolvedValue({
+      ok: true,
+      proposal: 'The shares fell in 1999. Nobody saw it coming.',
+      addedFacts: ['1999'],
+    })
+    render(studio([warn('craft', 'The shares fell.')], twoParagraphs))
+    await userEvent.click(screen.getByRole('button', { name: /Rewrite this passage/ }))
+    expect(await screen.findByText('This rewrite adds: 1999')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Apply/ })).toBeEnabled()
   })
 
   it('offers a passage rewrite for a craft warning', () => {

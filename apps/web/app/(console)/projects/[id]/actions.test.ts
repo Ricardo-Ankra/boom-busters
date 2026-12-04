@@ -47,7 +47,7 @@ describeDb('regenerateSection (decision 293)', () => {
       scriptId: script.id,
       index: 0,
       title: 'The audit',
-      contentMd: `${SELECTION} EY refused to sign the accounts.`,
+      contentMd: `${SELECTION} EY refused to sign the accounts at the end of that month.`,
       estRuntimeSec: 20,
     })
     chapterId = chapter.id
@@ -145,5 +145,28 @@ describeDb('regenerateSection (decision 293)', () => {
     }
     const sent = callLlm.mock.calls[0]![0] as { messages: { content: string }[] }
     expect(sent.messages[0]!.content).toMatch(/Scenes:\nNo scenes\.$/)
+  })
+
+  it('refuses a rewrite that repeats the rest of the chapter, and changes nothing', async () => {
+    callLlm.mockResolvedValue({
+      text: `By June, nobody could say where the money had gone. EY refused to sign the accounts at the end of that month.`,
+    })
+    expect(
+      await regenerateSection(FIXTURE_PROJECT_ID, chapterId, SELECTION, 'Make it plainer'),
+    ).toEqual({
+      ok: false,
+      error: 'The rewrite repeats text from elsewhere in the chapter; nothing changed.',
+    })
+  })
+
+  it('names a year the rewrite adds', async () => {
+    callLlm.mockResolvedValue({ text: 'By June 1999, nobody could say where the money had gone.' })
+    expect(
+      await regenerateSection(FIXTURE_PROJECT_ID, chapterId, SELECTION, 'Make it plainer'),
+    ).toEqual({
+      ok: true,
+      proposal: 'By June 1999, nobody could say where the money had gone.',
+      addedFacts: ['1999'],
+    })
   })
 })
