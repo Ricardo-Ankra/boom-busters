@@ -14063,6 +14063,8 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      production build applies. The deploy needs `PUT /api/inngest`: two new
      functions, `script-review` and `script-review-cancelled`).
      (a) What shipped (tasks 16 to 18 of the plan in
+     `docs/superpowers/plans/2026-12-03-script-grounding-and-review-loop.md`;
+     the design is Part 3 of
      `docs/superpowers/specs/2026-12-03-script-grounding-and-review-loop-design.md`).
      Task 16: the gutter's fix buttons send the whole paragraph to the
      model and replace the paragraph, refuse a runaway rewrite, and the diff
@@ -14083,8 +14085,9 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      sentences are the ones a `human` edit or an accepted `regenerate` edit
      wrote; a finding on one goes to the gutter as "your edit; not changed
      automatically". S4: the busy mark `scripts.review_started_at` is kept
-     alive by a heartbeat (re-stamped at the start of every round and just
-     before each save), reads as not running after 20 minutes, and every
+     alive by a heartbeat (re-stamped at the start of every round, in every
+     self-check and craft step, and just before each save; see S13 and S14),
+     reads as not running after 20 minutes, and every
      revision the studio saves is conditional (`editChapter` with
      `expectBefore`, under a row lock): a chapter the owner changed while
      the review ran is never overwritten, and says so in a notice. S5: the
@@ -14108,12 +14111,43 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      when it ends, and the gate bar's Approve is disabled with "A recheck is
      running"; the `approveGate` action refuses the script gate with the
      same words, so a stale tab cannot approve over a recheck.
+     From the final review's fix wave: S11 (C1): when the server's busy mark
+     goes from set to clear, the render that brings the revised chapters,
+     the chapter editor remounts on the new text (a counter of finished
+     rechecks in its key; never `updatedAt`, which every autosave moves),
+     and the editor stays locked until that refreshed page lands, so no
+     keystroke saves the pre-recheck text over the fix. The press saves any
+     pending autosave first (after a save already on its way) and sends the
+     request only once it is stored; a failed save stops the request with
+     its own toast. Nothing remounts at the start, where a pending save
+     would be lost. S12 (I2): `editChapter` checks "already this text"
+     before `expectBefore`, so a revise step retried after it committed
+     returns the row as saved, with no second trail row, no false "changed
+     while rechecking" notice, and its chapter counted for the Shorts drop.
+     S13 (I3): the heartbeat is `touchReviewStarted`, which moves the mark
+     only while it is set, so a step in flight at a cancel cannot lock the
+     editor again; `mark-started` still sets it unconditionally. S14 (I4):
+     every self-check and craft step beats too, since round 1 makes one seam
+     call and two calls a chapter before its first save; `reviewScript`
+     passes the heartbeat on only for `source: 'studio'`. S15 (M5): the
+     outline's reorder handles are disabled during a recheck, the outline
+     says "A recheck is running" in place of its drag hint, and
+     `reorderScriptChapters` refuses with the same words. S16 (M6): the
+     finish writes its notices and clears the mark in one transaction
+     (`finishReview`), so a poll never refreshes onto a cleared mark without
+     the notices, and a retry after a failed write adds them once; that write
+     is no longer best-effort, so a failing one retries the step and, at
+     the end, `onFailure` clears the mark and records the stop.
      (c) Known and open: a run's `hasLiveRun` without a function name counts
      a running `script-review`, so a stage restart is refused during a
      recheck. A script from before the outline column cannot be rechecked
-     (the function refuses with a notice). An edit typed in the half second
-     before the click may be saved after the review has loaded the chapter;
-     the conditional save then leaves the owner's text and notes it. The
+     (the function refuses with a notice). A delivered
+     `script/review.requested` that never runs (including a press before
+     `PUT /api/inngest` after a deploy) leaves the mark set, so the editor
+     and Approve stay locked for up to 20 minutes. A stale second tab,
+     without the lock, that autosaves after the review saved a chapter
+     overwrites the fix with its own text while the strip still lists the
+     fix: the owner's words win. The
      embarrassing-moments script can be rechecked once this is deployed; its
      dossier's Modigliani claim still reads "Albert" until edited or
      re-researched (a spec non-goal).
