@@ -18,6 +18,7 @@ import {
   PublishRequestedSchema,
   RenderDraftRequestedSchema,
   RenderSettledSchema,
+  ScriptReviewRequestedSchema,
   SearchSpaceAnalyseSchema,
   ShortsRenderRequestedSchema,
   ShortsPointBuildRequestedSchema,
@@ -89,6 +90,10 @@ export const events = {
   }),
 
   budgetApproved: eventType('budget/approved', { schema: BudgetApprovedSchema }),
+
+  scriptReviewRequested: eventType('script/review.requested', {
+    schema: ScriptReviewRequestedSchema,
+  }),
 
   voiceRetakeRequested: eventType('voice/retake.requested', {
     schema: VoiceRetakeRequestedSchema,

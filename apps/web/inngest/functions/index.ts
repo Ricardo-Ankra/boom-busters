@@ -18,6 +18,7 @@ import { pointShortRunner } from './point-short-runner'
 import { pointStudioRunner } from './point-studio-runner'
 import { publishRunner } from './publish-runner'
 import { renderRunner } from './render-runner'
+import { scriptReview, scriptReviewCancelled } from './script-review'
 import { scriptRunner } from './script-runner'
 import { shortRenderRunner } from './short-render-runner'
 import { shortsRunner } from './shorts-runner'
@@ -75,6 +76,8 @@ export const functions = [
   dossierRunner,
   dossierReviser,
   scriptRunner,
+  scriptReview,
+  scriptReviewCancelled,
   voiceRunner,
   voiceRetaker,
   visualsRunner,
@@ -124,6 +127,8 @@ export {
   renderRunner,
   dossierReviser,
   dossierRunner,
+  scriptReview,
+  scriptReviewCancelled,
   scriptRunner,
   shortRenderRunner,
   shortsRunner,

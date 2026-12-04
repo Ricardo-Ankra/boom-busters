@@ -868,6 +868,13 @@ export const scripts = pgTable(
      * written before this column existed; consumers degrade to text-only.
      */
     outline: jsonb('outline').$type<Record<string, unknown>>(),
+    /**
+     * When Script Studio's Recheck and fix started its review (spec 3.4), the
+     * editor's busy state; null while none runs. Cleared when the review ends,
+     * fails or is cancelled. A mark older than 20 minutes reads as not running
+     * (`reviewRunning`), so a lost run can never lock the editor for good.
+     */
+    reviewStartedAt: timestamp('review_started_at', { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

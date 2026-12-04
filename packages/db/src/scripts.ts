@@ -221,6 +221,32 @@ export async function setScriptStatus(
   await db.update(scripts).set({ status, updatedAt: new Date() }).where(eq(scripts.id, scriptId))
 }
 
+/** How long a studio review's mark holds before it reads as a lost run (spec 3.4). */
+export const REVIEW_RUNNING_MS = 20 * 60_000
+
+/** Script Studio's review has started on this script (spec 3.4): the editor is busy. */
+export async function setReviewStarted(db: Database, scriptId: string): Promise<void> {
+  await db.update(scripts).set({ reviewStartedAt: new Date() }).where(eq(scripts.id, scriptId))
+}
+
+/** The review ended, failed or was cancelled: the editor is free again. */
+export async function clearReviewStarted(db: Database, scriptId: string): Promise<void> {
+  await db.update(scripts).set({ reviewStartedAt: null }).where(eq(scripts.id, scriptId))
+}
+
+/**
+ * True while a studio review holds the script: a mark set less than 20
+ * minutes ago. An older one is a run that never cleared it (a lost run, a
+ * cancel nobody cleaned up after), so it can never lock the editor for good.
+ */
+export function reviewRunning(
+  row: { reviewStartedAt: Date | null },
+  now: Date = new Date(),
+): boolean {
+  if (row.reviewStartedAt === null) return false
+  return now.getTime() - row.reviewStartedAt.getTime() < REVIEW_RUNNING_MS
+}
+
 /** The first characters of a script's opening chapter, for the research digest. */
 const OPENING_CHARS = 300
 

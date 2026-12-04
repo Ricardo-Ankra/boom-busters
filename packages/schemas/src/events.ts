@@ -68,6 +68,15 @@ export const ProjectMasterReadySchema = z.object({
   renderId: UlidSchema,
 })
 
+/**
+ * Script Studio's Recheck and fix (spec 3.4): run the review loop again on the
+ * script waiting at its gate, after the owner's edits. Handled by `script-review`.
+ */
+export const ScriptReviewRequestedSchema = z.object({
+  ...projectRef,
+  scriptId: UlidSchema,
+})
+
 export const VoiceRetakeRequestedSchema = z.object({
   ...projectRef,
   takeId: UlidSchema,
@@ -500,6 +509,7 @@ export const EVENT_SCHEMAS = {
 
   'budget/approved': BudgetApprovedSchema,
 
+  'script/review.requested': ScriptReviewRequestedSchema,
   'voice/retake.requested': VoiceRetakeRequestedSchema,
   'visuals/refetch.requested': VisualsRefetchRequestedSchema,
   'visuals/plan.approved': VisualsPlanApprovedSchema,

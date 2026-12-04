@@ -4,8 +4,9 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import { createCase, truncateCases } from './cases'
 import { createDb } from './client'
 import { createProjectFromCase } from './projects'
-import { scriptEdits } from './schema'
+import { scriptEdits, scripts } from './schema'
 import {
+  clearReviewStarted,
   countWarnings,
   createScriptVersion,
   editChapter,
@@ -13,8 +14,11 @@ import {
   listScriptEdits,
   projectIdForChapter,
   reorderChapters,
+  reviewRunning,
   saveChapter,
   setChapterWarnings,
+  setReviewStarted,
+  setScriptStatus,
   setShortsCandidates,
 } from './scripts'
 import { requireTestDatabase } from './test-database'
@@ -327,5 +331,53 @@ suite('scripts and the edit trail', () => {
 
   it('defaults Shorts candidates to an empty list, never null', async () => {
     expect((await getLatestScript(db, projectId))?.script.shortsCandidates).toEqual([])
+  })
+
+  describe('the studio review mark (spec 3.4)', () => {
+    it('starts with no review running', async () => {
+      expect((await getLatestScript(db, projectId))?.script.reviewStartedAt).toBeNull()
+    })
+
+    it('sets the mark when a review starts and clears it when it ends, leaving the status alone', async () => {
+      await setScriptStatus(db, scriptId, 'self_checked')
+
+      await setReviewStarted(db, scriptId)
+      const started = (await getLatestScript(db, projectId))!.script
+      expect(started.reviewStartedAt).toBeInstanceOf(Date)
+      expect(reviewRunning(started)).toBe(true)
+      expect(started.status).toBe('self_checked')
+
+      await clearReviewStarted(db, scriptId)
+      const cleared = (await getLatestScript(db, projectId))!.script
+      expect(cleared.reviewStartedAt).toBeNull()
+      expect(reviewRunning(cleared)).toBe(false)
+      expect(cleared.status).toBe('self_checked')
+    })
+
+    it('marks only the script it names', async () => {
+      const other = await createScriptVersion(db, projectId)
+      await setReviewStarted(db, scriptId)
+      const rows = await db.select().from(scripts).where(eq(scripts.projectId, projectId))
+      expect(rows.find((row) => row.id === scriptId)?.reviewStartedAt).toBeInstanceOf(Date)
+      expect(rows.find((row) => row.id === other.id)?.reviewStartedAt).toBeNull()
+    })
+  })
+})
+
+/** Pure: runs without the test database. */
+describe('reviewRunning (spec 3.4)', () => {
+  const now = new Date('2026-12-04T12:00:00Z')
+  const minutesAgo = (minutes: number) => new Date(now.getTime() - minutes * 60_000)
+
+  it('is false when no review has started', () => {
+    expect(reviewRunning({ reviewStartedAt: null }, now)).toBe(false)
+  })
+
+  it('is true for a review started five minutes ago', () => {
+    expect(reviewRunning({ reviewStartedAt: minutesAgo(5) }, now)).toBe(true)
+  })
+
+  it('is false for a mark older than twenty minutes, so a lost run never locks the editor', () => {
+    expect(reviewRunning({ reviewStartedAt: minutesAgo(21) }, now)).toBe(false)
   })
 })

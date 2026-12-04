@@ -18,7 +18,7 @@ import {
   settleChapter,
   type ReviewFinding,
 } from '@/lib/script-review-settle'
-import type { StepBridgeJob, StepRunner } from './bridge-jobs'
+import type { Answered, StepRunner } from './bridge-jobs'
 import {
   craftStep,
   reviseStep,
@@ -84,12 +84,6 @@ export type ReviewResult =
       notices: NewNotice[]
     }
   | { ok: false; gate: Record<string, unknown> }
-
-type Answered = <T>(
-  id: string,
-  what: string,
-  body: (job: StepBridgeJob) => Promise<T>,
-) => Promise<T>
 
 /** Revision rounds; a final check follows the last one that changed a chapter. */
 export const REVIEW_ROUNDS = 2

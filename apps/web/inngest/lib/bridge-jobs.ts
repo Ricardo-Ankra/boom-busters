@@ -7,6 +7,7 @@
  */
 
 import { BridgeAnswerPending } from '@boom-busters/schemas'
+import { NonRetriableError } from 'inngest'
 
 /** A step's bridge job (decision 494): the attempt's name and when the step began. */
 export type StepBridgeJob = { scope: string; startedAt: number }
@@ -86,6 +87,34 @@ export async function untilAnswered<T>(
     }
   }
   return outcome
+}
+
+/** A step whose model calls run as bridge jobs, as `answeredSteps` builds it. */
+export type Answered = <T>(
+  id: string,
+  what: string,
+  body: (job: StepBridgeJob) => Promise<T>,
+) => Promise<T>
+
+/**
+ * The script stage's step helper (decision 494): while the bridge is still
+ * writing, `<id>-collect-<n>` asks again and collects the answer, so a slow
+ * answer waits on the PC instead of running into Vercel's 300 s ceiling
+ * (Inngest's "HTTP 504 before the SDK responded"). One still unwritten after
+ * every collect stops the function and says which step. A run parked before
+ * this helper existed replays an outcome that is never pending, so it goes on
+ * as it did. The script run and Script Studio's review share it.
+ */
+export function answeredSteps(run: StepRunner, runId: string): Answered {
+  return async <T>(
+    id: string,
+    what: string,
+    body: (job: StepBridgeJob) => Promise<T>,
+  ): Promise<T> => {
+    const outcome = await untilAnswered(run, id, () => asBridgeStep(`${runId}/${id}`, body))
+    if (isPending(outcome)) throw new NonRetriableError(tookTooLong(what))
+    return outcome as T
+  }
 }
 
 function pendingJob(outcome: unknown): string | undefined {
