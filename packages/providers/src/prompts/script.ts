@@ -1070,7 +1070,7 @@ Grounding, kind "unsourced-claim". A sentence is unsourced when it states a
 checkable specific (a figure, a date, a name, a quote, an event, an action
 by a named real person) that neither the claim list nor the scene list
 supports. A sentence may rest on a claim or on a scene.
-A name, figure or date that differs from the claim's quotes is unsourced even when it matches the claim text.
+A quote is an excerpt of its source. Only a name, figure or date that the quote prints differently is unsourced; one the quote does not print is not. A translation, or a number written with different separators, is the same fact. When you flag one, say in the message what the quote prints.
 A scene marked (unplaced) supports no checkable specific.
 Never unsourced: a transition, a characterisation, an image, the channel's reading, or a
 generalisation nobody could check.

@@ -1004,8 +1004,9 @@ describe('buildSelfCheckRequest', () => {
     expect(first.indexOf('quote: "Modigliani')).toBeGreaterThan(first.indexOf(claims[0]!.text))
     expect(String(request.messages[0]?.content)).not.toContain('quote: "')
     expect(withQuotes.system).toContain(
-      "A name, figure or date that differs from the claim's quotes is unsourced even when it matches the claim text.",
+      'A quote is an excerpt of its source. Only a name, figure or date that the quote prints differently is unsourced; one the quote does not print is not. A translation, or a number written with different separators, is the same fact. When you flag one, say in the message what the quote prints.',
     )
+    expect(withQuotes.system).not.toContain("differs from the claim's quotes")
     expect(claimList(quoted)).toBe(claimList(claims))
   })
 
