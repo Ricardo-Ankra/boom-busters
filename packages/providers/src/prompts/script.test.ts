@@ -931,6 +931,20 @@ describe('buildChapterRequest', () => {
     expect(regenerate.system).toContain('Script craft: how the plot builds')
   })
 
+  it('asks for the whole paragraph back and no text from outside it', () => {
+    const regenerate = buildRegenerateRequest({
+      bible: FIRST_CHANNEL_IN_USE,
+      chapterTitle: 'The turn',
+      contentMd: 'Some narration. More narration.',
+      selection: 'More narration.',
+      note: 'Make it land harder.',
+      claims,
+    })
+    expect(regenerate.system).toContain(
+      'Return the whole paragraph rewritten. Do not repeat any text from outside it.',
+    )
+  })
+
   it('gives the passage rewrite the scenes beside the claims', () => {
     const base = {
       bible: FIRST_CHANNEL_IN_USE,

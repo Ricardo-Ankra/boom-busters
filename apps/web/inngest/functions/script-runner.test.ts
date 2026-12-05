@@ -204,7 +204,7 @@ describeDb('markShortsStep (decision 293)', () => {
     )
   })
 
-  it('stores none after a refusal and its retry, and says on the strip that the Shorts stage will mark them', async () => {
+  it('stores none after a refusal and its retry, and says on the strip that Shorts can be marked again from the Shorts stage', async () => {
     callLlm.mockResolvedValue({ text: 'not json at all' })
 
     expect(await markShortsStep(PROJECT, { chapters })).toEqual({ ok: true, candidates: [] })
@@ -213,7 +213,7 @@ describeDb('markShortsStep (decision 293)', () => {
     expect(recordStop).toHaveBeenCalledWith(
       SCRIPT_NOTICES,
       'stopped',
-      'Shorts marking stopped: The model returned no JSON for Shorts candidates. It answered: not json at all. The Shorts stage will mark them again.',
+      'Shorts marking stopped: The model returned no JSON for Shorts candidates. It answered: not json at all. You can mark Shorts again from the Shorts stage if you need them.',
     )
     expect(recordRepairs).not.toHaveBeenCalled()
   })
@@ -300,7 +300,7 @@ describeDb('markShortsStep (decision 293)', () => {
       SCRIPT_NOTICES,
       'stopped',
       expect.stringMatching(
-        /^Shorts marking stopped: .*overloaded.*\. The Shorts stage will mark them again\.$/,
+        /^Shorts marking stopped: .*overloaded.*\. You can mark Shorts again from the Shorts stage if you need them\.$/,
       ),
     )
   })
@@ -2112,7 +2112,7 @@ describeDb('script-runner on bridge jobs (decision 494)', () => {
     expect(recordStop).toHaveBeenCalledWith(
       SCRIPT_NOTICES,
       'stopped',
-      `Shorts marking stopped: ${NO_ANSWER}. The Shorts stage will mark them again.`,
+      `Shorts marking stopped: ${NO_ANSWER}. You can mark Shorts again from the Shorts stage if you need them.`,
     )
   })
 })

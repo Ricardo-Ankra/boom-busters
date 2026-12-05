@@ -69,10 +69,10 @@ import {
 import { inngest } from '../client'
 import { events } from '../events'
 import {
+  answeredSteps,
   asBridgeStep,
   isPending,
   NO_ANSWER,
-  tookTooLong,
   untilAnswered,
   type StepBridgeJob,
   type StepRunner,
@@ -245,7 +245,7 @@ export async function stopShorts(
   await recordStop(
     target,
     'stopped',
-    `Shorts marking stopped: ${reason}. The Shorts stage will mark them again.`,
+    `Shorts marking stopped: ${reason}. You can mark Shorts again from the Shorts stage if you need them.`,
   )
   return { ok: true, candidates: [] }
 }
@@ -323,24 +323,9 @@ export const scriptRunner = inngest.createFunction(
     const ctx: GateContext = { inngestRunId: runId, functionId: FUNCTION_ID, projectId }
 
     const run: StepRunner = (id, fn) => step.run(id, fn) as never
-    /**
-     * A step whose model calls run as bridge jobs (decision 494): while the
-     * bridge is still writing, `<id>-collect-<n>` asks again and collects the
-     * answer, so a slow answer waits on the PC instead of running into
-     * Vercel's 300 s ceiling (Inngest's "HTTP 504 before the SDK responded").
-     * One still unwritten after every collect stops the stage and says so.
-     * A run parked here before this deploy replays an outcome that is never
-     * pending, so it goes on as it did.
-     */
-    const answered = async <T>(
-      id: string,
-      what: string,
-      body: (job: StepBridgeJob) => Promise<T>,
-    ): Promise<T> => {
-      const outcome = await untilAnswered(run, id, () => asBridgeStep(`${runId}/${id}`, body))
-      if (isPending(outcome)) throw new NonRetriableError(tookTooLong(what))
-      return outcome as T
-    }
+    // A step whose model calls run as bridge jobs (decision 494): a slow answer
+    // is collected over `<id>-collect-<n>` steps, and one never written stops the stage.
+    const answered = answeredSteps(run, runId)
 
     const setup = await step.run('load-dossier', async () => {
       const project = await getProject(db, projectId)

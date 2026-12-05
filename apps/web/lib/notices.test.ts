@@ -2,10 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const replaceNotices = vi.fn()
 const addNotice = vi.fn()
-vi.mock('@boom-busters/db', () => ({ replaceNotices, addNotice }))
+const addNotices = vi.fn()
+vi.mock('@boom-busters/db', () => ({ replaceNotices, addNotice, addNotices }))
 vi.mock('@/lib/db', () => ({ db: { marker: 'db' } }))
 
-const { recordRepairs, recordSkip, recordStop } = await import('./notices')
+const { recordNotices, recordRepairs, recordSkip, recordStop } = await import('./notices')
 
 const target = { projectId: 'P', subject: 'direction' as const, subjectId: null }
 
@@ -13,6 +14,7 @@ describe('recording notices (decision 293)', () => {
   beforeEach(() => {
     replaceNotices.mockReset()
     addNotice.mockReset()
+    addNotices.mockReset()
   })
 
   it('replaces the subject with one trimmed line when an answer was trimmed', async () => {
@@ -106,6 +108,34 @@ describe('recording notices (decision 293)', () => {
     try {
       addNotice.mockRejectedValue(new Error('connection lost'))
       await expect(recordStop(target, 'stopped', 'The redraft stopped.')).resolves.toBeUndefined()
+      expect(spy).toHaveBeenCalled()
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('appends a list of notices beside the open ones, in one write', async () => {
+    const list = [
+      { kind: 'trimmed' as const, message: 'Chapter 2 revised in review.' },
+      { kind: 'stopped' as const, message: 'Chapter 3: the automatic fix was refused.' },
+    ]
+    await recordNotices(target, list)
+    expect(addNotices).toHaveBeenCalledWith({ marker: 'db' }, target, list)
+    expect(replaceNotices).not.toHaveBeenCalled()
+  })
+
+  it('writes nothing for an empty list', async () => {
+    await recordNotices(target, [])
+    expect(addNotices).not.toHaveBeenCalled()
+  })
+
+  it('does not fail the work when the appended notices cannot be recorded', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      addNotices.mockRejectedValue(new Error('connection lost'))
+      await expect(
+        recordNotices(target, [{ kind: 'trimmed', message: 'x' }]),
+      ).resolves.toBeUndefined()
       expect(spy).toHaveBeenCalled()
     } finally {
       spy.mockRestore()

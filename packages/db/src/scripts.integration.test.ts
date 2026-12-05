@@ -3,19 +3,26 @@ import { ensureFirstChannel } from './channels'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import { createCase, truncateCases } from './cases'
 import { createDb } from './client'
+import { listProjectNotices } from './notices'
 import { createProjectFromCase } from './projects'
-import { scriptEdits } from './schema'
+import { scriptEdits, scripts } from './schema'
 import {
+  clearReviewStarted,
   countWarnings,
   createScriptVersion,
   editChapter,
+  finishReview,
   getLatestScript,
   listScriptEdits,
   projectIdForChapter,
   reorderChapters,
+  reviewRunning,
   saveChapter,
   setChapterWarnings,
+  setReviewStarted,
+  setScriptStatus,
   setShortsCandidates,
+  touchReviewStarted,
 } from './scripts'
 import { requireTestDatabase } from './test-database'
 
@@ -177,6 +184,58 @@ suite('scripts and the edit trail', () => {
       expect(await editsFor(chapterId)).toHaveLength(0)
     })
 
+    it('saves over the text it expected and refuses, recording nothing, when the chapter changed', async () => {
+      // Script Studio's recheck revised the text it loaded; the owner typed since.
+      await editChapter(db, {
+        chapterId,
+        afterText: 'The owner typed this.',
+        editType: 'human',
+        estRuntimeSec: 1,
+      })
+
+      const refused = await editChapter(db, {
+        chapterId,
+        afterText: 'The recheck revised this.',
+        editType: 'automatic',
+        estRuntimeSec: 1,
+        expectBefore: 'The original text.',
+      })
+      expect(refused).toBeUndefined()
+      expect((await getLatestScript(db, projectId))?.chapters[0]?.contentMd).toBe(
+        'The owner typed this.',
+      )
+      expect((await editsFor(chapterId)).map((edit) => edit.editType)).toEqual(['human'])
+
+      const saved = await editChapter(db, {
+        chapterId,
+        afterText: 'The recheck revised this.',
+        editType: 'automatic',
+        estRuntimeSec: 1,
+        expectBefore: 'The owner typed this.',
+      })
+      expect(saved?.contentMd).toBe('The recheck revised this.')
+      expect((await editsFor(chapterId))[0]?.editType).toBe('automatic')
+    })
+
+    it('returns the row for a retried studio save that already landed, recording it once', async () => {
+      // A revise step that committed and then failed to report retries with the
+      // same expected text: the stored text is already its revision.
+      const save = () =>
+        editChapter(db, {
+          chapterId,
+          afterText: 'The recheck revised this.',
+          editType: 'automatic',
+          estRuntimeSec: 1,
+          expectBefore: 'The original text.',
+        })
+      expect((await save())?.contentMd).toBe('The recheck revised this.')
+
+      const retried = await save()
+      expect(retried?.id).toBe(chapterId)
+      expect(retried?.contentMd).toBe('The recheck revised this.')
+      expect(await editsFor(chapterId)).toHaveLength(1)
+    })
+
     it('builds a trail in newest-first order', async () => {
       await editChapter(db, { chapterId, afterText: 'v2', editType: 'human', estRuntimeSec: 1 })
       await editChapter(db, { chapterId, afterText: 'v3', editType: 'human', estRuntimeSec: 1 })
@@ -327,5 +386,96 @@ suite('scripts and the edit trail', () => {
 
   it('defaults Shorts candidates to an empty list, never null', async () => {
     expect((await getLatestScript(db, projectId))?.script.shortsCandidates).toEqual([])
+  })
+
+  describe('the studio review mark (spec 3.4)', () => {
+    it('starts with no review running', async () => {
+      expect((await getLatestScript(db, projectId))?.script.reviewStartedAt).toBeNull()
+    })
+
+    it('sets the mark when a review starts and clears it when it ends, leaving the status alone', async () => {
+      await setScriptStatus(db, scriptId, 'self_checked')
+
+      await setReviewStarted(db, scriptId)
+      const started = (await getLatestScript(db, projectId))!.script
+      expect(started.reviewStartedAt).toBeInstanceOf(Date)
+      expect(reviewRunning(started)).toBe(true)
+      expect(started.status).toBe('self_checked')
+
+      await clearReviewStarted(db, scriptId)
+      const cleared = (await getLatestScript(db, projectId))!.script
+      expect(cleared.reviewStartedAt).toBeNull()
+      expect(reviewRunning(cleared)).toBe(false)
+      expect(cleared.status).toBe('self_checked')
+    })
+
+    it('marks only the script it names', async () => {
+      const other = await createScriptVersion(db, projectId)
+      await setReviewStarted(db, scriptId)
+      const rows = await db.select().from(scripts).where(eq(scripts.projectId, projectId))
+      expect(rows.find((row) => row.id === scriptId)?.reviewStartedAt).toBeInstanceOf(Date)
+      expect(rows.find((row) => row.id === other.id)?.reviewStartedAt).toBeNull()
+    })
+
+    it('finishes a review by writing its notices and clearing the mark together', async () => {
+      // A poll that reads "not running" must find the notices already there.
+      await setReviewStarted(db, scriptId)
+      const strip = { projectId, subject: 'script' as const, subjectId: null }
+      await finishReview(db, scriptId, strip, [{ kind: 'trimmed', message: 'Chapter 2 revised.' }])
+
+      expect((await getLatestScript(db, projectId))?.script.reviewStartedAt).toBeNull()
+      expect((await listProjectNotices(db, projectId)).map((n) => n.message)).toEqual([
+        'Chapter 2 revised.',
+      ])
+    })
+
+    it('leaves the mark set when the notices cannot be written, so a retry writes them once', async () => {
+      await setReviewStarted(db, scriptId)
+      // A project that does not exist: the notice insert fails, and the clear with it.
+      const strip = {
+        projectId: '01ABCDEFGHJKMNPQRSTVWXYZ99',
+        subject: 'script' as const,
+        subjectId: null,
+      }
+      await expect(
+        finishReview(db, scriptId, strip, [{ kind: 'trimmed', message: 'Lost.' }]),
+      ).rejects.toThrow()
+      expect((await getLatestScript(db, projectId))?.script.reviewStartedAt).toBeInstanceOf(Date)
+    })
+
+    it('a heartbeat after the mark was cleared leaves it cleared', async () => {
+      // A step in flight when the review was cancelled must not lock the editor again.
+      await setReviewStarted(db, scriptId)
+      await clearReviewStarted(db, scriptId)
+      await touchReviewStarted(db, scriptId)
+      expect((await getLatestScript(db, projectId))?.script.reviewStartedAt).toBeNull()
+    })
+
+    it('a heartbeat on a set mark moves it forward', async () => {
+      const old = new Date(Date.now() - 10 * 60_000)
+      await db.update(scripts).set({ reviewStartedAt: old }).where(eq(scripts.id, scriptId))
+      await touchReviewStarted(db, scriptId)
+      const touched = (await getLatestScript(db, projectId))!.script.reviewStartedAt
+      expect(touched).toBeInstanceOf(Date)
+      expect(touched!.getTime()).toBeGreaterThan(old.getTime())
+    })
+  })
+})
+
+/** Pure: runs without the test database. */
+describe('reviewRunning (spec 3.4)', () => {
+  const now = new Date('2026-12-04T12:00:00Z')
+  const minutesAgo = (minutes: number) => new Date(now.getTime() - minutes * 60_000)
+
+  it('is false when no review has started', () => {
+    expect(reviewRunning({ reviewStartedAt: null }, now)).toBe(false)
+  })
+
+  it('is true for a review started five minutes ago', () => {
+    expect(reviewRunning({ reviewStartedAt: minutesAgo(5) }, now)).toBe(true)
+  })
+
+  it('is false for a mark older than twenty minutes, so a lost run never locks the editor', () => {
+    expect(reviewRunning({ reviewStartedAt: minutesAgo(21) }, now)).toBe(false)
   })
 })

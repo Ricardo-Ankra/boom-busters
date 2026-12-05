@@ -160,17 +160,22 @@ const hashesOf = (text: string) => new Set(splitSentences(text).map(sentenceHash
 /** The longest refusal reason a message carries. */
 const REFUSED_MAX = 200
 
+/** A fixable survivor on a chapter the owner changed while Script Studio's recheck ran. */
+export const OWNER_CHANGED_SUFFIX = ' (the chapter changed while rechecking; left as you wrote it)'
+
 function suffixFor(
   fixable: ReturnType<typeof isFixable>,
   round: number,
   final: boolean,
   refused: string | null,
+  ownerChanged: boolean,
 ): string {
   if (!fixable.fixable) {
     if (fixable.reason === 'length') return ' (length)'
     if (fixable.reason === 'protected') return ' (your edit; not changed automatically)'
     return ' (style note; left for you)'
   }
+  if (ownerChanged) return OWNER_CHANGED_SUFFIX
   if (refused !== null) {
     return ` (the automatic fix was refused: ${trimText(refused, REFUSED_MAX)})`
   }
@@ -226,11 +231,19 @@ export function settleChapter(input: {
    */
   round: number
   final: boolean
+  /**
+   * The owner changed the chapter while Script Studio's recheck ran, so its
+   * revision was not saved over their text (spec 3.4): a fixable survivor says so.
+   */
+  ownerChanged?: boolean
 }): { warnings: GutterWarning[]; notices: NewNotice[] } {
   const { chapterNumber: n, before, after, refused, findings, recheck, round, final } = input
+  const ownerChanged = input.ownerChanged === true
   const classify = (f: ReviewFinding) => isFixable(f, input.protectedSentences)
   const keep = (list: readonly ReviewFinding[]) =>
-    list.map((f) => withSuffix(f.warning, suffixFor(classify(f), round, final, refused)))
+    list.map((f) =>
+      withSuffix(f.warning, suffixFor(classify(f), round, final, refused, ownerChanged)),
+    )
 
   if (refused !== null) {
     return {

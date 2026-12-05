@@ -1536,7 +1536,9 @@ Return ONLY the rewritten passage as plain prose. No preamble, no quotes
 around it, no explanation, no markdown fences. It is spliced back into the
 chapter exactly as you return it.
 
-Keep roughly the same length unless the instruction says otherwise.`,
+Keep roughly the same length unless the instruction says otherwise.
+
+Return the whole paragraph rewritten. Do not repeat any text from outside it.`,
       input.bible,
     ),
     messages: [

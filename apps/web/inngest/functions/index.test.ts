@@ -35,6 +35,8 @@ const SINGLETONS: Record<string, { key: string; mode: 'cancel' } | null> = {
   'draft-runner': { key: 'event.data.projectId', mode: 'cancel' },
   'render-runner': { key: 'event.data.projectId', mode: 'cancel' },
   'shorts-runner': { key: 'event.data.projectId', mode: 'cancel' },
+  // Script Studio's Recheck and fix (spec 3.4): one review per project at a time.
+  'script-review': { key: 'event.data.projectId', mode: 'cancel' },
 
   // Finer keys: parallel work on different rows stays legal, only the same
   // row is protected from itself.
@@ -95,7 +97,10 @@ const SINGLETONS: Record<string, { key: string; mode: 'cancel' } | null> = {
   // - thumbnail-set-runner queues one master's requests behind each other
   //   (`concurrency` keyed on the target): a duplicate must never cancel a run
   //   that is paying for pictures.
+  // - script-review-cancelled clears the busy mark of every cancelled review;
+  //   each cancellation deserves its own pass, as cancellation-mirror's does.
   'thumbnail-set-runner': null,
+  'script-review-cancelled': null,
   'analytics-runner': null,
   'bible-drafter': null,
   'bible-researcher': null,

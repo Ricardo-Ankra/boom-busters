@@ -22,9 +22,12 @@ import {
   requireTestDatabase,
   saveChapter,
   saveDossier,
+  scripts,
   seed,
   setProjectStage,
+  setReviewStarted,
   setRunStatus,
+  setScriptStatus,
   setSlotJob,
   truncateRunMirror,
   updateRender,
@@ -196,6 +199,66 @@ describeDb('requestChanges on the dossier', () => {
         data: { projectId, approvedBy: 'owner@example.com' },
       }),
     )
+  })
+})
+
+describeDb('approving the script gate while a recheck runs (spec 3.4)', () => {
+  let projectId = ''
+  let scriptId = ''
+
+  beforeEach(async () => {
+    inngest.send.mockReset()
+    inngest.send.mockResolvedValue(undefined)
+    await seed(db)
+    await truncateRunMirror(db)
+    projectId = (
+      await createProjectFromCase(db, { caseId: FIXTURE_CASE_ID, title: 'Recheck gate (unit)' })
+    ).id
+    const script = await createScriptVersion(db, projectId)
+    scriptId = script.id
+    await saveChapter(db, {
+      scriptId,
+      index: 0,
+      title: 'The audit',
+      contentMd: 'One.',
+      estRuntimeSec: 30,
+    })
+    await setScriptStatus(db, scriptId, 'self_checked')
+    await setProjectStage(db, projectId, { stage: 'script', stageStatus: 'awaiting_review' })
+    const runId = await ensureRun(db, {
+      inngestRunId: `script-${projectId}`,
+      functionName: 'script-runner',
+      projectId,
+      stage: 'script',
+    })
+    await setRunStatus(db, runId, 'awaiting_gate')
+  })
+
+  afterEach(async () => {
+    await deleteProject(db, projectId)
+    await setProjectStage(db, FIXTURE_PROJECT_ID, { stage: 'dossier', stageStatus: 'queued' })
+  })
+
+  it('refuses, so an approval cannot land on text the recheck is about to rewrite', async () => {
+    await setReviewStarted(db, scriptId)
+    expect(await approveGate(projectId, 'script')).toEqual({
+      ok: false,
+      error: 'A recheck is running',
+    })
+    expect(inngest.send).not.toHaveBeenCalled()
+  })
+
+  it('approves once the mark is older than 20 minutes (a lost run never blocks for good)', async () => {
+    await db
+      .update(scripts)
+      .set({ reviewStartedAt: new Date(Date.now() - 21 * 60_000) })
+      .where(eq(scripts.id, scriptId))
+    expect(await approveGate(projectId, 'script')).toEqual({ ok: true })
+    expect(inngest.send).toHaveBeenCalledTimes(1)
+  })
+
+  it('approves with no recheck running', async () => {
+    expect(await approveGate(projectId, 'script')).toEqual({ ok: true })
   })
 })
 

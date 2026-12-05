@@ -1,6 +1,7 @@
-import { and, asc, desc, eq, sql } from 'drizzle-orm'
-import type { GutterWarning, ShortsCandidate } from '@boom-busters/schemas'
+import { and, asc, desc, eq, isNotNull, sql } from 'drizzle-orm'
+import type { GutterWarning, NewNotice, NoticeTarget, ShortsCandidate } from '@boom-busters/schemas'
 import type { Database } from './client'
+import { addNotices } from './notices'
 import { chapters, dossiers, projects, scriptEdits, scripts } from './schema'
 import type { ChapterRow, EditType, ScriptRow, ScriptStatus } from './schema'
 
@@ -123,6 +124,9 @@ export async function saveChapter(
  *
  * The edit row is written in the same transaction as the change. A trail that
  * can be missing entries for the edits that mattered is not a trail.
+ *
+ * Undefined when the chapter no longer exists, or, with `expectBefore`, when
+ * its stored text is no longer the text expected.
  */
 export async function editChapter(
   db: Database,
@@ -132,6 +136,12 @@ export async function editChapter(
     editType: EditType
     note?: string | null
     estRuntimeSec: number
+    /**
+     * Save only over this text (Script Studio's recheck, spec 3.4): when the
+     * stored text differs, the owner changed the chapter while the review
+     * worked on an older copy, so nothing is saved and nothing is recorded.
+     */
+    expectBefore?: string
   },
 ): Promise<ChapterRow | undefined> {
   return db.transaction(async (tx) => {
@@ -140,10 +150,14 @@ export async function editChapter(
       .from(chapters)
       .where(eq(chapters.id, input.chapterId))
       .limit(1)
+      // Held until the save, so no other write lands between the comparison and it.
+      .for('update')
 
     if (!before) return undefined
     // A save that changed nothing is not an edit. Recording it would bury the
-    // real edits under autosave noise.
+    // real edits under autosave noise. Checked before `expectBefore`: a studio
+    // save retried after it committed finds its own text stored, and that is
+    // a save that landed, not an owner's change.
     if (before.contentMd === input.afterText) {
       const [unchanged] = await tx
         .select()
@@ -151,6 +165,9 @@ export async function editChapter(
         .where(eq(chapters.id, input.chapterId))
         .limit(1)
       return unchanged
+    }
+    if (input.expectBefore !== undefined && before.contentMd !== input.expectBefore) {
+      return undefined
     }
 
     await tx.insert(scriptEdits).values({
@@ -219,6 +236,63 @@ export async function setScriptStatus(
   status: ScriptStatus,
 ): Promise<void> {
   await db.update(scripts).set({ status, updatedAt: new Date() }).where(eq(scripts.id, scriptId))
+}
+
+/** How long a studio review's mark holds before it reads as a lost run (spec 3.4). */
+export const REVIEW_RUNNING_MS = 20 * 60_000
+
+/** Script Studio's review has started on this script (spec 3.4): the editor is busy. */
+export async function setReviewStarted(db: Database, scriptId: string): Promise<void> {
+  await db.update(scripts).set({ reviewStartedAt: new Date() }).where(eq(scripts.id, scriptId))
+}
+
+/**
+ * The review is still working (its heartbeat): move the mark forward, but only
+ * while it is set. A step in flight when the review was cancelled must not put
+ * back a mark the cancel cleared, which would lock the editor and Approve for
+ * twenty minutes with nothing running.
+ */
+export async function touchReviewStarted(db: Database, scriptId: string): Promise<void> {
+  await db
+    .update(scripts)
+    .set({ reviewStartedAt: new Date() })
+    .where(and(eq(scripts.id, scriptId), isNotNull(scripts.reviewStartedAt)))
+}
+
+/**
+ * A studio review finished: its notices are added beside the strip's and the
+ * mark is cleared in one transaction. A poll that reads "not running" then
+ * refreshes onto the notices, and a retry after a failed write finds neither
+ * half done, so it never adds them twice.
+ */
+export async function finishReview(
+  db: Database,
+  scriptId: string,
+  target: NoticeTarget,
+  list: readonly NewNotice[],
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    await addNotices(tx, target, list)
+    await tx.update(scripts).set({ reviewStartedAt: null }).where(eq(scripts.id, scriptId))
+  })
+}
+
+/** The review ended, failed or was cancelled: the editor is free again. */
+export async function clearReviewStarted(db: Database, scriptId: string): Promise<void> {
+  await db.update(scripts).set({ reviewStartedAt: null }).where(eq(scripts.id, scriptId))
+}
+
+/**
+ * True while a studio review holds the script: a mark set less than 20
+ * minutes ago. An older one is a run that never cleared it (a lost run, a
+ * cancel nobody cleaned up after), so it can never lock the editor for good.
+ */
+export function reviewRunning(
+  row: { reviewStartedAt: Date | null },
+  now: Date = new Date(),
+): boolean {
+  if (row.reviewStartedAt === null) return false
+  return now.getTime() - row.reviewStartedAt.getTime() < REVIEW_RUNNING_MS
 }
 
 /** The first characters of a script's opening chapter, for the research digest. */

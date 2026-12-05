@@ -3,7 +3,9 @@ import {
   applyHunks,
   diffChapters,
   formatDuration,
+  paragraphOf,
   placeWarnings,
+  proposalRefusal,
   replaceSentence,
   runtimeDelta,
 } from './script-editing'
@@ -159,5 +161,77 @@ describe('formatDuration', () => {
 
   it('formats a negative delta by magnitude — the sign is the caller word', () => {
     expect(formatDuration(-65)).toBe('1:05')
+  })
+})
+
+describe('paragraph breaks survive the diff (Task 16)', () => {
+  const chapter = 'One a. One b.\n\nTwo a. Two b.\n\nThree a. Three b.'
+  const after = 'One a. One b changed.\n\nTwo a. Two b.\n\nThree a. Three b changed.'
+
+  it('keeps three paragraphs when one hunk is accepted and another rejected', () => {
+    const diff = diffChapters(chapter, after)
+    expect(diff.hunks).toHaveLength(2)
+    const result = applyHunks(diff, new Set([0]))
+    expect(result).toBe('One a. One b changed.\n\nTwo a. Two b.\n\nThree a. Three b.')
+    expect(result.split('\n\n')).toHaveLength(3)
+  })
+
+  it('returns the original byte for byte when every hunk is rejected', () => {
+    expect(applyHunks(diffChapters(chapter, after), new Set())).toBe(chapter)
+  })
+})
+
+describe('paragraphOf', () => {
+  it('finds a straight-apostrophe sentence in a paragraph that prints a curly one', () => {
+    const text = 'First paragraph here.\n\nHe didn\u2019t sign it. Then he left.\n\nLast.'
+    expect(paragraphOf(text, "He didn't sign it.")).toBe('He didn\u2019t sign it. Then he left.')
+  })
+
+  it('finds a sentence inside quotation marks', () => {
+    const text = 'Opening.\n\n\u201cNobody saw it coming.\u201d Then it fell.'
+    expect(paragraphOf(text, 'Nobody saw it coming.')).toBe(
+      '\u201cNobody saw it coming.\u201d Then it fell.',
+    )
+  })
+
+  it('returns null when the sentence is not in the text', () => {
+    expect(paragraphOf('One. Two.', 'Three.')).toBeNull()
+  })
+})
+
+describe('proposalRefusal', () => {
+  const selection = 'The auditors could not find the money anywhere at all.'
+  const chapter = `Opening line of the chapter is here and it is long enough. ${selection} The board met in March and voted to hide the loss from everyone.`
+
+  it('refuses a proposal that repeats most of the chapter (the 19:53 case)', () => {
+    const proposal = `${selection} The board met in March and voted to hide the loss from everyone. Opening line of the chapter is here and it is long enough.`
+    expect(proposalRefusal(chapter, selection, proposal, 'Make it plainer')).toBe(
+      'The rewrite repeats text from elsewhere in the chapter; nothing changed.',
+    )
+  })
+
+  it('refuses a proposal over 1.6 times the selection', () => {
+    const proposal =
+      'The auditors looked and looked and could not find any of it. Not a trace of it turned up in any account they checked that year.'
+    expect(proposalRefusal(chapter, selection, proposal, 'Make it plainer')).toBe(
+      'The rewrite came back much longer than the passage; nothing changed.',
+    )
+  })
+
+  it('refuses a proposal under half the selection unless the note asks for a cut', () => {
+    expect(proposalRefusal(chapter, selection, 'Money gone.', 'Make it plainer')).toBe(
+      'The rewrite came back much shorter than the passage; nothing changed.',
+    )
+    expect(proposalRefusal(chapter, selection, 'Money gone.', 'Drop the sentence')).toBeNull()
+  })
+
+  it('allows a proposal of about the same length', () => {
+    expect(
+      proposalRefusal(chapter, selection, 'The auditors never found where the money went.', 'x'),
+    ).toBeNull()
+  })
+
+  it('does not call a kept selection sentence a repeat', () => {
+    expect(proposalRefusal(chapter, selection, selection, 'x')).toBeNull()
   })
 })

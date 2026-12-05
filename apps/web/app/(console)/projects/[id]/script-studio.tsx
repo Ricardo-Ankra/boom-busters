@@ -1,6 +1,6 @@
 'use client'
 
-import type { ChapterWithWarnings } from '@boom-busters/db'
+import type { ChapterWithWarnings, ScriptStatus } from '@boom-busters/db'
 import {
   EXPRESSION_TAGS,
   joinFixedParagraphs,
@@ -16,6 +16,7 @@ import {
   ChevronRight,
   Clapperboard,
   GripVertical,
+  Loader2,
   Sparkles,
   Timer,
   Volume2,
@@ -39,7 +40,9 @@ import {
   hedgeInstruction,
   formatDuration,
   placeWarnings,
-  replaceSentence,
+  joinTokens,
+  paragraphOf,
+  replaceParagraph,
   runtimeDelta,
 } from '@/lib/script-editing'
 import type { ScriptDiff } from '@/lib/script-editing'
@@ -48,8 +51,11 @@ import {
   applyRegeneratedText,
   regenerateSection,
   reorderScriptChapters,
+  requestScriptReview,
   saveChapterText,
+  scriptReviewStatus,
 } from './actions'
+import { RECHECK_RUNNING } from '@/lib/script-review-messages'
 
 /**
  * Script Studio (build spec section 11.3, amended 2026-08-28 — decision 197):
@@ -77,6 +83,9 @@ import {
 
 const AUTOSAVE_MS = 500
 
+/** How often the screen asks whether a recheck has finished (spec 3.4). */
+const RECHECK_POLL_MS = 5000
+
 const NO_FIXED_LINES: FixedLines = { introLine: '', outroLine: '' }
 
 type SaveState = 'idle' | 'dirty' | 'saving' | 'saved' | 'error'
@@ -93,7 +102,16 @@ export function ScriptStudio({
   fixedLines = NO_FIXED_LINES,
   shortsOff = false,
   hedgingRules,
+  scriptStatus = 'draft',
+  runnerAtGate = false,
+  reviewRunning = false,
 }: {
+  /** The script's status: Recheck and fix is offered only at `self_checked` (spec 3.4). */
+  scriptStatus?: ScriptStatus
+  /** The script stage's own run is parked at its gate: the recheck has a gate to serve. */
+  runnerAtGate?: boolean
+  /** A recheck holds the script right now (the busy mark, spec 3.4). */
+  reviewRunning?: boolean
   /** The project's frozen bible's hedging rules; the hedge fix quotes them to the model. */
   hedgingRules: string
   channelId: string
@@ -114,6 +132,19 @@ export function ScriptStudio({
   const active = chapters[activeIndex]
 
   const { totalSec, targetSec, deltaSec } = runtimeDelta(chapters, targetRuntimeMin)
+  /** The open editor's "save what is typed now", so a recheck reviews the owner's latest words. */
+  const flushRef = React.useRef<FlushSave | null>(null)
+  const recheck = useRecheck({
+    projectId,
+    scriptId,
+    reviewRunning,
+    beforeStart: () => flushRef.current?.() ?? Promise.resolve(true),
+  })
+  // Held until the refreshed page lands: between the poll's "not running" and the
+  // refresh, a keystroke would autosave the pre-recheck text over the review's revision.
+  const locked = recheck.running || reviewRunning
+  const finishedRechecks = useFinishedRechecks(reviewRunning)
+  const canRecheck = scriptStatus === 'self_checked' && runnerAtGate
 
   return (
     <div className="flex flex-col gap-3">
@@ -145,11 +176,25 @@ export function ScriptStudio({
           </span>
         </div>
 
-        {usedFallbackModel ? (
-          <span className="rounded-[4px] bg-[var(--color-warning)]/15 px-2 py-1 text-[12px] text-[var(--color-warning)]">
-            Written with a fallback model
-          </span>
-        ) : null}
+        <div className="flex flex-wrap items-center gap-3">
+          {usedFallbackModel ? (
+            <span className="rounded-[4px] bg-[var(--color-warning)]/15 px-2 py-1 text-[12px] text-[var(--color-warning)]">
+              Written with a fallback model
+            </span>
+          ) : null}
+
+          {canRecheck || locked ? (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={locked}
+              onClick={() => void recheck.start()}
+            >
+              {locked ? <Loader2 className="animate-spin" aria-hidden /> : null}
+              {locked ? 'Rechecking...' : 'Recheck and fix'}
+            </Button>
+          ) : null}
+        </div>
       </header>
 
       {/* 260px, not the original 200px: chapter titles were wrapping to three
@@ -162,17 +207,22 @@ export function ScriptStudio({
           chapters={chapters}
           activeIndex={activeIndex}
           onSelect={setActiveIndex}
+          locked={locked}
         />
 
         {active ? (
           <div className="flex min-w-0 flex-col gap-3">
             <ChapterEditor
-              key={active.id}
+              // A finished recheck remounts the editor on the revised text: its
+              // state and TipTap's content are read from props only at mount.
+              key={`${active.id}-${finishedRechecks}`}
               channelId={channelId}
               projectId={projectId}
               chapter={active}
               fixedLines={fixedLines}
               hedgingRules={hedgingRules}
+              locked={locked}
+              flushRef={flushRef}
             />
             {shortsOff && shorts.length === 0 && notices.length === 0 ? null : (
               <ShortsStrip
@@ -194,18 +244,118 @@ export function ScriptStudio({
   )
 }
 
+/**
+ * Script Studio's recheck (spec 3.4): start it, hold the editor while it runs,
+ * and ask every 5 s whether it has finished. When it has, the page is
+ * refreshed so the gutter, the notices and the text show what the review did.
+ *
+ * `reviewRunning` is the server's view at render: true when the page loads in
+ * the middle of a recheck, and again after the refresh that follows a start.
+ * The poll stops on unmount and the moment the answer is "not running".
+ */
+function useRecheck({
+  projectId,
+  scriptId,
+  reviewRunning,
+  beforeStart,
+}: {
+  projectId: string
+  scriptId: string
+  reviewRunning: boolean
+  /** Saves what the owner typed before the request goes; false when that save failed. */
+  beforeStart: FlushSave
+}) {
+  const router = useRouter()
+  const { toast } = useToast()
+  const [running, setRunning] = React.useState(reviewRunning)
+  /** Between the press and the request's answer: locked, but not yet polling. */
+  const [starting, setStarting] = React.useState(false)
+
+  React.useEffect(() => {
+    setRunning(reviewRunning)
+  }, [reviewRunning])
+
+  React.useEffect(() => {
+    if (!running) return
+    let cancelled = false
+    const timer = window.setInterval(async () => {
+      let status: { running: boolean }
+      try {
+        status = await scriptReviewStatus(projectId, scriptId)
+      } catch {
+        // A dropped poll is asked again in 5 s.
+        return
+      }
+      if (cancelled || status.running) return
+      window.clearInterval(timer)
+      setRunning(false)
+      router.refresh()
+    }, RECHECK_POLL_MS)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [running, projectId, scriptId, router])
+
+  async function start(): Promise<void> {
+    setStarting(true)
+    try {
+      // The last keystrokes first: the review reads the stored text, and the
+      // remount after it would otherwise drop a save still waiting on its debounce.
+      if (!(await beforeStart())) return
+      const result = await requestScriptReview(projectId, scriptId)
+      if (!result.ok) {
+        toast({ title: 'Could not start the recheck', description: result.error, variant: 'error' })
+        return
+      }
+      setRunning(true)
+      // The page re-reads the busy mark, so the Approve bar locks too.
+      router.refresh()
+    } finally {
+      setStarting(false)
+    }
+  }
+
+  return { running: running || starting, start }
+}
+
+/**
+ * How many rechecks have finished while this page was open: it goes up when
+ * the server's busy mark goes from set to clear, which is the render that
+ * brings the review's revised chapters. Keyed into the editor, it remounts it
+ * on that text, and only then: an autosave's refresh leaves it alone, and a
+ * recheck's start (when a pending save could be lost) does not move it.
+ */
+function useFinishedRechecks(reviewRunning: boolean): number {
+  const [seen, setSeen] = React.useState({ running: reviewRunning, finished: 0 })
+  if (seen.running === reviewRunning) return seen.finished
+  const next = {
+    running: reviewRunning,
+    finished: seen.running && !reviewRunning ? seen.finished + 1 : seen.finished,
+  }
+  // Adjusted during render, as React advises for state derived from a prop's change.
+  setSeen(next)
+  return next.finished
+}
+
+/** Save whatever the editor still holds unsaved; resolves false when that save failed. */
+type FlushSave = () => Promise<boolean>
+
 function ChapterList({
   projectId,
   scriptId,
   chapters,
   activeIndex,
   onSelect,
+  locked = false,
 }: {
   projectId: string
   scriptId: string
   chapters: ChapterWithWarnings[]
   activeIndex: number
   onSelect: (index: number) => void
+  /** A recheck is running: the chapters keep their places until it finishes (spec 3.4). */
+  locked?: boolean
 }) {
   const router = useRouter()
   const { toast } = useToast()
@@ -250,8 +400,10 @@ function ChapterList({
     }
   }
 
+  const fixed = saving || locked
+
   const move = (from: number, to: number) => {
-    if (to < 0 || to >= order.length || from === to) return
+    if (locked || to < 0 || to >= order.length || from === to) return
     const next = [...order]
     const [moved] = next.splice(from, 1)
     if (!moved) return
@@ -271,13 +423,15 @@ function ChapterList({
             they are told, and a grip icon alone says "draggable" only to
             people who already knew. */}
         <p className="px-2 pb-1 text-[12px] text-[var(--color-text-muted)]">
-          Drag a chapter by its handle to reorder, or focus a handle and use the arrow keys.
+          {locked
+            ? `${RECHECK_RUNNING}: the chapters can be reordered again when it finishes.`
+            : 'Drag a chapter by its handle to reorder, or focus a handle and use the arrow keys.'}
         </p>
 
         {ordered.map((chapter, index) => (
           <div
             key={chapter.id}
-            draggable={!saving}
+            draggable={!fixed}
             onDragStart={() => setDragging(chapter.id)}
             onDragEnd={() => {
               setDragging(null)
@@ -322,7 +476,7 @@ function ChapterList({
              */}
             <button
               type="button"
-              disabled={saving}
+              disabled={fixed}
               aria-label={`Reorder ${chapter.title}, position ${index + 1} of ${ordered.length}. Use the up and down arrow keys to move it.`}
               onKeyDown={(event) => {
                 if (event.key === 'ArrowUp' && index > 0) {
@@ -369,12 +523,18 @@ function ChapterEditor({
   chapter,
   fixedLines,
   hedgingRules,
+  locked,
+  flushRef,
 }: {
   channelId: string
   projectId: string
   chapter: ChapterWithWarnings
   fixedLines: FixedLines
   hedgingRules: string
+  /** A recheck is running: nothing here can be typed, rewritten or applied (spec 3.4). */
+  locked: boolean
+  /** Where this editor hands the studio its "save what is typed now" (the recheck's flush). */
+  flushRef?: React.RefObject<FlushSave | null>
 }) {
   const router = useRouter()
   const { toast } = useToast()
@@ -394,25 +554,74 @@ function ChapterEditor({
   const [body, setBody] = React.useState(parts.body)
   const [state, setState] = React.useState<SaveState>('idle')
   const [selection, setSelection] = React.useState('')
-  const [proposal, setProposal] = React.useState<{ diff: ScriptDiff; note: string } | null>(null)
+  const [proposal, setProposal] = React.useState<{
+    diff: ScriptDiff
+    note: string
+    addedFacts?: string[]
+  } | null>(null)
   const [hedging, setHedging] = React.useState<string | null>(null)
+  /** The debounced save not yet fired, and the save on its way, for the recheck's flush. */
+  const pendingSave = React.useRef<{ timer: number; text: string } | null>(null)
+  const inFlight = React.useRef<Promise<boolean> | null>(null)
+
+  const save = React.useCallback(
+    async (next: string): Promise<boolean> => {
+      setState('saving')
+      const sent = saveChapterText(projectId, chapter.id, next).then((result) => {
+        setState(result.ok ? 'saved' : 'error')
+        if (!result.ok) {
+          toast({ title: 'That did not save', description: result.error, variant: 'error' })
+        }
+        return result.ok
+      })
+      inFlight.current = sent
+      try {
+        return await sent
+      } finally {
+        if (inFlight.current === sent) inFlight.current = null
+      }
+    },
+    [projectId, chapter.id, toast],
+  )
+
   // Autosave on a debounce. The timer is cleared on unmount and on every
   // keystroke, so switching chapters mid-edit does not fire a save against the
   // chapter you just left.
   React.useEffect(() => {
     if (state !== 'dirty') return
 
-    const timer = window.setTimeout(async () => {
-      setState('saving')
-      const result = await saveChapterText(projectId, chapter.id, text)
-      setState(result.ok ? 'saved' : 'error')
-      if (!result.ok) {
-        toast({ title: 'That did not save', description: result.error, variant: 'error' })
-      }
+    const timer = window.setTimeout(() => {
+      pendingSave.current = null
+      void save(text)
     }, AUTOSAVE_MS)
+    pendingSave.current = { timer, text }
 
-    return () => window.clearTimeout(timer)
-  }, [state, text, projectId, chapter.id, toast])
+    return () => {
+      window.clearTimeout(timer)
+      if (pendingSave.current?.timer === timer) pendingSave.current = null
+    }
+  }, [state, text, save])
+
+  // The recheck's flush: the debounced save now, after any save already on its
+  // way, or a retry of one that failed. False when the text is still unsaved.
+  React.useEffect(() => {
+    if (!flushRef) return
+    flushRef.current = async () => {
+      const pending = pendingSave.current
+      if (pending) {
+        window.clearTimeout(pending.timer)
+        pendingSave.current = null
+      }
+      const earlier = inFlight.current
+      const earlierSaved = earlier ? await earlier : true
+      if (pending) return save(pending.text)
+      if (!earlier && state === 'error') return save(text)
+      return earlierSaved
+    }
+    return () => {
+      flushRef.current = null
+    }
+  }, [flushRef, save, state, text])
 
   const placed = React.useMemo(
     () => placeWarnings(text, chapter.warnings),
@@ -426,7 +635,7 @@ function ChapterEditor({
         <SavedState state={state} />
       </CardHeader>
       <CardContent className="flex flex-col gap-2">
-        {isPronounceable(selection) && !proposal ? (
+        {isPronounceable(selection) && !proposal && !locked ? (
           <PronounceBar
             channelId={channelId}
             term={selection.trim()}
@@ -434,15 +643,16 @@ function ChapterEditor({
           />
         ) : null}
 
-        {selection.trim().length >= 20 && !proposal ? (
+        {selection.trim().length >= 20 && !proposal && !locked ? (
           <RegenerateBar
             projectId={projectId}
             chapterId={chapter.id}
             selection={selection}
-            onProposal={(newText, note) => {
+            onProposal={(newText, note, addedFacts) => {
               setProposal({
                 diff: diffChapters(text, replaceSelection(text, selection, newText)),
                 note,
+                ...(addedFacts?.length ? { addedFacts } : {}),
               })
             }}
             onCancel={() => setSelection('')}
@@ -452,7 +662,12 @@ function ChapterEditor({
         {proposal ? (
           <DiffView
             diff={proposal.diff}
+            addedFacts={proposal.addedFacts ?? []}
             onApply={async (accepted) => {
+              if (locked) {
+                toast({ title: RECHECK_RUNNING, variant: 'error' })
+                return
+              }
               const next = applyHunks(proposal.diff, accepted)
               const result = await applyRegeneratedText(projectId, chapter.id, next, proposal.note)
               if (result.ok) {
@@ -480,6 +695,7 @@ function ChapterEditor({
                   label={`${chapter.title} narration before the fixed line`}
                   value={lead}
                   compact
+                  locked={locked}
                   warnedSentences={placed.filter((w) => w.start >= 0).map((w) => w.sentence)}
                   onChange={(next) => {
                     setLead(next)
@@ -498,6 +714,7 @@ function ChapterEditor({
                   : `${chapter.title} narration`
               }
               value={body}
+              locked={locked}
               warnedSentences={placed.filter((w) => w.start >= 0).map((w) => w.sentence)}
               onChange={(next) => {
                 setBody(next)
@@ -513,7 +730,7 @@ function ChapterEditor({
         {placed.length > 0 ? (
           <GutterWarnings
             warnings={placed}
-            busy={hedging !== null}
+            busy={hedging !== null || locked}
             hedgingSentence={hedging}
             hedgingRules={hedgingRules}
             onFix={async (sentence, instruction) => {
@@ -527,15 +744,24 @@ function ChapterEditor({
                */
               setHedging(sentence)
               try {
-                const result = await regenerateSection(projectId, chapter.id, sentence, instruction)
+                // The whole paragraph goes to the model: one sentence alone lost
+                // the hand-off to the next chapter and came back as a runaway.
+                const paragraph = paragraphOf(text, sentence) ?? sentence
+                const result = await regenerateSection(
+                  projectId,
+                  chapter.id,
+                  paragraph,
+                  instruction,
+                )
                 if (result.ok && result.proposal) {
-                  setSelection(sentence)
+                  setSelection(paragraph)
                   setProposal({
                     diff: diffChapters(
                       text,
-                      replaceSentence(text, sentence, result.proposal.trim()),
+                      replaceParagraph(text, paragraph, result.proposal.trim()),
                     ),
                     note: instruction,
+                    ...(result.addedFacts?.length ? { addedFacts: result.addedFacts } : {}),
                   })
                 } else {
                   toast({
@@ -674,11 +900,14 @@ function ProseEditor({
   value,
   warnedSentences,
   compact = false,
+  locked = false,
   onChange,
   onSelectionChange,
 }: {
   label: string
   value: string
+  /** Read-only while a recheck runs (spec 3.4). */
+  locked?: boolean
   compact?: boolean
   warnedSentences: string[]
   onChange: (text: string) => void
@@ -688,6 +917,7 @@ function ProseEditor({
     // Rendered on the client only: ProseMirror needs a DOM, and letting it
     // render on the server produces a hydration mismatch on every load.
     immediatelyRender: false,
+    editable: !locked,
     extensions: [
       StarterKit.configure({ heading: false, bulletList: false, orderedList: false }),
       WarningHighlight.configure({ sentences: warnedSentences }),
@@ -713,6 +943,10 @@ function ProseEditor({
     },
   })
 
+  React.useEffect(() => {
+    editor?.setEditable(!locked)
+  }, [editor, locked])
+
   // Keep the highlight in step with the warnings as the text changes.
   React.useEffect(() => {
     editor?.view.dispatch(editor.state.tr.setMeta('warnedSentences', warnedSentences))
@@ -732,6 +966,7 @@ function ProseEditor({
             type="button"
             variant="ghost"
             size="icon"
+            disabled={locked}
             onClick={() => editor?.chain().focus().insertContent(` ${tag} `).run()}
           >
             <Timer className="size-4" aria-hidden />
@@ -747,6 +982,7 @@ function ProseEditor({
             type="button"
             variant="ghost"
             size="icon"
+            disabled={locked}
             onClick={() => editor?.chain().focus().insertContent(` ${tag} `).run()}
           >
             <Sparkles className="size-4" aria-hidden />
@@ -948,7 +1184,7 @@ function RegenerateBar({
   projectId: string
   chapterId: string
   selection: string
-  onProposal: (text: string, note: string) => void
+  onProposal: (text: string, note: string, addedFacts?: string[]) => void
   onCancel: () => void
 }) {
   const { toast } = useToast()
@@ -975,7 +1211,7 @@ function RegenerateBar({
           try {
             const result = await regenerateSection(projectId, chapterId, selection, note)
             if (result.ok && result.proposal) {
-              onProposal(result.proposal, note)
+              onProposal(result.proposal, note, result.addedFacts)
             } else {
               toast({ title: 'That did not work', description: result.error, variant: 'error' })
             }
@@ -996,10 +1232,12 @@ function RegenerateBar({
 
 function DiffView({
   diff,
+  addedFacts,
   onApply,
   onDiscard,
 }: {
   diff: ScriptDiff
+  addedFacts: readonly string[]
   onApply: (accepted: Set<number>) => void
   onDiscard: () => void
 }) {
@@ -1017,10 +1255,16 @@ function DiffView({
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="max-h-[50vh] overflow-auto rounded-[8px] border border-[var(--color-border)] p-3 text-[15px] leading-relaxed">
+      {addedFacts.length > 0 ? (
+        <p className="text-[13px] font-medium text-[var(--color-warning)]">
+          <AlertTriangle aria-hidden className="mr-1 inline size-4" />
+          {`This rewrite adds: ${addedFacts.join(', ')}`}
+        </p>
+      ) : null}
+      <div className="max-h-[50vh] overflow-auto rounded-[8px] border border-[var(--color-border)] p-3 text-[15px] leading-relaxed whitespace-pre-wrap">
         {diff.parts.map((part, index) => {
           if (part.kind === 'same') {
-            return <span key={index}>{part.sentences.join(' ')} </span>
+            return <span key={index}>{joinTokens(part.sentences)} </span>
           }
 
           const on = part.hunkId !== undefined && accepted.has(part.hunkId)
@@ -1036,7 +1280,7 @@ function DiffView({
                   : 'bg-[var(--color-success)]/15 text-[var(--color-success)]'
               } ${shown ? 'line-through opacity-60' : ''}`}
             >
-              {part.sentences.join(' ')}{' '}
+              {joinTokens(part.sentences)}{' '}
             </span>
           )
         })}

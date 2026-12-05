@@ -229,14 +229,15 @@ beforeEach(() => {
   getProject.mockReset()
   getProject.mockResolvedValue({ id: 'project-1', title: 'The factory', targetRuntimeMin: 0 })
   editChapter.mockReset()
-  editChapter.mockResolvedValue(undefined)
+  // A saved row: the stored text was what the review revised.
+  editChapter.mockResolvedValue({ id: 'saved' })
   setChapterWarnings.mockReset()
   setChapterWarnings.mockResolvedValue(undefined)
 })
 
 /** Every reason a stored warning may give for surviving the loop. */
 const SURVIVOR_REASON =
-  /\((length|your edit; not changed automatically|style note; left for you|the automatic fix was refused: .+|tried once|tried twice|found in the final check)\)$/
+  /\((length|your edit; not changed automatically|style note; left for you|the automatic fix was refused: .+|the chapter changed while rechecking; left as you wrote it|tried once|tried twice|found in the final check)\)$/
 
 // Whatever the scenario, no stored warning reaches the owner without its reason.
 afterEach(() => {
@@ -680,6 +681,94 @@ describe('reviewScript', () => {
     })
     expect(setChapterWarnings).not.toHaveBeenCalled()
     expect(steps).not.toContain('review-save-warnings')
+  })
+
+  it('re-stamps a studio review at the start of each round and before each save', async () => {
+    model.flag = flagging(CLERKS)
+    const much = 'The vault filled much faster than the books.'
+    model.revise = (draft, call) =>
+      call === 1
+        ? draft.replace(VAULT, much)
+        : draft.replace(much, 'The vault filled far faster than the books.')
+    editChapter.mockImplementation(async () => {
+      steps.push('save')
+      return { id: 'saved' }
+    })
+    const heartbeat = vi.fn(async () => {
+      steps.push('heartbeat')
+    })
+
+    await reviewScript(answered, run, input({ source: 'studio', heartbeat }))
+
+    // Each round's first step re-stamps, and each revision re-stamps just before it saves.
+    const around = (id: string) => steps.slice(steps.indexOf(id), steps.indexOf(id) + 2)
+    expect(around('review-r1-seam')).toEqual(['review-r1-seam', 'heartbeat'])
+    expect(around('review-r2-seam')).toEqual(['review-r2-seam', 'heartbeat'])
+    expect(around('review-final-seam')).toEqual(['review-final-seam', 'heartbeat'])
+    const saves = steps.flatMap((id, at) => (id === 'save' ? [steps[at - 1]] : []))
+    expect(saves).toEqual(['heartbeat', 'heartbeat'])
+    // Three rounds' seam steps and two saves, plus one per self-check and craft step.
+    const checks = steps.filter((id) => /-(self-check|craft)-\d+(-retry)?$/.test(id)).length
+    expect(heartbeat).toHaveBeenCalledTimes(5 + checks)
+  })
+
+  it('re-stamps a studio review inside every self-check and craft step, and never a run review', async () => {
+    const heartbeat = vi.fn(async () => {
+      steps.push('heartbeat')
+    })
+
+    await reviewScript(answered, run, input({ source: 'studio', heartbeat }))
+
+    // Round 1 checks every chapter: a slow route must not let the mark lapse between saves.
+    const checks = steps.filter((id) => /^review-r1-(self-check|craft)-\d+$/.test(id))
+    expect(checks).toHaveLength(8)
+    for (const id of checks) {
+      expect(steps[steps.indexOf(id) + 1], `after ${id}`).toBe('heartbeat')
+    }
+
+    steps = []
+    heartbeat.mockClear()
+    await reviewScript(answered, run, input({ source: 'run', heartbeat }))
+    expect(steps.some((id) => id.includes('-self-check-'))).toBe(true)
+    expect(heartbeat).not.toHaveBeenCalled()
+  })
+
+  it('saves a studio revision only over the text it revised, and leaves a chapter the owner changed meanwhile', async () => {
+    model.flag = flagging(UNSOURCED)
+    model.revise = (draft) => draft.replace(`${UNSOURCED} `, '')
+    // The stored text is no longer what the review loaded: the save is refused.
+    editChapter.mockResolvedValue(undefined)
+
+    const result = await reviewScript(answered, run, input({ source: 'studio' }))
+
+    expect(editChapter).toHaveBeenCalledTimes(1)
+    expect(editChapter.mock.calls[0]![1]).toMatchObject({
+      chapterId: 'ch-2',
+      expectBefore: CHAPTER_TEXTS[2],
+    })
+    if (!result.ok) throw new Error('expected ok')
+    expect(result.changedChapters).toEqual([])
+    expect(result.chapters[2]!.contentMd).toBe(CHAPTER_TEXTS[2])
+    // Never revised again in a later round.
+    expect(steps.some((id) => id.startsWith('review-r2-'))).toBe(false)
+    const [warning] = stored('ch-2')
+    expect(warning!.message).toMatch(
+      /\(the chapter changed while rechecking; left as you wrote it\)$/,
+    )
+    expect(result.notices).toContainEqual({
+      kind: 'stopped',
+      message: 'Chapter 3 changed while rechecking, so its automatic fix was not saved.',
+    })
+  })
+
+  it('saves a run revision without comparing the stored text', async () => {
+    model.flag = flagging(UNSOURCED)
+    model.revise = (draft) => draft.replace(`${UNSOURCED} `, '')
+
+    await reviewScript(answered, run, input())
+
+    expect(editChapter).toHaveBeenCalledTimes(1)
+    expect(editChapter.mock.calls[0]![1]).not.toHaveProperty('expectBefore')
   })
 
   it('in mock mode calls no model and stores the mock self-check warnings', async () => {

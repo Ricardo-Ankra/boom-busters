@@ -44,7 +44,7 @@ export interface ScriptDiff {
  * versions in the script.
  */
 export function diffChapters(before: string, after: string): ScriptDiff {
-  const changes = diffArrays(splitSentences(before), splitSentences(after))
+  const changes = diffArrays(tokenise(before), tokenise(after))
   const parts: ScriptDiff['parts'] = []
   const hunks: Hunk[] = []
 
@@ -59,19 +59,18 @@ export function diffChapters(before: string, after: string): ScriptDiff {
     const next = changes[index + 1]
     const paired = change.removed && next?.added ? next : undefined
 
+    const removed = change.removed ? change.value : []
+    const added = change.added ? change.value : (paired?.value ?? [])
     const hunk: Hunk = {
       id: hunks.length,
-      removed: change.removed ? change.value : [],
-      added: change.added ? change.value : (paired?.value ?? []),
+      removed: removed.filter((token) => token !== PARAGRAPH_BREAK),
+      added: added.filter((token) => token !== PARAGRAPH_BREAK),
     }
     hunks.push(hunk)
 
-    if (hunk.removed.length > 0) {
-      parts.push({ kind: 'removed', sentences: hunk.removed, hunkId: hunk.id })
-    }
-    if (hunk.added.length > 0) {
-      parts.push({ kind: 'added', sentences: hunk.added, hunkId: hunk.id })
-    }
+    // The parts keep the break tokens, so accepting a hunk keeps the layout.
+    if (removed.length > 0) parts.push({ kind: 'removed', sentences: removed, hunkId: hunk.id })
+    if (added.length > 0) parts.push({ kind: 'added', sentences: added, hunkId: hunk.id })
 
     if (paired) index += 1
   }
@@ -101,7 +100,35 @@ export function applyHunks(diff: ScriptDiff, accepted: ReadonlySet<number>): str
     if (part.kind === 'added' && isAccepted) out.push(...part.sentences)
   }
 
-  return out.join(' ')
+  return joinTokens(out)
+}
+
+/** Stands between two paragraphs in a diff's token list. */
+export const PARAGRAPH_BREAK = '\n\n'
+
+/** Paragraphs split on blank lines, each split into sentences, with a break token between paragraphs. */
+function tokenise(text: string): string[] {
+  const tokens: string[] = []
+  for (const paragraph of text.split(/\n\s*\n/)) {
+    const sentences = splitSentences(paragraph)
+    if (sentences.length === 0) continue
+    if (tokens.length > 0) tokens.push(PARAGRAPH_BREAK)
+    tokens.push(...sentences)
+  }
+  return tokens
+}
+
+/** Sentences joined with a space, and a blank line where a break token stands. */
+export function joinTokens(tokens: readonly string[]): string {
+  let out = ''
+  for (const token of tokens) {
+    if (token === PARAGRAPH_BREAK) {
+      out = out.replace(/ $/, '') + PARAGRAPH_BREAK
+    } else {
+      out += (out === '' || out.endsWith(PARAGRAPH_BREAK) ? '' : ' ') + token
+    }
+  }
+  return out
 }
 
 // ---------------------------------------------------------------------------
@@ -181,6 +208,75 @@ export function replaceSentence(contentMd: string, target: string, replacement: 
   if (at < 0) return contentMd
 
   return contentMd.slice(0, at) + replacement + contentMd.slice(at + target.length)
+}
+
+/** Replace one paragraph in a chapter, leaving everything else byte-identical. */
+export function replaceParagraph(
+  contentMd: string,
+  paragraph: string,
+  replacement: string,
+): string {
+  return replaceSentence(contentMd, paragraph, replacement)
+}
+
+/** Quotes and apostrophes dropped, case and whitespace folded: the same text however it is printed. */
+function foldForMatch(text: string): string {
+  return text
+    .replace(/[\u2018\u2019\u201c\u201d'"]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/** The paragraph (split on blank lines) that holds the sentence, as the chapter prints it, or null. */
+export function paragraphOf(text: string, sentence: string): string | null {
+  const wanted = foldForMatch(sentence)
+  if (wanted === '') return null
+  for (const paragraph of text.split(/\n\s*\n/)) {
+    if (foldForMatch(paragraph).includes(wanted)) return paragraph.trim()
+  }
+  return null
+}
+
+function wordCount(text: string): number {
+  return text.split(/\s+/).filter(Boolean).length
+}
+
+const ASKS_FOR_A_CUT = /\b(cut|drop|remove|shorten|delete)\b/i
+const REPEAT_MIN_WORDS = 8
+
+/**
+ * Why a proposed rewrite must be refused, or null. A rewrite far longer than
+ * the passage, or one that repeats text from elsewhere in the chapter, is a
+ * runaway that would duplicate the chapter once spliced in. Repeats are
+ * checked first: the 19:53 case is both long and a repeat.
+ */
+export function proposalRefusal(
+  chapter: string,
+  selection: string,
+  proposal: string,
+  note: string,
+): string | null {
+  const foldedSelection = foldForMatch(selection)
+  const outside = foldedSelection
+    ? foldForMatch(chapter).split(foldedSelection).join(' ')
+    : foldForMatch(chapter)
+  for (const sentence of splitSentences(proposal)) {
+    if (wordCount(sentence) < REPEAT_MIN_WORDS) continue
+    if (outside.includes(foldForMatch(sentence))) {
+      return 'The rewrite repeats text from elsewhere in the chapter; nothing changed.'
+    }
+  }
+
+  const was = wordCount(selection)
+  const now = wordCount(proposal)
+  if (was > 0 && now > was * 1.6) {
+    return 'The rewrite came back much longer than the passage; nothing changed.'
+  }
+  if (was > 0 && now < was * 0.5 && !ASKS_FOR_A_CUT.test(note)) {
+    return 'The rewrite came back much shorter than the passage; nothing changed.'
+  }
+  return null
 }
 
 // ---------------------------------------------------------------------------

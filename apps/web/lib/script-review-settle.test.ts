@@ -353,6 +353,22 @@ describe('settleChapter', () => {
     expect(out.notices[0]!.kind).toBe('stopped')
   })
 
+  it('says a fixable finding was left as the owner wrote it when the chapter changed under the recheck', () => {
+    const out = settleChapter({
+      ...base,
+      after: null,
+      round: 1,
+      final: true,
+      ownerChanged: true,
+      findings: [grounding('Nobody looked.'), length('Nobody looked.')],
+      recheck: null,
+    })
+    expect(out.warnings.map((warning) => warning.message)).toEqual([
+      expect.stringMatching(/\(the chapter changed while rechecking; left as you wrote it\)$/),
+      expect.stringMatching(/\(length\)$/),
+    ])
+  })
+
   const length = (sentence: string): ReviewFinding => ({
     warning: { kind: 'off-target-length', sentence, message: '82 words.' },
     source: 'lint',

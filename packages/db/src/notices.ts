@@ -12,6 +12,9 @@ import type { NoticeRow } from './schema'
  * open notices once and pick theirs with `noticesFor`.
  */
 
+/** A transaction a notice write can join (Script Studio's recheck finishes in one). */
+export type NoticeTransaction = Parameters<Parameters<Database['transaction']>[0]>[0]
+
 function toNotice(row: NoticeRow): Notice {
   return NoticeSchema.parse({
     id: row.id,
@@ -58,6 +61,20 @@ export async function addNotice(
   notice: NewNotice,
 ): Promise<void> {
   await db.insert(notices).values(toRow(target, notice))
+}
+
+/**
+ * Several notices added beside the subject's open ones, in one insert, so a
+ * retried write never leaves half the list. Nothing is retired: a Script
+ * Studio recheck's notes sit beside the run's list of automatic changes.
+ */
+export async function addNotices(
+  db: Database | NoticeTransaction,
+  target: NoticeTarget,
+  list: readonly NewNotice[],
+): Promise<void> {
+  if (list.length === 0) return
+  await db.insert(notices).values(list.map((notice) => toRow(target, notice)))
 }
 
 export async function listProjectNotices(db: Database, projectId: string): Promise<Notice[]> {

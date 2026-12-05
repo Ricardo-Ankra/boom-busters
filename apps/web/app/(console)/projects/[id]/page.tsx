@@ -15,6 +15,7 @@ import {
   listProjectNotices,
   projectDeletionSummary,
   projectPulse,
+  reviewRunning as scriptReviewRunning,
   listCastMembers,
   listProjectSets,
   restorableCastNames,
@@ -54,6 +55,7 @@ import { DossierReview } from './dossier-review'
 import { PreviewScreen } from './preview-screen'
 import type { PreviewRenderProp } from './preview-screen'
 import { PublishScreen } from './publish-screen'
+import { RECHECK_RUNNING } from '@/lib/script-review-messages'
 import { ScriptStudio } from './script-studio'
 import { ShortsScreen } from './shorts-screen'
 import { TalkingPointsScreen } from './talking-points-screen'
@@ -219,6 +221,7 @@ export default async function ProjectPage({
     masterRender,
     notices,
     talkingPoints,
+    scriptRunnerAtGate,
   ] = await Promise.all([
     listActivity(db, { projectId: id, limit: 50 }),
     listOpenBudgetGates(db, channel.channelId),
@@ -261,7 +264,14 @@ export default async function ProjectPage({
     // The talking points screen takes the Shorts stage while it is parked at
     // phase `points` (design 3.5); no other view needs the set.
     showsTalkingPoints ? talkingPointsModel(db, id) : Promise.resolve(emptyTalkingPointsModel()),
+    // Recheck and fix (spec 3.4) is offered only while the script stage's own
+    // run is parked at its gate; the run mirror is the truth, not the status.
+    wants('script')
+      ? hasLiveRun(db, id, { functionName: 'script-runner' })
+      : Promise.resolve(false),
   ])
+  // A recheck holds the script: the studio locks and Approve says why.
+  const recheckRunning = script !== undefined && scriptReviewRunning(script.script)
   const budgetGate = budgetGates.find((gate) => gate.projectId === id)
   // The Shorts screen names a point that never got a card beside its notice.
   const pointNotices = notices.filter((notice) => notice.subject === 'short')
@@ -514,6 +524,9 @@ export default async function ProjectPage({
           {...(project.stage === 'visuals' && visuals.blockedReason
             ? { blockedReason: visuals.blockedReason }
             : {})}
+          {...(project.stage === 'script' && recheckRunning
+            ? { blockedReason: RECHECK_RUNNING }
+            : {})}
           {...(project.stage === 'visuals' ? { placeholders: visuals.placeholders } : {})}
         />
       ) : null}
@@ -658,6 +671,9 @@ export default async function ProjectPage({
           // rules the runner's reviewer hedged by; no completeness guard is
           // needed to read one string.
           hedgingRules={channel.bible.hedgingRules}
+          scriptStatus={script.script.status}
+          runnerAtGate={scriptRunnerAtGate}
+          reviewRunning={recheckRunning}
         />
       ) : showDossier ? (
         <DossierReview
