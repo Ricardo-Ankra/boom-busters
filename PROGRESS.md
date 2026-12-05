@@ -14057,9 +14057,8 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      Script Studio's "Recheck and fix" is phase 3, decision 506.
 
 506. **Script grounding, phase 3: Script Studio's "Recheck and fix"**
-     (2026-12-04; branch `worktree-script-studio-recheck`. The number is
-     checked against origin/master at merge, as are migration 0066 and the
-     journal. Migration 0066 adds `scripts.review_started_at`, which the
+     (2026-12-04; branch `worktree-script-studio-recheck`. Migration 0066
+     adds `scripts.review_started_at`, which the
      production build applies. The deploy needs `PUT /api/inngest`: two new
      functions, `script-review` and `script-review-cancelled`).
      (a) What shipped (tasks 16 to 18 of the plan in
