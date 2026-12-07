@@ -26,6 +26,10 @@ export interface Msg {
   images?: MsgImage[]
 }
 
+export const LLM_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
+
+export type LlmEffort = (typeof LLM_EFFORTS)[number]
+
 export interface LLMTaskRequest {
   task: LlmTask
   system: string
@@ -43,6 +47,12 @@ export interface LLMTaskRequest {
    * messages from the start; adapters without caching ignore it.
    */
   cacheablePrefixMessages?: number
+  /**
+   * The model's thinking depth for this call. Adapters that take it send it
+   * (the Anthropic API as `output_config.effort`, the bridge to Claude Code);
+   * the others ignore it. Left out, the model's own default applies.
+   */
+  effort?: LlmEffort
 }
 
 export interface TokenUsage {

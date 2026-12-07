@@ -361,6 +361,28 @@ describe('withSubscriptionBridge (decision 469)', () => {
   })
 })
 
+describe('effort per call', () => {
+  it('sends the effort the call asked for', async () => {
+    const { impl, seen } = fakeFetch({})
+    const { adapter } = bridged(impl)
+
+    await adapter.complete({ ...request, effort: 'medium' }, options)
+
+    const sent = JSON.parse(seen.find((s) => s.url.endsWith('/complete'))!.body)
+    expect(sent.request.effort).toBe('medium')
+  })
+
+  it('sends no effort key when the call asked for none', async () => {
+    const { impl, seen } = fakeFetch({})
+    const { adapter } = bridged(impl)
+
+    await adapter.complete(request, options)
+
+    const sent = JSON.parse(seen.find((s) => s.url.endsWith('/complete'))!.body)
+    expect('effort' in sent.request).toBe(false)
+  })
+})
+
 describe('a call run as a job (decision 472)', () => {
   const jobOf = (seen: Seen[]) =>
     (JSON.parse(seen.find((s) => s.url.endsWith('/complete'))!.body) as { job?: unknown }).job

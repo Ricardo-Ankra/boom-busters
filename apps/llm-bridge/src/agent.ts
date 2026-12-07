@@ -221,7 +221,8 @@ export async function completeOnSubscription(
   const onAbort = () => abortController.abort()
   signal.addEventListener('abort', onAbort)
 
-  const effort = effortFor(model)
+  // A call's own effort wins; otherwise the model's API default.
+  const effort = request.effort ?? effortFor(model)
   const options: Options = {
     model,
     systemPrompt: request.system,

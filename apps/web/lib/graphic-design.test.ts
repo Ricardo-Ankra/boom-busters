@@ -131,6 +131,8 @@ import { graphicCodeIssue } from './graphic-code/check'
 import {
   CHECKS_RESERVE_MS,
   criticPlanOf,
+  CRITIC_EFFORT,
+  criticRequestWith,
   photographForCritic,
   slotIntent,
   slotTechnique,
@@ -1743,5 +1745,23 @@ describe('channel-only techniques (spec 2026-11-04, section 8.5)', () => {
     const second = (callLlm.mock.calls[1]![0].messages as { content: string }[])[1]!.content
     expect(second).toContain('A passing design of this technique (ledger-wipe:')
     expect(second).toContain('return "ledger"')
+  })
+})
+
+describe('the critic asks for an effort only when one is set (decision 517)', () => {
+  const request = {
+    task: 'critic' as const,
+    system: 'S',
+    messages: [{ role: 'user' as const, content: 'Review' }],
+    maxTokens: 100,
+  }
+
+  it('ships unset, so the critic request carries no effort', () => {
+    expect(CRITIC_EFFORT).toBeUndefined()
+    expect('effort' in criticRequestWith(CRITIC_EFFORT, request)).toBe(false)
+  })
+
+  it('sets the effort on the request when one is given', () => {
+    expect(criticRequestWith('medium', request)).toEqual({ ...request, effort: 'medium' })
   })
 })

@@ -189,6 +189,7 @@ export const anthropic: LLMProvider = {
           max_tokens: request.maxTokens,
           system: request.system,
           messages: buildMessages(request),
+          ...(request.effort ? { output_config: { effort: request.effort } } : {}),
         }),
         ...(options.signal ? { signal: options.signal } : {}),
       })
