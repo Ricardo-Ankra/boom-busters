@@ -14150,3 +14150,37 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      embarrassing-moments script can be rechecked once this is deployed; its
      dossier's Modigliani claim still reads "Albert" until edited or
      re-researched (a spec non-goal).
+507. **The bridge sees a carried-on answer again; shot lists get room to think**
+     (2026-12-07, owner: "these errors came up when trying to run the visual
+     stage through the bridge": "Chapter 2 could not be planned: The model's
+     shot list did not match the expected shape: (root): Invalid input:
+     expected object, received array"; branch
+     `worktree-bridge-cap-continuation`, no migration: a Vercel deploy,
+     `PUT /api/inngest`, and the bridge checkout moved and restarted).
+     (a) Why: the channel now routes shot lists to `claude-opus-5-5` through
+     the bridge. The chapter plan asked `outputBudget(answer)`, 4,000 to
+     think, sized for Gemini, and chapter 2's calls produced 15,000 to 18,000
+     output tokens. Past `CLAUDE_CODE_MAX_OUTPUT_TOKENS` Claude Code carries
+     the answer on, and the SDK's `result` is the last piece only. Decision
+     473's check for that looks for `error: 'max_output_tokens'` on the
+     assistant message, and a live probe (SDK 0.3.316, Opus 5.5, medium
+     effort, a 2,500 cap) showed it unset on every message: the cap was hit
+     twice, a user turn "Output token limit hit. Resume directly ..." came
+     between the pieces, the result said `end_turn`, and the bridge returned
+     the third piece, starting mid-sentence, with `truncated: false`. The
+     app read that piece's first bracket, an inner array, as the answer, and
+     the refusal retry at the same budget was cut the same way.
+     (b) The bridge (`apps/llm-bridge/src/agent.ts`): a top-level user message
+     after the answer began also marks it cut off. With no tools allowed,
+     Claude Code adds one only to carry the answer on, so the notice's wording
+     does not matter. The answer ladder then makes its cut-off retry at double
+     the budget, as for the API adapter's `max_tokens`.
+     (c) `SHOT_LIST_THINKING_TOKENS = 16_000` (`llm/types.ts`): the chapter's
+     shot list, its brief repair and a stretch's replan ask
+     `outputBudget(answer, SHOT_LIST_THINKING_TOKENS)`; a two-paragraph
+     chapter now asks 24,000, a long one still caps at 32,000. The small
+     one-brief calls (rebrief, retype, redirect, scoring, the point plan)
+     keep their budgets: their cut-offs now reach the doubled retry.
+     (d) Tests: three bridge tests (a carry-on read off the probe, a reworded
+     notice, a user message before the answer); the shot list budget test now
+     expects 24,000.
