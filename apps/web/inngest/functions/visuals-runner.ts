@@ -7,6 +7,7 @@ import {
   listShotSlots,
   listVoiceTakes,
   releaseVisualsJob,
+  fillPlannedDesigns,
   replaceShotList,
   scriptableClaims,
   setProjectStage,
@@ -42,7 +43,7 @@ import {
   openReviewGate,
   type GateContext,
 } from '../lib/gates'
-import { designPlannedGraphics } from '../lib/graphic-steps'
+import { designPlannedGraphics, markDesignsStopped } from '../lib/graphic-steps'
 import { withinFailureTolerance } from '../lib/narration'
 import { timedParagraphs } from '../lib/shot-list'
 import { perSlotStepsFit, rowAnswers, stepSlots, visualsOtherSteps } from '../lib/slot-steps'
@@ -216,7 +217,9 @@ export const visualsRunner = inngest.createFunction(
       // -----------------------------------------------------------------------
 
       planChapters = setup.chapters.length
-      const allRows: NewShotSlot[] = []
+      // Each chapter's planned rows, kept apart so the design sweep below
+      // names its steps by chapter as it always has (`graphic-<n>-<m>`).
+      const plannedByChapter: NewShotSlot[][] = []
 
       for (const [index, chapter] of setup.chapters.entries()) {
         const planned = await step.run(
@@ -256,33 +259,11 @@ export const visualsRunner = inngest.createFunction(
           (row) => row.type === 'chart' || row.type === 'graphic',
         ).length
 
-        // Each graphic gets a designer of its own (decision 289), one step
-        // each, before the plan is saved. Step results are plain JSON, so the
-        // adapter drops Inngest's Jsonify typing.
-        const designed = await designPlannedGraphics((id, fn) => step.run(id, fn) as never, {
-          prefix: `graphic-${index}`,
-          rows: planned.rows,
-          context: {
-            projectId,
-            caseTitle: setup.caseTitle,
-            claims: setup.claims,
-            logos: setup.logos,
-            paragraphs: setup.paragraphs,
-          },
-          chapterTitle: chapter.title,
-          runId,
-        })
-        if (!designed.ok) {
-          await step.run(`graphic-${index}-over-budget`, () => markStageFailed(ctx, designed.gate))
-          return { projectId, outcome: 'over-budget' as const }
-        }
-        undesignedGraphics += designed.undesigned
-
-        allRows.push(...designed.rows)
+        plannedByChapter.push(planned.rows)
         rejectedSlots += planned.rejected
       }
 
-      if (allRows.length === 0) {
+      if (plannedByChapter.every((rows) => rows.length === 0)) {
         await step.run('empty-plan', () =>
           markStageFailed(ctx, {
             message:
@@ -302,10 +283,52 @@ export const visualsRunner = inngest.createFunction(
       // on every planned slot would freeze the Settings default the moment a
       // plan existed. The rule is re-derived wherever it is needed, by the
       // board, the estimate and generation, and shown as the planned default.
+      // Saved BEFORE any graphic is designed (decision 510): the shots are
+      // the plan, and a designer that fails, runs out of budget or finds the
+      // bridge down must never take them with it. A run that dies past here
+      // leaves the plan on the plan screen, where Fetch visuals resumes it
+      // (decision 279) and Redesign finishes any graphic left undesigned.
       await step.run('save-shot-list', async () => {
-        await replaceShotList(db, projectId, allRows)
+        await replaceShotList(db, projectId, plannedByChapter.flat())
         await setVisualsPhase(db, projectId, 'plan')
       })
+
+      // -----------------------------------------------------------------------
+      // The graphics sweep: each planned graphic and chart designed onto the
+      // saved plan (decisions 289, 295, 510)
+      // -----------------------------------------------------------------------
+
+      const allRows: NewShotSlot[] = []
+      let designStop: Record<string, unknown> | null = null
+      for (const [index, rows] of plannedByChapter.entries()) {
+        const chapter = setup.chapters[index]!
+        // After a budget stop or a bridge park, no further design is asked
+        // for: each later graphic carries the reason and keeps its brief.
+        // Step results are plain JSON, so the adapter drops Inngest's Jsonify typing.
+        const designed: Awaited<ReturnType<typeof designPlannedGraphics>> = designStop
+          ? { ok: true as const, ...markDesignsStopped(rows, designStop) }
+          : await designPlannedGraphics((id, fn) => step.run(id, fn) as never, {
+              prefix: `graphic-${index}`,
+              rows,
+              context: {
+                projectId,
+                caseTitle: setup.caseTitle,
+                claims: setup.claims,
+                logos: setup.logos,
+                paragraphs: setup.paragraphs,
+              },
+              chapterTitle: chapter.title,
+              runId,
+            })
+        if (!designed.ok) designStop = designed.gate
+        undesignedGraphics += designed.undesigned
+        allRows.push(...designed.rows)
+        // Only a slot still holding its plain planned brief is written, so a
+        // run parked on the plan before this step existed changes nothing.
+        await step.run(`graphic-${index}-store`, () =>
+          fillPlannedDesigns(db, projectId, designed.rows),
+        )
+      }
 
       const stillCount = allRows.filter((row) => row.type === 'still').length
       await step.run('open-plan-park', async () => {
@@ -347,7 +370,8 @@ export const visualsRunner = inngest.createFunction(
               ? ` · ${rejectedSlots} planned slots dropped — malformed or citing unknown claims`
               : '') +
             (undesignedGraphics > 0
-              ? ` · ${undesignedGraphics} graphic${undesignedGraphics === 1 ? '' : 's'} not designed`
+              ? ` · ${undesignedGraphics} graphic${undesignedGraphics === 1 ? '' : 's'} not designed` +
+                (designStop ? ' (the designer stopped part-way)' : '')
               : '') +
             (warnings.length > 0
               ? ` · ${warnings.length} craft note${warnings.length === 1 ? '' : 's'}`

@@ -2,6 +2,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { BudgetExceededError } from '@boom-busters/schemas'
+import { StepError } from 'inngest'
 import type * as GraphicDesign from '@/lib/graphic-design'
 
 const designGraphic = vi.fn()
@@ -313,8 +314,8 @@ describe('designPlannedGraphics (decisions 289, 295)', () => {
     expect(result.rows[0]).toBe(designed)
   })
 
-  it('returns a gate when the budget runs out', async () => {
-    designGraphic.mockRejectedValueOnce(
+  it('returns a gate when the budget runs out, with every row: designed so far, the rest stopped (decision 510)', async () => {
+    designGraphic.mockResolvedValueOnce({ ok: true, code: CODE }).mockRejectedValueOnce(
       new BudgetExceededError({
         provider: 'anthropic',
         operation: 'llm.graphics',
@@ -325,10 +326,81 @@ describe('designPlannedGraphics (decisions 289, 295)', () => {
     )
     const result = await designPlannedGraphics(async (_id, fn) => fn(), {
       prefix: 'graphic-0',
-      rows: [graphic('a')] as never,
+      rows: [graphic('a'), graphic('b'), still, graphic('c')] as never,
       context: CONTEXT,
       chapterTitle: 'One',
     })
-    expect(result.ok).toBe(false)
+    expect(result).toMatchObject({ ok: false, gate: { gate: 'budget' }, undesigned: 2 })
+    // The stop is the stop: nothing after it is asked for.
+    expect(designGraphic).toHaveBeenCalledTimes(2)
+    expect(result.rows.map((row) => row.type)).toEqual(['graphic', 'graphic', 'still', 'graphic'])
+    expect(result.rows[0]!.brief).toMatchObject({ code: CODE })
+    expect(result.rows[1]!.brief).toMatchObject({
+      designIssue: expect.stringMatching(
+        /^not designed: the designer stopped \(.+\); press Redesign/,
+      ),
+    })
+    expect(result.rows[2]).toBe(still)
+    expect(result.rows[3]!.brief).toMatchObject({ designIssue: expect.stringMatching(/stopped/) })
+  })
+
+  it('keeps a graphic whose design step failed after its retries, with the error, and designs the next (decision 510)', async () => {
+    designGraphic.mockResolvedValueOnce({ ok: true, code: CODE })
+    const result = await designPlannedGraphics(
+      async (id, fn) => {
+        if (id === 'graphic-0-0')
+          throw new StepError(id, new Error('HTTP 504 before the SDK responded'))
+        return fn()
+      },
+      {
+        prefix: 'graphic-0',
+        rows: [graphic('a'), graphic('b')] as never,
+        context: CONTEXT,
+        chapterTitle: 'One',
+      },
+    )
+    expect(result).toMatchObject({ ok: true, undesigned: 1 })
+    if (!result.ok) throw new Error('unreachable')
+    expect(result.rows[0]!.brief).toMatchObject({
+      coversText: 'a',
+      designIssue:
+        'the designer failed (HTTP 504 before the SDK responded); press Redesign to try again',
+    })
+    expect(result.rows[1]!.brief).toMatchObject({ code: CODE })
+  })
+
+  it('keeps a design unreviewed when its review step failed after its retries (decision 510)', async () => {
+    designGraphic.mockResolvedValueOnce({ ok: true, code: CODE })
+    const result = await designPlannedGraphics(
+      async (id, fn) => {
+        if (id.endsWith('-review')) throw new StepError(id, new Error('browser crashed'))
+        return fn()
+      },
+      {
+        prefix: 'graphic-0',
+        rows: [graphic('a')] as never,
+        context: CONTEXT,
+        chapterTitle: 'One',
+      },
+    )
+    expect(result).toMatchObject({ ok: true, undesigned: 0 })
+    if (!result.ok) throw new Error('unreachable')
+    expect(result.rows[0]!.brief).toMatchObject({ code: CODE })
+  })
+
+  it('lets any other error through: only a spent step belongs to the slot', async () => {
+    await expect(
+      designPlannedGraphics(
+        async () => {
+          throw new Error('not a step failure')
+        },
+        {
+          prefix: 'graphic-0',
+          rows: [graphic('a')] as never,
+          context: CONTEXT,
+          chapterTitle: 'One',
+        },
+      ),
+    ).rejects.toThrow('not a step failure')
   })
 })

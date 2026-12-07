@@ -14234,3 +14234,52 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      20,000).
      (d) Open: whether a 73,000-token outline prompt is acceptable or the
      outline should see fewer quotes per claim is the owner's call.
+510. **The plan is saved before its graphics are designed** (2026-12-07,
+     owner: "if the graphic shots fail, the whole stage collapses and fails
+     ... any shots that were planned are lost"; branch
+     `worktree-graphics-second-sweep`, no migration: a Vercel deploy and
+     `PUT /api/inngest`).
+     (a) Why: the visuals runner planned a chapter, designed its graphics,
+     and only wrote the plan at `save-shot-list` after every chapter. A
+     design step that failed after its retries (a provider error, Vercel's
+     300 s kill) threw out of the run, and a budget stop or a bridge park
+     (`SubscriptionBridgeUnavailableError`) failed the stage as over budget.
+     Either way the planned shots lived only in Inngest's step memory and
+     were gone; a re-run planned them again from scratch.
+     (b) Now every chapter is planned, then `save-shot-list` writes the plan
+     and sets the plan phase, then a second sweep designs the graphics and
+     charts chapter by chapter, each chapter's results written by
+     `graphic-<n>-store` through `fillPlannedDesigns`. That write touches a
+     slot only while it still holds a plain planned brief of the same type
+     (no `code`, no `designIssue`), so a run parked on the plan before this
+     deploy replays the new step and changes nothing, and a producer's
+     Redesign or retype is never overwritten. Step ids `graphic-<n>-<m>`
+     are unchanged.
+     (c) `designPlannedGraphics`: a design step that ends in Inngest's
+     `StepError` (retries spent) leaves that graphic its brief with "the
+     designer failed (<error>); press Redesign to try again" and goes on to
+     the next; a failed review step keeps the design unreviewed. Any other
+     error still throws. A budget stop or bridge park returns the gate WITH
+     every row: those designed so far, and every later graphic marked "not
+     designed: the designer stopped (<reason>)" (`markDesignsStopped`). The
+     runner then designs nothing more, marks later chapters the same way,
+     and opens the plan park as usual; its summary adds "(the designer
+     stopped part-way)". The two re-planners read only the gate, as before,
+     but gain the per-graphic `StepError` tolerance.
+     (d) While the sweep runs the plan screen already shows the shots; its
+     card says "Designing graphics: N still to design" (`toDesign`, counted
+     by `awaitsDesign`) instead of "Fetching visuals", and Fetch stays
+     locked. A run that dies past `save-shot-list` leaves the plan on the
+     plan screen, where Fetch visuals resumes it (decision 279).
+     (e) Step budget: `graphic-<n>-over-budget` is gone and `graphic-<n>-store`
+     is new, so `visualsOtherSteps` is 20 fixed plus 2 a chapter plus 2 a
+     designed slot.
+     (f) Tests: the runner saves the plan before any designer call and opens
+     the plan with the graphic marked on a budget stop (both fail on the old
+     code); the helper keeps a spent-step graphic with its error and designs
+     the next, keeps an unreviewed design, lets other errors through, and
+     returns every row on a gate; `fillPlannedDesigns` writes only plain
+     planned slots. The spent-step case is not tested through the runner:
+     `@inngest/test` hands a throwing mocked step back as `undefined` data,
+     not as the `StepError` the SDK raises (`engine.js` builds one from a
+     memoised step error).

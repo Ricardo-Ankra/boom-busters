@@ -2,6 +2,7 @@ import { getShotSlot, updateSlotBrief } from '@boom-busters/db'
 import type { NewShotSlot } from '@boom-busters/db'
 import { BudgetExceededError, ChartBriefSchema, GraphicBriefSchema } from '@boom-busters/schemas'
 import type { DesignableBrief } from '@boom-busters/schemas'
+import { StepError } from 'inngest'
 import type { AnswerRetry } from '@/lib/answer'
 import { db } from '@/lib/db'
 import {
@@ -40,6 +41,41 @@ export const GAVE_UP_ISSUE =
   'the designer took too long (no answer after about 14 minutes); press Redesign to try again'
 
 /**
+ * What a slot says when its design step failed after every retry (decision
+ * 510): the error itself, so the card says what went wrong.
+ */
+export function designFailedIssue(error: StepError): string {
+  // The SDK builds a StepError from the failed step's own error: its message is that error's.
+  return `the designer failed (${error.message.trim() || 'no reason given'}); press Redesign to try again`
+}
+
+/** What every graphic after a budget stop or a bridge park says (decision 510). */
+export function designStoppedIssue(gate: Record<string, unknown>): string {
+  const why = typeof gate['message'] === 'string' ? gate['message'].trim() : ''
+  return `not designed: the designer stopped${why ? ` (${why})` : ''}; press Redesign to try again`
+}
+
+/**
+ * Rows after a budget stop or a bridge park (decision 510): every graphic and
+ * chart not yet designed keeps its brief and says why it was not; every other
+ * row is left as it is. No design is asked for.
+ */
+export function markDesignsStopped(
+  rows: readonly NewShotSlot[],
+  gate: Record<string, unknown>,
+): { rows: NewShotSlot[]; undesigned: number } {
+  const issue = designStoppedIssue(gate)
+  let undesigned = 0
+  const marked = rows.map((row) => {
+    const brief = designableBrief(row)
+    if (!brief || brief.code) return row
+    undesigned += 1
+    return { ...row, brief: withDesign(brief, { ok: false, issue }) }
+  })
+  return { rows: marked, undesigned }
+}
+
+/**
  * The brief the designer writes for (decision 295): a graphic's or a chart's,
  * as its own schema reads it. Null for any other row, or one that no longer
  * parses.
@@ -72,6 +108,15 @@ export function designableBrief(row: { type: string; brief: unknown }): Designab
  * Each design that lands is then reviewed in a step of its own
  * (`<id>-review`, decision 389), with that step's whole time to itself; a
  * skipped review leaves the design as it was.
+ *
+ * A design step that fails after every retry (a provider error, Vercel's
+ * 300 s kill) costs that graphic its design and nothing else (decision 510):
+ * the slot keeps its brief with the error as its `designIssue`, and the next
+ * graphic is designed. A review step that fails the same way keeps the
+ * design unreviewed. A budget stop or a bridge park returns the gate WITH
+ * every row: the ones designed so far, and every graphic from the stopped one
+ * on carrying `designStoppedIssue`, so a caller that saved the plan first can
+ * keep it.
  */
 export async function designPlannedGraphics(
   run: StepRunner,
@@ -88,13 +133,13 @@ export async function designPlannedGraphics(
   },
 ): Promise<
   | { ok: true; rows: NewShotSlot[]; undesigned: number }
-  | { ok: false; gate: Record<string, unknown> }
+  | { ok: false; gate: Record<string, unknown>; rows: NewShotSlot[]; undesigned: number }
 > {
   const rows: NewShotSlot[] = []
   let undesigned = 0
   let graphics = 0
   let charts = 0
-  for (const row of input.rows) {
+  for (const [position, row] of input.rows.entries()) {
     const brief = designableBrief(row)
     if (!brief || brief.code) {
       rows.push(row)
@@ -136,12 +181,31 @@ export async function designPlannedGraphics(
     // Each is collected over further steps while the bridge is still writing
     // it (decision 472). A run parked on these steps before a deploy replays
     // outcomes with neither `retry` nor `pending`, so it goes on as it did.
-    const first = await untilAnswered(run, id, design({ firstOnly: true }, id))
-    const second =
-      first.ok && 'retry' in first && first.retry
-        ? await untilAnswered(run, `${id}-retry`, design({ resume: first.retry }, `${id}-retry`))
-        : first
-    if (!second.ok) return { ok: false, gate: second.gate }
+    let second
+    try {
+      const first = await untilAnswered(run, id, design({ firstOnly: true }, id))
+      second =
+        first.ok && 'retry' in first && first.retry
+          ? await untilAnswered(run, `${id}-retry`, design({ resume: first.retry }, `${id}-retry`))
+          : first
+    } catch (error) {
+      if (!(error instanceof StepError)) throw error
+      undesigned += 1
+      rows.push({
+        ...row,
+        brief: withDesign(brief, { ok: false, issue: designFailedIssue(error) }),
+      })
+      continue
+    }
+    if (!second.ok) {
+      const rest = markDesignsStopped(input.rows.slice(position), second.gate)
+      return {
+        ok: false,
+        gate: second.gate,
+        rows: [...rows, ...rest.rows],
+        undesigned: undesigned + rest.undesigned,
+      }
+    }
     const outcome =
       'pending' in second
         ? { brief: withDesign(brief, { ok: false, issue: GAVE_UP_ISSUE }) }
@@ -150,16 +214,21 @@ export async function designPlannedGraphics(
     let designed = outcome.brief
     if (designed.code && !designed.code.review) {
       const timing = { chapterId: row.chapterId, startMs: row.startMs, durationMs: row.durationMs }
-      const reviewed = await run(`${id}-review`, async () => {
-        const result = await reviewGraphic(
-          { ...input.context, chapterTitle: input.chapterTitle },
-          { ...timing, brief: designed },
-        )
-        return result.outcome === 'skipped'
-          ? null
-          : withDesign(designed, { ok: true, code: result.code })
-      })
-      if (reviewed) designed = reviewed
+      try {
+        const reviewed = await run(`${id}-review`, async () => {
+          const result = await reviewGraphic(
+            { ...input.context, chapterTitle: input.chapterTitle },
+            { ...timing, brief: designed },
+          )
+          return result.outcome === 'skipped'
+            ? null
+            : withDesign(designed, { ok: true, code: result.code })
+        })
+        if (reviewed) designed = reviewed
+      } catch (error) {
+        // The review is a second opinion: a design it could not review stands.
+        if (!(error instanceof StepError)) throw error
+      }
     }
     rows.push({ ...row, brief: designed })
   }

@@ -22,6 +22,7 @@ import {
   chooseSlotCandidate,
   clearProjectJobs,
   copyReusedShots,
+  fillPlannedDesigns,
   getAsset,
   getShotSlot,
   linkSlotReuse,
@@ -181,6 +182,59 @@ suite('shot slots', () => {
     ])
     expect(board[0]?.chapterTitle).toBe('The audit')
     expect(board.every((slot) => slot.status === 'unresolved')).toBe(true)
+  })
+
+  it('fills designs onto plain planned graphics only (decision 510)', async () => {
+    const plain = { ...graphicBrief, scene: undefined }
+    const planned = [
+      {
+        chapterId: chapterA,
+        index: 0,
+        type: 'graphic' as const,
+        brief: plain,
+        startMs: 0,
+        durationMs: 6000,
+      },
+      {
+        chapterId: chapterA,
+        index: 1,
+        type: 'graphic' as const,
+        brief: plain,
+        startMs: 6000,
+        durationMs: 5000,
+      },
+      {
+        chapterId: chapterB,
+        index: 0,
+        type: 'stock' as const,
+        brief: stockBrief,
+        startMs: 0,
+        durationMs: 8000,
+      },
+    ]
+    await replaceShotList(db, projectId, planned)
+    const designed = { ...plain, code: { version: 1, source: 'a', compiled: 'a', title: 'A' } }
+    const refused = { ...plain, designIssue: 'the designer failed' }
+
+    const first = await fillPlannedDesigns(db, projectId, [
+      { ...planned[0]!, brief: designed as unknown as ShotBrief },
+      { ...planned[1]!, brief: refused as unknown as ShotBrief },
+      // No outcome on it: nothing to write.
+      planned[2]!,
+    ])
+    expect(first).toBe(2)
+
+    // A replay over a plan already filled (or redesigned since) writes nothing.
+    const again = await fillPlannedDesigns(db, projectId, [
+      { ...planned[0]!, brief: refused as unknown as ShotBrief },
+      { ...planned[1]!, brief: designed as unknown as ShotBrief },
+    ])
+    expect(again).toBe(0)
+
+    const board = await listShotSlots(db, projectId)
+    expect(board[0]?.brief).toMatchObject({ code: { source: 'a' } })
+    expect(board[1]?.brief).toMatchObject({ designIssue: 'the designer failed' })
+    expect(board[2]?.brief).toEqual(stockBrief)
   })
 
   it('replaces the whole board on a re-run, never interleaving plans', async () => {

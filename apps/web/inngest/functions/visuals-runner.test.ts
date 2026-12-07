@@ -24,7 +24,12 @@ import {
   updateChannelSettings,
 } from '@boom-busters/db'
 import { mockDirectorsBook } from '@boom-busters/providers'
-import { DirectorsBookSchema, newId, FIRST_CHANNEL_ID } from '@boom-busters/schemas'
+import {
+  BudgetExceededError,
+  DirectorsBookSchema,
+  newId,
+  FIRST_CHANNEL_ID,
+} from '@boom-busters/schemas'
 import { InngestTestEngine } from '@inngest/test'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@/lib/db'
@@ -405,7 +410,7 @@ describeDb('visuals-runner (mock mode)', () => {
     expect(slots.every((slot) => slot.route === null)).toBe(true)
   })
 
-  it('designs each planned graphic before the plan is saved (decisions 289, 295)', async () => {
+  it('designs each planned graphic onto the saved plan (decisions 289, 295, 510)', async () => {
     vi.stubEnv('MOCK_PROVIDERS', '')
     const book = mockDirectorsBook({ caseTitle: 'Wirecard', chapterCount: 1, cast: [] })
     const planned = {
@@ -478,6 +483,92 @@ describeDb('visuals-runner (mock mode)', () => {
     const stored = (await listShotSlots(db, FIXTURE_PROJECT_ID)).find((s) => s.type === 'graphic')
     expect(stored?.brief).toMatchObject({ designIssue: expect.stringMatching(/\S/) })
     expect((stored?.brief as { code?: unknown }).code).toBeUndefined()
+  })
+
+  /** A plan of one graphic and one stock shot, with the graphic designer answering `graphics`. */
+  function planWithAGraphic(graphics: () => Promise<{ text: string }>) {
+    const book = mockDirectorsBook({ caseTitle: 'Wirecard', chapterCount: 1, cast: [] })
+    callLlm.mockReset()
+    callLlm.mockImplementation((request: { task: string }) => {
+      if (request.task === 'direction') return Promise.resolve({ text: JSON.stringify(book) })
+      if (request.task === 'graphics') return graphics()
+      return Promise.resolve({
+        text: JSON.stringify({
+          slots: [
+            {
+              paragraphIndex: 0,
+              seconds: 6,
+              brief: {
+                type: 'graphic',
+                coversText: 'By June, the auditors could not find the money.',
+                description: 'The missing sum, large.',
+                motion: { kind: 'static' },
+                transition: 'cut',
+                intent: 'The money is simply gone.',
+              },
+            },
+            {
+              paragraphIndex: 1,
+              seconds: 6,
+              brief: {
+                type: 'stock',
+                coversText: 'The trail led to Manila.',
+                description: 'Manila skyline at dusk.',
+                motion: { kind: 'static' },
+                transition: 'cut',
+                query: 'manila skyline dusk',
+                rejectionCriteria: [],
+              },
+            },
+          ],
+        }),
+      })
+    })
+  }
+
+  it('saves the plan before any graphic is designed (decision 510)', async () => {
+    vi.stubEnv('MOCK_PROVIDERS', '')
+    planWithAGraphic(() => Promise.resolve({ text: JSON.stringify(TEXT_DESIGN) }))
+
+    await engine.executeStep('save-shot-list', {
+      events: [{ name: 'gate/voice.approved', data: { projectId: FIXTURE_PROJECT_ID } }],
+    })
+
+    // Both shots are stored, and no designer has been asked yet.
+    const slots = await listShotSlots(db, FIXTURE_PROJECT_ID)
+    expect(slots.map((slot) => slot.type)).toEqual(['graphic', 'stock'])
+    expect((slots[0]?.brief as { code?: unknown }).code).toBeUndefined()
+    expect(callLlm.mock.calls.some(([request]) => request.task === 'graphics')).toBe(false)
+  })
+
+  // A design step whose retries are spent is tested in `graphic-steps.test.ts`:
+  // the test engine hands a throwing mocked step back as `undefined` data, not
+  // as the StepError the SDK raises, so it cannot model one here.
+  it('opens the plan with the graphics marked when the budget stops the designer (decision 510)', async () => {
+    vi.stubEnv('MOCK_PROVIDERS', '')
+    planWithAGraphic(() =>
+      Promise.reject(
+        new BudgetExceededError({
+          provider: 'anthropic',
+          operation: 'llm.graphics',
+          budgetUsd: 5,
+          monthSpendUsd: 5,
+          estimateUsd: 0.05,
+        }),
+      ),
+    )
+
+    await engine.executeStep('open-plan-park', {
+      events: [{ name: 'gate/voice.approved', data: { projectId: FIXTURE_PROJECT_ID } }],
+    })
+
+    const project = await getProject(db, FIXTURE_PROJECT_ID)
+    expect(project?.stageStatus).toBe('awaiting_review')
+    const slots = await listShotSlots(db, FIXTURE_PROJECT_ID)
+    expect(slots.map((slot) => slot.type)).toEqual(['graphic', 'stock'])
+    expect(slots[0]?.brief).toMatchObject({
+      designIssue: expect.stringMatching(/^not designed: the designer stopped/),
+    })
   })
 
   // Decision 279: "Fetch visuals" after the planning run failed starts a run

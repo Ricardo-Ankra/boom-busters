@@ -164,6 +164,17 @@ export function visualsJobView(raw: unknown): VisualsJobView | null {
 export { isFetching }
 
 /**
+ * A graphic or chart the designer has not yet answered for (decision 510): no
+ * code and no `designIssue` on a brief that parses.
+ */
+export function awaitsDesign(slot: { type: string; brief: ShotBrief | null }): boolean {
+  const { brief } = slot
+  if (!brief || (slot.type !== 'graphic' && slot.type !== 'chart')) return false
+  if (brief.type !== 'graphic' && brief.type !== 'chart') return false
+  return brief.code === undefined && brief.designIssue === undefined
+}
+
+/**
  * Whether the page should keep polling for this board (decision 286). A job
  * sent from a plan screen with no run parked on it has no live run until
  * Inngest starts it, and none after it ends, so the run mirror alone never
@@ -422,6 +433,12 @@ export interface VisualsReviewModel {
   renderedAt: string
   /** How many slots the next fetch pass will actually touch. */
   toFetch: number
+  /**
+   * Graphics and charts with neither a design nor a reason for having none
+   * (decision 510): while the planning run is still designing them onto the
+   * saved plan, the plan card says so instead of "Fetching visuals".
+   */
+  toDesign: number
   /** The paid subset of `toFetch` — generated stills. */
   stillsToFetch: number
   /** What "Fetch visuals" will spend, in USD. Stills are the whole bill. */
@@ -507,6 +524,7 @@ export function emptyVisualsModel(): VisualsReviewModel {
     fetching: false,
     renderedAt: new Date().toISOString(),
     toFetch: 0,
+    toDesign: 0,
     stillsToFetch: 0,
     fetchEstimateUsd: 0,
     direction: null,
@@ -1244,6 +1262,7 @@ export async function visualsReviewModel(
     fetching: isFetching(options.phase ?? null, project, options.liveRun ?? false),
     renderedAt: new Date().toISOString(),
     toFetch: toFetch.length,
+    toDesign: slots.filter(awaitsDesign).length,
     stillsToFetch,
     fetchEstimateUsd,
     direction,

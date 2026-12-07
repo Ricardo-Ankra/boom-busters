@@ -140,6 +140,48 @@ export async function replaceShotList(
 }
 
 /**
+ * The graphics sweep's write (decision 510): each designed brief onto the
+ * slot the saved plan holds at its chapter and index, only while that slot
+ * still holds a plain planned brief of the same type (no `code`, no
+ * `designIssue`). So a run parked on the plan before the sweep existed, which
+ * replays this write over a plan the producer may since have redesigned or
+ * retyped, changes nothing, and a retried step never writes twice. Rows with
+ * no design outcome on them are skipped. Returns how many slots it wrote.
+ */
+export async function fillPlannedDesigns(
+  db: Database,
+  projectId: string,
+  rows: readonly Pick<NewShotSlot, 'chapterId' | 'index' | 'type' | 'brief'>[],
+): Promise<number> {
+  const outcomes = rows.filter((row) => {
+    const brief = row.brief as unknown as Record<string, unknown>
+    return brief['code'] !== undefined || brief['designIssue'] !== undefined
+  })
+  if (outcomes.length === 0) return 0
+  return db.transaction(async (tx) => {
+    let written = 0
+    for (const row of outcomes) {
+      const updated = await tx
+        .update(shotSlots)
+        .set({ brief: row.brief as unknown as Record<string, unknown>, updatedAt: sql`now()` })
+        .where(
+          and(
+            eq(shotSlots.projectId, projectId),
+            eq(shotSlots.chapterId, row.chapterId),
+            eq(shotSlots.index, row.index),
+            eq(shotSlots.type, row.type),
+            sql`${shotSlots.brief} -> 'code' IS NULL`,
+            sql`${shotSlots.brief} -> 'designIssue' IS NULL`,
+          ),
+        )
+        .returning({ id: shotSlots.id })
+      written += updated.length
+    }
+    return written
+  })
+}
+
+/**
  * Write a stretch over the old rows (the stretch re-plan design): delete
  * `removeIds`, insert `rows` in their place and renumber the chapter by
  * position, in one transaction, so a Stop or a failed write never leaves half
