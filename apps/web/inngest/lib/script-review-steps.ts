@@ -337,6 +337,8 @@ export async function reviseStep(
     round: number
     previousChapters: { title: string; contentMd: string }[]
     findings: readonly ReviewFinding[]
+    /** Why this chapter's first revision this round was refused; set on the one retry. */
+    previousRefusal?: string
   },
   job?: StepBridgeJob,
 ): Promise<ReviseStep> {
@@ -387,6 +389,9 @@ export async function reviseStep(
             message: warning.message,
           })),
           protectedSentences: kept,
+          ...(input.previousRefusal !== undefined
+            ? { previousRefusal: input.previousRefusal }
+            : {}),
         },
       )
       if (!answer.ok) return { ok: true, refused: `no usable revision came back (${answer.issue})` }

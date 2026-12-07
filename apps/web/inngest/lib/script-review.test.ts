@@ -407,7 +407,10 @@ describe('reviewScript', () => {
     await reviewScript(answered, run, input())
 
     expect(steps).toContain('review-r2-revise-2')
-    expect(revisionsOf(UNSOURCED)).toHaveLength(2)
+    // Each round asks twice: the refused revision, then the retry with the reason.
+    expect(revisionsOf(UNSOURCED)).toHaveLength(4)
+    expect(steps).toContain('review-r1-revise-2-retry')
+    expect(steps).toContain('review-r2-revise-2-retry')
   })
 
   it('revises in round 2 a chapter round 1 left alone when the whole-script check now flags it', async () => {
@@ -544,7 +547,10 @@ describe('reviewScript', () => {
     model.revise = (draft) =>
       draft
         .replace(`${UNSOURCED} `, '')
-        .replace('The bank asked no questions at first.', 'Nicholas Epley asked no questions at first, they say.')
+        .replace(
+          'The bank asked no questions at first.',
+          'Nicholas Epley asked no questions at first, they say.',
+        )
 
     await reviewScript(answered, run, input())
 
@@ -555,6 +561,75 @@ describe('reviewScript', () => {
   it('still refuses a year that no source holds, dossier included', async () => {
     dossier.scenes = ['Around 2000, Cornell researchers staged the shirt test.']
     dossier.cast = ['Nicholas Epley, a psychologist']
+    model.flag = flagging(UNSOURCED)
+    model.revise = (draft) =>
+      draft.replace(
+        'The bank asked no questions at first.',
+        'The bank asked no questions until 1999.',
+      )
+
+    await reviewScript(answered, run, input())
+
+    expect(editChapter).not.toHaveBeenCalled()
+    expect(stored('ch-2')[0]!.message).toContain('the revision added 1999')
+  })
+
+  it('accepts a revision that moves a narration tag across a full stop', async () => {
+    const OPEN = 'Think about that room again.'
+    const HALF = 'Half of you were sure the room had clocked the shirt.'
+    const texts = [...CHAPTER_TEXTS]
+    texts[2] = `[pause] ${OPEN} ${HALF} ${UNSOURCED}`
+    model.flag = flagging(UNSOURCED)
+    model.revise = (draft) =>
+      draft.replace(`[pause] ${OPEN}`, `${OPEN} [pause]`).replace(` ${UNSOURCED}`, '')
+
+    const result = await reviewScript(
+      answered,
+      run,
+      input({
+        chapters: texts.map((contentMd, index) => ({
+          index,
+          title: `Chapter ${index + 1}`,
+          chapterId: `ch-${index}`,
+          contentMd,
+        })),
+      }),
+    )
+
+    expect(editChapter).toHaveBeenCalledTimes(1)
+    if (!result.ok) throw new Error('expected ok')
+    expect(result.chapters[2]!.contentMd).toBe(`${OPEN} [pause] ${HALF}`)
+    expect(steps).not.toContain('review-r1-revise-2-retry')
+  })
+
+  it('retries a refused revision with the reason and saves the accepted retry', async () => {
+    model.flag = flagging(UNSOURCED)
+    // The first answer adds a year; the retry, which carries the reason, does not.
+    model.revise = (draft, call) =>
+      call === 1
+        ? draft
+            .replace(`${UNSOURCED} `, '')
+            .replace(
+              'The bank asked no questions at first.',
+              'The bank asked no questions until 1999.',
+            )
+        : draft.replace(`${UNSOURCED} `, '')
+
+    const result = await reviewScript(answered, run, input())
+
+    expect(model.revisions).toHaveLength(2)
+    expect(model.revisions[1]).toContain('Your previous revision of this chapter was refused')
+    expect(model.revisions[1]).toContain('Do not add 1999')
+    expect(steps).toContain('review-r1-revise-2')
+    expect(steps).toContain('review-r1-revise-2-retry')
+    expect(editChapter).toHaveBeenCalledTimes(1)
+    if (!result.ok) throw new Error('expected ok')
+    expect(result.chapters[2]!.contentMd).not.toContain(UNSOURCED)
+    expect(result.chapters[2]!.contentMd).not.toContain('1999')
+    expect(stored('ch-2')).toEqual([])
+  })
+
+  it('keeps the text and the refusal when the retry is refused too', async () => {
     model.flag = flagging(UNSOURCED)
     model.revise = (draft) =>
       draft.replace(
@@ -621,7 +696,8 @@ describe('reviewScript', () => {
       input({ source: 'studio', protectedSentences: [VAULT] }),
     )
 
-    expect(model.revisions).toHaveLength(1)
+    expect(model.revisions).toHaveLength(2)
+    expect(model.revisions[1]).toContain('Your previous revision of this chapter was refused')
     expect(model.revisions[0]).toContain(`Keep these sentences exactly as they are:\n- ${VAULT}`)
     expect(editChapter).not.toHaveBeenCalled()
     if (!result.ok) throw new Error('expected ok')

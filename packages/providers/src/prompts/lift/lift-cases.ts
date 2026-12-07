@@ -848,6 +848,25 @@ const scriptCases: LiftCase[] = [
       protectedSentences: ['Years earlier, one man had said exactly that.'],
     }),
   ),
+  liftAware('script-review-revision-retry', (bible) =>
+    buildReviewRevisionRequest({
+      bible,
+      caseTitle: 'Wirecard',
+      outline: OUTLINE,
+      chapterIndex: 1,
+      previousChapters: [CHAPTER_ONE],
+      claims: CLAIMS_FOUR,
+      draft: CHAPTER_TWO.contentMd,
+      findings: [
+        {
+          sentence: 'Nobody wanted to listen.',
+          kind: 'grounding',
+          message: 'No claim says nobody wanted to listen.',
+        },
+      ],
+      previousRefusal: 'the revision added 1999',
+    }),
+  ),
   liftAware('script-shorts', (bible) =>
     buildShortsRequest({
       bible,

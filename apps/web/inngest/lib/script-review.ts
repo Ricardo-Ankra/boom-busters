@@ -55,7 +55,8 @@ import {
  * format's fixed lines is never checked or revised.
  *
  * Step ids: `review-<r>-seam` (and `-seam-retry`), `review-<r>-self-check-<i>`,
- * `review-<r>-craft-<i>` (and `-retry`), `review-<r>-revise-<i>`, where `<r>`
+ * `review-<r>-craft-<i>` (and `-retry`), `review-<r>-revise-<i>` (and `-retry`, the
+ * one more revision a refused one earns, asked with the reason), where `<r>`
  * is `r1`, `r2` or `final`, and `review-save-warnings`.
  */
 
@@ -278,17 +279,29 @@ export async function reviewScript(
       const key = findingsKey(fixable)
       if (unchangedFor.get(index) === key) continue
       const chapter = current(index)
-      const revision = await answered(
+      const reviseInput = {
+        chapter,
+        chapterCount,
+        round,
+        previousChapters: before(index),
+        findings: fixable,
+      }
+      let revision = await answered(
         `review-${label}-revise-${index}`,
         `${chapter.title}'s review revision`,
-        (job) =>
-          reviseStep(
-            ctx,
-            { chapter, chapterCount, round, previousChapters: before(index), findings: fixable },
-            job,
-          ),
+        (job) => reviseStep(ctx, reviseInput, job),
       )
       if (!revision.ok) return revision
+      // A refused revision is asked once more, in a step of its own, with the reason.
+      if ('refused' in revision) {
+        const previousRefusal = revision.refused
+        revision = await answered(
+          `review-${label}-revise-${index}-retry`,
+          `${chapter.title}'s review revision (retry)`,
+          (job) => reviseStep(ctx, { ...reviseInput, previousRefusal }, job),
+        )
+        if (!revision.ok) return revision
+      }
       tries.set(index, (tries.get(index) ?? 0) + 1)
       if ('chapterChanged' in revision) {
         // The owner typed while the review worked on an older copy: their text stands.
