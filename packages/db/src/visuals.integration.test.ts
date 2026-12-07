@@ -6,6 +6,7 @@ import {
   type SlotCandidate,
 } from '@boom-busters/schemas'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
+import { eq } from 'drizzle-orm'
 import { createCase, truncateCases } from './cases'
 import { createDb } from './client'
 import {
@@ -17,16 +18,19 @@ import {
   setVisualsJob,
 } from './projects'
 import { createScriptVersion, saveChapter } from './scripts'
+import { shotSlots } from './schema'
 import { requireTestDatabase } from './test-database'
 import {
   chooseSlotCandidate,
   clearProjectJobs,
   copyReusedShots,
+  fillPlannedDesigns,
   getAsset,
   getShotSlot,
   linkSlotReuse,
   listShotSlots,
   listSlotDependants,
+  markUndesignedGraphics,
   releaseSlotJob,
   replaceShotList,
   replaceStretch,
@@ -181,6 +185,126 @@ suite('shot slots', () => {
     ])
     expect(board[0]?.chapterTitle).toBe('The audit')
     expect(board.every((slot) => slot.status === 'unresolved')).toBe(true)
+  })
+
+  describe('the graphics sweep (decision 510)', () => {
+    const plain = { ...graphicBrief, scene: undefined } as unknown as ShotBrief
+    const designed = {
+      ...plain,
+      code: { version: 1, source: 'a', compiled: 'a', title: 'A' },
+    } as unknown as ShotBrief
+    const refused = { ...plain, designIssue: 'the designer failed' } as unknown as ShotBrief
+    const planned = () => [
+      {
+        chapterId: chapterA,
+        index: 0,
+        type: 'graphic' as const,
+        brief: plain,
+        startMs: 0,
+        durationMs: 6000,
+      },
+      {
+        chapterId: chapterA,
+        index: 1,
+        type: 'graphic' as const,
+        brief: plain,
+        startMs: 6000,
+        durationMs: 5000,
+      },
+      {
+        chapterId: chapterB,
+        index: 0,
+        type: 'stock' as const,
+        brief: stockBrief,
+        startMs: 0,
+        durationMs: 8000,
+      },
+    ]
+
+    it('fills each design onto the slot that still holds the brief planned there', async () => {
+      const rows = planned()
+      await replaceShotList(db, projectId, rows)
+
+      const first = await fillPlannedDesigns(db, projectId, rows, [
+        { brief: designed },
+        { brief: refused },
+        // No outcome on it: nothing to write.
+        { brief: stockBrief },
+      ])
+      expect(first).toBe(2)
+
+      // A replay over a plan already filled writes nothing.
+      const again = await fillPlannedDesigns(db, projectId, rows, [
+        { brief: refused },
+        { brief: designed },
+        { brief: stockBrief },
+      ])
+      expect(again).toBe(0)
+
+      const board = await listShotSlots(db, projectId)
+      expect(board[0]?.brief).toMatchObject({ code: { source: 'a' } })
+      expect(board[1]?.brief).toMatchObject({ designIssue: 'the designer failed' })
+      expect(board[2]?.brief).toEqual(stockBrief)
+    })
+
+    it('leaves a slot whose brief changed since it was planned', async () => {
+      const rows = planned()
+      await replaceShotList(db, projectId, rows)
+      const [moved] = await listShotSlots(db, projectId)
+      // A stretch re-plan put a different plain graphic at this index.
+      const other = { ...plain, coversText: 'A sentence the stretch re-plan wrote.' }
+      await db
+        .update(shotSlots)
+        .set({ brief: other as unknown as Record<string, unknown> })
+        .where(eq(shotSlots.id, moved!.id))
+
+      const written = await fillPlannedDesigns(db, projectId, rows.slice(0, 1), [
+        { brief: designed },
+      ])
+      expect(written).toBe(0)
+      expect((await getShotSlot(db, moved!.id))?.brief).toEqual(other)
+    })
+
+    it('refuses rows that do not line up', async () => {
+      await expect(fillPlannedDesigns(db, projectId, planned(), [])).rejects.toThrow(
+        /3 planned rows, 0 designed/,
+      )
+    })
+
+    it('marks only graphics and charts with no design, no reason and no scene', async () => {
+      const scened = graphicBrief
+      await replaceShotList(db, projectId, [
+        ...planned(),
+        {
+          chapterId: chapterB,
+          index: 1,
+          type: 'graphic',
+          brief: scened,
+          startMs: 8000,
+          durationMs: 4000,
+        },
+        {
+          chapterId: chapterB,
+          index: 2,
+          type: 'graphic',
+          brief: designed,
+          startMs: 12000,
+          durationMs: 4000,
+        },
+      ])
+
+      expect(await markUndesignedGraphics(db, projectId, 'the run ended')).toBe(2)
+
+      const board = await listShotSlots(db, projectId)
+      expect(board.map((slot) => (slot.brief as { designIssue?: string }).designIssue)).toEqual([
+        'the run ended',
+        'the run ended',
+        undefined,
+        undefined,
+        undefined,
+      ])
+      expect(await markUndesignedGraphics(db, projectId, 'again')).toBe(0)
+    })
   })
 
   it('replaces the whole board on a re-run, never interleaving plans', async () => {

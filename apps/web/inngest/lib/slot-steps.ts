@@ -32,24 +32,24 @@ export function perSlotStepsFit(slots: number, otherSteps: number): boolean {
  * The steps the visuals runner (`visuals-runner.ts`) takes besides one per
  * slot, worst case. A step added to the runner must change this count.
  *
- * Fixed, 19: load-narration :124, directors-book :179, direction-over-budget
- * :190, load-cast-and-sets :198, empty-plan :292, save-shot-list :311,
- * open-plan-park :317, await-plan-approval :368, plan-timed-out :375,
- * load-plan :386, resolution-over-budget :506, resolution-failed :514,
- * copy-reused-shots :529, enter-board-phase :535, finish-board :537,
- * open-gate :542, await-visuals-gate :555, gate-timed-out :562,
- * close-gate :568.
- * Terminal, 2 (each ends the run, counted anyway): shot-list-<n>-over-budget
- * :258 and graphic-<n>-over-budget :282.
- * Per chapter, 1: shot-list-<n> :229.
+ * Fixed, 19: load-narration :125, directors-book :173, direction-over-budget
+ * :184, load-cast-and-sets :192, empty-plan :267, save-shot-list :291,
+ * open-plan-park :334, await-plan-approval :386, plan-timed-out :393,
+ * load-plan :404, resolution-over-budget :524, resolution-failed :532,
+ * copy-reused-shots :547, enter-board-phase :553, finish-board :555,
+ * open-gate :560, await-visuals-gate :573, gate-timed-out :580,
+ * close-gate :586.
+ * Terminal, 1 (it ends the run, counted anyway): shot-list-<n>-over-budget
+ * :254. A budget stop in the graphics sweep ends no run (decision 510).
+ * Per chapter, 2: shot-list-<n> :225 and the sweep's graphic-<n>-store :328.
  * Per designed graphic or chart slot, 2: graphic-<n>-<m> and its review
- * graphic-<n>-<m>-review (decision 389) through `designPlannedGraphics` :269
- * (`lib/graphic-steps.ts:78` and `:102`).
+ * graphic-<n>-<m>-review (decision 389) through `designPlannedGraphics` :310
+ * (`lib/graphic-steps.ts`).
  */
-export const VISUALS_FIXED_STEPS = 19 + 2
+export const VISUALS_FIXED_STEPS = 19 + 1
 
 export function visualsOtherSteps(input: { chapters: number; designedSlots: number }): number {
-  return VISUALS_FIXED_STEPS + input.chapters + 2 * input.designedSlots
+  return VISUALS_FIXED_STEPS + 2 * input.chapters + 2 * input.designedSlots
 }
 
 /**
