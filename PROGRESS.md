@@ -14498,7 +14498,7 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
   none that calls `reviewGraphic`; the only callers are the Inngest steps
   above.
 
-## The review ends on a fix, not a check (decision (number at merge))
+## The review ends on a fix, not a check (decision 515)
 
 > A real "Recheck and fix" ran r1, r2 and the final check, accepted every
 > revision and still left 12 warnings. Seven were code findings (a sentence over

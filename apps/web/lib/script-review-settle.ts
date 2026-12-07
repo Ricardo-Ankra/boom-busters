@@ -18,7 +18,7 @@ export type ReviewFinding = {
   warning: GutterWarning
   source: ReviewFindingSource
   /**
-   * How many revisions this finding was sent in (decision (number at merge)).
+   * How many revisions this finding was sent in (decision 515).
    * Absent reads as never sent: the survivor says it was found in the last check.
    */
   tried?: number

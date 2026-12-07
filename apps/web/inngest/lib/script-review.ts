@@ -73,7 +73,7 @@ import {
  * A revision is also refused for cutting a chapter below the lint's length
  * floor for its target.
  *
- * The closing round (decision (number at merge)): after the final check, when
+ * The closing round (decision 515): after the final check, when
  * it left something fixable, each such chapter gets one last revision
  * (`review-closing-revise-<i>`, with its code gate) and no fresh model read
  * follows. The model notes that were sent (self-check, seam, craft) are
@@ -552,7 +552,7 @@ export async function reviewScript(
   }
 
   /**
-   * The closing round (decision (number at merge)): one more revision for each
+   * The closing round (decision 515): one more revision for each
    * chapter the final check left a fixable finding on, then no fresh model read.
    * The notes that were sent are verified against what was sent; the code
    * findings are recomputed for the whole script. Returns each chapter's final
