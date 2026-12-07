@@ -24,7 +24,12 @@ import {
   truncateRunMirror,
   updateSlotBrief,
 } from '@boom-busters/db'
-import { BudgetExceededError, ContentPolicyError, noticesFor } from '@boom-busters/schemas'
+import {
+  BridgeAnswerPending,
+  BudgetExceededError,
+  ContentPolicyError,
+  noticesFor,
+} from '@boom-busters/schemas'
 import type { ChartBrief, GraphicBrief, ShotBrief } from '@boom-busters/schemas'
 import { InngestTestEngine } from '@inngest/test'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -279,12 +284,43 @@ describeDb('slot-rebriefer (mock mode)', () => {
       expect(result).toMatchObject({ outcome: 'rebriefed' })
       expect(review).toHaveBeenCalledTimes(1)
       expect(review.mock.calls[0]![2]).toEqual({
+        bridgeJob: {
+          scope: expect.stringMatching(/\/review-graphic$/),
+          startedAt: expect.any(Number),
+        },
         guidance: 'The whole decade, not just the crash.',
       })
       const brief = (await getShotSlot(db, chartSlot))?.brief as {
         code?: { title: string; review?: string }
       }
       expect(brief.code).toMatchObject({ title: 'Reviewed on its frames', review: 'revised' })
+    } finally {
+      review.mockRestore()
+    }
+  })
+
+  it('collects a review the bridge was still writing in a further step (decision 513)', async () => {
+    const design = await import('@/lib/graphic-design')
+    const review = vi
+      .spyOn(design, 'reviewGraphic')
+      .mockRejectedValueOnce(new BridgeAnswerPending('job-1'))
+      .mockImplementationOnce(async (_context, slot) => ({
+        outcome: 'revised',
+        code: { ...slot.brief.code!, title: 'Collected', review: 'revised' },
+      }))
+    try {
+      const chartSlot = await seedSlot(chartBrief)
+      const { result } = await engine.execute({ events: rebriefEvent(chartSlot) })
+      expect(result).toMatchObject({ outcome: 'rebriefed' })
+      expect(review).toHaveBeenCalledTimes(2)
+      const scopes = review.mock.calls.map((call) => call[2]?.bridgeJob?.scope)
+      // The step part is the attempt's, never the collect's (the harness gives each step its own run id).
+      expect(scopes.map((scope) => scope?.split('/')[1])).toEqual([
+        'review-graphic',
+        'review-graphic',
+      ])
+      const brief = (await getShotSlot(db, chartSlot))?.brief as { code?: { title: string } }
+      expect(brief.code?.title).toBe('Collected')
     } finally {
       review.mockRestore()
     }

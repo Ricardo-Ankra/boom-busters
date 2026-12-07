@@ -1,7 +1,7 @@
 // @vitest-environment node
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { BudgetExceededError } from '@boom-busters/schemas'
+import { BridgeAnswerPending, BudgetExceededError } from '@boom-busters/schemas'
 import { StepError } from 'inngest'
 import type * as GraphicDesign from '@/lib/graphic-design'
 
@@ -13,7 +13,13 @@ vi.mock('@/lib/graphic-design', async (importOriginal) => ({
   reviewGraphic: (...args: unknown[]) => reviewGraphic(...args),
 }))
 
-import { DESIGN_COLLECTS_MAX, designPlannedGraphics, GAVE_UP_ISSUE } from './graphic-steps'
+import {
+  DESIGN_COLLECTS_MAX,
+  designPlannedGraphics,
+  GAVE_UP_ISSUE,
+  reviewStoredGraphic,
+} from './graphic-steps'
+import { tookTooLong } from './bridge-jobs'
 
 const graphic = (coversText: string) => ({
   chapterId: 'c1',
@@ -400,5 +406,105 @@ describe('designPlannedGraphics (decisions 289, 295)', () => {
         },
       ),
     ).rejects.toThrow('not a step failure')
+  })
+})
+
+describe('the review as a bridge job (decision 513)', () => {
+  const stillWriting = () => new BridgeAnswerPending('run-1/graphic-0-0-review:critic')
+  const input = (extra: Record<string, unknown> = {}) => ({
+    prefix: 'graphic-0',
+    rows: [graphic('a')] as never,
+    context: CONTEXT,
+    chapterTitle: 'One',
+    chapterNumber: 1,
+    runId: 'run-1',
+    ...extra,
+  })
+  const recording = () => {
+    const ids: string[] = []
+    return {
+      ids,
+      run: async <T>(id: string, fn: () => Promise<T>) => {
+        ids.push(id)
+        return fn()
+      },
+    }
+  }
+
+  it('collects a review the bridge was still writing, and uses it as before', async () => {
+    designGraphic.mockResolvedValueOnce({ ok: true, code: CODE })
+    reviewGraphic.mockRejectedValueOnce(stillWriting()).mockResolvedValueOnce({
+      outcome: 'revised',
+      code: { ...CODE, title: 'Revised', review: 'revised' },
+    })
+    const { ids, run } = recording()
+    const result = await designPlannedGraphics(run, input())
+    expect(ids).toEqual(['graphic-0-0', 'graphic-0-0-review', 'graphic-0-0-review-collect-1'])
+    // Every step of the attempt asks under the one job name.
+    for (const call of reviewGraphic.mock.calls) {
+      expect(call[2].bridgeJob.scope).toBe('run-1/graphic-0-0-review')
+    }
+    if (!result.ok) throw new Error('unreachable')
+    expect(result.rows[0]!.brief).toMatchObject({ code: { title: 'Revised', review: 'revised' } })
+  })
+
+  it('names a chart review for its own step', async () => {
+    reviewGraphic.mockRejectedValueOnce(stillWriting()).mockResolvedValueOnce({
+      outcome: 'kept',
+      code: { ...CODE, review: 'kept' },
+    })
+    designGraphic.mockResolvedValueOnce({ ok: true, code: CODE })
+    const second = recording()
+    await designPlannedGraphics(second.run, input({ rows: [chart()] }))
+    expect(second.ids).toEqual([
+      'graphic-0-chart-0',
+      'graphic-0-chart-0-review',
+      'graphic-0-chart-0-review-collect-1',
+    ])
+    expect(reviewGraphic.mock.calls[0]![2].bridgeJob.scope).toBe('run-1/graphic-0-chart-0-review')
+  })
+
+  it('stops, naming the graphic, when the review is still pending after every collect', async () => {
+    designGraphic.mockResolvedValueOnce({ ok: true, code: CODE })
+    reviewGraphic.mockRejectedValue(stillWriting())
+    const { ids, run } = recording()
+    await expect(designPlannedGraphics(run, input())).rejects.toThrow(
+      tookTooLong("Chapter 1's graphic 1 review"),
+    )
+    expect(ids.filter((id) => id.includes('-review'))).toHaveLength(1 + DESIGN_COLLECTS_MAX)
+  })
+
+  it('lets a budget stop or an unavailable bridge through as it always did', async () => {
+    designGraphic.mockResolvedValueOnce({ ok: true, code: CODE })
+    const stop = new BudgetExceededError({
+      provider: 'anthropic',
+      operation: 'llm.graphics',
+      budgetUsd: 10,
+      monthSpendUsd: 10,
+      estimateUsd: 0.1,
+    })
+    reviewGraphic.mockRejectedValueOnce(stop)
+    await expect(designPlannedGraphics(recording().run, input())).rejects.toBe(stop)
+  })
+
+  it('goes on unchanged with a review outcome stored before the deploy, asking nothing more', async () => {
+    designGraphic.mockResolvedValueOnce({ ok: true, code: CODE })
+    const { ids, run } = recording()
+    const replay = async <T>(id: string, fn: () => Promise<T>): Promise<T> => {
+      if (id !== 'graphic-0-0-review') return run(id, fn)
+      ids.push(id)
+      return { ...graphic('a').brief, code: { ...CODE, review: 'kept' } } as T
+    }
+    const result = await designPlannedGraphics(replay, input())
+    expect(ids).toEqual(['graphic-0-0', 'graphic-0-0-review'])
+    expect(reviewGraphic).not.toHaveBeenCalled()
+    if (!result.ok) throw new Error('unreachable')
+    expect(result.rows[0]!.brief).toMatchObject({ code: { review: 'kept' } })
+  })
+
+  it('gives no job to a caller without a run, so the review runs as before', async () => {
+    designGraphic.mockResolvedValueOnce({ ok: true, code: CODE })
+    await designPlannedGraphics(recording().run, input({ runId: undefined }))
+    expect(reviewGraphic.mock.calls[0]![2]?.bridgeJob).toBeUndefined()
   })
 })
