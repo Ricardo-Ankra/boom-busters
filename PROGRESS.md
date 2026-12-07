@@ -14561,7 +14561,7 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
   owner change: never verified or revised again. A repeat finding names the
   real chapter number. The chapter notice lists what the code gate fixed.
 
-## Review checks run three at a time (decision (number at merge))
+## Review checks run three at a time (decision 516)
 
 A production Recheck and fix took 65 minutes, about 39 of them in the per-chapter
 checks, run one chapter after another while the bridge, which answers three calls
