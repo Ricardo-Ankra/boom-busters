@@ -12,7 +12,13 @@ import {
   withDesign,
   type GraphicDesignContext,
 } from '@/lib/graphic-design'
-import { BRIDGE_COLLECTS_MAX, untilAnswered, type StepRunner } from './bridge-jobs'
+import {
+  answeredSteps,
+  BRIDGE_COLLECTS_MAX,
+  untilAnswered,
+  type StepBridgeJob,
+  type StepRunner,
+} from './bridge-jobs'
 import { budgetGateData } from './gates'
 
 /**
@@ -132,6 +138,8 @@ export async function designPlannedGraphics(
     rows: readonly NewShotSlot[]
     context: Omit<GraphicDesignContext, 'chapterTitle'>
     chapterTitle: string
+    /** The chapter's number, for the message when a review is never answered (decision 513). */
+    chapterNumber?: number
     /**
      * The Inngest run, which names each attempt's bridge job (decision 472).
      * Absent, each call runs as before, held to one step's 240 s.
@@ -222,15 +230,26 @@ export async function designPlannedGraphics(
     if (designed.code && !designed.code.review) {
       const timing = { chapterId: row.chapterId, startMs: row.startMs, durationMs: row.durationMs }
       try {
-        const reviewed = await run(`${id}-review`, async () => {
+        const reviewing = async (bridgeJob?: StepBridgeJob) => {
           const result = await reviewGraphic(
             { ...input.context, chapterTitle: input.chapterTitle },
             { ...timing, brief: designed },
+            bridgeJob ? { bridgeJob } : {},
           )
           return result.outcome === 'skipped'
             ? null
             : withDesign(designed, { ok: true, code: result.code })
-        })
+        }
+        // With a run the critic and its fix are bridge jobs, collected over
+        // further steps (decision 513); a review still unwritten after every
+        // collect stops the run, naming the graphic. Without one, as before.
+        const reviewed = input.runId
+          ? await answeredSteps(run, input.runId)(
+              `${id}-review`,
+              `${input.chapterNumber === undefined ? `Chapter "${input.chapterTitle}"` : `Chapter ${input.chapterNumber}`}'s ${brief.type === 'chart' ? 'chart' : 'graphic'} ${brief.type === 'chart' ? charts : graphics} review`,
+              reviewing,
+            )
+          : await run(`${id}-review`, () => reviewing())
         if (reviewed) designed = reviewed
       } catch (error) {
         // The review is a second opinion: a design it could not review stands.
@@ -252,7 +271,7 @@ export async function designPlannedGraphics(
 export async function reviewStoredGraphic(
   projectId: string,
   slotId: string,
-  options: { guidance?: string } = {},
+  options: { guidance?: string; bridgeJob?: StepBridgeJob } = {},
 ): Promise<{ outcome: 'kept' | 'revised' | 'skipped' | 'superseded' }> {
   const slot = await getShotSlot(db, slotId)
   const brief = slot ? designableBrief(slot) : null

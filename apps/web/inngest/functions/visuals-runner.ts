@@ -337,6 +337,7 @@ export const visualsRunner = inngest.createFunction(
                 paragraphs: setup.paragraphs,
               },
               chapterTitle: chapter.title,
+              chapterNumber: index + 1,
               runId,
             })
         if (!designed.ok) designStop = designed.gate

@@ -47,6 +47,7 @@ import {
   reviewStoredGraphic,
   untilAnswered,
 } from '../lib/graphic-steps'
+import { answeredSteps } from '../lib/bridge-jobs'
 import { toScriptClaim } from '@/lib/script-claim'
 
 /**
@@ -431,8 +432,16 @@ export const slotRebriefer = inngest.createFunction(
     // (decision 389), with the producer's steer, so the review has a step's
     // whole time; a run parked before the deploy replays no `designed` and skips it.
     if ('designed' in drafted && drafted.designed) {
-      await step.run('review-graphic', () =>
-        reviewStoredGraphic(projectId, slotId, guidance === undefined ? {} : { guidance }),
+      // The critic and its fix are bridge jobs collected over further steps
+      // (decision 513); a review never answered stops the run, naming the graphic.
+      await answeredSteps((id, fn) => step.run(id, fn) as never, runId)(
+        'review-graphic',
+        "The redesigned graphic's review",
+        (bridgeJob) =>
+          reviewStoredGraphic(projectId, slotId, {
+            ...(guidance === undefined ? {} : { guidance }),
+            bridgeJob,
+          }),
       )
     }
 
