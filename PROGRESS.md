@@ -14234,3 +14234,59 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      20,000).
      (d) Open: whether a 73,000-token outline prompt is acceptable or the
      outline should see fewer quotes per claim is the owner's call.
+
+## Shot lists run as bridge jobs (2026-12-07)
+
+> A visuals run failed with Inngest's "Your server returned HTTP 504 before the
+> SDK responded": step `shot-list-4` started five times, 5 to 6 minutes apart,
+> because Vercel ended `/api/inngest` at its 300 s `maxDuration` each time.
+> Since decision 507 a chapter shot list asks 16,000 tokens to think, and Boom
+> & Busters routes shot lists to `claude-opus-5-5` through the subscription
+> bridge, where single answers take 200 to 228 s and one step can make more than
+> one call (the plan, its brief repair, a stretch re-plan, retries). The script
+> stage (decision 494) and the designer (decision 472) already wait on the
+> bridge over several steps; the shot list did not. Branch
+> `worktree-shotlist-bridge-job`, no migration: a Vercel deploy and
+> `PUT /api/inngest`.
+
+### Deliverables
+
+- [x] `planChapterSlots` takes an optional `bridgeJob`; every call of
+      `planChapterWith` (plan, brief repair, stretch, both retries) goes to the
+      bridge as a job with its own scope, `<step scope>:<label>`.
+- [x] `jobLabels()` names each call by its purpose, numbered from the second
+      time a purpose comes up in the step (`plan`, `retry-cut-off`, `repair`,
+      `stretch`, `stretch-2`, ...), the same on every execution of the step.
+- [x] The brief repair and the timing repair no longer swallow
+      `BridgeAnswerPending` in their keep-as-planned catches; the step hands it
+      back as "still writing".
+- [x] `visuals-runner` runs each chapter through `answeredSteps`: `shot-list-<n>`,
+      `shot-list-<n>-collect-<k>`, and a stop reading "Chapter N's shot list took
+      too long" after the last collect. `shot-list-<n>-over-budget` is as before.
+- [x] Tests: pending then collected then saved; never answered stops naming the
+      chapter; a budget stop and a bridge-unavailable stop park on the
+      over-budget path; an outcome stored before the deploy goes on unchanged
+      and asks nothing; each call in a step has a distinct, stable scope; a
+      pending repair and a pending stretch are not swallowed.
+
+### Decisions made
+
+- **Shot lists run as bridge jobs, collected across steps** (decision (number
+  at merge)). Same pattern as 472 and 494. Mock mode makes no call and is
+  unchanged. The board's replan (`visuals-replanner.ts`) passes no `bridgeJob`
+  and stays synchronous: it runs in its own side-job step with the full 240 s
+  and is not the pipeline's long step.
+- Labels are the call's purpose plus a per-purpose counter, not a call
+  position, so a retry that happens or not does not rename the calls after it.
+  A re-executed step asks the same questions in the same order because each
+  earlier answer comes back from the bridge's cache unchanged, so a counter
+  repeats exactly.
+- A parked run replays a stored `shot-list-<n>` outcome, which is never
+  pending, so it goes on as before. The new `bridgeJob` is read inside the step
+  that needs it.
+- Left as they are (listed, not changed): the graphic review step
+  `graphic-<n>-review` and `graphic-<n>-chart-<k>-review`
+  (`graphic-steps.ts:153`, `reviewGraphic`, `graphic-design.ts:175`), which
+  makes a critic call without a job (the bridge log shows these abandoned after
+  199 to 235 s); and the candidate scoring inside each `resolve-*` step
+  (`visuals-runner.ts:442` into `visual-assets.ts:757`), a short call.
