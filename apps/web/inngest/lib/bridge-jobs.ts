@@ -117,6 +117,22 @@ export function answeredSteps(run: StepRunner, runId: string): Answered {
   }
 }
 
+/**
+ * A step whose answer is a second opinion (decision 514, the graphic review):
+ * collected exactly as `answeredSteps` does, under the same job names, but one
+ * the bridge has still not written after every collect gives `null` and never
+ * stops the run, so the caller goes on without it.
+ */
+export function optionalAnsweredSteps(
+  run: StepRunner,
+  runId: string,
+): <T>(id: string, body: (job: StepBridgeJob) => Promise<T>) => Promise<T | null> {
+  return async <T>(id: string, body: (job: StepBridgeJob) => Promise<T>): Promise<T | null> => {
+    const outcome = await untilAnswered(run, id, () => asBridgeStep(`${runId}/${id}`, body))
+    return isPending(outcome) ? null : (outcome as T)
+  }
+}
+
 function pendingJob(outcome: unknown): string | undefined {
   return isPending(outcome) ? outcome.job : undefined
 }

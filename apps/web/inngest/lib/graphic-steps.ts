@@ -12,7 +12,13 @@ import {
   withDesign,
   type GraphicDesignContext,
 } from '@/lib/graphic-design'
-import { BRIDGE_COLLECTS_MAX, untilAnswered, type StepRunner } from './bridge-jobs'
+import {
+  optionalAnsweredSteps,
+  BRIDGE_COLLECTS_MAX,
+  untilAnswered,
+  type StepBridgeJob,
+  type StepRunner,
+} from './bridge-jobs'
 import { budgetGateData } from './gates'
 
 /**
@@ -222,15 +228,23 @@ export async function designPlannedGraphics(
     if (designed.code && !designed.code.review) {
       const timing = { chapterId: row.chapterId, startMs: row.startMs, durationMs: row.durationMs }
       try {
-        const reviewed = await run(`${id}-review`, async () => {
+        const reviewing = async (bridgeJob?: StepBridgeJob) => {
           const result = await reviewGraphic(
             { ...input.context, chapterTitle: input.chapterTitle },
             { ...timing, brief: designed },
+            bridgeJob ? { bridgeJob } : {},
           )
           return result.outcome === 'skipped'
             ? null
             : withDesign(designed, { ok: true, code: result.code })
-        })
+        }
+        // With a run the critic and its fix are bridge jobs, collected over
+        // further steps (decision 514); a review still unwritten after every
+        // collect leaves the design unreviewed, as a failed one does.
+        // Without a run, as before.
+        const reviewed = input.runId
+          ? await optionalAnsweredSteps(run, input.runId)(`${id}-review`, reviewing)
+          : await run(`${id}-review`, () => reviewing())
         if (reviewed) designed = reviewed
       } catch (error) {
         // The review is a second opinion: a design it could not review stands.
@@ -252,7 +266,7 @@ export async function designPlannedGraphics(
 export async function reviewStoredGraphic(
   projectId: string,
   slotId: string,
-  options: { guidance?: string } = {},
+  options: { guidance?: string; bridgeJob?: StepBridgeJob } = {},
 ): Promise<{ outcome: 'kept' | 'revised' | 'skipped' | 'superseded' }> {
   const slot = await getShotSlot(db, slotId)
   const brief = slot ? designableBrief(slot) : null

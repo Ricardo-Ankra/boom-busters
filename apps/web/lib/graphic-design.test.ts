@@ -1513,6 +1513,78 @@ describe('reviewGraphic, the critic in a step of its own (decision 389, spec 202
     })
   })
 
+  describe('as bridge jobs (decision 514)', () => {
+    const JOB = { scope: 'run1/graphic-0-review', startedAt: Date.now() }
+    const pending = () => new BridgeAnswerPending('run1/graphic-0-review:critic')
+
+    it('sends the critic and the fix as jobs, each with its own stable scope', async () => {
+      const slot = await stored()
+      inspect.mockResolvedValue(photographed())
+      callLlm
+        .mockResolvedValueOnce(report({ keep: false, fixes: FIXES }))
+        .mockResolvedValueOnce(answer('$4bn'))
+      await reviewGraphic(CONTEXT, slot, { bridgeJob: JOB })
+      const scopes = callLlm.mock.calls.map((call) => call[1].bridgeJob?.scope)
+      expect(scopes).toEqual(['run1/graphic-0-review:critic', 'run1/graphic-0-review:fix'])
+      expect(callLlm.mock.calls[0]![1].bridgeJob).toMatchObject({
+        holdMs: 165_000,
+        deadline: JOB.startedAt + 240_000,
+      })
+      // The same step run again asks under the same names.
+      callLlm.mockReset()
+      callLlm
+        .mockResolvedValueOnce(report({ keep: false, fixes: FIXES }))
+        .mockResolvedValueOnce(answer('$4bn'))
+      await reviewGraphic(CONTEXT, slot, { bridgeJob: JOB })
+      expect(callLlm.mock.calls.map((call) => call[1].bridgeJob?.scope)).toEqual(scopes)
+    })
+
+    it('asks no job when none is given', async () => {
+      const slot = await stored()
+      inspect.mockResolvedValueOnce(photographed())
+      callLlm.mockResolvedValueOnce(report())
+      await reviewGraphic(CONTEXT, slot)
+      expect(callLlm.mock.calls[0]![1].bridgeJob).toBeUndefined()
+    })
+
+    it('hands back a critic the bridge is still writing, as pending, never as a skipped review', async () => {
+      const slot = await stored()
+      inspect.mockResolvedValueOnce(photographed())
+      callLlm.mockRejectedValueOnce(pending())
+      await expect(reviewGraphic(CONTEXT, slot, { bridgeJob: JOB })).rejects.toBeInstanceOf(
+        BridgeAnswerPending,
+      )
+    })
+
+    it('hands back a fix the bridge is still writing, never keeps the design without it', async () => {
+      const slot = await stored()
+      inspect.mockResolvedValueOnce(photographed())
+      callLlm
+        .mockResolvedValueOnce(report({ keep: false, fixes: FIXES }))
+        .mockRejectedValueOnce(pending())
+      await expect(reviewGraphic(CONTEXT, slot, { bridgeJob: JOB })).rejects.toBeInstanceOf(
+        BridgeAnswerPending,
+      )
+    })
+
+    it('still treats a budget stop on the critic as a skipped review, as before', async () => {
+      const slot = await stored()
+      inspect.mockResolvedValueOnce(photographed())
+      callLlm.mockRejectedValueOnce(
+        new BudgetExceededError({
+          provider: 'anthropic',
+          operation: 'llm.graphics',
+          budgetUsd: 10,
+          monthSpendUsd: 10,
+          estimateUsd: 0.1,
+        }),
+      )
+      expect(await reviewGraphic(CONTEXT, slot, { bridgeJob: JOB })).toMatchObject({
+        outcome: 'skipped',
+      })
+    })
+  })
+
   it("keeps the design and logs when the critic's report is malformed", async () => {
     const slot = await stored()
     const logged = vi.spyOn(console, 'warn').mockImplementation(() => undefined)

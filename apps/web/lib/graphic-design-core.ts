@@ -798,6 +798,8 @@ export async function reviewGraphicWith(
         },
       )
     } catch (error) {
+      // Still being written on the bridge (decision 514): the step hands it back, never keeps the design without it.
+      if (error instanceof BridgeAnswerPending) throw error
       return kept(`the fix call failed: ${error instanceof Error ? error.message : String(error)}`)
     }
     let checked: ReturnType<typeof graphicCodeIssue>
@@ -817,6 +819,8 @@ export async function reviewGraphicWith(
     options.log?.('review revised the design')
     return { outcome: 'revised', code: { ...checked.code, review: 'revised', critique: report } }
   } catch (error) {
+    // The critic is still being written on the bridge (decision 514): not a failed review.
+    if (error instanceof BridgeAnswerPending) throw error
     return skipped(`the review failed: ${error instanceof Error ? error.message : String(error)}`)
   }
 }

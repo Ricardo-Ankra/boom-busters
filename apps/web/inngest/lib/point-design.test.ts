@@ -1,7 +1,7 @@
 // @vitest-environment node
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { BudgetExceededError, teaserTextHash } from '@boom-busters/schemas'
+import { BridgeAnswerPending, BudgetExceededError, teaserTextHash } from '@boom-busters/schemas'
 import type {
   GraphicCodePayload,
   PointPlanRecord,
@@ -245,6 +245,42 @@ describe("designShortGraphics: a Short's own graphics (decision 476)", () => {
     expect(options).toEqual({ frame: 'short', filmDesign: FILM_CODE })
     const designed = result.plan.shots.find((s) => s.shortDesign)!
     expect(designed.slot!.payload).toMatchObject({ title: 'Revised' })
+  })
+
+  it('collects a review the bridge was still writing, and stores it (decision 514)', async () => {
+    designGraphic.mockResolvedValue({ ok: true, code: SHORT_CODE })
+    reviewGraphic.mockRejectedValueOnce(new BridgeAnswerPending('job-1')).mockResolvedValueOnce({
+      outcome: 'revised',
+      code: { ...SHORT_CODE, title: 'Revised', review: 'revised' },
+    })
+    const result = await designOf({ runId: 'run-1' })
+    if (!result.ok) throw new Error('unreachable')
+    expect(steps).toEqual([
+      'short-graphic-0',
+      'short-graphic-0-review',
+      'short-graphic-0-review-collect-1',
+    ])
+    for (const call of reviewGraphic.mock.calls) {
+      expect(call[2].bridgeJob.scope).toBe('run-1/short-graphic-0-review')
+    }
+    const designed = result.plan.shots.find((s) => s.shortDesign)!
+    expect(designed.slot!.payload).toMatchObject({ title: 'Revised' })
+  })
+
+  it('keeps the design as designed when the review is never answered (decision 514)', async () => {
+    designGraphic.mockResolvedValue({ ok: true, code: SHORT_CODE })
+    reviewGraphic.mockRejectedValue(new BridgeAnswerPending('job-1'))
+    const result = await designOf({ runId: 'run-1' })
+    if (!result.ok) throw new Error('unreachable')
+    const designed = result.plan.shots.find((s) => s.shortDesign)!
+    expect(designed.shortDesign).toMatchObject({ outcome: 'designed' })
+    expect(designed.slot!.payload).toMatchObject({ title: SHORT_CODE.title })
+  })
+
+  it('gives no job to a caller without a run (decision 514)', async () => {
+    designGraphic.mockResolvedValue({ ok: true, code: SHORT_CODE })
+    await designOf()
+    expect(reviewGraphic.mock.calls[0]![2].bridgeJob).toBeUndefined()
   })
 
   it('returns the plan paced as the compile paces it, pictures untouched', async () => {
