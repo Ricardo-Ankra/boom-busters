@@ -14407,3 +14407,58 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
   makes a critic call without a job (the bridge log shows these abandoned after
   199 to 235 s); and the candidate scoring inside each `resolve-*` step
   (`visuals-runner.ts:442` into `visual-assets.ts:757`), a short call.
+
+## Graphic reviews run as bridge jobs (2026-12-07)
+
+> Decision (number at merge).
+
+> The bridge log showed "critic: abandoned by the app after 199140 to 235186
+> ms": the graphic review step (`graphic-<n>-review`, `...-chart-<k>-review`)
+> made its critic call without a job, so a slow answer ran into Vercel's 300 s
+> `maxDuration` (Inngest's "HTTP 504 before the SDK responded"). Same fix as
+> decisions 472, 494 and 512. Branch `worktree-critic-bridge-job`, no
+> migration: a Vercel deploy and `PUT /api/inngest`.
+
+### Deliverables
+
+- [x] `reviewGraphic` takes an optional `bridgeJob`; the critic and the fix
+      call go to the bridge as jobs named `<step scope>:critic` and
+      `<step scope>:fix`, held within the step budget.
+- [x] `reviewGraphicWith` rethrows `BridgeAnswerPending` from its two catches
+      (the critic's outer "review failed" skip, and the fix's "keep the
+      design" catch).
+- [x] Every Inngest review step runs through `answeredSteps`, ids unchanged,
+      collects `<id>-collect-<n>`, and a stop through `tookTooLong` after the
+      last one: the design sweep (`designPlannedGraphics`, so the visuals
+      runner, the visuals replanner and the stretch replanner), the Short's
+      graphics (`designShortGraphics`), and the Redesign and retype
+      `review-graphic` steps.
+- [x] Tests: critic and fix as jobs with distinct stable scopes; pending
+      critic and pending fix rethrown, not skipped or kept; a budget stop on
+      the critic still a skipped review; pending then collected then stored;
+      never answered stops naming the graphic; budget error unchanged; an
+      outcome stored before the deploy goes on unchanged; no run, no job.
+
+### Decisions made
+
+- **Graphic reviews run as bridge jobs, collected across steps** (decision
+  (number at merge)). Mock mode makes no call and is unchanged.
+- Labels are the call's purpose: the critic asks once and the fix at most
+  once per step, so `critic` and `fix` are distinct and the same on every
+  execution; no counter is needed.
+- A review still unwritten after every collect stops the run with "Chapter N's
+  graphic M review took too long ..." (a `NonRetriableError`, as the shot
+  list). A design already stored is not lost, but the plan step that held it
+  unsaved is: press Redesign or re-run. Before this the review would have
+  been 504'd and retried the same way.
+- A budget stop on the critic is still a skipped review (the core's catch
+  is as it was); only `BridgeAnswerPending` is rethrown.
+- A parked run replays a stored `graphic-<n>-review` outcome (a brief or
+  null), which is never pending, so it goes on as before.
+- If the critic answer takes most of the first step's 240 s, the fix call
+  sees under 60 s left and the design is kept with its critique (as today).
+  A collect step has the critic's answer from the bridge's cache, so a fix
+  there has its full time.
+- Server actions that run a review synchronously are not changed: there is
+  none that calls `reviewGraphic`; the only callers are the Inngest steps
+  above.
