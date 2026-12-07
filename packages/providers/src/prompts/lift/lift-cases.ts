@@ -39,6 +39,7 @@ import { buildScoringRequest } from '../scoring'
 import { buildStoryboardRequest } from '../storyboard'
 import { buildTechniqueProposalRequest } from '../technique-proposal'
 import { buildCraftCheckRequest, buildChapterRevisionRequest } from '../script-craft-check'
+import { buildCraftVerifyRequest } from '../script-craft-verify'
 import { buildReviewRevisionRequest } from '../script-review-revision'
 import { buildSeamCheckRequest } from '../script-seam-check'
 import {
@@ -789,6 +790,24 @@ const scriptCases: LiftCase[] = [
       previousChapters: [CHAPTER_ONE],
       contentMd: CHAPTER_TWO.contentMd,
       intent: 'calm',
+    }),
+  ),
+  // The verify reads no bible: the rules are the notes it is given.
+  liftAware('script-craft-verify', () =>
+    buildCraftVerifyRequest({
+      contentMd: CHAPTER_TWO.contentMd,
+      findings: [
+        {
+          sentence: 'Nobody wanted to listen.',
+          kind: 'craft',
+          message: 'It states the point where a scene could show it. Instead: show one person.',
+        },
+        {
+          sentence: 'Years earlier, one man had said exactly that.',
+          kind: 'craft',
+          message: 'It opens on a vague time marker. Instead: name the year and the man.',
+        },
+      ],
     }),
   ),
   liftAware('script-seam-check', (bible) =>

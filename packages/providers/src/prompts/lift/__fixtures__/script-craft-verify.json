@@ -1,0 +1,11 @@
+{
+  "task": "scripting",
+  "system": "You are verifying a revision, not editing. A script editor's notes were sent to the writer, who revised the chapter. For each note, say whether the problem it names is still in the revised chapter.\n\nJudge only the notes you are given. Never raise a new problem, however much you would change: a problem that is not one of the notes is none of your business. A note whose problem the revision fixed, by cutting, moving or rewording the sentence, is fixed. A note whose problem is still there, in that sentence or in whatever replaced it, remains.\n\nThe text may contain bracketed narration tags such as [pause]: direction for the narrator, not words. Never quote one in a sentence.\n\nFor each note that remains, quote the sentence of the REVISED chapter where the problem now sits, EXACTLY as it appears, including its punctuation: it is matched back to the text character for character. You may reword the message to fit the revised sentence.\n\nAnswer with JSON only:\n{\"results\": [{\"note\": number, \"remains\": boolean, \"sentence\": string, \"message\": string}]}\nOne result per note. For a note that is fixed, \"remains\" is false and sentence and message are empty strings.",
+  "messages": [
+    {
+      "role": "user",
+      "content": "The revised chapter:\n\nYears earlier, one man had said exactly that. Nobody wanted to listen.\n\nThe notes sent with the revision:\n1. \"Nobody wanted to listen.\" (craft): It states the point where a scene could show it. Instead: show one person.\n2. \"Years earlier, one man had said exactly that.\" (craft): It opens on a vague time marker. Instead: name the year and the man."
+    }
+  ],
+  "maxTokens": 5500
+}
