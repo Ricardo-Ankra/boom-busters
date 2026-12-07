@@ -221,12 +221,21 @@ export async function designOneGraphic(
     context: Omit<GraphicDesignContext, 'chapterTitle'>
     chapterTitle: string
     runId?: string
+    /**
+     * Asked inside the graphic's first design step, so its answer is
+     * memoised with that step and a replay agrees. True leaves the row as
+     * planned: nothing is designed, reviewed or stored for it.
+     */
+    skipDesign?: () => Promise<boolean>
   },
 ): Promise<OneGraphicOutcome> {
   const { id, row, brief } = input.graphic
   const design =
     (options: { firstOnly: true } | { resume: AnswerRetry }, scope: string) => async () => {
       try {
+        if ('firstOnly' in options && input.skipDesign && (await input.skipDesign())) {
+          return { ok: true as const, skipped: true as const }
+        }
         const result = await designGraphic(
           { ...input.context, chapterTitle: input.chapterTitle },
           {
@@ -241,6 +250,7 @@ export async function designOneGraphic(
         if (!result.ok && result.pending) return { ok: true as const, pending: true as const }
         return {
           ok: true as const,
+          skipped: false as const,
           brief: withDesign(brief, result),
           ...(!result.ok && result.retry ? { retry: result.retry } : {}),
         }
@@ -272,6 +282,8 @@ export async function designOneGraphic(
     }
   }
   if (!second.ok) return { ok: false, gate: second.gate }
+  // The guard said the slot changed since the plan: nothing was designed.
+  if ('skipped' in second && second.skipped) return { ok: true, row, undesigned: 0 }
   const outcome =
     'pending' in second ? { brief: withDesign(brief, { ok: false, issue: GAVE_UP_ISSUE }) } : second
   const undesigned = outcome.brief.designIssue !== undefined ? 1 : 0

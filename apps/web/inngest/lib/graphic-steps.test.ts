@@ -560,4 +560,41 @@ describe('plannedGraphics and designOneGraphic (decision 516)', () => {
     if (outcome.ok) throw new Error('unreachable')
     expect(outcome.gate).toBeTruthy()
   })
+
+  it('designOneGraphic skips a graphic whose guard says so, asking the designer for nothing (F1)', async () => {
+    const [planned] = plannedGraphics([graphic('a')] as never, 'graphic-0')
+    const ids: string[] = []
+    const outcome = await designOneGraphic(
+      async (id, fn) => {
+        ids.push(id)
+        return fn()
+      },
+      {
+        graphic: planned!,
+        context: CONTEXT,
+        chapterTitle: 'One',
+        runId: 'run-1',
+        skipDesign: async () => true,
+      },
+    )
+    expect(designGraphic).not.toHaveBeenCalled()
+    expect(reviewGraphic).not.toHaveBeenCalled()
+    expect(ids).toEqual(['graphic-0-0'])
+    expect(outcome).toEqual({ ok: true, row: planned!.row, undesigned: 0 })
+  })
+
+  it('designOneGraphic designs as usual when the guard says no', async () => {
+    const [planned] = plannedGraphics([graphic('a')] as never, 'graphic-0')
+    designGraphic.mockResolvedValue({ ok: true, code: CODE })
+    const guard = vi.fn(async () => false)
+    const outcome = await designOneGraphic(async (_id, fn) => fn(), {
+      graphic: planned!,
+      context: CONTEXT,
+      chapterTitle: 'One',
+      skipDesign: guard,
+    })
+    expect(guard).toHaveBeenCalledTimes(1)
+    expect(designGraphic).toHaveBeenCalledTimes(1)
+    expect(outcome.ok).toBe(true)
+  })
 })

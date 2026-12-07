@@ -191,6 +191,32 @@ export async function fillPlannedDesigns(
 }
 
 /**
+ * Whether a slot still holds the brief the plan wrote for it (decision 516):
+ * the same jsonb equality `fillPlannedDesigns` writes under. False when the
+ * brief was designed, stopped or edited since, or the slot is gone.
+ */
+export async function slotHoldsPlannedBrief(
+  db: Database,
+  projectId: string,
+  row: Pick<NewShotSlot, 'chapterId' | 'index' | 'type' | 'brief'>,
+): Promise<boolean> {
+  const found = await db
+    .select({ id: shotSlots.id })
+    .from(shotSlots)
+    .where(
+      and(
+        eq(shotSlots.projectId, projectId),
+        eq(shotSlots.chapterId, row.chapterId),
+        eq(shotSlots.index, row.index),
+        eq(shotSlots.type, row.type),
+        sql`${shotSlots.brief} = ${JSON.stringify(row.brief)}::jsonb`,
+      ),
+    )
+    .limit(1)
+  return found.length > 0
+}
+
+/**
  * Give every graphic and chart that no run will now design its reason
  * (decision 510): one with no `code`, no `designIssue` and no pre-289 `scene`.
  * The visuals run calls it when it fails and again as its fetch pass starts,
