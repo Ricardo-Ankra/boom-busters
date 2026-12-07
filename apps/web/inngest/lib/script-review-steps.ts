@@ -9,7 +9,9 @@ import {
 import type { ScriptClaim } from '@boom-busters/providers'
 import {
   BudgetExceededError,
+  CHAPTER_LENGTH_FLOOR,
   chapterTargetWords,
+  countWords,
   dropFixedParagraphs,
   estimateRuntimeSec,
   findRepeats,
@@ -24,6 +26,7 @@ import {
   splitSentences,
   withFixedLines,
   withStandingSeverity,
+  type ChannelFormat,
   type GutterWarning,
   type Outline,
   type ScriptCraftFinding,
@@ -40,7 +43,7 @@ import {
   seamCheckWith,
   selfCheckWith,
 } from '@/lib/script-answers'
-import type { ReviewFinding } from '@/lib/script-review-settle'
+import { isFixable, type ReviewFinding } from '@/lib/script-review-settle'
 import type { StepBridgeJob } from './bridge-jobs'
 import { requireCompleteBible } from './channel'
 import { budgetGateData } from './gates'
@@ -143,36 +146,9 @@ export async function wholeScriptStep(
     title: chapter.title,
     contentMd: dropFixedParagraphs(chapter.contentMd, format),
   }))
-  const live = spoken.filter((chapter) => chapter.contentMd.trim() !== '')
-  const project = await getProject(db, ctx.projectId)
-  const indexes = chapters.map((chapter) => chapter.index)
   const openingAsksQuestion = format.intent !== 'calm'
 
-  const coded: WholeScript['coded'] = [
-    ...scriptLint(
-      spoken,
-      ctx.outline,
-      scriptTargetWords(project?.targetRuntimeMin ?? 0, format),
-      format.readingLevel,
-      { intent: format.intent, wordsPerMinute: format.wordsPerMinute },
-    ).map(({ chapterIndex, warning }) => ({
-      chapterIndex,
-      finding: { warning, source: 'lint' as const },
-    })),
-    ...seamLint(live, {
-      openingAsksQuestion,
-      openingIndex: Math.min(...indexes),
-      finalIndex: Math.max(...indexes),
-    }).map(({ chapterIndex, warning }) => ({
-      chapterIndex,
-      finding: { warning, source: 'seam' as const },
-    })),
-    // A repeat is a whole-script finding the later chapter can reword away.
-    ...findRepeats(live).map(({ chapterIndex, warning }) => ({
-      chapterIndex,
-      finding: { warning, source: 'seam' as const },
-    })),
-  ]
+  const coded = await codedFindings(ctx, spoken)
   const text = spoken.map(({ index, contentMd }) => ({ index, contentMd }))
 
   if (ctx.mocked) {
@@ -193,6 +169,96 @@ export async function wholeScriptStep(
   } catch (error) {
     return gateOr(error)
   }
+}
+
+/**
+ * The code's findings on a whole script: the lint on every chapter, the seam
+ * lint and the repeated phrases over the script. `spoken` is every chapter
+ * without the format's fixed lines. Read from the channel and project inside
+ * the step, as every step does.
+ */
+async function codedFindings(
+  ctx: ReviewContext,
+  spoken: readonly { index: number; title: string; contentMd: string }[],
+): Promise<WholeScript['coded']> {
+  const { format } = await channelForProject(db, ctx.projectId)
+  const live = spoken.filter((chapter) => chapter.contentMd.trim() !== '')
+  const project = await getProject(db, ctx.projectId)
+  const indexes = spoken.map((chapter) => chapter.index)
+  return [
+    ...scriptLint(
+      spoken,
+      ctx.outline,
+      scriptTargetWords(project?.targetRuntimeMin ?? 0, format),
+      format.readingLevel,
+      { intent: format.intent, wordsPerMinute: format.wordsPerMinute },
+    ).map(({ chapterIndex, warning }) => ({
+      chapterIndex,
+      finding: { warning, source: 'lint' as const },
+    })),
+    ...seamLint(live, {
+      openingAsksQuestion: format.intent !== 'calm',
+      openingIndex: Math.min(...indexes),
+      finalIndex: Math.max(...indexes),
+    }).map(({ chapterIndex, warning }) => ({
+      chapterIndex,
+      finding: { warning, source: 'seam' as const },
+    })),
+    // A repeat is a whole-script finding the later chapter can reword away.
+    ...findRepeats(live).map(({ chapterIndex, warning }) => ({
+      chapterIndex,
+      finding: { warning, source: 'seam' as const },
+    })),
+  ]
+}
+
+/**
+ * The closing round's code check (a plain step, no model): the lint, the seam
+ * lint and the repeats over the final text of every chapter, so a closing
+ * revision that made a repeat in a later chapter is still reported.
+ */
+export async function closingCodeStep(
+  ctx: ReviewContext,
+  chapters: readonly ReviewChapter[],
+): Promise<WholeScript['coded']> {
+  await ctx.heartbeat?.()
+  const { format } = await channelForProject(db, ctx.projectId)
+  const spoken = chapters.map((chapter) => ({
+    index: chapter.index,
+    title: chapter.title,
+    contentMd: dropFixedParagraphs(chapter.contentMd, format),
+  }))
+  return codedFindings(ctx, spoken)
+}
+
+/**
+ * The code findings a revision left on its chapter that a revision may fix:
+ * the chapter's lint and its repeats of earlier chapters. Pure over the revised
+ * text; a chapter's own lint never depends on the chapters after it, so only
+ * this chapter is linted (the script-length note is unfixable and left out).
+ */
+function fixableCodeLeft(
+  ctx: ReviewContext,
+  chapter: { index: number },
+  revised: string,
+  previous: readonly { title: string; contentMd: string }[],
+  format: ChannelFormat,
+): ReviewFinding[] {
+  const protectedSet: ReadonlySet<string> = new Set(ctx.protectedSentences)
+  const lint = scriptLint(
+    [{ index: chapter.index, contentMd: revised }],
+    ctx.outline,
+    0,
+    format.readingLevel,
+    { intent: format.intent, wordsPerMinute: format.wordsPerMinute },
+  ).map(({ warning }) => ({ warning, source: 'lint' as const, coded: true }))
+  const earlier = previous
+    .map((c, at) => ({ index: at, contentMd: dropFixedParagraphs(c.contentMd, format) }))
+    .filter((c) => c.contentMd.trim() !== '')
+  const repeats = findRepeats([...earlier, { index: chapter.index, contentMd: revised }])
+    .filter(({ chapterIndex }) => chapterIndex === chapter.index)
+    .map(({ warning }) => ({ warning, source: 'seam' as const, coded: true }))
+  return [...lint, ...repeats].filter((finding) => isFixable(finding, protectedSet).fixable)
 }
 
 // ---------------------------------------------------------------------------
@@ -305,18 +371,18 @@ export async function craftStep(
 export type CraftVerifyStep =
   | {
       ok: true
-      /** The notes sent with the revision whose problem is still in the text. */
-      remaining: { sentence: string; message: string }[]
+      /** The notes sent with the revision whose problem is still in the text, each with its 1-based note number. */
+      remaining: { note: number; sentence: string; message: string }[]
       stopped?: string
       retry?: AnswerRetry
     }
   | ReviewGate
 
 /**
- * After a craft revision the editor only verifies (decision 511):
- * the notes that were sent with the chapter's last revision, against its
- * current text. It raises nothing new, so the craft check converges. Its two
- * calls never share a step, as the craft check's.
+ * After a revision the reviewer only verifies (decisions 511 and (number at
+ * merge)): the notes that were sent with the chapter's last revision, craft,
+ * grounding or seam, against its current text. It raises nothing new, so the
+ * review converges. Its two calls never share a step, as the craft check's.
  */
 export async function craftVerifyStep(
   ctx: ReviewContext,
@@ -370,11 +436,51 @@ export function reviewRevisionNote(round: number, findings: readonly ReviewFindi
 export const CHANGED_PROTECTED = 'the revision changed a sentence you edited'
 
 export type ReviseStep =
-  | { ok: true; contentMd: string; spoken: string }
+  | {
+      ok: true
+      contentMd: string
+      spoken: string
+      /**
+       * The code findings the revision left on the chapter that a revision may
+       * fix, computed at once on the new text. Absent on a result stored before
+       * the field existed, and on an unchanged answer: read as none.
+       */
+      codeLeft?: ReviewFinding[]
+    }
   | { ok: true; refused: string }
   /** A studio review's chapter changed in the database while it was revised: nothing saved. */
   | { ok: true; chapterChanged: true }
   | ReviewGate
+
+/**
+ * Why a revision that cuts the chapter below its outline target is refused, or
+ * null. The floor is the one `scriptLint` flags a chapter under
+ * (`CHAPTER_LENGTH_FLOOR` of the target). A draft at or above it may not fall
+ * below it; a draft already below it may not get shorter. The reason is
+ * concrete so the one retry can act on it.
+ */
+export function targetLengthRefusal(
+  ctx: Pick<ReviewContext, 'outline'>,
+  index: number,
+  draft: string,
+  revised: string,
+): string | null {
+  if (index >= ctx.outline.chapters.length) return null
+  const target = chapterTargetWords(ctx.outline, index)
+  if (target <= 0) return null
+  const was = countWords(draft)
+  const now = countWords(revised)
+  if (was === 0) return null
+  const floor = CHAPTER_LENGTH_FLOOR * target
+  if (was >= floor) {
+    return now < floor
+      ? `the revision cut the chapter to ${now} words; keep it at or above ${Math.ceil(floor)} (target ${target})`
+      : null
+  }
+  return now < was
+    ? `the revision cut the chapter to ${now} words, and it was already short at ${was}; keep it at ${was} or more (target ${target})`
+    : null
+}
 
 /**
  * One revision of a chapter against every fixable finding at once. The fixed
@@ -468,7 +574,9 @@ export async function reviseStep(
     ...ctx.claims.flatMap((claim) => [claim.text, ...(claim.quotes ?? [])]),
     ...dossierTexts,
   ]
-  const refusal = revisionRefusal(draft, revised, allowed)
+  const refusal =
+    revisionRefusal(draft, revised, allowed) ??
+    targetLengthRefusal(ctx, chapter.index, draft, revised)
   if (refusal !== null) return { ok: true, refused: refusal }
 
   const stored = placeFixedLines(revised, chapter.index, input.chapterCount, format)
@@ -488,5 +596,10 @@ export async function reviseStep(
   } else {
     await editChapter(db, save)
   }
-  return { ok: true, contentMd: stored, spoken: revised }
+  return {
+    ok: true,
+    contentMd: stored,
+    spoken: revised,
+    codeLeft: fixableCodeLeft(ctx, chapter, revised, input.previousChapters, format),
+  }
 }

@@ -17,6 +17,13 @@ export type NotFixedReason = 'length' | 'protected' | 'style'
 export type ReviewFinding = {
   warning: GutterWarning
   source: ReviewFindingSource
+  /**
+   * How many revisions this finding was sent in (decision (number at merge)).
+   * Absent reads as never sent: the survivor says it was found in the last check.
+   */
+  tried?: number
+  /** Computed by code (lint, seam lint, repeats), never by the model: recomputed, not verified. */
+  coded?: boolean
 }
 
 /**
@@ -167,7 +174,7 @@ export const OWNER_CHANGED_SUFFIX = ' (the chapter changed while rechecking; lef
 
 function suffixFor(
   fixable: ReturnType<typeof isFixable>,
-  round: number,
+  tried: number,
   final: boolean,
   refused: string | null,
   ownerChanged: boolean,
@@ -182,9 +189,11 @@ function suffixFor(
     return ` (the automatic fix was refused: ${trimText(refused, REFUSED_MAX)})`
   }
   if (!final) return ''
-  // Final with no revision made: the finding first appeared in the last check.
-  if (round === 0) return ' (found in the final check)'
-  return round >= 2 ? ' (tried twice)' : ' (tried once)'
+  // The count is per finding: how many revisions it was sent in.
+  if (tried <= 0) return ' (found in the last check)'
+  if (tried === 1) return ' (tried once)'
+  if (tried === 2) return ' (tried twice)'
+  return ` (tried ${tried} times)`
 }
 
 /** The message with its reason appended, cut so the whole stays within the gutter's limit. */
@@ -228,10 +237,9 @@ export function settleChapter(input: {
   recheck: readonly ReviewFinding[] | null
   protectedSentences: ReadonlySet<string>
   /**
-   * The revisions made so far. With `final`, it words a fixable survivor's
-   * reason: tried once, tried twice, or, at 0, found in the final check.
+   * With `final`, a fixable survivor's reason is worded from its own `tried`
+   * count: tried once, twice, n times, or, at 0, found in the last check.
    */
-  round: number
   final: boolean
   /**
    * The owner changed the chapter while Script Studio's recheck ran, so its
@@ -239,12 +247,12 @@ export function settleChapter(input: {
    */
   ownerChanged?: boolean
 }): { warnings: GutterWarning[]; notices: NewNotice[] } {
-  const { chapterNumber: n, before, after, refused, findings, recheck, round, final } = input
+  const { chapterNumber: n, before, after, refused, findings, recheck, final } = input
   const ownerChanged = input.ownerChanged === true
   const classify = (f: ReviewFinding) => isFixable(f, input.protectedSentences)
   const keep = (list: readonly ReviewFinding[]) =>
     list.map((f) =>
-      withSuffix(f.warning, suffixFor(classify(f), round, final, refused, ownerChanged)),
+      withSuffix(f.warning, suffixFor(classify(f), f.tried ?? 0, final, refused, ownerChanged)),
     )
 
   if (refused !== null) {

@@ -271,7 +271,6 @@ describe('settleChapter', () => {
     chapterNumber: 2,
     before,
     refused: null,
-    round: 1,
     final: false,
     protectedSentences: none,
   }
@@ -291,31 +290,46 @@ describe('settleChapter', () => {
     expect(out.notices[0]!.message.match(/No claim says this/g)).toHaveLength(1)
   })
 
-  it('keeps a blocking survivor blocking and says it was tried twice after round 2', () => {
+  it('keeps a blocking survivor blocking and says it was tried twice when it was sent in two revisions', () => {
     const out = settleChapter({
       ...base,
-      round: 2,
       final: true,
       after: 'The accounts were empty. Nobody looked. A year passed.',
-      findings: [grounding('Nobody looked.')],
-      recheck: [grounding('Nobody looked.')],
+      findings: [{ ...grounding('Nobody looked.'), tried: 2 }],
+      recheck: [{ ...grounding('Nobody looked.'), tried: 2 }],
     })
     expect(out.warnings).toHaveLength(1)
     expect(out.warnings[0]!.message).toContain('(tried twice)')
     expect(severityOf(out.warnings[0]!)).toBe('blocking')
   })
 
-  it('says a fixable finding no revision was asked to fix was found in the final check', () => {
+  it('counts the revisions each finding was sent in, finding by finding', () => {
     const out = settleChapter({
       ...base,
-      round: 0,
+      final: true,
+      after: null,
+      findings: [
+        { ...grounding('Nobody looked.'), tried: 1 },
+        { ...grounding('The accounts were empty.'), tried: 3 },
+      ],
+      recheck: null,
+    })
+    expect(out.warnings.map((w) => w.message)).toEqual([
+      'No claim says this. (tried once)',
+      'No claim says this. (tried 3 times)',
+    ])
+  })
+
+  it('says a fixable finding no revision was sent was found in the last check', () => {
+    const out = settleChapter({
+      ...base,
       final: true,
       after: null,
       findings: [grounding('Nobody looked.'), length('The year was 2019.')],
       recheck: null,
     })
     expect(out.warnings.map((w) => w.message)).toEqual([
-      'No claim says this. (found in the final check)',
+      'No claim says this. (found in the last check)',
       expect.stringMatching(/\(length\)$/),
     ])
   })
@@ -351,7 +365,6 @@ describe('settleChapter', () => {
     const out = settleChapter({
       ...base,
       after: null,
-      round: 1,
       final: true,
       ownerChanged: true,
       findings: [grounding('Nobody looked.'), length('Nobody looked.')],
@@ -385,7 +398,6 @@ describe('settleChapter', () => {
   it('keeps a length finding labelled in the recheck, not tried twice', () => {
     const out = settleChapter({
       ...base,
-      round: 2,
       final: true,
       after: 'The accounts were empty. Nobody looked. The year was 2019.',
       protectedSentences: new Set(['Nobody looked.']),
@@ -449,10 +461,10 @@ describe('settleChapter', () => {
     const long: ReviewFinding = {
       warning: { kind: 'unsourced-claim', sentence: 'Nobody looked.', message: 'x'.repeat(500) },
       source: 'self-check',
+      tried: 2,
     }
     const out = settleChapter({
       ...base,
-      round: 2,
       final: true,
       after: 'Nobody looked.',
       findings: [long],
@@ -484,7 +496,6 @@ describe('seamWarning survives settling', () => {
       refused: null,
       findings: [{ warning: w, source: 'seam' }],
       recheck: [{ warning: w, source: 'seam' }],
-      round: 2,
       final: true,
       protectedSentences: new Set<string>(),
     })

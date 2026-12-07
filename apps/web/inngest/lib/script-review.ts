@@ -20,6 +20,7 @@ import {
 } from '@/lib/script-review-settle'
 import type { Answered, StepRunner } from './bridge-jobs'
 import {
+  closingCodeStep,
   craftStep,
   craftVerifyStep,
   reviseStep,
@@ -35,11 +36,12 @@ import {
 
 /**
  * The review loop (spec 2.4): check the whole script, revise each failing
- * chapter once with all its findings, check again, at most two rounds, and
- * keep only what survives, each warning with the reason it survived. The
- * script run calls it after its last chapter (Task 15); Script Studio's
- * Recheck and fix calls it from its own function (Phase 3). The caller owns
- * the step runner and the bridge helper, as with the dossier passes.
+ * chapter once with all its findings, check again, at most two rounds, then a
+ * final check and a closing fix round, and keep only what survives, each
+ * warning with the reason it survived. The script run calls it after its last
+ * chapter (Task 15); Script Studio's Recheck and fix calls it from its own
+ * function (Phase 3). The caller owns the step runner and the bridge helper,
+ * as with the dossier passes.
  *
  * One round: a whole-script step (the lint, the seam lint and the repeated
  * phrases from the current text, then the model's seam check), then each
@@ -62,11 +64,33 @@ import {
  * more in the same round, with the reason. A chapter that is only the
  * format's fixed lines is never checked or revised.
  *
+ * The code gate: a revision is saved, then its chapter's lint and repeats are
+ * computed on the new text at once (no model, inside `reviseStep`). When a
+ * fixable one is left, the chapter is revised again with just those
+ * (`review-<r>-revise-<i>-code-<n>`, n = 1 or 2, at most two), each a normal
+ * revision with every guard; a refusal or an unchanged answer stops the gate.
+ * A revision is also refused for cutting a chapter below the lint's length
+ * floor for its target.
+ *
+ * The closing round (decision (number at merge)): after the final check, when
+ * it left something fixable, each such chapter gets one last revision
+ * (`review-closing-revise-<i>`, with its code gate) and no fresh model read
+ * follows. The model notes that were sent (self-check, seam, craft) are
+ * verified against what was sent and nothing new (`review-closing-verify-<i>`);
+ * the code findings are recomputed for the whole script (`review-closing-code`,
+ * no model), so a closing revision that made a repeat in a later chapter is still
+ * reported. A chapter's last warnings are its verified notes, the recomputed
+ * code findings and what could never be sent. Each survivor says how many
+ * revisions it was sent in.
+ *
  * Step ids: `review-<r>-seam` (and `-seam-retry`), `review-<r>-self-check-<i>`,
  * `review-<r>-craft-<i>` (round 1 only) and `review-<r>-craft-verify-<i>` (each with
  * `-retry`), `review-<r>-revise-<i>` (and `-retry`, the
- * one more revision a refused one earns, asked with the reason), where `<r>`
- * is `r1`, `r2` or `final`, and `review-save-warnings`.
+ * one more revision a refused one earns, asked with the reason, and
+ * `-code-<n>`), where `<r>` is `r1`, `r2` or `final`, then
+ * `review-closing-revise-<i>` (`-retry`, `-code-<n>`),
+ * `review-closing-verify-<i>` (`-retry`), `review-closing-code`, and
+ * `review-save-warnings`.
  */
 
 export interface ReviewInput {
@@ -103,6 +127,8 @@ export type ReviewResult =
 
 /** Revision rounds; a final check follows the last one that changed a chapter. */
 export const REVIEW_ROUNDS = 2
+/** The most code-gate revisions one accepted revision earns. */
+const CODE_GATE_TRIES = 2
 
 const craftFinding = (finding: ScriptCraftFinding): ReviewFinding => ({
   warning: craftWarning(finding),
@@ -110,6 +136,10 @@ const craftFinding = (finding: ScriptCraftFinding): ReviewFinding => ({
 })
 
 const stopped = (message: string): NewNotice => ({ kind: 'stopped', message })
+
+/** A finding by source, kind and sentence hash: what makes it the same note across revisions. */
+const sentKey = ({ source, warning }: ReviewFinding): string =>
+  `${source}:${warning.kind}:${sentenceHash(warning.sentence)}`
 
 /** A set of findings by source, kind and sentence hash (the gutter's matching), order-free. */
 function findingsKey(findings: readonly ReviewFinding[]): string {
@@ -146,7 +176,8 @@ export async function reviewScript(
   const own = new Map<number, ReviewFinding[]>()
   /** Every finding on a chapter at its latest check. */
   const latest = new Map<number, ReviewFinding[]>()
-  const tries = new Map<number, number>()
+  /** Per chapter, how many revisions each finding (by `sentKey`) was sent in. */
+  const sentCount = new Map<number, Map<string, number>>()
   const refused = new Map<number, string | null>()
   /** The fixable findings a chapter's revision came back unchanged for; a refusal is not recorded, so it is retried. */
   const unchangedFor = new Map<number, string>()
@@ -163,6 +194,15 @@ export async function reviewScript(
     order
       .filter((c) => c.index < index)
       .map((c) => ({ title: c.title, contentMd: text.get(c.index)! }))
+
+  const triedOf = (index: number, finding: ReviewFinding): number =>
+    finding.tried ?? sentCount.get(index)?.get(sentKey(finding)) ?? 0
+  /** One revision of the chapter was sent these findings. */
+  const markSent = (index: number, findings: readonly ReviewFinding[]) => {
+    const counts = sentCount.get(index) ?? new Map<string, number>()
+    for (const key of new Set(findings.map(sentKey))) counts.set(key, (counts.get(key) ?? 0) + 1)
+    sentCount.set(index, counts)
+  }
 
   /** The whole-script step and the retry its seam answer earned, each a step of its own. */
   const wholePass = async (label: string): Promise<WholeScript | ReviewGate> => {
@@ -196,17 +236,16 @@ export async function reviewScript(
   }
 
   /**
-   * After a revision the craft check only verifies the notes that revision was
-   * sent (decision 511): the editor raises nothing new on revised
-   * text, so each round's craft findings can only shrink.
+   * After a revision the check only verifies the notes that revision was
+   * sent (decision 511): it raises nothing new on revised text, so each
+   * round's findings can only shrink.
    */
-  const craftVerifyPass = async (
-    label: string,
+  const verifyPass = async (
+    id: string,
     index: number,
     sent: readonly ReviewFinding[],
   ): Promise<CraftVerifyStep> => {
-    const id = `review-${label}-craft-verify-${index}`
-    const what = `Chapter ${index + 1}'s craft verify`
+    const what = `Chapter ${index + 1}'s verify`
     const request = { chapter: current(index), sent }
     const first = await answered(id, what, (job) =>
       craftVerifyStep(ctx, request, { firstOnly: true }, job),
@@ -218,6 +257,133 @@ export async function reviewScript(
     )
   }
 
+  /** What a verify says remains, each note as the note it verifies, with that note's count. */
+  const remainingOf = (
+    index: number,
+    sent: readonly ReviewFinding[],
+    remaining: readonly { note: number; sentence: string; message: string }[],
+  ): ReviewFinding[] =>
+    remaining.flatMap(({ note, sentence, message }) => {
+      const origin = sent[note - 1]
+      if (origin === undefined) return []
+      return [
+        {
+          warning: { ...origin.warning, sentence, message },
+          source: origin.source,
+          tried: triedOf(index, origin),
+        },
+      ]
+    })
+
+  /**
+   * One revision of a chapter against its fixable findings, the retry a refusal
+   * earns, and the code gate: while the saved text still has a fixable code
+   * finding, up to twice, the chapter is revised again with just those. Every
+   * one is a normal revision with all its guards; a refusal or an unchanged
+   * answer stops the gate and keeps the last accepted text.
+   */
+  type Revised =
+    | ReviewGate
+    | { outcome: 'owner' | 'refused' | 'unchanged' }
+    | { outcome: 'changed'; spoken: string; codeSent: ReviewFinding[] }
+  const reviseChapter = async (
+    label: string,
+    index: number,
+    fixable: readonly ReviewFinding[],
+    round: number,
+  ): Promise<Revised> => {
+    const chapter = current(index)
+    const reviseInput = {
+      chapter,
+      chapterCount,
+      round,
+      previousChapters: before(index),
+      findings: fixable,
+    }
+    const id = `review-${label}-revise-${index}`
+    let revision = await answered(id, `${chapter.title}'s review revision`, (job) =>
+      reviseStep(ctx, reviseInput, job),
+    )
+    if (!revision.ok) return revision
+    // A refused revision is asked once more, in a step of its own, with the reason.
+    if ('refused' in revision) {
+      const previousRefusal = revision.refused
+      revision = await answered(
+        `${id}-retry`,
+        `${chapter.title}'s review revision (retry)`,
+        (job) => reviseStep(ctx, { ...reviseInput, previousRefusal }, job),
+      )
+      if (!revision.ok) return revision
+    }
+    markSent(index, fixable)
+    const changedOnOwner = () => {
+      // The owner typed while the review worked on an older copy: their text stands.
+      ownerChanged.add(index)
+      notices.push(
+        stopped(
+          `Chapter ${index + 1} changed while rechecking, so its automatic fix was not saved.`,
+        ),
+      )
+    }
+    if ('chapterChanged' in revision) {
+      changedOnOwner()
+      return { outcome: 'owner' }
+    }
+    if ('refused' in revision) {
+      refused.set(index, revision.refused)
+      notices.push(
+        ...settleChapter({
+          chapterNumber: index + 1,
+          before: spoken.get(index) ?? '',
+          after: null,
+          refused: revision.refused,
+          findings: fixable,
+          recheck: null,
+          protectedSentences: protectedSet,
+          final: false,
+        }).notices,
+      )
+      return { outcome: 'refused' }
+    }
+    refused.set(index, null)
+    if (revision.contentMd === text.get(index)) {
+      unchangedFor.set(index, findingsKey(fixable))
+      return { outcome: 'unchanged' }
+    }
+    text.set(index, revision.contentMd)
+    let revisedSpoken = revision.spoken
+    // A result stored before the gate existed has no `codeLeft`: none.
+    let codeLeft = revision.codeLeft ?? []
+    const codeSent: ReviewFinding[] = []
+    for (let n = 1; n <= CODE_GATE_TRIES && codeLeft.length > 0; n += 1) {
+      const gateInput = {
+        chapter: current(index),
+        chapterCount,
+        round,
+        previousChapters: before(index),
+        findings: codeLeft,
+      }
+      const gated = await answered(
+        `${id}-code-${n}`,
+        `${chapter.title}'s code-fix revision`,
+        (job) => reviseStep(ctx, gateInput, job),
+      )
+      if (!gated.ok) return gated
+      markSent(index, codeLeft)
+      if ('chapterChanged' in gated) {
+        changedOnOwner()
+        break
+      }
+      // A refusal keeps the last accepted text, with no retry; unchanged ends the gate.
+      if ('refused' in gated || gated.contentMd === text.get(index)) break
+      codeSent.push(...codeLeft)
+      text.set(index, gated.contentMd)
+      revisedSpoken = gated.spoken
+      codeLeft = gated.codeLeft ?? []
+    }
+    return { outcome: 'changed', spoken: revisedSpoken, codeSent }
+  }
+
   /** The craft findings each chapter's last accepted revision was sent. */
   const craftSent = new Map<number, ReviewFinding[]>()
 
@@ -225,6 +391,8 @@ export async function reviewScript(
   let pending = new Map<number, { before: string; after: string; findings: ReviewFinding[] }>()
   /** The chapters whose self-check and craft check are run (again) this round. */
   let fresh = order.map((c) => c.index)
+  /** The final check ran, so the closing round may. */
+  let finalChecked = false
 
   for (let round = 1; ; round += 1) {
     const label = round > REVIEW_ROUNDS ? 'final' : `r${round}`
@@ -261,17 +429,14 @@ export async function reviewScript(
         const sent = craftSent.get(index) ?? []
         craft = []
         if (sent.length > 0) {
-          const check = await craftVerifyPass(label, index, sent)
+          const check = await verifyPass(`review-${label}-craft-verify-${index}`, index, sent)
           if (!check.ok) return check
           if (check.stopped !== undefined) {
             notices.push(
               stopped(`Chapter ${index + 1}: the craft verify stopped: ${check.stopped}.`),
             )
           }
-          craft = check.remaining.map(({ sentence, message }) => ({
-            warning: { kind: 'craft' as const, sentence, message },
-            source: 'craft' as const,
-          }))
+          craft = remainingOf(index, sent, check.remaining)
         }
       }
       own.set(index, [
@@ -298,7 +463,9 @@ export async function reviewScript(
       if (empty.has(index)) continue
       latest.set(index, [
         ...(own.get(index) ?? []),
-        ...whole.coded.filter((c) => c.chapterIndex === index).map((c) => c.finding),
+        ...whole.coded
+          .filter((c) => c.chapterIndex === index)
+          .map((c) => ({ ...c.finding, coded: true })),
         ...placed.placed
           .filter((p) => p.chapterIndex === index)
           .map((p) => ({ warning: seamWarning(p.finding), source: 'seam' as const })),
@@ -316,13 +483,15 @@ export async function reviewScript(
           findings: revision.findings,
           recheck: latest.get(index) ?? [],
           protectedSentences: protectedSet,
-          round: tries.get(index) ?? 1,
           final: false,
         }).notices,
       )
     }
     pending = new Map()
-    if (round > REVIEW_ROUNDS) break
+    if (round > REVIEW_ROUNDS) {
+      finalChecked = true
+      break
+    }
 
     // Every chapter with a fixable finding is revised, a chapter the last round
     // left alone included: the whole-script read may have found something new on it.
@@ -335,69 +504,18 @@ export async function reviewScript(
       // A revision that came back unchanged would come back unchanged again for the same findings.
       const key = findingsKey(fixable)
       if (unchangedFor.get(index) === key) continue
-      const chapter = current(index)
-      const reviseInput = {
-        chapter,
-        chapterCount,
-        round,
-        previousChapters: before(index),
-        findings: fixable,
-      }
-      let revision = await answered(
-        `review-${label}-revise-${index}`,
-        `${chapter.title}'s review revision`,
-        (job) => reviseStep(ctx, reviseInput, job),
-      )
-      if (!revision.ok) return revision
-      // A refused revision is asked once more, in a step of its own, with the reason.
-      if ('refused' in revision) {
-        const previousRefusal = revision.refused
-        revision = await answered(
-          `review-${label}-revise-${index}-retry`,
-          `${chapter.title}'s review revision (retry)`,
-          (job) => reviseStep(ctx, { ...reviseInput, previousRefusal }, job),
-        )
-        if (!revision.ok) return revision
-      }
-      tries.set(index, (tries.get(index) ?? 0) + 1)
-      if ('chapterChanged' in revision) {
-        // The owner typed while the review worked on an older copy: their text stands.
-        ownerChanged.add(index)
-        notices.push(
-          stopped(
-            `Chapter ${index + 1} changed while rechecking, so its automatic fix was not saved.`,
-          ),
-        )
-        continue
-      }
-      if ('refused' in revision) {
-        refused.set(index, revision.refused)
-        notices.push(
-          ...settleChapter({
-            chapterNumber: index + 1,
-            before: spoken.get(index) ?? '',
-            after: null,
-            refused: revision.refused,
-            findings,
-            recheck: null,
-            protectedSentences: protectedSet,
-            round,
-            final: false,
-          }).notices,
-        )
-        continue
-      }
-      refused.set(index, null)
-      if (revision.contentMd === text.get(index)) {
-        unchangedFor.set(index, key)
-        continue
-      }
+      const out = await reviseChapter(label, index, fixable, round)
+      if ('gate' in out) return out
+      if (out.outcome !== 'changed') continue
       craftSent.set(
         index,
         fixable.filter((finding) => finding.source === 'craft'),
       )
-      pending.set(index, { before: spoken.get(index) ?? '', after: revision.spoken, findings })
-      text.set(index, revision.contentMd)
+      pending.set(index, {
+        before: spoken.get(index) ?? '',
+        after: out.spoken,
+        findings: [...findings, ...out.codeSent],
+      })
       next.push(index)
     }
     // Nothing changed, so another read would find the same: the latest check stands.
@@ -405,10 +523,107 @@ export async function reviewScript(
     fresh = next
   }
 
+  /**
+   * The closing round (decision (number at merge)): one more revision for each
+   * chapter the final check left a fixable finding on, then no fresh model read.
+   * The notes that were sent are verified against what was sent; the code
+   * findings are recomputed for the whole script. Returns each chapter's final
+   * findings, or null when the round did not run.
+   */
+  const closingRound = async (): Promise<Map<number, ReviewFinding[]> | ReviewGate | null> => {
+    const targets: { index: number; fixable: ReviewFinding[] }[] = []
+    for (const { index } of order) {
+      if (empty.has(index) || ownerChanged.has(index)) continue
+      const fixable = (latest.get(index) ?? []).filter(
+        (finding) => isFixable(finding, protectedSet).fixable,
+      )
+      if (fixable.length === 0) continue
+      if (unchangedFor.get(index) === findingsKey(fixable)) continue
+      targets.push({ index, fixable })
+    }
+    if (targets.length === 0) return null
+
+    const revised = new Map<
+      number,
+      { before: string; after: string; fixable: ReviewFinding[]; codeSent: ReviewFinding[] }
+    >()
+    for (const { index, fixable } of targets) {
+      const beforeText = spoken.get(index) ?? ''
+      const out = await reviseChapter('closing', index, fixable, REVIEW_ROUNDS + 1)
+      if ('gate' in out) return out
+      if (out.outcome !== 'changed') continue
+      revised.set(index, { before: beforeText, after: out.spoken, fixable, codeSent: out.codeSent })
+    }
+
+    // The model notes that were sent, verified against what was sent and nothing new.
+    const verified = new Map<number, ReviewFinding[]>()
+    for (const [index, revision] of revised) {
+      const sent = revision.fixable.filter((finding) => finding.coded !== true)
+      if (sent.length === 0) {
+        verified.set(index, [])
+        continue
+      }
+      const check = await verifyPass(`review-closing-verify-${index}`, index, sent)
+      if (!check.ok) return check
+      if (check.stopped !== undefined) {
+        notices.push(stopped(`Chapter ${index + 1}: the verify stopped: ${check.stopped}.`))
+      }
+      verified.set(index, remainingOf(index, sent, check.remaining))
+    }
+
+    // The code findings from the final text, so a closing revision's new repeat shows.
+    const coded = await run('review-closing-code', () =>
+      closingCodeStep(
+        ctx,
+        order.map((c) => current(c.index)),
+      ),
+    )
+    const finalFindings = new Map<number, ReviewFinding[]>()
+    for (const { index } of order) {
+      if (empty.has(index)) continue
+      const base = latest.get(index) ?? []
+      const model = verified.has(index)
+        ? [
+            ...verified.get(index)!,
+            // What could never be sent stays as the final check read it.
+            ...base.filter(
+              (finding) => finding.coded !== true && !isFixable(finding, protectedSet).fixable,
+            ),
+          ]
+        : base.filter((finding) => finding.coded !== true)
+      const code = coded
+        .filter((c) => c.chapterIndex === index)
+        .map((c) => ({ ...c.finding, coded: true }))
+      finalFindings.set(index, [...model, ...code])
+    }
+    for (const [index, revision] of revised) {
+      notices.push(
+        ...settleChapter({
+          chapterNumber: index + 1,
+          before: revision.before,
+          after: revision.after,
+          refused: null,
+          findings: [...(latest.get(index) ?? []), ...revision.codeSent],
+          recheck: finalFindings.get(index) ?? [],
+          protectedSentences: protectedSet,
+          final: false,
+        }).notices,
+      )
+    }
+    return finalFindings
+  }
+
+  let finalFindings: Map<number, ReviewFinding[]> | null = null
+  if (finalChecked) {
+    const closed = await closingRound()
+    if (closed !== null && 'gate' in closed) return closed
+    finalFindings = closed
+  }
+
   // Each chapter keeps its latest findings, each with the reason it survived.
   const settled: { chapterId: string; warnings: GutterWarning[] }[] = order.map((chapter) => {
     if (empty.has(chapter.index)) return { chapterId: chapter.chapterId, warnings: [] }
-    const made = tries.get(chapter.index) ?? 0
+    const findings = finalFindings?.get(chapter.index) ?? latest.get(chapter.index) ?? []
     return {
       chapterId: chapter.chapterId,
       warnings: settleChapter({
@@ -416,12 +631,13 @@ export async function reviewScript(
         before: spoken.get(chapter.index) ?? '',
         after: null,
         refused: refused.get(chapter.index) ?? null,
-        findings: latest.get(chapter.index) ?? [],
+        // Each survivor counts the revisions it was sent in.
+        findings: findings.map((finding) => ({
+          ...finding,
+          tried: triedOf(chapter.index, finding),
+        })),
         recheck: null,
         protectedSentences: protectedSet,
-        // Every fixable survivor was sent to a revision unless it first appeared in
-        // the final check, which `round: 0` words as found there.
-        round: made,
         final: true,
         ownerChanged: ownerChanged.has(chapter.index),
       }).warnings,
