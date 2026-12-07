@@ -299,7 +299,7 @@ describeDb('slot-rebriefer (mock mode)', () => {
     }
   })
 
-  it('collects a review the bridge was still writing in a further step (decision 513)', async () => {
+  it('collects a review the bridge was still writing in a further step (decision 514)', async () => {
     const design = await import('@/lib/graphic-design')
     const review = vi
       .spyOn(design, 'reviewGraphic')

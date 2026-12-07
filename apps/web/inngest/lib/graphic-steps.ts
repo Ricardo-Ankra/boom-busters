@@ -239,7 +239,7 @@ export async function designPlannedGraphics(
             : withDesign(designed, { ok: true, code: result.code })
         }
         // With a run the critic and its fix are bridge jobs, collected over
-        // further steps (decision 513); a review still unwritten after every
+        // further steps (decision 514); a review still unwritten after every
         // collect leaves the design unreviewed, as a failed one does.
         // Without a run, as before.
         const reviewed = input.runId

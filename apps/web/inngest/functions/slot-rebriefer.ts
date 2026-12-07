@@ -433,7 +433,7 @@ export const slotRebriefer = inngest.createFunction(
     // whole time; a run parked before the deploy replays no `designed` and skips it.
     if ('designed' in drafted && drafted.designed) {
       // The critic and its fix are bridge jobs collected over further steps
-      // (decision 513); a review never answered changes nothing.
+      // (decision 514); a review never answered changes nothing.
       await optionalAnsweredSteps((id, fn) => step.run(id, fn) as never, runId)(
         'review-graphic',
         (bridgeJob) =>

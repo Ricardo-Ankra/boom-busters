@@ -403,7 +403,7 @@ describe('designPlannedGraphics (decisions 289, 295)', () => {
   })
 })
 
-describe('the review as a bridge job (decision 513)', () => {
+describe('the review as a bridge job (decision 514)', () => {
   const stillWriting = () => new BridgeAnswerPending('run-1/graphic-0-0-review:critic')
   const input = (extra: Record<string, unknown> = {}) => ({
     prefix: 'graphic-0',

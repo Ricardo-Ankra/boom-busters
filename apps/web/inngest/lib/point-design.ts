@@ -250,7 +250,7 @@ export async function designShortGraphics(
       // The review, in a step of its own with its whole time (decision 389).
       // A skipped review keeps the design as it was.
       const designed = second.code
-      // A bridge job collected over further steps with a run (decision 513);
+      // A bridge job collected over further steps with a run (decision 514);
       // a review never answered leaves the design as it is.
       const reviewing = async (bridgeJob?: StepBridgeJob) => {
         const film = await filmBrief(input.projectId, payload.compiled)

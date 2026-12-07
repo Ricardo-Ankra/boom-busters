@@ -1513,7 +1513,7 @@ describe('reviewGraphic, the critic in a step of its own (decision 389, spec 202
     })
   })
 
-  describe('as bridge jobs (decision 513)', () => {
+  describe('as bridge jobs (decision 514)', () => {
     const JOB = { scope: 'run1/graphic-0-review', startedAt: Date.now() }
     const pending = () => new BridgeAnswerPending('run1/graphic-0-review:critic')
 

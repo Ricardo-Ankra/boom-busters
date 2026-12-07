@@ -58,7 +58,7 @@ describe('untilAnswered (decisions 472, 494)', () => {
   })
 })
 
-describe('optionalAnsweredSteps (decision 513)', () => {
+describe('optionalAnsweredSteps (decision 514)', () => {
   /** A runner that really runs each step, as Inngest does. */
   const running = () => {
     const ids: string[] = []

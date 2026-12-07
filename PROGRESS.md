@@ -14410,7 +14410,7 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
 
 ## Graphic reviews run as bridge jobs (2026-12-07)
 
-> Decision (number at merge).
+> Decision 514.
 
 > The bridge log showed "critic: abandoned by the app after 199140 to 235186
 > ms": the graphic review step (`graphic-<n>-review`, `...-chart-<k>-review`)
@@ -14443,12 +14443,12 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
 ### Decisions made
 
 - **Graphic reviews run as bridge jobs, collected across steps** (decision
-  (number at merge)). Mock mode makes no call and is unchanged.
+  514). Mock mode makes no call and is unchanged.
 - Labels are the call's purpose: the critic asks once and the fix at most
   once per step, so `critic` and `fix` are distinct and the same on every
   execution; no counter is needed.
 - **An unanswered review keeps the design unreviewed and never stops the run**
-  (decision (number at merge)). A review is a second opinion, so a critic the
+  (decision 514). A review is a second opinion, so a critic the
   bridge has still not written after every collect gives `null`, as a failed
   review step does: the design sweep and the Short keep the design as
   designed, and Redesign and retype change nothing. Unlike the shot list and

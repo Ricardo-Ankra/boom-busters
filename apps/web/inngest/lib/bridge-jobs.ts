@@ -118,7 +118,7 @@ export function answeredSteps(run: StepRunner, runId: string): Answered {
 }
 
 /**
- * A step whose answer is a second opinion (decision 513, the graphic review):
+ * A step whose answer is a second opinion (decision 514, the graphic review):
  * collected exactly as `answeredSteps` does, under the same job names, but one
  * the bridge has still not written after every collect gives `null` and never
  * stops the run, so the caller goes on without it.

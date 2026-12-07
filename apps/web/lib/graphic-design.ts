@@ -179,7 +179,7 @@ export async function reviewGraphic(
   options: {
     guidance?: string
     /**
-     * The step's bridge job (decision 513): the critic and the fix go to the
+     * The step's bridge job (decision 514): the critic and the fix go to the
      * subscription bridge as jobs named `<scope>:critic` and `<scope>:fix`,
      * held within the step's budget. A call the bridge is still writing
      * throws `BridgeAnswerPending` for the step to hand back and collect.

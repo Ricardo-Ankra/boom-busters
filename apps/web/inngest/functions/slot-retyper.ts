@@ -382,7 +382,7 @@ export const slotRetyper = inngest.createFunction(
       }
       // The new design is reviewed in a step of its own (decision 389).
       // The critic and its fix are bridge jobs collected over further steps
-      // (decision 513); a review never answered changes nothing.
+      // (decision 514); a review never answered changes nothing.
       await optionalAnsweredSteps((id, fn) => step.run(id, fn) as never, runId)(
         'review-graphic',
         (bridgeJob) => reviewStoredGraphic(projectId, slotId, { bridgeJob }),
