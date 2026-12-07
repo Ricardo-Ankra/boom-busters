@@ -236,6 +236,15 @@ export const MAX_OUTPUT_TOKENS = 32_000
 export const SCRIPT_THINKING_TOKENS = 16_000
 
 /**
+ * The thinking room of a request that plans a chapter's shots: the chapter's
+ * shot list, its brief repair and a stretch's replan (decision 507). Sized
+ * for Gemini at 4,000; on 2026-12-07 Boom & Busters routed shot lists to
+ * `claude-opus-5-5` through the bridge, and a chapter whose calls produced
+ * 15,000 to 18,000 output tokens ran past its cap on every attempt.
+ */
+export const SHOT_LIST_THINKING_TOKENS = 16_000
+
+/**
  * `thinkingTokens` is for a task that thinks longer than most: the critic,
  * judging a design over its pictures, spent 5,500 tokens thinking on Sonnet 5
  * and wrote nothing (decision 450).

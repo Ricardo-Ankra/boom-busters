@@ -2,7 +2,7 @@ import { splitSentences } from '@boom-busters/schemas'
 import type { BibleInUse, PlannedSlot } from '@boom-busters/schemas'
 import { MIN_SHOT_RULE, minShotRule } from './min-shot-rule'
 import { mockStockBrief, shotListAnswerTokens } from './shotlist'
-import { outputBudget } from '../llm/types'
+import { outputBudget, SHOT_LIST_THINKING_TOKENS } from '../llm/types'
 import type { LLMTaskRequest } from '../llm/types'
 
 export { MIN_SHOT_RULE }
@@ -71,6 +71,7 @@ export function buildStretchRequest(
           seconds: piece.seconds,
         })),
       ),
+      SHOT_LIST_THINKING_TOKENS,
     ),
   }
 }

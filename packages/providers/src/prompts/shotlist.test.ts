@@ -25,7 +25,7 @@ import { minShotRule } from './min-shot-rule'
 import type { ShotParagraph } from './shotlist'
 import { mockDirectorsBook } from './direction'
 import type { ScriptClaim } from './script'
-import { MAX_OUTPUT_TOKENS, outputBudget } from '../llm/types'
+import { MAX_OUTPUT_TOKENS, outputBudget, SHOT_LIST_THINKING_TOKENS } from '../llm/types'
 
 const CLAIMS: ScriptClaim[] = [
   {
@@ -836,7 +836,9 @@ describe('buildShotListRequest with direction (decision 252)', () => {
     // Two paragraphs, twenty seconds: the floor. The first live run under the
     // book cut off mid-JSON at the old flat 8,000 because every brief now
     // carries a shot size, physical facts, palette, anchors and a guardrail.
-    expect(request.maxTokens).toBe(outputBudget(SHOT_LIST_FLOOR_TOKENS))
+    // Decision 507: 16,000 to think, for Opus through the bridge.
+    expect(request.maxTokens).toBe(outputBudget(SHOT_LIST_FLOOR_TOKENS, SHOT_LIST_THINKING_TOKENS))
+    expect(request.maxTokens).toBe(24_000)
 
     const longChapter = Array.from({ length: 60 }, (_, index) => ({
       index,
