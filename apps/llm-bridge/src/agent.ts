@@ -5,6 +5,7 @@ import type {
   SDKResultMessage,
   SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk'
+import { mkdirSync } from 'node:fs'
 import type { BridgeCompleteRequest, BridgeCompleteResponse } from '@boom-busters/providers/llm'
 import { BridgeCallError } from './server'
 
@@ -32,6 +33,20 @@ export interface AgentDeps {
   configDir: string
   /** Where PATH and the OS variables come from; normally process.env. */
   baseEnv: Record<string, string | undefined>
+  /** Makes sure the work folder exists before each call; {@link ensureWorkDir} unless a test swaps it. */
+  ensureWorkDir?: (dir: string) => void
+}
+
+/**
+ * Create the work folder if it is missing (decision 508). The bridge runs
+ * for days, and a folder made once at start can be deleted under it: on
+ * 2026-11-23 its %TEMP% folder went, every spawn then failed on the missing
+ * cwd, and the SDK reported that as "claude.exe exists but failed to launch
+ * ... libc" for 102 calls in a row. Checked on every call, so a deleted
+ * folder costs nothing.
+ */
+export function ensureWorkDir(dir: string): void {
+  mkdirSync(dir, { recursive: true })
 }
 
 /** Every built-in tool, named so that none can come back through a default. */
@@ -249,6 +264,8 @@ export async function completeOnSubscription(
   let answering = false
 
   try {
+    const prepareWorkDir = deps.ensureWorkDir ?? ensureWorkDir
+    prepareWorkDir(deps.workDir)
     const stream = deps.query({ prompt: promptFor(request.messages), options })
     for await (const message of stream as AsyncIterable<SDKMessage>) {
       if (message.type === 'assistant' && message.parent_tool_use_id === null) {
