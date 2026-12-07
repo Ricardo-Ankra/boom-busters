@@ -14589,10 +14589,26 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
   `storeEach`). A longer run falls back to one `graphic-<c>-store` step per
   chapter after the lanes. A design stop opens the plan as before, with "(the
   designer stopped part-way)".
+  Inngest 4.18 settles `Promise.all` lanes in waves (a round waits for its
+  slowest step), so the sweep may land nearer 70 to 90 minutes than 60. Time
+  the first run, and check on it whether the Inngest account caps concurrent
+  steps per run. The fallback (boards over about 720 planned slots) stores
+  every design only after the whole sweep, so a run that fails mid-sweep loses
+  its designs and marks them "not reached"; accepted, as such boards are rare.
+  A run parked before the deploy runs one extra store step per chapter beyond
+  the formula, so don't deploy while a visuals run with a board near 850 slots
+  is parked at a gate. The guard: a graphic whose slot no longer holds the
+  planned brief (a legacy run replaying a sweep that stopped part-way) is not
+  designed. `designOneGraphic` asks `skipDesign` inside its first design step,
+  so the answer is memoised with that step; only the visuals runner passes it.
+  A resume run no longer counts a store step it never runs (`storeEach` starts
+  false).
 - **Effort per call, the critic's left unset** (decision 517). A call may ask
   for its own effort (`low` to `max`). The bridge agent uses
   `request.effort ?? effortFor(model)`; the Anthropic adapter sends
-  `output_config.effort`. `CRITIC_EFFORT` ships undefined. Switching it to
+  `output_config.effort`. Effort is sent only to models that accept it
+  (`acceptsEffort`, shared by the adapter and the bridge); any other model gets
+  none, as before. `CRITIC_EFFORT` ships undefined. Switching it to
   `'medium'` waits for the owner to approve a measurement table after merge
   (six stored designs, critic at `high` and `medium`, read-only), and the bridge
   must be redeployed first.
