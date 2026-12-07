@@ -241,7 +241,7 @@ function fixableCodeLeft(
   ctx: ReviewContext,
   chapter: { index: number },
   revised: string,
-  previous: readonly { title: string; contentMd: string }[],
+  previous: readonly { index?: number; title: string; contentMd: string }[],
   format: ChannelFormat,
 ): ReviewFinding[] {
   const protectedSet: ReadonlySet<string> = new Set(ctx.protectedSentences)
@@ -253,7 +253,7 @@ function fixableCodeLeft(
     { intent: format.intent, wordsPerMinute: format.wordsPerMinute },
   ).map(({ warning }) => ({ warning, source: 'lint' as const, coded: true }))
   const earlier = previous
-    .map((c, at) => ({ index: at, contentMd: dropFixedParagraphs(c.contentMd, format) }))
+    .map((c, at) => ({ index: c.index ?? at, contentMd: dropFixedParagraphs(c.contentMd, format) }))
     .filter((c) => c.contentMd.trim() !== '')
   const repeats = findRepeats([...earlier, { index: chapter.index, contentMd: revised }])
     .filter(({ chapterIndex }) => chapterIndex === chapter.index)
@@ -452,12 +452,15 @@ export type ReviseStep =
   | { ok: true; chapterChanged: true }
   | ReviewGate
 
+/** A draft already below the floor may lose this share of its words, so a one-word fix is not refused. */
+const SHORT_DRAFT_SLACK = 0.05
+
 /**
  * Why a revision that cuts the chapter below its outline target is refused, or
  * null. The floor is the one `scriptLint` flags a chapter under
  * (`CHAPTER_LENGTH_FLOOR` of the target). A draft at or above it may not fall
- * below it; a draft already below it may not get shorter. The reason is
- * concrete so the one retry can act on it.
+ * below it; a draft already below it may not lose more than 5% of its words.
+ * The reason is concrete so the one retry can act on it.
  */
 export function targetLengthRefusal(
   ctx: Pick<ReviewContext, 'outline'>,
@@ -477,8 +480,9 @@ export function targetLengthRefusal(
       ? `the revision cut the chapter to ${now} words; keep it at or above ${Math.ceil(floor)} (target ${target})`
       : null
   }
-  return now < was
-    ? `the revision cut the chapter to ${now} words, and it was already short at ${was}; keep it at ${was} or more (target ${target})`
+  const least = Math.ceil(was * (1 - SHORT_DRAFT_SLACK))
+  return now < least
+    ? `the revision cut the chapter to ${now} words, and it was already short at ${was}; keep it at ${least} or more (target ${target})`
     : null
 }
 
@@ -495,7 +499,7 @@ export async function reviseStep(
     chapter: ReviewChapter
     chapterCount: number
     round: number
-    previousChapters: { title: string; contentMd: string }[]
+    previousChapters: { index?: number; title: string; contentMd: string }[]
     findings: readonly ReviewFinding[]
     /** Why this chapter's first revision this round was refused; set on the one retry. */
     previousRefusal?: string

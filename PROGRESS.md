@@ -14553,3 +14553,10 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
   revisions count too). A note back from a verify carries the count of the note it
   verifies. 0 is "(found in the last check)", 1 "(tried once)", 2 "(tried
   twice)", n "(tried n times)". The old per-chapter round count is gone.
+- **Review fixes.** A draft already below the length floor may lose up to 5% of
+  its words, so a one-word code fix or a cut sentence is not refused. A
+  note's `tried` history is carried through every verify (the larger of its own
+  count and its sentence's). A verify result stored before notes were numbered
+  reads as craft notes. An owner edit during a code-gate or closing step is an
+  owner change: never verified or revised again. A repeat finding names the
+  real chapter number. The chapter notice lists what the code gate fixed.

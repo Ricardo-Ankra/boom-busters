@@ -10,6 +10,7 @@ import {
   type ScriptCraftFinding,
   type SeamCheckFinding,
   sentenceHash,
+  splitSentences,
 } from '@boom-busters/schemas'
 import { db } from '@/lib/db'
 import {
@@ -193,14 +194,20 @@ export async function reviewScript(
   const before = (index: number) =>
     order
       .filter((c) => c.index < index)
-      .map((c) => ({ title: c.title, contentMd: text.get(c.index)! }))
+      .map((c) => ({ index: c.index, title: c.title, contentMd: text.get(c.index)! }))
 
+  /** The revisions a finding was sent in: its own history (a verified note keeps its note's) or its sentence's count. */
   const triedOf = (index: number, finding: ReviewFinding): number =>
-    finding.tried ?? sentCount.get(index)?.get(sentKey(finding)) ?? 0
-  /** One revision of the chapter was sent these findings. */
+    Math.max(finding.tried ?? 0, sentCount.get(index)?.get(sentKey(finding)) ?? 0)
+  /** One revision of the chapter was sent these findings; a reworded note keeps its history. */
   const markSent = (index: number, findings: readonly ReviewFinding[]) => {
     const counts = sentCount.get(index) ?? new Map<string, number>()
-    for (const key of new Set(findings.map(sentKey))) counts.set(key, (counts.get(key) ?? 0) + 1)
+    const best = new Map<string, number>()
+    for (const finding of findings) {
+      const key = sentKey(finding)
+      best.set(key, Math.max(best.get(key) ?? 0, finding.tried ?? 0))
+    }
+    for (const [key, history] of best) counts.set(key, Math.max(counts.get(key) ?? 0, history) + 1)
     sentCount.set(index, counts)
   }
 
@@ -261,11 +268,18 @@ export async function reviewScript(
   const remainingOf = (
     index: number,
     sent: readonly ReviewFinding[],
-    remaining: readonly { note: number; sentence: string; message: string }[],
+    remaining: readonly { note?: number; sentence: string; message: string }[],
   ): ReviewFinding[] =>
     remaining.flatMap(({ note, sentence, message }) => {
-      const origin = sent[note - 1]
-      if (origin === undefined) return []
+      const origin = typeof note === 'number' ? sent[note - 1] : undefined
+      if (origin === undefined) {
+        // A verify result stored before notes were numbered: the craft notes it was.
+        const old: ReviewFinding = {
+          warning: { kind: 'craft', sentence, message },
+          source: 'craft',
+        }
+        return [{ ...old, tried: triedOf(index, old) }]
+      }
       return [
         {
           warning: { ...origin.warning, sentence, message },
@@ -285,7 +299,7 @@ export async function reviewScript(
   type Revised =
     | ReviewGate
     | { outcome: 'owner' | 'refused' | 'unchanged' }
-    | { outcome: 'changed'; spoken: string; codeSent: ReviewFinding[] }
+    | { outcome: 'changed'; spoken: string; codeFixed: ReviewFinding[] }
   const reviseChapter = async (
     label: string,
     index: number,
@@ -354,7 +368,7 @@ export async function reviewScript(
     let revisedSpoken = revision.spoken
     // A result stored before the gate existed has no `codeLeft`: none.
     let codeLeft = revision.codeLeft ?? []
-    const codeSent: ReviewFinding[] = []
+    const codeFixed: ReviewFinding[] = []
     for (let n = 1; n <= CODE_GATE_TRIES && codeLeft.length > 0; n += 1) {
       const gateInput = {
         chapter: current(index),
@@ -371,24 +385,36 @@ export async function reviewScript(
       if (!gated.ok) return gated
       markSent(index, codeLeft)
       if ('chapterChanged' in gated) {
+        // Treated as the main revision's own owner edit: never verified or revised again.
         changedOnOwner()
-        break
+        return { outcome: 'owner' }
       }
       // A refusal keeps the last accepted text, with no retry; unchanged ends the gate.
       if ('refused' in gated || gated.contentMd === text.get(index)) break
-      codeSent.push(...codeLeft)
+      // A gate finding sits on a sentence the first revision wrote: fixed when it is gone now.
+      const wasThere = new Set(splitSentences(revisedSpoken).map(sentenceHash))
+      const stillThere = new Set(splitSentences(gated.spoken).map(sentenceHash))
+      codeFixed.push(
+        ...codeLeft.filter((finding) => {
+          const hash = sentenceHash(finding.warning.sentence)
+          return wasThere.has(hash) && !stillThere.has(hash)
+        }),
+      )
       text.set(index, gated.contentMd)
       revisedSpoken = gated.spoken
       codeLeft = gated.codeLeft ?? []
     }
-    return { outcome: 'changed', spoken: revisedSpoken, codeSent }
+    return { outcome: 'changed', spoken: revisedSpoken, codeFixed }
   }
 
   /** The craft findings each chapter's last accepted revision was sent. */
   const craftSent = new Map<number, ReviewFinding[]>()
 
   /** Revisions waiting for the recheck that tells what they fixed. */
-  let pending = new Map<number, { before: string; after: string; findings: ReviewFinding[] }>()
+  let pending = new Map<
+    number,
+    { before: string; after: string; findings: ReviewFinding[]; codeFixed: ReviewFinding[] }
+  >()
   /** The chapters whose self-check and craft check are run (again) this round. */
   let fresh = order.map((c) => c.index)
   /** The final check ran, so the closing round may. */
@@ -481,6 +507,7 @@ export async function reviewScript(
           after: revision.after,
           refused: null,
           findings: revision.findings,
+          codeFixed: revision.codeFixed,
           recheck: latest.get(index) ?? [],
           protectedSentences: protectedSet,
           final: false,
@@ -514,7 +541,8 @@ export async function reviewScript(
       pending.set(index, {
         before: spoken.get(index) ?? '',
         after: out.spoken,
-        findings: [...findings, ...out.codeSent],
+        findings,
+        codeFixed: out.codeFixed,
       })
       next.push(index)
     }
@@ -545,14 +573,19 @@ export async function reviewScript(
 
     const revised = new Map<
       number,
-      { before: string; after: string; fixable: ReviewFinding[]; codeSent: ReviewFinding[] }
+      { before: string; after: string; fixable: ReviewFinding[]; codeFixed: ReviewFinding[] }
     >()
     for (const { index, fixable } of targets) {
       const beforeText = spoken.get(index) ?? ''
       const out = await reviseChapter('closing', index, fixable, REVIEW_ROUNDS + 1)
       if ('gate' in out) return out
       if (out.outcome !== 'changed') continue
-      revised.set(index, { before: beforeText, after: out.spoken, fixable, codeSent: out.codeSent })
+      revised.set(index, {
+        before: beforeText,
+        after: out.spoken,
+        fixable,
+        codeFixed: out.codeFixed,
+      })
     }
 
     // The model notes that were sent, verified against what was sent and nothing new.
@@ -603,7 +636,8 @@ export async function reviewScript(
           before: revision.before,
           after: revision.after,
           refused: null,
-          findings: [...(latest.get(index) ?? []), ...revision.codeSent],
+          findings: latest.get(index) ?? [],
+          codeFixed: revision.codeFixed,
           recheck: finalFindings.get(index) ?? [],
           protectedSentences: protectedSet,
           final: false,

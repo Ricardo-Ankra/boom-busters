@@ -234,6 +234,11 @@ export function settleChapter(input: {
   after: string | null
   refused: string | null
   findings: readonly ReviewFinding[]
+  /**
+   * Findings the code gate fixed: each sat on a sentence the first revision
+   * wrote, so `before` never held it. They are listed as fixed all the same.
+   */
+  codeFixed?: readonly ReviewFinding[]
   recheck: readonly ReviewFinding[] | null
   protectedSentences: ReadonlySet<string>
   /**
@@ -278,6 +283,10 @@ export function settleChapter(input: {
   const notices: NewNotice[] = []
   if (after !== before) {
     const fixed: string[] = []
+    for (const finding of input.codeFixed ?? []) {
+      const line = describe(finding)
+      if (!fixed.includes(line)) fixed.push(line)
+    }
     for (const finding of findings) {
       if (!classify(finding).fixable) continue
       if (!beforeHashes.has(hashOf(finding)) || afterHashes.has(hashOf(finding))) continue

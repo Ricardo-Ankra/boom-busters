@@ -899,6 +899,116 @@ describe('reviewScript', () => {
     const warnings = stored('ch-1')
     expect(warnings.map((w) => w.kind)).toEqual(['craft'])
     expect(warnings[0]!.sentence).toBe(REWORDED)
+    // Sent in round 1 and again in round 2 (which came back unchanged): exactly twice.
+    expect(warnings[0]!.message).toMatch(/\(tried twice\)$/)
+  })
+
+  it('counts a craft note through the r2 verify, the final verify and the closing round as tried 3 times', async () => {
+    const FLAT = 'Trucks left before dawn each day.'
+    const left = { sentence: FLAT, problem: 'A flat sentence that adds nothing.', fix: 'Cut it.' }
+    const worded = (k: number) =>
+      `Trucks left ${['early', 'long before', 'well before', 'far before'][k]} dawn each day.`
+    model.revise = (draft, call) =>
+      draft.replace(call === 1 ? FLAT : worded(call - 2), worded(call - 1))
+    model.verify = (message) => {
+      const now = [3, 2, 1, 0].map(worded).find((w) => message.includes(w))
+      return now === undefined ? [] : [{ note: 1, sentence: now }]
+    }
+
+    await reviewScript(answered, run, input({ craftLeft: { 1: [left] } }))
+
+    expect(steps).toContain('review-r2-craft-verify-1')
+    expect(steps).toContain('review-final-craft-verify-1')
+    expect(steps).toContain('review-closing-revise-1')
+    expect(steps).toContain('review-closing-verify-1')
+    const warnings = stored('ch-1').filter((w) => w.kind === 'craft')
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]!.message).toMatch(/\(tried 3 times\)$/)
+  })
+
+  it('keeps a craft note from a verify result stored before notes were numbered', async () => {
+    const FLAT = 'Trucks left before dawn each day.'
+    const left = { sentence: FLAT, problem: 'A flat sentence that adds nothing.', fix: 'Cut it.' }
+    const REWORDED = 'Trucks left long before dawn each day.'
+    model.revise = (draft) => draft.replace(FLAT, REWORDED)
+    model.verify = () => [{ note: 1, sentence: REWORDED }]
+    const replayed: typeof answered = async (id, what, body) => {
+      const result = await answered(id, what, body)
+      if (/-craft-verify-\d+$/.test(id) && result !== null && typeof result === 'object') {
+        for (const item of (result as { remaining?: { note?: number }[] }).remaining ?? []) {
+          delete item.note
+        }
+      }
+      return result
+    }
+
+    await reviewScript(replayed, run, input({ craftLeft: { 1: [left] } }))
+
+    const warnings = stored('ch-1')
+    expect(warnings.map((w) => w.kind)).toEqual(['craft'])
+    expect(warnings[0]!.sentence).toBe(REWORDED)
+  })
+
+  it('runs no closing revision or verify when the final check finds nothing fixable', async () => {
+    const much = 'The vault filled much faster than the books.'
+    // Flagged until the second revision lands, so rounds 1 and 2 revise and the final check is clean.
+    model.flag = (text) =>
+      text.includes(CLERKS) && !text.includes('far faster')
+        ? [{ kind: 'unsourced-claim' as const, sentence: CLERKS, message: 'No claim says this.' }]
+        : []
+    model.revise = (draft, call) =>
+      call === 1
+        ? draft.replace(VAULT, much)
+        : draft.replace(much, 'The vault filled far faster than the books.')
+
+    await reviewScript(answered, run, input())
+
+    expect(steps).toContain('review-final-seam')
+    expect(steps.some((id) => id.startsWith('review-closing-'))).toBe(false)
+    expect(stored('ch-2')).toEqual([])
+  })
+
+  it('treats an owner edit during the code gate as an owner change and revises it no more', async () => {
+    withFormat({ ...defaultFormat(), readingLevel: 'grade-6-7' })
+    model.flag = (text) =>
+      text.includes(WINTER)
+        ? [{ kind: 'unsourced-claim' as const, sentence: WINTER, message: 'No claim says this.' }]
+        : []
+    model.revise = (draft, call) => (call === 1 ? draft.replace(WINTER, variant(0)) : draft)
+    // The studio save of the code-gate revision finds the owner's text instead.
+    editChapter.mockReset()
+    editChapter.mockResolvedValueOnce({ id: 'saved' }).mockResolvedValue(undefined)
+    model.revise = (draft, call) =>
+      call === 1 ? draft.replace(WINTER, variant(0)) : draft.replace(variant(0), `${variant(1)}`)
+
+    const result = await reviewScript(answered, run, input({ source: 'studio' }))
+
+    expect(steps).toContain('review-r1-revise-3-code-1')
+    expect(steps.some((id) => id.startsWith('review-r2-self-check-3'))).toBe(false)
+    expect(steps.some((id) => id.includes('craft-verify-3'))).toBe(false)
+    if (!result.ok) throw new Error('expected ok')
+    expect(result.notices.filter((n) => n.message.includes('not saved'))).toHaveLength(1)
+    expect(result.notices.some((n) => n.message.includes('Chapter 4 revised in review'))).toBe(
+      false,
+    )
+  })
+
+  it('lists what the code gate fixed in the chapter notice', async () => {
+    withFormat({ ...defaultFormat(), readingLevel: 'grade-6-7' })
+    model.flag = (text) =>
+      text.includes(WINTER)
+        ? [{ kind: 'unsourced-claim' as const, sentence: WINTER, message: 'No claim says this.' }]
+        : []
+    model.revise = (draft, call) =>
+      call === 1
+        ? draft.replace(WINTER, variant(0))
+        : draft.replace(variant(0), 'The crew kept working. The owner stayed away.')
+
+    const result = await reviewScript(answered, run, input())
+
+    if (!result.ok) throw new Error('expected ok')
+    const note = result.notices.find((n) => n.message.includes('Chapter 4 revised in review'))
+    expect(note?.message).toBe('Chapter 4 revised in review: 32 words; No claim says this.')
   })
 
   it('sends a sentence-length run lint note to the reviser and settles it once the lengths vary', async () => {
@@ -1218,11 +1328,14 @@ describe('the target-length guard', () => {
     expect(targetLengthRefusal({ outline: target(530) }, 0, words(500), words(399))).toBeNull()
   })
 
-  it('refuses a draft already below the floor getting any shorter', () => {
+  it('refuses a draft already below the floor losing more than 5%', () => {
     const refusal = targetLengthRefusal({ outline: target(530) }, 0, words(300), words(280))
     expect(refusal).toContain('the revision cut the chapter to 280 words')
     expect(refusal).toContain('already short at 300')
-    expect(targetLengthRefusal({ outline: target(530) }, 0, words(300), words(300))).toBeNull()
+    expect(refusal).toContain('keep it at 285 or more')
+    // A cut of up to 5% (a one-word fix) is allowed.
+    expect(targetLengthRefusal({ outline: target(530) }, 0, words(300), words(285))).toBeNull()
+    expect(targetLengthRefusal({ outline: target(530) }, 0, words(300), words(299))).toBeNull()
     expect(targetLengthRefusal({ outline: target(530) }, 0, words(300), words(320))).toBeNull()
   })
 
