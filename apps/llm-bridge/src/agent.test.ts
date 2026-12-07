@@ -214,6 +214,49 @@ describe('completeOnSubscription (decision 469)', () => {
       expect(answer.truncated).toBe(true)
     })
 
+    // Decision 507: what Claude Code sends now, read off a live Opus 5.5 probe.
+    const resume = (text: string) =>
+      ({
+        type: 'user',
+        parent_tool_use_id: null,
+        isSynthetic: true,
+        message: { role: 'user', content: [{ type: 'text', text }] },
+      }) as unknown as SDKMessage
+    const NOTICE =
+      'Output token limit hit. Resume directly — no apology, no recap of what you were doing.'
+
+    it('says cut off when Claude Code carried the answer on without marking it (decision 507)', async () => {
+      const tail = 'aisle toward the empty galley."},'
+      const { deps: d } = deps([
+        said('msg_1', ''),
+        said('msg_1', '{"slots": [\n{"type": "set", "seconds": 8, "coversText": "In 1987'),
+        resume(NOTICE),
+        said('msg_2', 'ly upward along the fin, "series": [3, 5, 8]'),
+        resume(NOTICE),
+        said('msg_3', tail),
+        success({ result: tail }),
+      ])
+      const answer = await completeOnSubscription(d, input, new AbortController().signal)
+      expect(answer).toMatchObject({ text: tail, truncated: true })
+    })
+
+    it('counts a carry-on whatever its notice says', async () => {
+      const { deps: d } = deps([
+        said('msg_1', '{"slots": ['),
+        resume('Continue from where you stopped.'),
+        said('msg_2', ']}'),
+        success({ result: ']}' }),
+      ])
+      const answer = await completeOnSubscription(d, input, new AbortController().signal)
+      expect(answer.truncated).toBe(true)
+    })
+
+    it('ignores a user message from before the answer began', async () => {
+      const { deps: d } = deps([resume('Enron'), said('msg_1', '{"answer":true}'), success()])
+      const answer = await completeOnSubscription(d, input, new AbortController().signal)
+      expect(answer.truncated).toBe(false)
+    })
+
     it('says nothing of the kind for an answer that fit', async () => {
       const { deps: d } = deps([said('msg_1', '{"answer":true}'), success()])
       const answer = await completeOnSubscription(d, input, new AbortController().signal)
