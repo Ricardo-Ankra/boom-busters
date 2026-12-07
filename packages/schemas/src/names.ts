@@ -105,9 +105,7 @@ const WORD = /\p{L}[\p{L}'’-]*/gu
 
 function sentenceInitial(text: string, start: number): boolean {
   // A narration tag ("[pause]") ends no sentence and starts none: look past it.
-  const before = text
-    .slice(0, start)
-    .replace(/(?:[\s"'‘’“”([]|\[[^\]]*\])+$/u, '')
+  const before = text.slice(0, start).replace(/(?:[\s"'‘’“”([]|\[[^\]]*\])+$/u, '')
   if (before === '') return true
   if (!/[.!?:;]$/.test(before)) return false
   // "Dr. Kleck": a title's stop is no sentence end.
