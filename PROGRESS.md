@@ -14299,7 +14299,6 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      count grew by one step a chapter; the no-waste guard skips what it
      already resolved.
 
-
 ## Review loop: no false refusals, a retry with the reason, verify-only craft rechecks (2026-12-07)
 
 > Decision 511, branch `worktree-review-loop-fixes`. The script
