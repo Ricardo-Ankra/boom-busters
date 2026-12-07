@@ -2322,22 +2322,22 @@ describe('calm prompts are unchanged by the opening hook', () => {
 
   it('the outline', () => {
     expect(hash(buildOutlineRequest(ob))).toBe(
-      '93efd3d4faf734dc07434f982ac03913a4236efdc9386fc057db46208067b11b',
+      '9fe02a5c92b9c08bfc5ff573ca9118c14b4d0f442fcf43e52bc327cf79506ad2',
     )
     expect(hash(buildOutlineRequest({ ...ob, introRule: 'Greet.' }))).toBe(
-      '4200dcb7bed786165a4b50f13b93e511e064196215601a434a4e433b645a170b',
+      '6b98b2c3add4ad253bd2ff2ff81c6bc581c01c5dd66a939e09ffca0989c3bf1a',
     )
   })
 
   it("the outline with a fixed opening line, at either placement (decision 496's wording)", () => {
     expect(hash(buildOutlineRequest({ ...ob, introLine: 'Hello.' }))).toBe(
-      'c1af9b2a378e4048f8f04602d5473e3697a3f4fc6148b33959bd9260f75b5555',
+      'cb247c91c6bd1e376aa301007d0da01ee2de60f0f1b78c7663e2ca3021987164',
     )
     expect(
       hash(
         buildOutlineRequest({ ...ob, introLine: 'Hello.', introLinePlacement: 'after-opening' }),
       ),
-    ).toBe('182f743bf63805b47c14acd6a5983b67544b05e41c8a055074d6c565a8859648')
+    ).toBe('ef2b61767939c5784f04c52de56f52e1813e9e0fef85e82cb888897fd2b48784')
   })
 
   it('the chapters, with and without a fixed opening line', () => {

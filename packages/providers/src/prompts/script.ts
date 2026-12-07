@@ -51,7 +51,7 @@ import { capList, dropItems, ignoreRepairs, overLimit, trimField } from './repai
 import type { Note } from './repair'
 import { SCRIPT_CRAFT, SCRIPT_CRAFT_CALM, SCRIPT_CRAFT_SCIENCE } from './script-craft'
 import { sceneList } from './script-scenes'
-import { outputBudget, SCRIPT_THINKING_TOKENS } from '../llm/types'
+import { OUTLINE_THINKING_TOKENS, outputBudget, SCRIPT_THINKING_TOKENS } from '../llm/types'
 import type { LLMTaskRequest } from '../llm/types'
 
 /**
@@ -563,7 +563,7 @@ ${openingRule(input.introRule, input.intent)}${fixedOpeningRule(input.introLine,
       { role: 'user', content: `Claims available:\n${claimList(input.claims)}` },
       { role: 'user', content: `Outline it for roughly ${input.targetRuntimeMin} minutes.` },
     ],
-    maxTokens: outputBudget(outlineAnswerTokens(targetWords), SCRIPT_THINKING_TOKENS),
+    maxTokens: outputBudget(outlineAnswerTokens(targetWords), OUTLINE_THINKING_TOKENS),
   }
 }
 
