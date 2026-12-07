@@ -73,4 +73,21 @@ describe('revisionRefusal', () => {
   it('accepts an unchanged chapter', () => {
     expect(revisionRefusal(BEFORE, BEFORE, [])).toBeNull()
   })
+
+  it('accepts a tag moved across a full stop (a word after a tag is no name)', () => {
+    const before =
+      '[pause] Think about that room again. Half of you were sure the room had clocked the shirt.'
+    const after =
+      'Think about that room again. [pause] Half of you were sure the room had clocked the shirt.'
+    expect(revisionRefusal(before, after, [])).toBeNull()
+    const production =
+      '[pause] Think about that room again. Half of you were sure the room had clocked the shirt.'
+    expect(
+      revisionRefusal(
+        `${production} Watching the room helped.`,
+        `Think about that room again. [pause] Half of you were sure the room had clocked the shirt. [pause] Watching the room helped.`,
+        [],
+      ),
+    ).toBeNull()
+  })
 })
