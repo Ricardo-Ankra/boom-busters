@@ -88,3 +88,40 @@ describe('buildReviewRevisionRequest', () => {
     expect(last).not.toMatch(/[–—]/)
   })
 })
+
+describe('buildReviewRevisionRequest on a retry', () => {
+  const lastOf = (previousRefusal?: string) =>
+    String(
+      buildReviewRevisionRequest({
+        ...input,
+        ...(previousRefusal ? { previousRefusal } : {}),
+      }).messages.at(-1)!.content,
+    )
+
+  it('is unchanged without a refusal', () => {
+    expect(lastOf()).not.toContain('previous revision')
+  })
+
+  it('names the added token and says to use only what the chapter, claims or scenes hold', () => {
+    const text = lastOf('the revision added 1999')
+    expect(text).toContain(
+      'Your previous revision of this chapter was refused: the revision added 1999.',
+    )
+    expect(text).toContain('Do not add 1999')
+    expect(text).toContain('claims, their quotes or the scenes')
+    expect(text.indexOf('previous revision')).toBeLessThan(text.indexOf('The rules:'))
+  })
+
+  it('gives the length band for a length refusal', () => {
+    expect(lastOf('the revision came back much shorter than the chapter')).toContain('70% to 130%')
+    expect(lastOf('the revision came back much longer than the chapter')).toContain('70% to 130%')
+  })
+
+  it('asks for the protected sentences word for word', () => {
+    expect(lastOf('the revision changed a sentence you edited')).toContain('word for word')
+  })
+
+  it('asks for plain text when no usable answer came back', () => {
+    expect(lastOf('no usable revision came back (cut off)')).toContain('plain text')
+  })
+})

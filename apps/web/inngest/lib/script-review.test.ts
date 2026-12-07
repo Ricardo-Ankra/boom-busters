@@ -34,7 +34,11 @@ vi.mock('@boom-busters/db', async (importOriginal) => ({
 }))
 const complete = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/answer-call', () => ({ completeForProject: () => complete }))
-vi.mock('@/lib/dossier-scenes', () => ({ scenesForProject: async () => [] }))
+const dossier = vi.hoisted(() => ({ scenes: [] as string[], cast: [] as string[] }))
+vi.mock('@/lib/dossier-scenes', () => ({
+  scenesForProject: async () => dossier.scenes,
+  dossierSources: async () => dossier,
+}))
 
 // ---------------------------------------------------------------------------
 // The script
@@ -141,6 +145,9 @@ const model = {
   flag: (() => []) as Flag,
   revise: ((draft) => draft) as Revise,
   craftFindings: [] as { sentence: string; problem: string; fix: string }[],
+  /** The verify's answer: the 1-based notes whose problem remains, with their sentence. */
+  verify: (() => []) as (text: string) => { note: number; sentence: string }[],
+  verifies: [] as string[],
   seam: (() => []) as (script: string) => unknown[],
   requests: [] as LLMTaskRequest[],
   revisions: [] as string[],
@@ -152,6 +159,7 @@ const lastMessage = (request: LLMTaskRequest): string =>
 const isSelfCheck = (r: LLMTaskRequest) => r.system.startsWith("You are the script's reviewer")
 const isCraft = (r: LLMTaskRequest) =>
   r.system.startsWith('You are the script editor, not the writer')
+const isVerify = (r: LLMTaskRequest) => r.system.startsWith('You are verifying a revision')
 const isSeam = (r: LLMTaskRequest) => r.system.includes('reading the finished script')
 const isRevision = (r: LLMTaskRequest) => lastMessage(r).startsWith('Revise this draft once')
 
@@ -159,6 +167,17 @@ function answer(request: LLMTaskRequest): string {
   if (isSelfCheck(request)) {
     const text = lastMessage(request).replace(/^Chapter "[^"]*":\n\n/, '')
     return JSON.stringify({ warnings: model.flag(text) })
+  }
+  if (isVerify(request)) {
+    const message = lastMessage(request)
+    model.verifies.push(message)
+    const results = model.verify(message).map(({ note, sentence }) => ({
+      note,
+      remains: true,
+      sentence,
+      message: '',
+    }))
+    return JSON.stringify({ results })
   }
   if (isCraft(request)) return JSON.stringify({ findings: model.craftFindings })
   if (isSeam(request)) return JSON.stringify({ findings: model.seam(lastMessage(request)) })
@@ -213,9 +232,13 @@ const flagging =
 
 beforeEach(() => {
   steps = []
+  dossier.scenes = []
+  dossier.cast = []
   model.flag = () => []
   model.revise = (draft) => draft
   model.craftFindings = []
+  model.verify = () => []
+  model.verifies = []
   model.seam = () => []
   model.requests = []
   model.revisions = []
@@ -263,8 +286,8 @@ describe('reviewScript', () => {
       'review-r2-self-check-2',
     ])
     expect(steps).toContain('review-r2-seam')
-    // Round 2 re-runs the craft check on the revised chapter only.
-    expect(steps.filter((id) => id.includes('-craft-'))).toEqual(['review-r2-craft-2'])
+    // No craft note was sent with the revision, so there is nothing to verify and no craft call.
+    expect(steps.filter((id) => id.includes('-craft-'))).toEqual([])
     expect(model.requests.filter(isSelfCheck)).toHaveLength(5)
     expect(model.requests.filter(isSeam)).toHaveLength(2)
     expect(steps.some((id) => id.startsWith('review-final-'))).toBe(false)
@@ -401,7 +424,10 @@ describe('reviewScript', () => {
     await reviewScript(answered, run, input())
 
     expect(steps).toContain('review-r2-revise-2')
-    expect(revisionsOf(UNSOURCED)).toHaveLength(2)
+    // Each round asks twice: the refused revision, then the retry with the reason.
+    expect(revisionsOf(UNSOURCED)).toHaveLength(4)
+    expect(steps).toContain('review-r1-revise-2-retry')
+    expect(steps).toContain('review-r2-revise-2-retry')
   })
 
   it('revises in round 2 a chapter round 1 left alone when the whole-script check now flags it', async () => {
@@ -433,7 +459,7 @@ describe('reviewScript', () => {
     expect(steps).not.toContain('review-r2-self-check-3')
     expect(steps).toContain('review-final-seam')
     expect(steps).toContain('review-final-self-check-3')
-    expect(steps).toContain('review-final-craft-3')
+    expect(steps.some((id) => id.includes('-craft-'))).toBe(false)
     expect(steps).not.toContain('review-final-self-check-2')
     expect(stored('ch-3')).toEqual([])
     expect(result).toMatchObject({ ok: true, changedChapters: [2, 3], blocking: 0, advisory: 0 })
@@ -516,6 +542,124 @@ describe('reviewScript', () => {
     expect(result.notices.some((notice) => notice.kind === 'stopped')).toBe(true)
   })
 
+  it('accepts a revision that uses a year only a dossier scene holds', async () => {
+    dossier.scenes = ['Around 2000, Cornell researchers staged the shirt test. It shaped the case.']
+    model.flag = flagging(UNSOURCED)
+    model.revise = (draft) =>
+      draft
+        .replace(`${UNSOURCED} `, '')
+        .replace('The bank asked no questions at first.', 'The bank asked no questions until 2000.')
+
+    const result = await reviewScript(answered, run, input())
+
+    expect(editChapter).toHaveBeenCalledTimes(1)
+    if (!result.ok) throw new Error('expected ok')
+    expect(result.chapters[2]!.contentMd).toContain('until 2000.')
+    expect(stored('ch-2')).toEqual([])
+  })
+
+  it('accepts a revision that names a person only the dossier cast holds', async () => {
+    dossier.cast = ['Nicholas Epley, a psychologist at the university']
+    model.flag = flagging(UNSOURCED)
+    model.revise = (draft) =>
+      draft
+        .replace(`${UNSOURCED} `, '')
+        .replace(
+          'The bank asked no questions at first.',
+          'Nicholas Epley asked no questions at first, they say.',
+        )
+
+    await reviewScript(answered, run, input())
+
+    expect(editChapter).toHaveBeenCalledTimes(1)
+    expect(stored('ch-2')).toEqual([])
+  })
+
+  it('still refuses a year that no source holds, dossier included', async () => {
+    dossier.scenes = ['Around 2000, Cornell researchers staged the shirt test.']
+    dossier.cast = ['Nicholas Epley, a psychologist']
+    model.flag = flagging(UNSOURCED)
+    model.revise = (draft) =>
+      draft.replace(
+        'The bank asked no questions at first.',
+        'The bank asked no questions until 1999.',
+      )
+
+    await reviewScript(answered, run, input())
+
+    expect(editChapter).not.toHaveBeenCalled()
+    expect(stored('ch-2')[0]!.message).toContain('the revision added 1999')
+  })
+
+  it('accepts a revision that moves a narration tag across a full stop', async () => {
+    const OPEN = 'Think about that room again.'
+    const HALF = 'Half of you were sure the room had clocked the shirt.'
+    const texts = [...CHAPTER_TEXTS]
+    texts[2] = `[pause] ${OPEN} ${HALF} ${UNSOURCED}`
+    model.flag = flagging(UNSOURCED)
+    model.revise = (draft) =>
+      draft.replace(`[pause] ${OPEN}`, `${OPEN} [pause]`).replace(` ${UNSOURCED}`, '')
+
+    const result = await reviewScript(
+      answered,
+      run,
+      input({
+        chapters: texts.map((contentMd, index) => ({
+          index,
+          title: `Chapter ${index + 1}`,
+          chapterId: `ch-${index}`,
+          contentMd,
+        })),
+      }),
+    )
+
+    expect(editChapter).toHaveBeenCalledTimes(1)
+    if (!result.ok) throw new Error('expected ok')
+    expect(result.chapters[2]!.contentMd).toBe(`${OPEN} [pause] ${HALF}`)
+    expect(steps).not.toContain('review-r1-revise-2-retry')
+  })
+
+  it('retries a refused revision with the reason and saves the accepted retry', async () => {
+    model.flag = flagging(UNSOURCED)
+    // The first answer adds a year; the retry, which carries the reason, does not.
+    model.revise = (draft, call) =>
+      call === 1
+        ? draft
+            .replace(`${UNSOURCED} `, '')
+            .replace(
+              'The bank asked no questions at first.',
+              'The bank asked no questions until 1999.',
+            )
+        : draft.replace(`${UNSOURCED} `, '')
+
+    const result = await reviewScript(answered, run, input())
+
+    expect(model.revisions).toHaveLength(2)
+    expect(model.revisions[1]).toContain('Your previous revision of this chapter was refused')
+    expect(model.revisions[1]).toContain('Do not add 1999')
+    expect(steps).toContain('review-r1-revise-2')
+    expect(steps).toContain('review-r1-revise-2-retry')
+    expect(editChapter).toHaveBeenCalledTimes(1)
+    if (!result.ok) throw new Error('expected ok')
+    expect(result.chapters[2]!.contentMd).not.toContain(UNSOURCED)
+    expect(result.chapters[2]!.contentMd).not.toContain('1999')
+    expect(stored('ch-2')).toEqual([])
+  })
+
+  it('keeps the text and the refusal when the retry is refused too', async () => {
+    model.flag = flagging(UNSOURCED)
+    model.revise = (draft) =>
+      draft.replace(
+        'The bank asked no questions at first.',
+        'The bank asked no questions until 1999.',
+      )
+
+    await reviewScript(answered, run, input())
+
+    expect(editChapter).not.toHaveBeenCalled()
+    expect(stored('ch-2')[0]!.message).toContain('the revision added 1999')
+  })
+
   it('keeps a finding that survives round 2 as tried twice, with its severity, after two revisions', async () => {
     model.flag = flagging(CLERKS)
     const much = 'The vault filled much faster than the books.'
@@ -569,7 +713,8 @@ describe('reviewScript', () => {
       input({ source: 'studio', protectedSentences: [VAULT] }),
     )
 
-    expect(model.revisions).toHaveLength(1)
+    expect(model.revisions).toHaveLength(2)
+    expect(model.revisions[1]).toContain('Your previous revision of this chapter was refused')
     expect(model.revisions[0]).toContain(`Keep these sentences exactly as they are:\n- ${VAULT}`)
     expect(editChapter).not.toHaveBeenCalled()
     if (!result.ok) throw new Error('expected ok')
@@ -643,6 +788,75 @@ describe('reviewScript', () => {
       'review-r1-craft-2',
       'review-r1-craft-3',
     ])
+  })
+
+  it('verifies a revised chapter against the craft notes it was sent and never runs a fresh craft check', async () => {
+    const FLAT = 'Trucks left before dawn each day.'
+    const left = { sentence: FLAT, problem: 'A flat sentence that adds nothing.', fix: 'Cut it.' }
+    // A fresh craft check would raise this brand-new note; the verify must not.
+    model.craftFindings = [
+      {
+        sentence: 'The ledgers grew thick with promises.',
+        problem: 'Brand new note.',
+        fix: 'Cut it.',
+      },
+    ]
+    model.revise = (draft) => draft.replace(`${FLAT} `, '')
+
+    const result = await reviewScript(answered, run, input({ craftLeft: { 1: [left] } }))
+
+    expect(steps).toContain('review-r2-craft-verify-1')
+    expect(steps.some((id) => /-craft-\d/.test(id))).toBe(false)
+    expect(model.requests.filter(isCraft)).toHaveLength(0)
+    expect(model.verifies).toHaveLength(1)
+    expect(model.verifies[0]).toContain('1. "Trucks left before dawn each day." (craft)')
+    expect(model.verifies[0]).not.toContain(FLAT + ' The ledgers')
+    expect(stored('ch-1')).toEqual([])
+    expect(result).toMatchObject({ ok: true, blocking: 0, advisory: 0, changedChapters: [1] })
+  })
+
+  it('keeps a craft note the verify says remains, anchored to the revised sentence', async () => {
+    const FLAT = 'Trucks left before dawn each day.'
+    const left = { sentence: FLAT, problem: 'A flat sentence that adds nothing.', fix: 'Cut it.' }
+    const REWORDED = 'Trucks left long before dawn each day.'
+    model.revise = (draft) => draft.replace(FLAT, REWORDED)
+    model.verify = () => [{ note: 1, sentence: REWORDED }]
+
+    await reviewScript(answered, run, input({ craftLeft: { 1: [left] } }))
+
+    expect(steps).toContain('review-r2-craft-verify-1')
+    const warnings = stored('ch-1')
+    expect(warnings.map((w) => w.kind)).toEqual(['craft'])
+    expect(warnings[0]!.sentence).toBe(REWORDED)
+  })
+
+  it('sends a sentence-length run lint note to the reviser and settles it once the lengths vary', async () => {
+    const A = 'The foreman counted the sacks of grain in the cold barn.'
+    const B = 'The clerks entered the figures into the ledger by hand.'
+    const C = 'The drivers loaded the trucks before the sun came up.'
+    const texts = [...CHAPTER_TEXTS]
+    texts[1] = `The first orders came from the coast. ${A} ${B} ${C} Then the payments slowed.`
+    model.revise = (draft) => draft.replace(B, 'The clerks wrote.')
+
+    const result = await reviewScript(
+      answered,
+      run,
+      input({
+        chapters: texts.map((contentMd, index) => ({
+          index,
+          title: `Chapter ${index + 1}`,
+          chapterId: `ch-${index}`,
+          contentMd,
+        })),
+      }),
+    )
+
+    expect(model.revisions).toHaveLength(1)
+    expect(model.revisions[0]).toContain('words in a row. Vary the length.')
+    expect(editChapter).toHaveBeenCalledTimes(1)
+    expect(stored('ch-1')).toEqual([])
+    if (!result.ok) throw new Error('expected ok')
+    expect(result.changedChapters).toEqual([1])
   })
 
   it('returns the budget gate from a revise step and keeps the chapters already saved', async () => {

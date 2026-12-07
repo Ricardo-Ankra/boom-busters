@@ -1947,9 +1947,15 @@ describeDb('the run reviews the whole script (Task 15)', () => {
           id: 'review-r1-revise-0',
           handler: () => ({ ok: true, refused: 'it added a name the claims do not hold' }),
         },
+        // The refusal earns one more revision, in a step of its own, refused again.
+        {
+          id: 'review-r1-revise-0-retry',
+          handler: () => ({ ok: true, refused: 'it added a name the claims do not hold' }),
+        },
       ],
     })
 
+    expect(stepIds(ctx)).toContain('review-r1-revise-0-retry')
     expect(stepIds(ctx)).toContain('open-gate')
     expect(stepIds(ctx)).not.toContain('auto-approve')
     const stored = (await getChapter(db, chapterId))!.warnings

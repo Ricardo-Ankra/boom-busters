@@ -34,6 +34,8 @@ export const FIXABLE_LINT: readonly string[] = [
   '[long pause] more than once',
   "The answer is framed as the channel's view",
   'A tag as its own paragraph',
+  // Three sentences of near-equal length: a revision varies them.
+  'words in a row',
 ]
 
 /**

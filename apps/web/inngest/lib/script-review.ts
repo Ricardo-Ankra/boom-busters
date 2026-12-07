@@ -21,10 +21,12 @@ import {
 import type { Answered, StepRunner } from './bridge-jobs'
 import {
   craftStep,
+  craftVerifyStep,
   reviseStep,
   selfCheckStep,
   wholeScriptStep,
   type CraftStep,
+  type CraftVerifyStep,
   type ReviewChapter,
   type ReviewContext,
   type ReviewGate,
@@ -51,11 +53,19 @@ import {
  * last revision came back unchanged for the same fixable findings (a refused
  * revision is retried). A round that changes nothing ends the loop. In a run, round 1 reuses the
  * draft-time craft findings (`craftLeft`) and makes no craft call; a studio
- * review checks craft on every chapter in round 1. A chapter that is only the
+ * review checks craft on every chapter in round 1. After round 1 the craft
+ * check only verifies (`craftVerifyStep`): a revised chapter's craft is checked
+ * against the craft notes its last revision was sent, never raised afresh, so
+ * the craft findings only shrink; a chapter whose revision carried no craft note
+ * makes no craft call. The self-check, the seam check and the lint stay fresh
+ * every round, since a fact must be rechecked. A refused revision is asked once
+ * more in the same round, with the reason. A chapter that is only the
  * format's fixed lines is never checked or revised.
  *
  * Step ids: `review-<r>-seam` (and `-seam-retry`), `review-<r>-self-check-<i>`,
- * `review-<r>-craft-<i>` (and `-retry`), `review-<r>-revise-<i>`, where `<r>`
+ * `review-<r>-craft-<i>` (round 1 only) and `review-<r>-craft-verify-<i>` (each with
+ * `-retry`), `review-<r>-revise-<i>` (and `-retry`, the
+ * one more revision a refused one earns, asked with the reason), where `<r>`
  * is `r1`, `r2` or `final`, and `review-save-warnings`.
  */
 
@@ -93,6 +103,11 @@ export type ReviewResult =
 
 /** Revision rounds; a final check follows the last one that changed a chapter. */
 export const REVIEW_ROUNDS = 2
+
+const craftFinding = (finding: ScriptCraftFinding): ReviewFinding => ({
+  warning: craftWarning(finding),
+  source: 'craft',
+})
 
 const stopped = (message: string): NewNotice => ({ kind: 'stopped', message })
 
@@ -180,6 +195,32 @@ export async function reviewScript(
     return answered(`${id}-retry`, what, (job) => craftStep(ctx, request, { resume: due }, job))
   }
 
+  /**
+   * After a revision the craft check only verifies the notes that revision was
+   * sent (decision 510): the editor raises nothing new on revised
+   * text, so each round's craft findings can only shrink.
+   */
+  const craftVerifyPass = async (
+    label: string,
+    index: number,
+    sent: readonly ReviewFinding[],
+  ): Promise<CraftVerifyStep> => {
+    const id = `review-${label}-craft-verify-${index}`
+    const what = `Chapter ${index + 1}'s craft verify`
+    const request = { chapter: current(index), sent }
+    const first = await answered(id, what, (job) =>
+      craftVerifyStep(ctx, request, { firstOnly: true }, job),
+    )
+    if (!first.ok || first.retry === undefined) return first
+    const due = first.retry
+    return answered(`${id}-retry`, what, (job) =>
+      craftVerifyStep(ctx, request, { resume: due }, job),
+    )
+  }
+
+  /** The craft findings each chapter's last accepted revision was sent. */
+  const craftSent = new Map<number, ReviewFinding[]>()
+
   /** Revisions waiting for the recheck that tells what they fixed. */
   let pending = new Map<number, { before: string; after: string; findings: ReviewFinding[] }>()
   /** The chapters whose self-check and craft check are run (again) this round. */
@@ -204,21 +245,38 @@ export async function reviewScript(
         (job) => selfCheckStep(ctx, chapter, job),
       )
       if (!self.ok) return self
-      let craft: ScriptCraftFinding[]
+      let craft: ReviewFinding[]
       if (round === 1 && input.source === 'run') {
-        craft = input.craftLeft[index] ?? []
-      } else {
+        craft = (input.craftLeft[index] ?? []).map(craftFinding)
+      } else if (round === 1) {
         // A studio review's first pass carries the measured reading notes, as the draft-time check does.
-        const check = await craftPass(label, index, round === 1)
+        const check = await craftPass(label, index, true)
         if (!check.ok) return check
         if (check.stopped !== undefined) {
           notices.push(stopped(`Chapter ${index + 1}: the craft check stopped: ${check.stopped}.`))
         }
-        craft = check.findings
+        craft = check.findings.map(craftFinding)
+      } else {
+        // A revised chapter's craft is only verified against the notes its revision was sent.
+        const sent = craftSent.get(index) ?? []
+        craft = []
+        if (sent.length > 0) {
+          const check = await craftVerifyPass(label, index, sent)
+          if (!check.ok) return check
+          if (check.stopped !== undefined) {
+            notices.push(
+              stopped(`Chapter ${index + 1}: the craft verify stopped: ${check.stopped}.`),
+            )
+          }
+          craft = check.remaining.map(({ sentence, message }) => ({
+            warning: { kind: 'craft' as const, sentence, message },
+            source: 'craft' as const,
+          }))
+        }
       }
       own.set(index, [
         ...self.warnings.map((warning) => ({ warning, source: 'self-check' as const })),
-        ...craft.map((finding) => ({ warning: craftWarning(finding), source: 'craft' as const })),
+        ...craft,
       ])
     }
 
@@ -278,17 +336,29 @@ export async function reviewScript(
       const key = findingsKey(fixable)
       if (unchangedFor.get(index) === key) continue
       const chapter = current(index)
-      const revision = await answered(
+      const reviseInput = {
+        chapter,
+        chapterCount,
+        round,
+        previousChapters: before(index),
+        findings: fixable,
+      }
+      let revision = await answered(
         `review-${label}-revise-${index}`,
         `${chapter.title}'s review revision`,
-        (job) =>
-          reviseStep(
-            ctx,
-            { chapter, chapterCount, round, previousChapters: before(index), findings: fixable },
-            job,
-          ),
+        (job) => reviseStep(ctx, reviseInput, job),
       )
       if (!revision.ok) return revision
+      // A refused revision is asked once more, in a step of its own, with the reason.
+      if ('refused' in revision) {
+        const previousRefusal = revision.refused
+        revision = await answered(
+          `review-${label}-revise-${index}-retry`,
+          `${chapter.title}'s review revision (retry)`,
+          (job) => reviseStep(ctx, { ...reviseInput, previousRefusal }, job),
+        )
+        if (!revision.ok) return revision
+      }
       tries.set(index, (tries.get(index) ?? 0) + 1)
       if ('chapterChanged' in revision) {
         // The owner typed while the review worked on an older copy: their text stands.
@@ -322,6 +392,10 @@ export async function reviewScript(
         unchangedFor.set(index, key)
         continue
       }
+      craftSent.set(
+        index,
+        fixable.filter((finding) => finding.source === 'craft'),
+      )
       pending.set(index, { before: spoken.get(index) ?? '', after: revision.spoken, findings })
       text.set(index, revision.contentMd)
       next.push(index)

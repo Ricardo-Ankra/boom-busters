@@ -1,5 +1,11 @@
 import { channelForProject, editChapter, getProject } from '@boom-busters/db'
-import { mockCraftCheck, mockSeamCheck, mockSelfCheck, trimText } from '@boom-busters/providers'
+import {
+  mockCraftCheck,
+  mockCraftVerify,
+  mockSeamCheck,
+  mockSelfCheck,
+  trimText,
+} from '@boom-busters/providers'
 import type { ScriptClaim } from '@boom-busters/providers'
 import {
   BudgetExceededError,
@@ -26,9 +32,10 @@ import {
 import type { AnswerRetry } from '@/lib/answer'
 import { completeForProject } from '@/lib/answer-call'
 import { db } from '@/lib/db'
-import { scenesForProject } from '@/lib/dossier-scenes'
+import { dossierSources, scenesForProject } from '@/lib/dossier-scenes'
 import {
   craftCheckWith,
+  craftVerifyWith,
   reviewReviseWith,
   seamCheckWith,
   selfCheckWith,
@@ -295,6 +302,53 @@ export async function craftStep(
   }
 }
 
+export type CraftVerifyStep =
+  | {
+      ok: true
+      /** The notes sent with the revision whose problem is still in the text. */
+      remaining: { sentence: string; message: string }[]
+      stopped?: string
+      retry?: AnswerRetry
+    }
+  | ReviewGate
+
+/**
+ * After a craft revision the editor only verifies (decision 510):
+ * the notes that were sent with the chapter's last revision, against its
+ * current text. It raises nothing new, so the craft check converges. Its two
+ * calls never share a step, as the craft check's.
+ */
+export async function craftVerifyStep(
+  ctx: ReviewContext,
+  input: { chapter: ReviewChapter; sent: readonly ReviewFinding[] },
+  second: SecondCall,
+  job?: StepBridgeJob,
+): Promise<CraftVerifyStep> {
+  await ctx.heartbeat?.()
+  const channel = await channelForProject(db, ctx.projectId)
+  const contentMd = dropFixedParagraphs(input.chapter.contentMd, channel.format)
+  if (ctx.mocked) return { ok: true, ...mockCraftVerify() }
+  try {
+    const answer = await craftVerifyWith(
+      completeForProject(ctx.projectId, {}, job),
+      {
+        contentMd,
+        findings: input.sent.map(({ warning }) => ({
+          sentence: warning.sentence,
+          kind: warning.kind,
+          message: warning.message,
+        })),
+      },
+      second,
+    )
+    if (answer.ok) return { ok: true, remaining: answer.value.remaining }
+    if (answer.retry) return { ok: true, remaining: [], retry: answer.retry }
+    return { ok: true, remaining: [], stopped: answer.issue }
+  } catch (error) {
+    return gateOr(error)
+  }
+}
+
 // ---------------------------------------------------------------------------
 // One revision
 // ---------------------------------------------------------------------------
@@ -337,6 +391,8 @@ export async function reviseStep(
     round: number
     previousChapters: { title: string; contentMd: string }[]
     findings: readonly ReviewFinding[]
+    /** Why this chapter's first revision this round was refused; set on the one retry. */
+    previousRefusal?: string
   },
   job?: StepBridgeJob,
 ): Promise<ReviseStep> {
@@ -348,12 +404,17 @@ export async function reviseStep(
   const draftHashes = new Set(splitSentences(draft).map(sentenceHash))
   const kept = ctx.protectedSentences.filter((sentence) => draftHashes.has(sentenceHash(sentence)))
 
+  // The dossier's scene lines and cast, read once here: the request shows the
+  // scenes, so a fact they hold is a source the guard may let a revision use.
+  let dossierTexts: string[] = []
   let answered: string
   if (ctx.mocked) {
     answered = draft
   } else {
     try {
       const project = await getProject(db, ctx.projectId)
+      const dossier = await dossierSources(ctx.projectId)
+      dossierTexts = [...dossier.scenes, ...dossier.cast]
       const answer = await reviewReviseWith(
         completeForProject(
           ctx.projectId,
@@ -370,7 +431,7 @@ export async function reviseStep(
           previousChapters: input.previousChapters,
           claims: [...ctx.claims],
           intent: format.intent,
-          scenes: await scenesForProject(ctx.projectId),
+          scenes: dossier.scenes,
           introLine: format.introLine,
           introLinePlacement: format.introLinePlacement,
           wordsPerMinute: format.wordsPerMinute,
@@ -382,6 +443,9 @@ export async function reviseStep(
             message: warning.message,
           })),
           protectedSentences: kept,
+          ...(input.previousRefusal !== undefined
+            ? { previousRefusal: input.previousRefusal }
+            : {}),
         },
       )
       if (!answer.ok) return { ok: true, refused: `no usable revision came back (${answer.issue})` }
@@ -400,7 +464,10 @@ export async function reviseStep(
   if (kept.some((sentence) => !revisedHashes.has(sentenceHash(sentence)))) {
     return { ok: true, refused: CHANGED_PROTECTED }
   }
-  const allowed = ctx.claims.flatMap((claim) => [claim.text, ...(claim.quotes ?? [])])
+  const allowed = [
+    ...ctx.claims.flatMap((claim) => [claim.text, ...(claim.quotes ?? [])]),
+    ...dossierTexts,
+  ]
   const refusal = revisionRefusal(draft, revised, allowed)
   if (refusal !== null) return { ok: true, refused: refusal }
 

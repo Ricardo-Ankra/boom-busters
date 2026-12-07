@@ -14234,3 +14234,55 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      20,000).
      (d) Open: whether a 73,000-token outline prompt is acceptable or the
      outline should see fewer quotes per claim is the owner's call.
+
+## Review loop: no false refusals, a retry with the reason, verify-only craft rechecks (2026-12-07)
+
+> Decision 510, branch `worktree-review-loop-fixes`. The script
+> run's review loop (decision 505) left 4 blocking and 34 advisory warnings on a
+> real script. The owner's rule: once the full script is generated, the review
+> leaves no warnings; it fixes them itself. No migration, no stack deploy: a
+> Vercel deploy and `PUT /api/inngest` (the review's steps change).
+
+### Deliverables
+
+- [x] A narration tag ends a sentence for name detection (`names.ts`
+      `sentenceInitial`), so `Think about that room again. [pause] Half of you`
+      no longer yields the name "Half"; a real name after a mid-sentence tag is
+      still found. Regression test from chapter 6's production sentence.
+- [x] The revision guard counts the dossier's scene lines and cast as sources
+      (`dossierSources` in `lib/dossier-scenes.ts`, one read, used by
+      `reviseStep` and by Script Studio's regenerate action).
+- [x] A refused revision is asked once more in the same round, in a step of its
+      own (`review-<r>-revise-<i>-retry`), with the reason
+      (`previousRefusal` on `buildReviewRevisionRequest`). Lift case
+      `script-review-revision-retry`; the existing fixture is byte-identical.
+- [x] After round 1 the craft check only verifies (`buildCraftVerifyRequest`,
+      `parseCraftVerify`, `craftVerifyWith`, `craftVerifyStep`,
+      `review-<r>-craft-verify-<i>`), so craft findings only shrink. Lift case
+      `script-craft-verify`; the mock returns nothing remaining.
+- [x] The sentence-length run note ("Three sentences of ... words in a row.")
+      is fixable (`FIXABLE_LINT` gains `words in a row`).
+
+### Decisions made
+
+- Cast source: the dossier's `research.brief.cast`, as "name, role" lines, plus
+  the scene lines (whose `who` names people). The chapter request shows only
+  scenes, but the self-check and craft notes can name a cast member, so the
+  guard allows both. The project's `cast_members` table is the visual cast with
+  reference photos and holds no facts a script states, so it is not used.
+- The retry's instruction is chosen from the refusal text in the prompt builder
+  (added fact, too short, too long, protected sentence, no usable answer); an
+  unknown reason gets a generic line. The retry is made once per chapter per
+  round; round 2 asks again, as before.
+- The verify takes the craft notes as the gutter warning's own fields
+  (sentence, kind, message) and answers per note number. A result tied to no
+  note is dropped; a remaining note whose quoted sentence is not in the revised
+  text is refused, so the usual repair retry asks again with the reason.
+- The notes a chapter is verified against are the craft notes its last accepted
+  revision was sent (`craftSent`). No craft note sent, no call.
+- Remaining lint messages that classify as reason 'style' (not fixable): none
+  of scriptLint's current messages. Every one now sits in `FIXABLE_LINT`
+  (rhetorical question, banned word, framed answer, sentence run, word limit,
+  Flesch, tag as paragraph, tag budget, long pause, spelled-out figure). Only a
+  future lint message outside the list classifies as 'style'. Length findings
+  stay 'length'.

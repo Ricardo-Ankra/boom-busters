@@ -50,4 +50,18 @@ describe('personNames', () => {
     expect(personNames('In 1968 Modigliani named it.')).toEqual([['Modigliani']])
     expect(personNames('Albert Modigliani named it.')).toEqual([['Albert', 'Modigliani']])
   })
+
+  it('looks past narration tags when it decides a word opens a sentence', () => {
+    expect(personNames('Think about that room again. [pause] Half of you were sure.')).toEqual([])
+    expect(personNames('Think about that room again. [long pause] Half of you were sure.')).toEqual(
+      [],
+    )
+    expect(personNames('[pause] Watching the room, they left.')).toEqual([])
+    expect(personNames('It ended. [pause] [beat] Watching it again helped.')).toEqual([])
+  })
+
+  it('still finds a real name after a tag mid-sentence', () => {
+    expect(personNames('as [pause] Thomas Gilovich found')).toEqual([['Thomas', 'Gilovich']])
+    expect(personNames('It ended. [pause] Then Gilovich found it.')).toEqual([['Gilovich']])
+  })
 })

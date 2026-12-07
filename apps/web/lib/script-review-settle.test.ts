@@ -47,6 +47,10 @@ describe('isFixable', () => {
 
   cases.push(
     {
+      part: 'words in a row',
+      text: `${words(9, 'a')}. ${words(9, 'b')}. ${words(9, 'c')}. Short one.`,
+    },
+    {
       part: "The answer is framed as the channel's view",
       text: "On this channel's reading of the record, the firm lied. Nobody looked.",
     },
@@ -76,22 +80,12 @@ describe('isFixable', () => {
     })
   })
 
-  it('leaves the sentence-run note as a style note', () => {
-    const run = scriptLint(
-      [
-        {
-          index: 0,
-          contentMd: `${words(9, 'a')}. ${words(9, 'b')}. ${words(9, 'c')}. Short one.`,
-        },
-      ],
-      noTarget,
-      0,
-    ).find((l) => l.warning.message.includes('in a row'))
-    expect(run).toBeDefined()
-    expect(isFixable({ warning: run!.warning, source: 'lint' }, none)).toEqual({
-      fixable: false,
-      reason: 'style',
-    })
+  it('leaves a lint style note outside the fixable list to the owner', () => {
+    const note: ReviewFinding = {
+      warning: { kind: 'style', sentence: 'Nobody looked.', message: 'A matter of taste.' },
+      source: 'lint',
+    }
+    expect(isFixable(note, none)).toEqual({ fixable: false, reason: 'style' })
   })
 
   it('refuses a finding on a protected sentence', () => {
