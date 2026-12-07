@@ -697,6 +697,107 @@ describeDb('visuals-runner (mock mode)', () => {
     expect((await getProject(db, FIXTURE_PROJECT_ID))?.stageStatus).toBe('awaiting_review')
   })
 
+  /**
+   * Decision 516. Six chapters of one paragraph each, planned as one stock shot
+   * named `s<chapter>`. `plan` answers a chapter's shot list, given its number.
+   */
+  async function planOfSixChapters(plan: (chapter: number) => Promise<unknown>) {
+    const script = await createScriptVersion(db, FIXTURE_PROJECT_ID)
+    for (let index = 0; index < 6; index += 1) {
+      await saveChapter(db, {
+        scriptId: script.id,
+        index,
+        title: `Part-${index}-title`,
+        contentMd: `Paragraph of part ${index}.`,
+        estRuntimeSec: 30,
+      })
+    }
+    const book = mockDirectorsBook({ caseTitle: 'Wirecard', chapterCount: 6, cast: [] })
+    callLlm.mockReset()
+    callLlm.mockImplementation(async (request: { task: string }) => {
+      if (request.task === 'direction') return { text: JSON.stringify(book) }
+      const asked = JSON.stringify(request)
+      const chapter = [0, 1, 2, 3, 4, 5].find((n) => asked.includes(`Part-${n}-title`)) ?? 0
+      return plan(chapter)
+    })
+  }
+  const stockPlanOf = (chapter: number) => ({
+    text: JSON.stringify({
+      slots: [
+        {
+          paragraphIndex: 0,
+          seconds: 6,
+          brief: {
+            type: 'stock',
+            coversText: `Paragraph of part ${chapter}.`,
+            description: `s${chapter}`,
+            motion: { kind: 'static' },
+            transition: 'cut',
+            query: `part ${chapter}`,
+            rejectionCriteria: [],
+          },
+        },
+      ],
+    }),
+  })
+
+  it('plans six chapters in lanes and keeps chapter order', async () => {
+    vi.stubEnv('MOCK_PROVIDERS', '')
+    let inFlight = 0
+    let peak = 0
+    // Chapter 0 answers last, so finishing order is the reverse of chapter order.
+    await planOfSixChapters(async (chapter) => {
+      inFlight += 1
+      peak = Math.max(peak, inFlight)
+      await new Promise((resolve) => setTimeout(resolve, (5 - chapter) * 40))
+      inFlight -= 1
+      return stockPlanOf(chapter)
+    })
+
+    await new InngestTestEngine({ function: visualsRunner }).executeStep('save-shot-list', {
+      events: [{ name: 'gate/voice.approved', data: { projectId: FIXTURE_PROJECT_ID } }],
+    })
+
+    expect(peak).toBeGreaterThan(1)
+    const slots = await listShotSlots(db, FIXTURE_PROJECT_ID)
+    expect(slots.map((slot) => (slot.brief as { description: string }).description)).toEqual([
+      's0',
+      's1',
+      's2',
+      's3',
+      's4',
+      's5',
+    ])
+  })
+
+  it("a budget gate in chapter 3 fails the stage with chapter 3's gate", async () => {
+    vi.stubEnv('MOCK_PROVIDERS', '')
+    await planOfSixChapters((chapter) =>
+      chapter === 3
+        ? Promise.reject(
+            new BudgetExceededError({
+              provider: 'anthropic',
+              operation: 'llm.shotlist',
+              budgetUsd: 5,
+              monthSpendUsd: 5,
+              estimateUsd: 0.05,
+            }),
+          )
+        : Promise.resolve(stockPlanOf(chapter)),
+    )
+    const ran: string[] = []
+    const ids = ['shot-list-3-over-budget', ...[0, 1, 2].map((n) => `graphic-${n}-0-store`)]
+
+    const { result } = await new InngestTestEngine({ function: visualsRunner }).execute({
+      events: [{ name: 'gate/voice.approved', data: { projectId: FIXTURE_PROJECT_ID } }],
+      steps: recording(ids, ran),
+    })
+
+    expect(result).toMatchObject({ outcome: 'over-budget' })
+    expect(ran).toEqual(['shot-list-3-over-budget'])
+    expect(callLlm.mock.calls.some(([request]) => request.task === 'graphics')).toBe(false)
+  })
+
   it('saves the plan before any graphic is designed (decision 510)', async () => {
     vi.stubEnv('MOCK_PROVIDERS', '')
     planWithAGraphic(() => Promise.resolve({ text: JSON.stringify(TEXT_DESIGN) }))

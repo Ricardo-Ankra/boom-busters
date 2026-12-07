@@ -52,7 +52,7 @@ import {
   plannedGraphics,
   type PlannedGraphic,
 } from '../lib/graphic-steps'
-import { GRAPHIC_LANES, runLanes } from '../lib/lanes'
+import { GRAPHIC_LANES, runLanes, SHOT_LIST_LANES } from '../lib/lanes'
 import { withinFailureTolerance } from '../lib/narration'
 import { timedParagraphs } from '../lib/shot-list'
 import { perSlotStepsFit, rowAnswers, stepSlots, visualsOtherSteps } from '../lib/slot-steps'
@@ -237,49 +237,66 @@ export const visualsRunner = inngest.createFunction(
       // names its steps by chapter as it always has (`graphic-<n>-<m>`).
       const plannedByChapter: NewShotSlot[][] = []
 
-      for (const [index, chapter] of setup.chapters.entries()) {
-        // The chapter's plan as bridge jobs (decisions 472, 494): the shot list
-        // asks Opus to think, and its answers take 200 s and more, so the step
-        // hands back "still writing" and `shot-list-<n>-collect-<k>` collects
-        // it, instead of Vercel's 300 s ending the run in a 504. A run parked
-        // before this replays a stored outcome that is never pending.
-        const planned = await answered(
-          `shot-list-${index}`,
-          `Chapter ${index + 1}'s shot list`,
-          async (
-            bridgeJob,
-          ): Promise<
-            | { ok: true; rows: NewShotSlot[]; rejected: number }
-            | { ok: false; gate: Record<string, unknown> }
-          > => {
-            try {
-              const result = await planChapterSlots({
-                projectId,
-                caseTitle: setup.caseTitle,
-                chapter: { id: chapter.id, title: chapter.title, number: index + 1 },
-                paragraphs: setup.paragraphs,
-                claims: setup.claims,
-                direction: direction.book,
-                photographed: film.photographed,
-                sets: film.sets,
-                logos: setup.logos,
-                bridgeJob,
-              })
-              return { ok: true, ...result }
-            } catch (error) {
-              if (error instanceof BudgetExceededError) {
-                return { ok: false, gate: budgetGateData(error) }
+      type ShotListResult =
+        | { ok: true; rows: NewShotSlot[]; rejected: number }
+        | { ok: false; gate: Record<string, unknown> }
+        | { skipped: true }
+      // Four lanes over the chapters (decision 516): each lane plans its own in
+      // order, and a budget gate stops only the lane that met it. Each lane's
+      // path depends on its own step results alone, so a replay agrees.
+      const listed = await runLanes<
+        { chapter: (typeof setup.chapters)[number]; index: number },
+        ShotListResult
+      >(
+        setup.chapters.map((chapter, index) => ({ chapter, index })),
+        SHOT_LIST_LANES,
+        ({ chapter, index }, _position, stoppedBy) => {
+          if (stoppedBy) return Promise.resolve({ skipped: true as const })
+          // The chapter's plan as bridge jobs (decisions 472, 494): the shot list
+          // asks Opus to think, and its answers take 200 s and more, so the step
+          // hands back "still writing" and `shot-list-<n>-collect-<k>` collects
+          // it, instead of Vercel's 300 s ending the run in a 504. A run parked
+          // before this replays a stored outcome that is never pending.
+          return answered(
+            `shot-list-${index}`,
+            `Chapter ${index + 1}'s shot list`,
+            async (bridgeJob): Promise<ShotListResult> => {
+              try {
+                const result = await planChapterSlots({
+                  projectId,
+                  caseTitle: setup.caseTitle,
+                  chapter: { id: chapter.id, title: chapter.title, number: index + 1 },
+                  paragraphs: setup.paragraphs,
+                  claims: setup.claims,
+                  direction: direction.book,
+                  photographed: film.photographed,
+                  sets: film.sets,
+                  logos: setup.logos,
+                  bridgeJob,
+                })
+                return { ok: true, ...result }
+              } catch (error) {
+                if (error instanceof BudgetExceededError) {
+                  return { ok: false, gate: budgetGateData(error) }
+                }
+                throw error
               }
-              throw error
-            }
-          },
-        )
+            },
+          ) as Promise<ShotListResult>
+        },
+        (result) => 'ok' in result && !result.ok,
+      )
 
-        if (!planned.ok) {
-          await step.run(`shot-list-${index}-over-budget`, () => markStageFailed(ctx, planned.gate))
-          return { projectId, outcome: 'over-budget' as const }
-        }
+      // The lowest chapter's gate names the stop, as the one-at-a-time loop did.
+      const gated = listed.findIndex((result) => 'ok' in result && !result.ok)
+      if (gated >= 0) {
+        const gate = (listed[gated] as { ok: false; gate: Record<string, unknown> }).gate
+        await step.run(`shot-list-${gated}-over-budget`, () => markStageFailed(ctx, gate))
+        return { projectId, outcome: 'over-budget' as const }
+      }
 
+      for (const planned of listed) {
+        if (!('ok' in planned) || !planned.ok) continue
         planDesigned += planned.rows.filter(
           (row) => row.type === 'chart' || row.type === 'graphic',
         ).length
