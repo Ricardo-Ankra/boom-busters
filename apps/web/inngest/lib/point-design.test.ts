@@ -267,12 +267,14 @@ describe("designShortGraphics: a Short's own graphics (decision 476)", () => {
     expect(designed.slot!.payload).toMatchObject({ title: 'Revised' })
   })
 
-  it('stops, naming the shot, when the review is never answered (decision 513)', async () => {
+  it('keeps the design as designed when the review is never answered (decision 513)', async () => {
     designGraphic.mockResolvedValue({ ok: true, code: SHORT_CODE })
     reviewGraphic.mockRejectedValue(new BridgeAnswerPending('job-1'))
-    await expect(designOf({ runId: 'run-1' })).rejects.toThrow(
-      "The Short's graphic 1 review took too long",
-    )
+    const result = await designOf({ runId: 'run-1' })
+    if (!result.ok) throw new Error('unreachable')
+    const designed = result.plan.shots.find((s) => s.shortDesign)!
+    expect(designed.shortDesign).toMatchObject({ outcome: 'designed' })
+    expect(designed.slot!.payload).toMatchObject({ title: SHORT_CODE.title })
   })
 
   it('gives no job to a caller without a run (decision 513)', async () => {

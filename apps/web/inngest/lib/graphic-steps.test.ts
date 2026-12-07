@@ -14,7 +14,6 @@ vi.mock('@/lib/graphic-design', async (importOriginal) => ({
 }))
 
 import { DESIGN_COLLECTS_MAX, designPlannedGraphics, GAVE_UP_ISSUE } from './graphic-steps'
-import { tookTooLong } from './bridge-jobs'
 
 const graphic = (coversText: string) => ({
   chapterId: 'c1',
@@ -411,7 +410,6 @@ describe('the review as a bridge job (decision 513)', () => {
     rows: [graphic('a')] as never,
     context: CONTEXT,
     chapterTitle: 'One',
-    chapterNumber: 1,
     runId: 'run-1',
     ...extra,
   })
@@ -459,14 +457,20 @@ describe('the review as a bridge job (decision 513)', () => {
     expect(reviewGraphic.mock.calls[0]![2].bridgeJob.scope).toBe('run-1/graphic-0-chart-0-review')
   })
 
-  it('stops, naming the graphic, when the review is still pending after every collect', async () => {
-    designGraphic.mockResolvedValueOnce({ ok: true, code: CODE })
+  it('keeps the design unreviewed, and goes on, when the review is still pending after every collect', async () => {
+    designGraphic.mockResolvedValue({ ok: true, code: CODE })
     reviewGraphic.mockRejectedValue(stillWriting())
     const { ids, run } = recording()
-    await expect(designPlannedGraphics(run, input())).rejects.toThrow(
-      tookTooLong("Chapter 1's graphic 1 review"),
+    const result = await designPlannedGraphics(run, input({ rows: [graphic('a'), graphic('b')] }))
+    expect(ids.filter((id) => id.startsWith('graphic-0-0-review'))).toHaveLength(
+      1 + DESIGN_COLLECTS_MAX,
     )
-    expect(ids.filter((id) => id.includes('-review'))).toHaveLength(1 + DESIGN_COLLECTS_MAX)
+    // The next graphic is still designed, and both stand as designed.
+    expect(ids).toContain('graphic-0-1')
+    if (!result.ok) throw new Error('unreachable')
+    expect(result).toMatchObject({ undesigned: 0 })
+    expect(result.rows[0]!.brief).toMatchObject({ code: CODE })
+    expect(result.rows[1]!.brief).toMatchObject({ code: CODE })
   })
 
   it('lets a budget stop or an unavailable bridge through as it always did', async () => {

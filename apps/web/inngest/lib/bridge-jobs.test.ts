@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { BRIDGE_COLLECTS_MAX, untilAnswered, type StepRunner } from './bridge-jobs'
+import { BridgeAnswerPending } from '@boom-busters/schemas'
+import {
+  BRIDGE_COLLECTS_MAX,
+  optionalAnsweredSteps,
+  untilAnswered,
+  type StepRunner,
+} from './bridge-jobs'
 
 /**
  * The collect loop (decisions 472, 494), driven by a list of step outcomes in
@@ -49,5 +55,58 @@ describe('untilAnswered (decisions 472, 494)', () => {
     expect(ids).toHaveLength(4 + BRIDGE_COLLECTS_MAX)
     expect(new Set(ids).size).toBe(ids.length)
     expect(ids.at(-1)).toBe(`draft-chapter-2-collect-${3 + BRIDGE_COLLECTS_MAX}`)
+  })
+})
+
+describe('optionalAnsweredSteps (decision 513)', () => {
+  /** A runner that really runs each step, as Inngest does. */
+  const running = () => {
+    const ids: string[] = []
+    const run: StepRunner = async (id, fn) => {
+      ids.push(id)
+      return fn()
+    }
+    return { run, ids }
+  }
+
+  it('returns the answer, under the job name of the attempt', async () => {
+    const { run } = running()
+    const scopes: string[] = []
+    const out = await optionalAnsweredSteps(run, 'run-1')('review', async (job) => {
+      scopes.push(job.scope)
+      return { ok: true }
+    })
+    expect(out).toEqual({ ok: true })
+    expect(scopes).toEqual(['run-1/review'])
+  })
+
+  it('collects a pending answer in further steps', async () => {
+    const { run, ids } = running()
+    let calls = 0
+    const out = await optionalAnsweredSteps(run, 'run-1')('review', async () => {
+      calls += 1
+      if (calls === 1) throw new BridgeAnswerPending('job-1')
+      return 'reviewed'
+    })
+    expect(out).toBe('reviewed')
+    expect(ids).toEqual(['review', 'review-collect-1'])
+  })
+
+  it('gives null, and never throws, when still pending after every collect', async () => {
+    const { run, ids } = running()
+    const out = await optionalAnsweredSteps(run, 'run-1')('review', async () => {
+      throw new BridgeAnswerPending('job-1')
+    })
+    expect(out).toBeNull()
+    expect(ids).toHaveLength(1 + BRIDGE_COLLECTS_MAX)
+  })
+
+  it('lets any other error through', async () => {
+    const { run } = running()
+    await expect(
+      optionalAnsweredSteps(run, 'run-1')('review', async () => {
+        throw new Error('boom')
+      }),
+    ).rejects.toThrow('boom')
   })
 })
