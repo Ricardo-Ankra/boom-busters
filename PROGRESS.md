@@ -14237,6 +14237,8 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
 
 ## Shot lists run as bridge jobs (2026-12-07)
 
+> Decision 511.
+
 > A visuals run failed with Inngest's "Your server returned HTTP 504 before the
 > SDK responded": step `shot-list-4` started five times, 5 to 6 minutes apart,
 > because Vercel ended `/api/inngest` at its 300 s `maxDuration` each time.
@@ -14271,8 +14273,7 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
 
 ### Decisions made
 
-- **Shot lists run as bridge jobs, collected across steps** (decision (number
-  at merge)). Same pattern as 472 and 494. Mock mode makes no call and is
+- **Shot lists run as bridge jobs, collected across steps** (decision 511). Same pattern as 472 and 494. Mock mode makes no call and is
   unchanged. The board's replan (`visuals-replanner.ts`) passes no `bridgeJob`
   and stays synchronous: it runs in its own side-job step with the full 240 s
   and is not the pipeline's long step.
