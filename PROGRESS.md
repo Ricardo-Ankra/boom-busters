@@ -14427,16 +14427,17 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
 - [x] `reviewGraphicWith` rethrows `BridgeAnswerPending` from its two catches
       (the critic's outer "review failed" skip, and the fix's "keep the
       design" catch).
-- [x] Every Inngest review step runs through `answeredSteps`, ids unchanged,
-      collects `<id>-collect-<n>`, and a stop through `tookTooLong` after the
-      last one: the design sweep (`designPlannedGraphics`, so the visuals
+- [x] Every Inngest review step runs through `optionalAnsweredSteps` (new in
+      `bridge-jobs.ts`: `answeredSteps`'s collects and job names, but `null`
+      instead of a stop when still pending), ids unchanged, collects
+      `<id>-review-collect-<n>`: the design sweep (`designPlannedGraphics`, so the visuals
       runner, the visuals replanner and the stretch replanner), the Short's
       graphics (`designShortGraphics`), and the Redesign and retype
       `review-graphic` steps.
 - [x] Tests: critic and fix as jobs with distinct stable scopes; pending
       critic and pending fix rethrown, not skipped or kept; a budget stop on
       the critic still a skipped review; pending then collected then stored;
-      never answered stops naming the graphic; budget error unchanged; an
+      never answered keeps the design unreviewed and the run goes on; budget error unchanged; an
       outcome stored before the deploy goes on unchanged; no run, no job.
 
 ### Decisions made
@@ -14446,11 +14447,12 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
 - Labels are the call's purpose: the critic asks once and the fix at most
   once per step, so `critic` and `fix` are distinct and the same on every
   execution; no counter is needed.
-- A review still unwritten after every collect stops the run with "Chapter N's
-  graphic M review took too long ..." (a `NonRetriableError`, as the shot
-  list). A design already stored is not lost, but the plan step that held it
-  unsaved is: press Redesign or re-run. Before this the review would have
-  been 504'd and retried the same way.
+- **An unanswered review keeps the design unreviewed and never stops the run**
+  (decision (number at merge)). A review is a second opinion, so a critic the
+  bridge has still not written after every collect gives `null`, as a failed
+  review step does: the design sweep and the Short keep the design as
+  designed, and Redesign and retype change nothing. Unlike the shot list and
+  the script, no `tookTooLong` stop.
 - A budget stop on the critic is still a skipped review (the core's catch
   is as it was); only `BridgeAnswerPending` is rethrown.
 - A parked run replays a stored `graphic-<n>-review` outcome (a brief or
