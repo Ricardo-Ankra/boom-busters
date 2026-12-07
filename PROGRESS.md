@@ -14560,3 +14560,43 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
   reads as craft notes. An owner edit during a code-gate or closing step is an
   owner change: never verified or revised again. A repeat finding names the
   real chapter number. The chapter notice lists what the code gate fixed.
+
+## The visuals stage in parallel lanes (2026-12-07)
+
+> Decisions 516, 517 and 518. The visuals stage planned chapters one after
+> another and designed and reviewed graphics one after another, so a long board
+> ran for most of an hour. Branch `worktree-visuals-lanes`, no migration: a
+> Vercel deploy, `PUT /api/inngest`, and a bridge redeploy so `effort` passes
+> through.
+
+### Deliverables
+
+- [x] `inngest/lib/lanes.ts`: `runLanes`, four fixed lanes.
+- [x] The shot list plans four chapters at a time.
+- [x] The graphics sweep designs and reviews four graphics at a time through
+      `designOneGraphic`.
+- [x] `LLMTaskRequest.effort` carried through the bridge protocol, client and
+      agent, and the Anthropic adapter.
+- [x] Designer prompt: the camera push rule and a new "No overlap" rule.
+- [x] Tests for each.
+
+### Decisions made
+
+- **Four lanes, and each graphic stored in its own step** (decision 516). The
+  lane count is fixed at four. Each graphic is stored in its own `<id>-store`
+  step, with `graphic-stopped-store` for stopped rows, only when the run fits
+  under Inngest's 1,000-step cap with those steps (`visualsOtherSteps` takes
+  `storeEach`). A longer run falls back to one `graphic-<c>-store` step per
+  chapter after the lanes. A design stop opens the plan as before, with "(the
+  designer stopped part-way)".
+- **Effort per call, the critic's left unset** (decision 517). A call may ask
+  for its own effort (`low` to `max`). The bridge agent uses
+  `request.effort ?? effortFor(model)`; the Anthropic adapter sends
+  `output_config.effort`. `CRITIC_EFFORT` ships undefined. Switching it to
+  `'medium'` waits for the owner to approve a measurement table after merge
+  (six stored designs, critic at `high` and `medium`, read-only), and the bridge
+  must be redeployed first.
+- **Two layout rules in the designer prompt** (decision 518). Rule 6 now says
+  the camera push is a scale about an anchor and carries words near the edge
+  outward, so edge words stay inside the safe area. New rule 7, "No overlap":
+  one piece of text leaves before the next lands in its place.
