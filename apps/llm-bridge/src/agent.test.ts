@@ -1,3 +1,6 @@
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import type { Options, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { BridgeCompleteRequest } from '@boom-busters/providers/llm'
 import { describe, expect, it, vi } from 'vitest'
@@ -58,6 +61,8 @@ function deps(messages: SDKMessage[], baseEnv: Record<string, string> = {}) {
     workDir: '/tmp/empty',
     configDir: '/home/me/.boom-busters-llm-bridge/claude',
     baseEnv: { PATH: '/usr/bin', ...baseEnv },
+    // Never touch the disk for the fake '/tmp/empty'; the work-folder tests use a real one.
+    ensureWorkDir: vi.fn(),
   }
   return { deps: value, captured }
 }
@@ -323,6 +328,60 @@ describe('completeOnSubscription (decision 469)', () => {
     await expect(
       completeOnSubscription(d, input, new AbortController().signal),
     ).rejects.toMatchObject({ kind: 'upstream' })
+  })
+
+  describe('the work folder (decision 508)', () => {
+    it('makes sure the work folder exists before Claude Code starts', async () => {
+      const { deps: d } = deps([success()])
+      const order: string[] = []
+      d.ensureWorkDir = vi.fn(() => order.push('ensure'))
+      const query = d.query
+      d.query = ((params: Captured) => {
+        order.push('query')
+        return (query as unknown as (p: Captured) => unknown)(params)
+      }) as unknown as AgentDeps['query']
+
+      await completeOnSubscription(d, input, new AbortController().signal)
+
+      expect(d.ensureWorkDir).toHaveBeenCalledWith('/tmp/empty')
+      expect(order).toEqual(['ensure', 'query'])
+    })
+
+    it('recreates a work folder deleted under a running bridge', async () => {
+      const parent = mkdtempSync(path.join(tmpdir(), 'llm-bridge-agent-test-'))
+      try {
+        const workDir = path.join(parent, 'work')
+        const { deps: d } = deps([success()])
+        d.workDir = workDir
+        delete d.ensureWorkDir
+
+        await completeOnSubscription(d, input, new AbortController().signal)
+        expect(existsSync(workDir)).toBe(true)
+
+        rmSync(workDir, { recursive: true })
+        const again = deps([success()])
+        again.deps.workDir = workDir
+        delete again.deps.ensureWorkDir
+        await completeOnSubscription(again.deps, input, new AbortController().signal)
+
+        expect(existsSync(workDir)).toBe(true)
+        expect(again.captured[0]!.options.cwd).toBe(workDir)
+      } finally {
+        rmSync(parent, { recursive: true, force: true })
+      }
+    })
+
+    it('fails as upstream, without starting Claude Code, when the folder cannot be made', async () => {
+      const { deps: d, captured } = deps([success()])
+      d.ensureWorkDir = () => {
+        throw new Error('EPERM: operation not permitted, mkdir')
+      }
+
+      await expect(
+        completeOnSubscription(d, input, new AbortController().signal),
+      ).rejects.toMatchObject({ kind: 'upstream', message: expect.stringContaining('EPERM') })
+      expect(captured).toHaveLength(0)
+    })
   })
 })
 
