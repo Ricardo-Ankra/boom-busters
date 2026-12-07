@@ -46,8 +46,10 @@ import {
  *
  * One round: a whole-script step (the lint, the seam lint and the repeated
  * phrases from the current text, then the model's seam check), then each
- * chapter's self-check and craft check, then one revision per chapter with a
- * fixable finding. Round 1 self-checks every chapter; round 2 only the
+ * chapter's self-check and craft check (up to three chapters at a time, in
+ * fixed chunks in chapter order; the seam step and the revisions stay in
+ * order, since a revision reads the earlier chapters' just-revised text), then
+ * one revision per chapter with a fixable finding. Round 1 self-checks every chapter; round 2 only the
  * chapters round 1 changed, the rest keeping their round-1 results; a final
  * check (`review-final-*`) self-checks the chapters round 2 changed, so no
  * revision is settled without a recheck. The whole-script step reads every
@@ -130,6 +132,46 @@ export type ReviewResult =
 export const REVIEW_ROUNDS = 2
 /** The most code-gate revisions one accepted revision earns. */
 const CODE_GATE_TRIES = 2
+
+/**
+ * How many chapters' checks run at once. The LLM bridge answers three calls at
+ * a time by default (`LLM_BRIDGE_CONCURRENCY` in apps/llm-bridge/src/env.ts),
+ * so more would only queue. Revisions and the seam step never run this way.
+ */
+export const REVIEW_CHECKS_AT_ONCE = 3
+
+/** One chapter's check result, applied to the review's state in chapter order. */
+type ChapterCheck = { index: number; own: ReviewFinding[]; notices: NewNotice[] }
+type ClosingVerify = { index: number; remaining: ReviewFinding[]; notices: NewNotice[] }
+
+/**
+ * Runs `work` for each index in fixed chunks of `REVIEW_CHECKS_AT_ONCE`, the
+ * next chunk once the whole chunk has settled. Chunks in index order (not a
+ * completion-order pool) make the order steps are first reached the same on
+ * every Inngest replay. Results come back in index order; no branch is left
+ * dangling when one fails, and the first rejection in index order is rethrown.
+ * A chunk with a gate in it is the last one run.
+ */
+async function inChunks<T>(
+  indexes: readonly number[],
+  work: (index: number) => Promise<T>,
+): Promise<T[]> {
+  const results: T[] = []
+  for (let at = 0; at < indexes.length; at += REVIEW_CHECKS_AT_ONCE) {
+    const settled = await Promise.allSettled(
+      indexes.slice(at, at + REVIEW_CHECKS_AT_ONCE).map((index) => work(index)),
+    )
+    let stopped = false
+    for (const one of settled) {
+      if (one.status === 'rejected') throw one.reason
+      results.push(one.value)
+      if (typeof one.value === 'object' && one.value !== null && 'gate' in one.value) stopped = true
+    }
+    // A gate ends the loop as it did in order: no later chunk starts.
+    if (stopped) break
+  }
+  return results
+}
 
 const craftFinding = (finding: ScriptCraftFinding): ReviewFinding => ({
   warning: craftWarning(finding),
@@ -431,8 +473,11 @@ export async function reviewScript(
     }
     fresh = fresh.filter((index) => !empty.has(index))
 
-    for (const index of fresh) {
+    // One chapter's self-check then its craft check (or verify), in order. It
+    // changes nothing shared: the result is applied in chapter order below.
+    const checkChapter = async (index: number): Promise<ChapterCheck | ReviewGate> => {
       const chapter = current(index)
+      const found: NewNotice[] = []
       const self = await answered(
         `review-${label}-self-check-${index}`,
         `${chapter.title}'s self-check`,
@@ -447,7 +492,7 @@ export async function reviewScript(
         const check = await craftPass(label, index, true)
         if (!check.ok) return check
         if (check.stopped !== undefined) {
-          notices.push(stopped(`Chapter ${index + 1}: the craft check stopped: ${check.stopped}.`))
+          found.push(stopped(`Chapter ${index + 1}: the craft check stopped: ${check.stopped}.`))
         }
         craft = check.findings.map(craftFinding)
       } else {
@@ -458,17 +503,25 @@ export async function reviewScript(
           const check = await verifyPass(`review-${label}-craft-verify-${index}`, index, sent)
           if (!check.ok) return check
           if (check.stopped !== undefined) {
-            notices.push(
-              stopped(`Chapter ${index + 1}: the craft verify stopped: ${check.stopped}.`),
-            )
+            found.push(stopped(`Chapter ${index + 1}: the craft verify stopped: ${check.stopped}.`))
           }
           craft = remainingOf(index, sent, check.remaining)
         }
       }
-      own.set(index, [
-        ...self.warnings.map((warning) => ({ warning, source: 'self-check' as const })),
-        ...craft,
-      ])
+      return {
+        index,
+        notices: found,
+        own: [
+          ...self.warnings.map((warning) => ({ warning, source: 'self-check' as const })),
+          ...craft,
+        ],
+      }
+    }
+    const checked = await inChunks(fresh, checkChapter)
+    for (const result of checked) {
+      if ('gate' in result) return result
+      own.set(result.index, result.own)
+      notices.push(...result.notices)
     }
 
     let seamFindings: SeamCheckFinding[] = []
@@ -590,18 +643,24 @@ export async function reviewScript(
 
     // The model notes that were sent, verified against what was sent and nothing new.
     const verified = new Map<number, ReviewFinding[]>()
-    for (const [index, revision] of revised) {
-      const sent = revision.fixable.filter((finding) => finding.coded !== true)
-      if (sent.length === 0) {
-        verified.set(index, [])
-        continue
-      }
+    const verifyChapter = async (index: number): Promise<ClosingVerify | ReviewGate> => {
+      const sent = revised.get(index)!.fixable.filter((finding) => finding.coded !== true)
+      if (sent.length === 0) return { index, remaining: [], notices: [] }
       const check = await verifyPass(`review-closing-verify-${index}`, index, sent)
       if (!check.ok) return check
-      if (check.stopped !== undefined) {
-        notices.push(stopped(`Chapter ${index + 1}: the verify stopped: ${check.stopped}.`))
+      return {
+        index,
+        remaining: remainingOf(index, sent, check.remaining),
+        notices:
+          check.stopped !== undefined
+            ? [stopped(`Chapter ${index + 1}: the verify stopped: ${check.stopped}.`)]
+            : [],
       }
-      verified.set(index, remainingOf(index, sent, check.remaining))
+    }
+    for (const result of await inChunks([...revised.keys()], verifyChapter)) {
+      if ('gate' in result) return result
+      verified.set(result.index, result.remaining)
+      notices.push(...result.notices)
     }
 
     // The code findings from the final text, so a closing revision's new repeat shows.

@@ -166,11 +166,14 @@ describeDb('script-review (spec 3.4)', () => {
       }),
     )
     // The mark was up while the loop ran; only the replay after `finish-review` sees it cleared.
+    // Parallel check steps make the engine replay the loop more than once after the finish.
     expect(markDuringLoop.length).toBeGreaterThan(1)
-    expect(markDuringLoop.slice(0, -1).every((mark) => mark instanceof Date)).toBe(true)
-    expect(markDuringLoop.at(-1)).toBeNull()
+    const cleared = markDuringLoop.findIndex((mark) => mark === null)
+    expect(cleared).toBeGreaterThan(0)
+    expect(markDuringLoop.slice(0, cleared).every((mark) => mark instanceof Date)).toBe(true)
+    expect(markDuringLoop.slice(cleared).every((mark) => mark === null)).toBe(true)
     // The heartbeat re-stamped it as the rounds went on.
-    const stamps = markDuringLoop.slice(0, -1).map((mark) => mark!.getTime())
+    const stamps = markDuringLoop.slice(0, cleared).map((mark) => mark!.getTime())
     expect(stamps.at(-1)!).toBeGreaterThan(stamps[0]!)
 
     const ids = stepIds(ctx)

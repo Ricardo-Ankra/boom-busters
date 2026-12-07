@@ -1364,3 +1364,138 @@ describe('the target-length guard', () => {
     )
   })
 })
+
+// ---------------------------------------------------------------------------
+// The chapter checks run up to three at a time
+// ---------------------------------------------------------------------------
+
+describe('the chapter checks run three at a time', () => {
+  type Deferred = { promise: Promise<void>; release: () => void }
+  const deferred = (): Deferred => {
+    let release!: () => void
+    const promise = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    return { promise, release }
+  }
+
+  /** An `answered` whose gated steps block before their body until released. */
+  function gatedAnswered(gated: RegExp) {
+    const started: string[] = []
+    const holds = new Map<string, Deferred>()
+    const gate = (id: string): Deferred => {
+      let hold = holds.get(id)
+      if (!hold) {
+        hold = deferred()
+        holds.set(id, hold)
+      }
+      return hold
+    }
+    const answeredHere = async <T>(
+      id: string,
+      _what: string,
+      body: (job: StepBridgeJob) => Promise<T>,
+    ): Promise<T> => {
+      steps.push(id)
+      started.push(id)
+      if (gated.test(id)) await gate(id).promise
+      return body({ scope: `run-1/${id}`, startedAt: 0 })
+    }
+    const check = (n: number) => `review-r1-self-check-${n}`
+    return { started, answeredHere, release: (n: number) => gate(check(n)).release(), check }
+  }
+
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
+
+  it('has chapters 0, 1 and 2 in flight together, and chapter 3 start only after the chunk settles', async () => {
+    const { started, answeredHere, release, check } = gatedAnswered(/-self-check-\d+$/)
+    const done = reviewScript(answeredHere, run, input())
+
+    await vi.waitFor(() => expect(started).toContain(check(2)))
+    expect(started).toEqual(expect.arrayContaining([check(0), check(1), check(2)]))
+    release(0)
+    await settle()
+    // One chapter done is not a settled chunk.
+    expect(started).not.toContain(check(3))
+    release(2)
+    await settle()
+    expect(started).not.toContain(check(3))
+    release(1)
+    await vi.waitFor(() => expect(started).toContain(check(3)))
+    release(3)
+    expect(await done).toMatchObject({ ok: true })
+  })
+
+  it('gives the same result, warnings and notices whatever order the chapters finish in', async () => {
+    model.flag = flagging(UNSOURCED, 'Then the payments slowed.', 'Workers lined up at the gate.')
+    model.craftFindings = [{ sentence: CLERKS, problem: 'Vague.', fix: 'Say who.' }]
+    const source = { source: 'studio' as const }
+
+    const inOrder = await reviewScript(answered, run, input(source))
+    const baseline = chapterIdsWithWarnings()
+
+    setChapterWarnings.mockClear()
+    editChapter.mockClear()
+    const { started, answeredHere, release, check } = gatedAnswered(/-r1-self-check-\d+$/)
+    const done = reviewScript(answeredHere, run, input(source))
+    await vi.waitFor(() => expect(started).toContain(check(2)))
+    release(2)
+    await settle()
+    release(1)
+    await settle()
+    release(0)
+    await vi.waitFor(() => expect(started).toContain(check(3)))
+    release(3)
+    const reversed = await done
+
+    expect(reversed).toEqual(inOrder)
+    expect(chapterIdsWithWarnings()).toEqual(baseline)
+  })
+
+  /** Each saved chapter's warnings, by chapter id. */
+  function chapterIdsWithWarnings() {
+    return Object.fromEntries(
+      setChapterWarnings.mock.calls.map((call) => [String(call[1]), call[2] as GutterWarning[]]),
+    )
+  }
+
+  it('returns a later chapter gate only once its chunk has settled, and the earliest chapter gate wins', async () => {
+    const budget = (monthSpendUsd: number) =>
+      new BudgetExceededError({
+        provider: 'anthropic',
+        operation: 'scripting',
+        budgetUsd: 10,
+        monthSpendUsd,
+        estimateUsd: 0.5,
+      })
+    complete.mockImplementation(async (request: LLMTaskRequest) => {
+      model.requests.push(request)
+      if (isSelfCheck(request)) {
+        const text = lastMessage(request)
+        // Chapter 2 gates at once and chapter 1 after chapter 2; chapter 0 is slow and fine.
+        if (text.includes(CHAPTER_TEXTS[2]!)) throw budget(22)
+        if (text.includes(CHAPTER_TEXTS[1]!)) {
+          await settle()
+          throw budget(11)
+        }
+      }
+      return { text: answer(request) }
+    })
+    const { started, answeredHere, release, check } = gatedAnswered(/-self-check-0$/)
+    let result: unknown
+    const done = reviewScript(answeredHere, run, input()).then((r) => (result = r))
+
+    await vi.waitFor(() => expect(started).toContain(check(2)))
+    await settle()
+    await settle()
+    // Chapters 1 and 2 have gated, chapter 0 is still in flight: nothing is returned yet.
+    expect(result).toBeUndefined()
+    release(0)
+    await done
+
+    expect(result).toMatchObject({ ok: false, gate: { gate: 'budget' } })
+    expect(JSON.stringify(result)).toContain('11')
+    expect(JSON.stringify(result)).not.toContain('22')
+    expect(started).not.toContain(check(3))
+  })
+})

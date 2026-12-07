@@ -14560,3 +14560,33 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
   reads as craft notes. An owner edit during a code-gate or closing step is an
   owner change: never verified or revised again. A repeat finding names the
   real chapter number. The chapter notice lists what the code gate fixed.
+
+## Review checks run three at a time (decision (number at merge))
+
+A production Recheck and fix took 65 minutes, about 39 of them in the per-chapter
+checks, run one chapter after another while the bridge, which answers three calls
+at once, left two slots idle.
+
+- [x] `REVIEW_CHECKS_AT_ONCE = 3` in `script-review.ts`, tied to `LLM_BRIDGE_CONCURRENCY`'s default.
+- [x] Each round's fresh chapters: self-check then craft check or verify per chapter, three chapters at a time.
+- [x] The closing round's `review-closing-verify-<i>` steps, three chapters at a time.
+- [x] Every step id unchanged; results applied (`own`, notices) in chapter order after each chunk settles.
+- [x] A gate in a chunk is returned after the chunk settles, the earliest chapter's first, and no later chunk starts.
+- [x] Tests: three in flight and the fourth waits, completion order does not change the result, gate timing and precedence.
+- [x] Seam step and revisions left in order.
+
+Decisions made:
+
+- **Fixed chunks, not a completion-order pool.** Chunks of three in chapter order,
+  each run with `Promise.allSettled`, the next chunk after. A pool starts the next
+  chapter when any one finishes, so the order in which steps are first reached
+  would depend on how fast the bridge answered, and Inngest replays (parked runs
+  replay memoized results by step id) could reach steps in a different order. A
+  chunk costs a little idle time at its tail and keeps every replay identical.
+- **The whole-script seam step and the revisions stay sequential**, by the owner's
+  choice: a revision reads the earlier chapters' just-revised text.
+- **Branches change nothing shared.** Each returns its findings and notices; they
+  are applied in chapter order, so the output equals the sequential version's.
+- The studio heartbeat's update is conditional (`reviewStartedAt` set) and
+  idempotent, so concurrent calls are harmless. `answered` keeps no state beyond
+  its step id and job scope, which are distinct per chapter.
