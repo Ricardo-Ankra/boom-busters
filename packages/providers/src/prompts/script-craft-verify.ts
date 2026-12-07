@@ -6,7 +6,11 @@ import { formatIssues, parseJsonCompletion } from './json'
 import { ignoreRepairs } from './repair'
 import type { Note } from './repair'
 
-/** A craft finding as the review loop carries it: the gutter warning's own fields. */
+/**
+ * A note as the review loop carries it: the gutter warning's own fields. A
+ * craft note, a grounding note from the self-check (ONE STUDY, unsourced) or a
+ * seam note all take this shape.
+ */
 export interface CraftVerifyFinding {
   sentence: string
   kind: string
@@ -20,9 +24,10 @@ export const CRAFT_VERIFY_THINKING_TOKENS = 4000
 const MESSAGE_MAX = 500
 
 /**
- * After a craft revision the editor only verifies: for each note it sent, is
- * the problem still in the revised chapter? It never raises a new note, so the
- * craft check converges instead of finding something else every round.
+ * After a revision the reviewer only verifies: for each note the writer was
+ * sent (craft, grounding or seam), is the problem still in the revised
+ * chapter? It never raises a new note, so the review converges instead of
+ * finding something else every round.
  */
 export function buildCraftVerifyRequest(input: {
   contentMd: string
@@ -33,7 +38,7 @@ export function buildCraftVerifyRequest(input: {
     .join('\n')
   return {
     task: 'scripting',
-    system: `You are verifying a revision, not editing. A script editor's notes were sent to the writer, who revised the chapter. For each note, say whether the problem it names is still in the revised chapter.
+    system: `You are verifying a revision, not editing. Notes from the script's reviewers (the editor, the fact checker or the seam reader) were sent to the writer, who revised the chapter. A note may be about craft, about a claim the chapter makes without a source or with a hedge such as ONE STUDY, or about how the chapter joins its neighbours. For each note, say whether the problem it names is still in the revised chapter.
 
 Judge only the notes you are given. Never raise a new problem, however much you would change: a problem that is not one of the notes is none of your business. A note whose problem the revision fixed, by cutting, moving or rewording the sentence, is fixed. A note whose problem is still there, in that sentence or in whatever replaced it, remains.
 
@@ -63,9 +68,14 @@ const ResultSchema = z.looseObject({
   message: z.string().default(''),
 })
 
+/** A note whose problem is still there, with the 1-based number of the note it verifies. */
+export interface CraftVerifyRemaining extends CraftVerifyFinding {
+  note: number
+}
+
 export interface CraftVerify {
   /** The input findings whose problem is still there, with the sentence it now sits in. */
-  remaining: CraftVerifyFinding[]
+  remaining: CraftVerifyRemaining[]
 }
 
 /**
@@ -86,7 +96,7 @@ export function parseCraftVerify(
       { field: 'craft verify' },
     )
   }
-  const remaining = new Map<number, CraftVerifyFinding>()
+  const remaining = new Map<number, CraftVerifyRemaining>()
   for (const raw of results) {
     const parsed = ResultSchema.safeParse(raw)
     if (!parsed.success) {
@@ -108,6 +118,7 @@ export function parseCraftVerify(
     }
     const said = message.trim()
     remaining.set(note, {
+      note,
       sentence: quoted,
       kind: original.kind,
       message: said === '' ? original.message : said.slice(0, MESSAGE_MAX),

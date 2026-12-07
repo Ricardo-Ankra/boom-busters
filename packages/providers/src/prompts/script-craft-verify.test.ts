@@ -33,6 +33,22 @@ describe('buildCraftVerifyRequest', () => {
     expect(user).toContain('2. "The vault filled faster than the books." (craft)')
   })
 
+  it('verifies any sent note, grounding and seam notes included, not only craft', () => {
+    const mixed = buildCraftVerifyRequest({
+      contentMd,
+      findings: [
+        { sentence: 'Nobody asked why.', kind: 'one-study', message: 'ONE STUDY: hedge it.' },
+        { sentence: contentMd, kind: 'leak', message: 'Reveals too early.' },
+      ],
+    })
+    const mixedUser = String(mixed.messages.at(-1)!.content)
+    expect(mixedUser).toContain('1. "Nobody asked why." (one-study): ONE STUDY: hedge it.')
+    expect(mixedUser).toContain('(leak): Reveals too early.')
+    expect(mixed.system).toContain('craft, about a claim')
+    expect(mixed.system).toContain('seam')
+    expect(mixed.system).not.toContain("A script editor's notes")
+  })
+
   it('forbids raising a new problem and asks for an exact sentence', () => {
     expect(request.system).toContain('Never raise a new problem')
     expect(request.system).toContain('EXACTLY')
@@ -48,7 +64,9 @@ describe('parseCraftVerify', () => {
       ],
     })
     expect(parseCraftVerify(text, input)).toEqual({
-      remaining: [{ sentence: 'Nobody asked why.', kind: 'craft', message: 'Still a moral.' }],
+      remaining: [
+        { note: 1, sentence: 'Nobody asked why.', kind: 'craft', message: 'Still a moral.' },
+      ],
     })
   })
 
