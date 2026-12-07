@@ -13,12 +13,7 @@ vi.mock('@/lib/graphic-design', async (importOriginal) => ({
   reviewGraphic: (...args: unknown[]) => reviewGraphic(...args),
 }))
 
-import {
-  DESIGN_COLLECTS_MAX,
-  designPlannedGraphics,
-  GAVE_UP_ISSUE,
-  reviewStoredGraphic,
-} from './graphic-steps'
+import { DESIGN_COLLECTS_MAX, designPlannedGraphics, GAVE_UP_ISSUE } from './graphic-steps'
 import { tookTooLong } from './bridge-jobs'
 
 const graphic = (coversText: string) => ({
