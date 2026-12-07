@@ -29,6 +29,7 @@ import {
   planFindings,
   rewriteStoredBriefs,
 } from '../lib/direction'
+import { answeredSteps } from '../lib/bridge-jobs'
 import { budgetGateData, markSideJobFailed, type GateContext } from '../lib/gates'
 import { designPlannedGraphics } from '../lib/graphic-steps'
 import { releaseFailedVisualsJob } from '../lib/jobs'
@@ -304,28 +305,44 @@ export const visualsReplanner = inngest.createFunction(
 
       const rows: NewShotSlot[] = []
       let rejected = 0
+      // Each chapter's plan as bridge jobs collected across steps (decision
+      // 513, as the visuals run's own in 512): a long chapter's answer waits
+      // on the PC through `replan-<n>-collect-<k>` instead of Vercel's 300 s
+      // ending the re-plan in a 504. Still unwritten after every collect, the
+      // re-plan stops and `onFailure` says which chapter.
+      const answered = answeredSteps((id, fn) => step.run(id, fn) as never, runId)
       for (const [index, chapter] of setup.chapters.entries()) {
-        const planned = await step.run(`replan-${index}`, async () => {
-          try {
-            const result = await planChapterSlots({
-              projectId,
-              caseTitle: setup.caseTitle,
-              chapter: { id: chapter.id, title: chapter.title, number: index + 1 },
-              paragraphs: setup.paragraphs,
-              claims: setup.claims,
-              direction: setup.direction,
-              photographed: setup.photographed,
-              sets: setup.sets,
-              logos: setup.logos,
-            })
-            return { ok: true as const, ...result }
-          } catch (error) {
-            if (error instanceof BudgetExceededError) {
-              return { ok: false as const, gate: budgetGateData(error) }
+        const planned = await answered(
+          `replan-${index}`,
+          `Chapter ${index + 1}'s shot list`,
+          async (
+            bridgeJob,
+          ): Promise<
+            | { ok: true; rows: NewShotSlot[]; rejected: number }
+            | { ok: false; gate: Record<string, unknown> }
+          > => {
+            try {
+              const result = await planChapterSlots({
+                projectId,
+                caseTitle: setup.caseTitle,
+                chapter: { id: chapter.id, title: chapter.title, number: index + 1 },
+                paragraphs: setup.paragraphs,
+                claims: setup.claims,
+                direction: setup.direction,
+                photographed: setup.photographed,
+                sets: setup.sets,
+                logos: setup.logos,
+                bridgeJob,
+              })
+              return { ok: true, ...result }
+            } catch (error) {
+              if (error instanceof BudgetExceededError) {
+                return { ok: false, gate: budgetGateData(error) }
+              }
+              throw error
             }
-            throw error
-          }
-        })
+          },
+        )
         if (!planned.ok) {
           await step.run(`replan-${index}-over-budget`, () =>
             markSideJobFailed(ctx, 'The re-plan stopped', planned.gate),

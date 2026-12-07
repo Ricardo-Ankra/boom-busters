@@ -28,7 +28,7 @@ import {
   updateSlotBrief,
 } from '@boom-busters/db'
 import { mockDirectorsBook } from '@boom-busters/providers'
-import { newId, noticesFor } from '@boom-busters/schemas'
+import { BridgeAnswerPending, newId, noticesFor } from '@boom-busters/schemas'
 import type { ShotBrief } from '@boom-busters/schemas'
 import type * as Notices from '@/lib/notices'
 import { InngestTestEngine } from '@inngest/test'
@@ -221,6 +221,51 @@ describeDb('visuals-replanner (mock mode)', () => {
         if (existing.name === 'Boardroom') await deleteProjectSet(db, existing.id)
       }
     }
+  })
+
+  it("collects a chapter's re-plan the bridge is still writing in a later step (decision 513)", async () => {
+    vi.stubEnv('MOCK_PROVIDERS', '')
+    let asks = 0
+    callLlm.mockReset()
+    callLlm.mockImplementation((request: { task?: string }) => {
+      if (request.task === 'shotlist' && (asks += 1) === 1) {
+        return Promise.reject(new BridgeAnswerPending('still writing'))
+      }
+      return Promise.resolve({
+        text: JSON.stringify({
+          slots: [
+            {
+              paragraphIndex: 0,
+              seconds: 6,
+              brief: {
+                type: 'stock',
+                coversText: 'By June, the auditors could not find the money.',
+                description: 'An empty audit office at dusk.',
+                shotSize: 'wide',
+                motion: { kind: 'static' },
+                transition: 'cut',
+                query: 'empty office dusk',
+                rejectionCriteria: [],
+              },
+            },
+          ],
+        }),
+      })
+    })
+
+    const { result } = await engine.execute({ events: replanEvent('shots') })
+    expect(result).toMatchObject({ outcome: 'replanned' })
+    const slots = await listShotSlots(db, FIXTURE_PROJECT_ID)
+    expect(slots.map((slot) => slot.brief['description'])).toEqual([
+      'An empty audit office at dusk.',
+    ])
+    // Every ask named the chapter's first call; the run id before the slash
+    // is the run's own in production, a new one per execution in the engine.
+    const scopes = callLlm.mock.calls
+      .filter(([request]) => (request as { task?: string }).task === 'shotlist')
+      .map(([, options]) => (options as { bridgeJob?: { scope: string } }).bridgeJob?.scope)
+    expect(scopes.length).toBeGreaterThanOrEqual(2)
+    for (const scope of scopes) expect(scope).toMatch(/^\w+\/replan-0:plan$/)
   })
 
   it('op direction replaces the book and leaves the slots alone', async () => {

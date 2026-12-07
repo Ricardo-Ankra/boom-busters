@@ -14407,3 +14407,36 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
   makes a critic call without a job (the bridge log shows these abandoned after
   199 to 235 s); and the candidate scoring inside each `resolve-*` step
   (`visuals-runner.ts:442` into `visual-assets.ts:757`), a short call.
+
+## The chapter re-plan runs as bridge jobs too (2026-12-07)
+
+> Decision 513.
+
+> Owner: "do the replanner fix", after watching Inflection AI's visuals run
+> fail on `shot-list-4` (chapter 5) five times over. Decision 512 left the
+> board's re-plan (`visuals-replanner.ts`) synchronous on the grounds that its
+> step has the full 240 s; it does not have more than Vercel's 300 s, and
+> chapter 5's own plan on `claude-opus-5-5` took 206 to 230 s before its
+> brief repair and stretch calls, which is what ran every pipeline attempt
+> past 300 s. Re-planning that chapter from the board would end the same way.
+> Branch `worktree-replanner-bridge-jobs`, no migration: a Vercel deploy and
+> `PUT /api/inngest`.
+
+### Deliverables
+
+- [x] `visuals-replanner` runs each chapter through `answeredSteps`, as the
+      visuals run does since 512: `replan-<n>`, `replan-<n>-collect-<k>`, each
+      call a bridge job named `<runId>/replan-<n>:<label>`. Still unwritten
+      after the last collect, the re-plan stops with "Chapter N's shot list
+      took too long" and `onFailure` puts it on the plan as "The re-plan
+      failed". `replan-<n>-over-budget` is as before.
+- [x] Test: a chapter whose plan the bridge was still writing is collected in
+      a later step and the re-plan lands, every ask named `replan-0:plan` (the
+      run id before the slash is new per execution in `@inngest/test`). It
+      fails on the old code.
+
+### Decisions made
+
+- Supersedes 512's line that the board's re-plan "stays synchronous". A
+  re-plan run parked before this deploy replays a stored `replan-<n>` outcome,
+  which is never pending, so it goes on as before.
