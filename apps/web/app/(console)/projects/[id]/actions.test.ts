@@ -177,14 +177,22 @@ describeDb('regenerateSection (decision 293)', () => {
   })
 
   it('names a year the rewrite adds', async () => {
-    callLlm.mockResolvedValue({ text: 'By June 1999, nobody could say where the money had gone.' })
+    callLlm.mockResolvedValue({ text: 'By June 2031, nobody could say where the money had gone.' })
     expect(
       await regenerateSection(FIXTURE_PROJECT_ID, chapterId, SELECTION, 'Make it plainer'),
     ).toEqual({
       ok: true,
-      proposal: 'By June 1999, nobody could say where the money had gone.',
-      addedFacts: ['1999'],
+      proposal: 'By June 2031, nobody could say where the money had gone.',
+      addedFacts: ['2031'],
     })
+  })
+
+  it('does not name a year the dossier scenes hold', async () => {
+    // The seeded dossier's timeline has "1999 - Wirecard AG founded in Munich".
+    callLlm.mockResolvedValue({ text: 'By June 1999, nobody could say where the money had gone.' })
+    expect(
+      await regenerateSection(FIXTURE_PROJECT_ID, chapterId, SELECTION, 'Make it plainer'),
+    ).toEqual({ ok: true, proposal: 'By June 1999, nobody could say where the money had gone.' })
   })
 })
 
