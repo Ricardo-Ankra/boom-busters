@@ -236,15 +236,27 @@ export async function completeOnSubscription(
    * showed the continuation restart the JSON in a new fence, repeating part
    * of the last item. So the answer is reported cut off, as the API adapter
    * reports `max_tokens`, and the caller's cut-off retry asks again with more.
+   *
+   * Decision 507: Claude Code no longer marks the capped message. A probe on
+   * 2026-12-07 (SDK 0.3.316, Opus 5.5) saw `error` unset on every message, a
+   * user turn "Output token limit hit. Resume directly ..." between the
+   * pieces, and a result of `end_turn` holding the last piece only. So a
+   * top-level user message after the answer began also counts: with no tools
+   * allowed, Claude Code adds one to the conversation only to carry the
+   * answer on. Wording-free, so a reworded notice still counts.
    */
   let hitOutputCap = false
+  let answering = false
 
   try {
     const stream = deps.query({ prompt: promptFor(request.messages), options })
     for await (const message of stream as AsyncIterable<SDKMessage>) {
       if (message.type === 'assistant' && message.parent_tool_use_id === null) {
+        answering = true
         if (message.error === 'max_output_tokens') hitOutputCap = true
         if (message.error && message.error !== 'max_output_tokens') assistantError = message.error
+      } else if (message.type === 'user' && message.parent_tool_use_id === null) {
+        if (answering) hitOutputCap = true
       } else if (message.type === 'rate_limit_event') {
         const info = message.rate_limit_info
         if (info.status === 'rejected') {

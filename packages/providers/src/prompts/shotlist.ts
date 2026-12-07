@@ -24,7 +24,7 @@ import { fillSlots, literalBibleText } from './bible'
 import { directionCraft, directionRules } from './direction-craft-text'
 import { minShotRule } from './min-shot-rule'
 import { formatIssues, parseJsonCompletion } from './json'
-import { outputBudget } from '../llm/types'
+import { outputBudget, SHOT_LIST_THINKING_TOKENS } from '../llm/types'
 import type { LLMTaskRequest } from '../llm/types'
 
 /**
@@ -405,7 +405,7 @@ ${HERO_SLOTS_ENABLED ? '' : '- Never emit type "hero". It is disabled.\n'}`,
       },
     ],
     cacheablePrefixMessages: 1,
-    maxTokens: outputBudget(shotListAnswerTokens(input.paragraphs)),
+    maxTokens: outputBudget(shotListAnswerTokens(input.paragraphs), SHOT_LIST_THINKING_TOKENS),
   }
 }
 
@@ -513,7 +513,10 @@ export function buildShotRepairRequest(
           `object${targets.length === 1 ? '' : 's'}, one per brief above, in the same order.`,
       },
     ],
-    maxTokens: outputBudget(Math.max(SHOT_LIST_FLOOR_TOKENS, targets.length * TOKENS_PER_SLOT)),
+    maxTokens: outputBudget(
+      Math.max(SHOT_LIST_FLOOR_TOKENS, targets.length * TOKENS_PER_SLOT),
+      SHOT_LIST_THINKING_TOKENS,
+    ),
   }
 }
 

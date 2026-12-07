@@ -16,5 +16,5 @@
     }
   ],
   "cacheablePrefixMessages": 1,
-  "maxTokens": 12000
+  "maxTokens": 24000
 }
