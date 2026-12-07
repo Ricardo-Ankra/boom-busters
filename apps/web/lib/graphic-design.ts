@@ -9,6 +9,7 @@ import {
 } from '@boom-busters/providers'
 import { resolveBrandKit, resolveMotionIdentity } from '@boom-busters/schemas'
 import type { DesignableBrief, TechniqueKey } from '@boom-busters/schemas'
+import { BRIDGE_HOLD_MS, BRIDGE_STEP_BUDGET_MS } from '@/lib/answer-call'
 import type { AnswerRetry } from '@/lib/answer'
 import { db } from '@/lib/db'
 import { criticReferencesFor } from '@/lib/critic-references'
@@ -175,8 +176,18 @@ export async function designGraphic(
 export async function reviewGraphic(
   context: GraphicDesignContext,
   slot: GraphicSlotTiming & { brief: DesignableBrief },
-  options: { guidance?: string } & ShortDesignOptions = {},
+  options: {
+    guidance?: string
+    /**
+     * The step's bridge job (decision 513): the critic and the fix go to the
+     * subscription bridge as jobs named `<scope>:critic` and `<scope>:fix`,
+     * held within the step's budget. A call the bridge is still writing
+     * throws `BridgeAnswerPending` for the step to hand back and collect.
+     */
+    bridgeJob?: { scope: string; startedAt: number }
+  } & ShortDesignOptions = {},
 ): Promise<GraphicReviewResult> {
+  const { bridgeJob, ...rest } = options
   const channel = await channelForProject(db, context.projectId)
   const inUse = requireCompleteBible(channel)
   const log = graphicsLog(context, slot)
@@ -191,19 +202,36 @@ export async function reviewGraphic(
   // The same technique the design was built on (final review, issue 4): the
   // channel's own phrases count here as they do in `designGraphic`.
   const own = await channelTechniquesInUse(db, inUse.channelId, motion)
-  return reviewGraphicWith(ledgered(context.projectId, inUse.channelId), context, slot, {
-    ...options,
-    bible: inUse,
-    motion,
-    exemplar: await channelExemplarFor(
-      inUse.channelId,
-      slotTechnique(context, slot, motion, options.guidance, own),
-    ),
-    references: await criticReferencesFor(inUse.channelId),
-    frames: browserFrames(),
-    brand: graphicBrand(resolveBrandKit(channel.settings)),
-    log,
-  })
+  const complete = ledgered(context.projectId, inUse.channelId)
+  return reviewGraphicWith(
+    bridgeJob
+      ? (request, callOptions) =>
+          complete(request, {
+            ...callOptions,
+            // The critic and the fix each ask once a step, so the purpose names the job.
+            bridgeJob: {
+              scope: `${bridgeJob.scope}:${callOptions.purpose ?? 'call'}`,
+              holdMs: BRIDGE_HOLD_MS,
+              deadline: bridgeJob.startedAt + BRIDGE_STEP_BUDGET_MS,
+            },
+          })
+      : complete,
+    context,
+    slot,
+    {
+      ...rest,
+      bible: inUse,
+      motion,
+      exemplar: await channelExemplarFor(
+        inUse.channelId,
+        slotTechnique(context, slot, motion, options.guidance, own),
+      ),
+      references: await criticReferencesFor(inUse.channelId),
+      frames: browserFrames(),
+      brand: graphicBrand(resolveBrandKit(channel.settings)),
+      log,
+    },
+  )
 }
 
 const DESIGN_ISSUE_MAX = 500
