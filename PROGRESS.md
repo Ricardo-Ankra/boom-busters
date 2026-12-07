@@ -14237,7 +14237,7 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
 
 ## Review loop: no false refusals, a retry with the reason, verify-only craft rechecks (2026-12-07)
 
-> Decision (number at merge), branch `worktree-review-loop-fixes`. The script
+> Decision 510, branch `worktree-review-loop-fixes`. The script
 > run's review loop (decision 505) left 4 blocking and 34 advisory warnings on a
 > real script. The owner's rule: once the full script is generated, the review
 > leaves no warnings; it fixes them itself. No migration, no stack deploy: a

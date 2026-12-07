@@ -197,7 +197,7 @@ export async function reviewScript(
 
   /**
    * After a revision the craft check only verifies the notes that revision was
-   * sent (decision number at merge): the editor raises nothing new on revised
+   * sent (decision 510): the editor raises nothing new on revised
    * text, so each round's craft findings can only shrink.
    */
   const craftVerifyPass = async (
