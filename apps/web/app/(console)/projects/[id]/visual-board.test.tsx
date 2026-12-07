@@ -506,6 +506,7 @@ function model(slots: SlotView[], overrides: Partial<VisualsReviewModel> = {}): 
     fetching: false,
     renderedAt: RENDERED_AT,
     toFetch: slots.filter((slot) => slot.needsFetch).length,
+    toDesign: 0,
     stillsToFetch: slots.filter((slot) => slot.needsFetch && slot.type === 'still').length,
     fetchEstimateUsd: 0,
     direction: null,
@@ -4225,6 +4226,54 @@ describe('background jobs on the board (decision 286)', () => {
     const fetch = screen.getByRole('button', { name: /Fetch visuals/ })
     expect(fetch).toBeDisabled()
     expect(fetch).toHaveAttribute('aria-busy', 'true')
+  })
+
+  it('says the graphics are being designed while the planning run designs them (decision 510)', () => {
+    const planned: SlotView = {
+      ...stockSlot,
+      status: 'unresolved',
+      candidates: [],
+      needsFetch: true,
+    }
+    render(
+      <VisualBoard
+        projectId={PROJECT}
+        channelId={CHANNEL}
+        model={model([planned], { phase: 'plan', fetching: true, toDesign: 3 })}
+        colors={COLORS}
+        brand={BRAND}
+      />,
+    )
+
+    expect(screen.getByText(/^Designing graphics: 3 still to design\./)).toBeInTheDocument()
+    expect(screen.queryByText(/Fetching visuals:/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Fetch visuals/ })).toBeDisabled()
+  })
+
+  it('counts the fetch, not the designs, once Fetch visuals has been pressed (decision 510)', () => {
+    const planned: SlotView = {
+      ...stockSlot,
+      status: 'unresolved',
+      candidates: [],
+      needsFetch: true,
+    }
+    render(
+      <VisualBoard
+        projectId={PROJECT}
+        channelId={CHANNEL}
+        model={model([planned], {
+          phase: 'plan',
+          fetching: true,
+          toDesign: 3,
+          job: { op: 'fetch', startedAt: RENDERED_AT },
+        })}
+        colors={COLORS}
+        brand={BRAND}
+      />,
+    )
+
+    expect(screen.queryByText(/Designing graphics:/)).not.toBeInTheDocument()
+    expect(screen.getByText('Fetching visuals: 1 slot still to land.')).toBeInTheDocument()
   })
 
   it('counts running jobs as in progress and stuck ones as to look at on the chapter', () => {

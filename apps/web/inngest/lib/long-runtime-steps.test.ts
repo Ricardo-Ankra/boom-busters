@@ -47,9 +47,9 @@ describe('perSlotStepsFit', () => {
 })
 
 describe('the counting helpers', () => {
-  it('visuals: its fixed steps, a step per chapter, the terminals and two per designed slot', () => {
-    expect(visualsOtherSteps({ chapters: 0, designedSlots: 0 })).toBe(21)
-    expect(visualsOtherSteps({ chapters: 15, designedSlots: 40 })).toBe(21 + 15 + 2 * 40)
+  it('visuals: its fixed steps, the terminal, two per chapter and two per designed slot', () => {
+    expect(visualsOtherSteps({ chapters: 0, designedSlots: 0 })).toBe(20)
+    expect(visualsOtherSteps({ chapters: 15, designedSlots: 40 })).toBe(20 + 2 * 15 + 2 * 40)
   })
   it('assembly: its fixed steps and two a paragraph without stored timings', () => {
     expect(assemblyOtherSteps({ untimedParagraphs: 0 })).toBe(9)

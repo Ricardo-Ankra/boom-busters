@@ -34,6 +34,7 @@ import type { CastMember, SocialBrief, SocialPostRecord } from '@boom-busters/sc
 import {
   codeLogoMarks,
   isFetching,
+  awaitsDesign,
   jobsNeedPolling,
   slotJobView,
   socialSlotView,
@@ -308,6 +309,35 @@ describe('job stamps as the board reads them (decision 286)', () => {
   it('does not read another stage’s run as a fetch', () => {
     // Voice re-run while a visuals plan sits in the row: the phase is still plan.
     expect(isFetching('plan', { stage: 'voice', stageStatus: 'running' }, true)).toBe(false)
+  })
+})
+
+describe('awaitsDesign (decision 510)', () => {
+  const graphic = {
+    type: 'graphic' as const,
+    coversText: 'The money is gone.',
+    description: 'd',
+    motion: { kind: 'static' as const },
+    transition: 'cut' as const,
+  }
+  const code = { version: 1, source: 's', compiled: 'c', title: 't' }
+
+  it('counts a graphic or chart with neither a design nor a reason', () => {
+    expect(awaitsDesign({ type: 'graphic', brief: graphic as never })).toBe(true)
+    expect(awaitsDesign({ type: 'graphic', brief: { ...graphic, code } as never })).toBe(false)
+    expect(
+      awaitsDesign({ type: 'graphic', brief: { ...graphic, designIssue: 'refused' } as never }),
+    ).toBe(false)
+  })
+
+  it('never counts a graphic composed as a scene before decision 289', () => {
+    const scene = { elements: [] }
+    expect(awaitsDesign({ type: 'graphic', brief: { ...graphic, scene } as never })).toBe(false)
+  })
+
+  it('never counts another type or a brief that failed its schema', () => {
+    expect(awaitsDesign({ type: 'stock', brief: { type: 'stock' } as never })).toBe(false)
+    expect(awaitsDesign({ type: 'graphic', brief: null })).toBe(false)
   })
 })
 

@@ -140,6 +140,88 @@ export async function replaceShotList(
 }
 
 /**
+ * The graphics sweep's write (decision 510): each designed brief onto the
+ * slot the saved plan holds at its chapter and index, only while that slot
+ * still holds exactly the brief that was planned there (jsonb equality, so
+ * key order does not matter). `planned` and `designed` are the same rows in
+ * the same order, before and after the designer. So a run parked on the plan
+ * before the sweep existed, which replays this write over a plan it stored
+ * already designed, changes nothing; nor does a slot the producer has since
+ * redesigned, retyped or moved with a stretch re-plan; and a retried step
+ * never writes twice. Rows with no design outcome are skipped. Returns how
+ * many slots it wrote.
+ */
+export async function fillPlannedDesigns(
+  db: Database,
+  projectId: string,
+  planned: readonly Pick<NewShotSlot, 'chapterId' | 'index' | 'type' | 'brief'>[],
+  designed: readonly Pick<NewShotSlot, 'brief'>[],
+): Promise<number> {
+  if (planned.length !== designed.length) {
+    throw new Error(
+      `fillPlannedDesigns: ${planned.length} planned rows, ${designed.length} designed`,
+    )
+  }
+  const writes = planned.flatMap((row, position) => {
+    const brief = designed[position]!.brief as unknown as Record<string, unknown>
+    const outcome = brief['code'] !== undefined || brief['designIssue'] !== undefined
+    return outcome ? [{ row, brief }] : []
+  })
+  if (writes.length === 0) return 0
+  return db.transaction(async (tx) => {
+    let written = 0
+    for (const { row, brief } of writes) {
+      const updated = await tx
+        .update(shotSlots)
+        .set({ brief, updatedAt: sql`now()` })
+        .where(
+          and(
+            eq(shotSlots.projectId, projectId),
+            eq(shotSlots.chapterId, row.chapterId),
+            eq(shotSlots.index, row.index),
+            eq(shotSlots.type, row.type),
+            sql`${shotSlots.brief} = ${JSON.stringify(row.brief)}::jsonb`,
+          ),
+        )
+        .returning({ id: shotSlots.id })
+      written += updated.length
+    }
+    return written
+  })
+}
+
+/**
+ * Give every graphic and chart that no run will now design its reason
+ * (decision 510): one with no `code`, no `designIssue` and no pre-289 `scene`.
+ * The visuals run calls it when it fails and again as its fetch pass starts,
+ * so a sweep that died part-way never leaves a card saying "Being designed"
+ * with nothing designing it. Returns how many it marked.
+ */
+export async function markUndesignedGraphics(
+  db: Database,
+  projectId: string,
+  issue: string,
+): Promise<number> {
+  const marked = await db
+    .update(shotSlots)
+    .set({
+      brief: sql`${shotSlots.brief} || jsonb_build_object('designIssue', ${issue}::text)`,
+      updatedAt: sql`now()`,
+    })
+    .where(
+      and(
+        eq(shotSlots.projectId, projectId),
+        inArray(shotSlots.type, ['graphic', 'chart']),
+        sql`${shotSlots.brief} -> 'code' IS NULL`,
+        sql`${shotSlots.brief} -> 'designIssue' IS NULL`,
+        sql`${shotSlots.brief} -> 'scene' IS NULL`,
+      ),
+    )
+    .returning({ id: shotSlots.id })
+  return marked.length
+}
+
+/**
  * Write a stretch over the old rows (the stretch re-plan design): delete
  * `removeIds`, insert `rows` in their place and renumber the chapter by
  * position, in one transaction, so a Stop or a failed write never leaves half
