@@ -23,6 +23,7 @@ import {
   updateProjectSet,
   updateChannelSettings,
 } from '@boom-busters/db'
+import { eq } from 'drizzle-orm'
 import { mockDirectorsBook } from '@boom-busters/providers'
 import {
   BridgeAnswerPending,
@@ -38,6 +39,7 @@ import { db } from '@/lib/db'
 import { notify } from '@/lib/notify'
 import { visualsReviewModel } from '@/lib/visuals-review'
 import { tookTooLong } from '../lib/bridge-jobs'
+import { visualsOtherSteps } from '../lib/slot-steps'
 import { forgetRunRows } from '../middleware/run-mirror'
 import { visualsRunner } from './visuals-runner'
 
@@ -53,15 +55,17 @@ vi.mock('@/lib/llm', () => ({ callLlm }))
 vi.mock('@/lib/notify', () => ({ notify: vi.fn() }))
 // A plan too big for a step per graphic is impractical to build here, so the
 // fit check can be forced to say no (decision 516). Off, it is the real one.
-const slotSteps = vi.hoisted(() => ({ forceNoFit: false }))
+const slotSteps = vi.hoisted(() => ({ forceNoFit: false, others: [] as number[] }))
 vi.mock('../lib/slot-steps', async (importOriginal) => {
   const real = await importOriginal<
     Record<string, unknown> & { perSlotStepsFit: (slots: number, other: number) => boolean }
   >()
   return {
     ...real,
-    perSlotStepsFit: (slots: number, other: number) =>
-      slotSteps.forceNoFit ? false : real.perSlotStepsFit(slots, other),
+    perSlotStepsFit: (slots: number, other: number) => {
+      slotSteps.others.push(other)
+      return slotSteps.forceNoFit ? false : real.perSlotStepsFit(slots, other)
+    },
   }
 })
 
@@ -113,6 +117,7 @@ describeDb('visuals-runner (mock mode)', () => {
   afterEach(async () => {
     vi.unstubAllEnvs()
     slotSteps.forceNoFit = false
+    slotSteps.others = []
     // Settings are a global singleton, not scoped to this test's project:
     // the route-stamping tests below repoint `modelRouting` and must put it
     // back, or a later file inherits a routing no still model answers to.
@@ -622,6 +627,52 @@ describeDb('visuals-runner (mock mode)', () => {
     expect(bodies.at(-1)).not.toContain('not designed')
   })
 
+  it('does not design a graphic whose stored brief changed since the plan (F1)', async () => {
+    vi.stubEnv('MOCK_PROVIDERS', '')
+    // The graphic each design request is for: the first paragraph it names. The
+    // test engine replays steps, so a graphic may be asked for more than once.
+    const designed = new Set<string>()
+    // Lane 1 holds g0-1, then g1-2. A run parked before this deploy meets g1-2
+    // already moved on: it changes while g0-1 is designed, before g1-2's guard runs.
+    await planOfTwoChapters(async (asked) => {
+      designed.add(/Paragraph \d of chapter \d/.exec(asked)![0])
+      if (asked.includes('Paragraph 1 of chapter 0')) {
+        const slot = (await listShotSlots(db, FIXTURE_PROJECT_ID)).find(
+          (s) => (s.brief as { description?: string }).description === 'g1-2',
+        )!
+        await db
+          .update(shotSlots)
+          .set({ brief: { ...(slot.brief as object), designIssue: 'the designer stopped' } })
+          .where(eq(shotSlots.id, slot.id))
+      }
+      return { text: JSON.stringify(TEXT_DESIGN) }
+    })
+    const ran: string[] = []
+    const ids = [...[0, 1].flatMap((c) => [0, 1, 2].map((n) => `graphic-${c}-${n}-store`))]
+
+    await new InngestTestEngine({ function: visualsRunner }).executeStep('open-plan-park', {
+      events: [{ name: 'gate/voice.approved', data: { projectId: FIXTURE_PROJECT_ID } }],
+      steps: recording(ids, ran),
+    })
+
+    // Five graphics designed; g1-2 was asked for nothing.
+    expect([...designed].sort()).toEqual(
+      [
+        'Paragraph 0 of chapter 0',
+        'Paragraph 1 of chapter 0',
+        'Paragraph 2 of chapter 0',
+        'Paragraph 0 of chapter 1',
+        'Paragraph 1 of chapter 1',
+      ].sort(),
+    )
+    // Its store step still runs, and writes nothing: the row it holds is not the planned one.
+    expect([...ran].sort()).toEqual([...ids].sort())
+    const slot = (await listShotSlots(db, FIXTURE_PROJECT_ID)).find(
+      (s) => (s.brief as { description?: string }).description === 'g1-2',
+    )
+    expect(slot?.brief).toMatchObject({ designIssue: 'the designer stopped' })
+  })
+
   it('stores a chapter at a time when a step for every graphic would not fit (decision 516)', async () => {
     vi.stubEnv('MOCK_PROVIDERS', '')
     slotSteps.forceNoFit = true
@@ -678,6 +729,7 @@ describeDb('visuals-runner (mock mode)', () => {
         : Promise.resolve({ text: JSON.stringify(TEXT_DESIGN) }),
     )
 
+    vi.mocked(notify).mockClear()
     await new InngestTestEngine({ function: visualsRunner }).executeStep('open-plan-park', {
       events: [{ name: 'gate/voice.approved', data: { projectId: FIXTURE_PROJECT_ID } }],
     })
@@ -695,6 +747,49 @@ describeDb('visuals-runner (mock mode)', () => {
       expect((byName.get(name) as { code?: unknown }).code).toBeDefined()
     }
     expect((await getProject(db, FIXTURE_PROJECT_ID))?.stageStatus).toBe('awaiting_review')
+    // The plan card says why two graphics are not designed (ruling R2).
+    const bodies = vi.mocked(notify).mock.calls.map(([n]) => (n as { body: string }).body)
+    expect(bodies.at(-1)).toContain('2 graphics not designed (the designer stopped part-way)')
+  })
+
+  it('with a store a chapter, a bridge park still reaches the database through graphic-<c>-store', async () => {
+    vi.stubEnv('MOCK_PROVIDERS', '')
+    slotSteps.forceNoFit = true
+    // Lane 1 holds the film's graphics 1 and 5: g0-1 and g1-2.
+    await planOfTwoChapters((asked) =>
+      asked.includes('Paragraph 1 of chapter 0')
+        ? Promise.reject(
+            new SubscriptionBridgeUnavailableError({
+              provider: 'anthropic',
+              operation: 'llm.graphics',
+              reason: 'offline',
+              message: 'The bridge is not reachable.',
+            }),
+          )
+        : Promise.resolve({ text: JSON.stringify(TEXT_DESIGN) }),
+    )
+
+    vi.mocked(notify).mockClear()
+    await new InngestTestEngine({ function: visualsRunner }).executeStep('open-plan-park', {
+      events: [{ name: 'gate/voice.approved', data: { projectId: FIXTURE_PROJECT_ID } }],
+    })
+
+    const slots = await listShotSlots(db, FIXTURE_PROJECT_ID)
+    const byName = new Map(
+      slots.map((slot) => [(slot.brief as { description: string }).description, slot.brief]),
+    )
+    for (const name of ['g0-1', 'g1-2']) {
+      expect(byName.get(name)).toMatchObject({
+        designIssue: expect.stringMatching(/^the designer stopped/),
+      })
+    }
+    for (const name of ['g0-0', 'g0-2', 'g1-0', 'g1-1']) {
+      expect((byName.get(name) as { code?: unknown }).code).toBeDefined()
+    }
+    expect((await getProject(db, FIXTURE_PROJECT_ID))?.stageStatus).toBe('awaiting_review')
+    // The plan card says why two graphics are not designed (ruling R2).
+    const bodies = vi.mocked(notify).mock.calls.map(([n]) => (n as { body: string }).body)
+    expect(bodies.at(-1)).toContain('2 graphics not designed (the designer stopped part-way)')
   })
 
   /**
@@ -883,6 +978,23 @@ describeDb('visuals-runner (mock mode)', () => {
     const project = await getProject(db, FIXTURE_PROJECT_ID)
     expect(project?.visualsPhase).toBe('board')
     expect(project?.stageStatus).toBe('awaiting_review')
+  })
+
+  it('counts no store step for a resume run, which runs no sweep (decision 516)', async () => {
+    await engine.executeStep('open-plan-park', {
+      events: [{ name: 'gate/voice.approved', data: { projectId: FIXTURE_PROJECT_ID } }],
+    })
+    await setProjectStage(db, FIXTURE_PROJECT_ID, { stage: 'visuals', stageStatus: 'failed' })
+    slotSteps.others = []
+
+    await new InngestTestEngine({ function: visualsRunner }).executeStep('open-gate', {
+      events: [{ name: 'visuals/fetch.resume', data: { projectId: FIXTURE_PROJECT_ID } }],
+    })
+
+    expect(slotSteps.others.length).toBeGreaterThan(0)
+    for (const other of slotSteps.others) {
+      expect(other).toBe(visualsOtherSteps({ chapters: 0, designedSlots: 0, storeEach: false }))
+    }
   })
 
   // Decision 323: Back to visuals reopens the board and fetches nothing, even

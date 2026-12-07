@@ -8,6 +8,7 @@ import {
   listVoiceTakes,
   releaseVisualsJob,
   fillPlannedDesigns,
+  slotHoldsPlannedBrief,
   markUndesignedGraphics,
   replaceShotList,
   scriptableClaims,
@@ -134,7 +135,7 @@ export const visualsRunner = inngest.createFunction(
     let planDesigned = 0
     // Whether each graphic stores itself in a step of its own (decision 516), or each
     // chapter does as before; decided from the memoised plan once it exists.
-    let storeEach = true
+    let storeEach = false
 
     if (!resuming) {
       const setup = await step.run('load-narration', async () => {
@@ -377,6 +378,10 @@ export const visualsRunner = inngest.createFunction(
             },
             chapterTitle: setup.chapters[chapter]!.title,
             runId,
+            // Inside the first design step, so a replay keeps its answer: a run
+            // parked before the lanes existed may have stopped part-way, and its
+            // slots then no longer hold what the plan wrote.
+            skipDesign: async () => !(await slotHoldsPlannedBrief(db, projectId, graphic.row)),
           })
           if (!outcome.ok) return { kind: 'stopped', gate: outcome.gate }
           // Only a slot still holding its plain planned brief is written, so a
