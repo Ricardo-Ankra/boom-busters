@@ -566,7 +566,7 @@ describeDb('visuals-runner (mock mode)', () => {
    */
   describe('shot lists as bridge jobs', () => {
     const fresh = () => new InngestTestEngine({ function: visualsRunner })
-    const approved = () => [
+    const approved = (): [{ name: string; data: Record<string, unknown> }] => [
       { name: 'gate/voice.approved', data: { projectId: FIXTURE_PROJECT_ID } },
     ]
     const pending = (id: string) => ({ id, handler: () => ({ pending: true }) })

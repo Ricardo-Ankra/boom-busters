@@ -735,9 +735,12 @@ describe('planChapterSlots as a bridge job', () => {
 
   it('numbers a purpose that comes up again, so no two calls share a job', () => {
     const scopes = jobLabels()
-    expect([scopes('stretch'), scopes('stretch'), scopes('plan'), scopes('retry: cut off')]).toEqual(
-      ['stretch', 'stretch-2', 'plan', 'retry-cut-off'],
-    )
+    expect([
+      scopes('stretch'),
+      scopes('stretch'),
+      scopes('plan'),
+      scopes('retry: cut off'),
+    ]).toEqual(['stretch', 'stretch-2', 'plan', 'retry-cut-off'])
   })
 
   it('hands a call the bridge is still writing back to the step, not swallowed by the repair', async () => {
