@@ -37,7 +37,7 @@ import { requireVisualKeys, resolveSlotBrief } from '@/lib/visual-assets'
 import { inngest } from '../client'
 import { events } from '../events'
 import { requireCompleteBible } from '../lib/channel'
-import { answeredSteps } from '../lib/bridge-jobs'
+import { optionalAnsweredSteps } from '../lib/bridge-jobs'
 import { budgetGateData, markSideJobFailed, slotSubject, type GateContext } from '../lib/gates'
 import {
   designableBrief,
@@ -382,10 +382,9 @@ export const slotRetyper = inngest.createFunction(
       }
       // The new design is reviewed in a step of its own (decision 389).
       // The critic and its fix are bridge jobs collected over further steps
-      // (decision 513); a review never answered stops the run, naming the graphic.
-      await answeredSteps((id, fn) => step.run(id, fn) as never, runId)(
+      // (decision 513); a review never answered changes nothing.
+      await optionalAnsweredSteps((id, fn) => step.run(id, fn) as never, runId)(
         'review-graphic',
-        "The retyped graphic's review",
         (bridgeJob) => reviewStoredGraphic(projectId, slotId, { bridgeJob }),
       )
     }

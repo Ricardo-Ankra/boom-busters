@@ -26,7 +26,7 @@ import {
   type GraphicSlotTiming,
 } from '@/lib/graphic-design'
 import { budgetGateData } from './gates'
-import { answeredSteps, type StepBridgeJob } from './bridge-jobs'
+import { optionalAnsweredSteps, type StepBridgeJob } from './bridge-jobs'
 import { designableBrief, untilAnswered, type StepRunner } from './graphic-steps'
 import { pointParagraphAudio } from './point-build'
 
@@ -251,7 +251,7 @@ export async function designShortGraphics(
       // A skipped review keeps the design as it was.
       const designed = second.code
       // A bridge job collected over further steps with a run (decision 513);
-      // a review never answered stops the run, naming the shot.
+      // a review never answered leaves the design as it is.
       const reviewing = async (bridgeJob?: StepBridgeJob) => {
         const film = await filmBrief(input.projectId, payload.compiled)
         if (!film) return null
@@ -270,11 +270,7 @@ export async function designShortGraphics(
         return result.outcome === 'skipped' ? null : result.code
       }
       const reviewed = input.runId
-        ? await answeredSteps(run, input.runId)(
-            `${id}-review`,
-            `The Short's graphic ${n} review`,
-            reviewing,
-          )
+        ? await optionalAnsweredSteps(run, input.runId)(`${id}-review`, reviewing)
         : await run(`${id}-review`, () => reviewing())
       shots.push({
         ...shot,

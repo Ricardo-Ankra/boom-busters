@@ -13,7 +13,7 @@ import {
   type GraphicDesignContext,
 } from '@/lib/graphic-design'
 import {
-  answeredSteps,
+  optionalAnsweredSteps,
   BRIDGE_COLLECTS_MAX,
   untilAnswered,
   type StepBridgeJob,
@@ -138,8 +138,6 @@ export async function designPlannedGraphics(
     rows: readonly NewShotSlot[]
     context: Omit<GraphicDesignContext, 'chapterTitle'>
     chapterTitle: string
-    /** The chapter's number, for the message when a review is never answered (decision 513). */
-    chapterNumber?: number
     /**
      * The Inngest run, which names each attempt's bridge job (decision 472).
      * Absent, each call runs as before, held to one step's 240 s.
@@ -242,13 +240,10 @@ export async function designPlannedGraphics(
         }
         // With a run the critic and its fix are bridge jobs, collected over
         // further steps (decision 513); a review still unwritten after every
-        // collect stops the run, naming the graphic. Without one, as before.
+        // collect leaves the design unreviewed, as a failed one does.
+        // Without a run, as before.
         const reviewed = input.runId
-          ? await answeredSteps(run, input.runId)(
-              `${id}-review`,
-              `${input.chapterNumber === undefined ? `Chapter "${input.chapterTitle}"` : `Chapter ${input.chapterNumber}`}'s ${brief.type === 'chart' ? 'chart' : 'graphic'} ${brief.type === 'chart' ? charts : graphics} review`,
-              reviewing,
-            )
+          ? await optionalAnsweredSteps(run, input.runId)(`${id}-review`, reviewing)
           : await run(`${id}-review`, () => reviewing())
         if (reviewed) designed = reviewed
       } catch (error) {
