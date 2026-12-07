@@ -830,6 +830,35 @@ describe('reviewScript', () => {
     expect(warnings[0]!.sentence).toBe(REWORDED)
   })
 
+  it('sends a sentence-length run lint note to the reviser and settles it once the lengths vary', async () => {
+    const A = 'The foreman counted the sacks of grain in the cold barn.'
+    const B = 'The clerks entered the figures into the ledger by hand.'
+    const C = 'The drivers loaded the trucks before the sun came up.'
+    const texts = [...CHAPTER_TEXTS]
+    texts[1] = `The first orders came from the coast. ${A} ${B} ${C} Then the payments slowed.`
+    model.revise = (draft) => draft.replace(B, 'The clerks wrote.')
+
+    const result = await reviewScript(
+      answered,
+      run,
+      input({
+        chapters: texts.map((contentMd, index) => ({
+          index,
+          title: `Chapter ${index + 1}`,
+          chapterId: `ch-${index}`,
+          contentMd,
+        })),
+      }),
+    )
+
+    expect(model.revisions).toHaveLength(1)
+    expect(model.revisions[0]).toContain('words in a row. Vary the length.')
+    expect(editChapter).toHaveBeenCalledTimes(1)
+    expect(stored('ch-1')).toEqual([])
+    if (!result.ok) throw new Error('expected ok')
+    expect(result.changedChapters).toEqual([1])
+  })
+
   it('returns the budget gate from a revise step and keeps the chapters already saved', async () => {
     model.flag = flagging('Then the payments slowed.', UNSOURCED)
     complete.mockImplementation(async (request: LLMTaskRequest) => {
