@@ -14206,3 +14206,31 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      (c) The PC's bridge has run this code since 2026-11-23 22:07, and with
      decision 507 on top since 2026-12-07 as a local commit. With this on
      master its checkout can follow master again.
+509. **The outline asks the full 32,000 output tokens** (2026-12-07, owner:
+     "make the outline budget change after 507 merges"; branch
+     `worktree-outline-budget`, no migration: a Vercel deploy and
+     `PUT /api/inngest`). The script stage failed on a psych case with "The
+     outline could not be drafted: The model returned no JSON for outline.
+     It answered: ", and that the link between the spotlight effect ...""
+     at `outline-collect-2`.
+     (a) Why: since decisions 504 and 505 each claim prints its source
+     quotes, and this outline's prompt ran to 72,805 input tokens (earlier
+     psych outlines sent 20,000 to 33,000). `bridge.log` shows both attempts
+     on `claude-sonnet-5` writing 20,577 and 20,130 output tokens against
+     the outline's 20,000 (`outputBudget(4000, SCRIPT_THINKING_TOKENS)`).
+     The bridge then ran `128cb045`, without decision 507's carry-on check,
+     so it returned the last piece as a whole answer, and the refusal retry
+     at the same budget was cut the same way.
+     (b) With 507 deployed that cut-off is seen and retried at double the
+     budget, capped at `MAX_OUTPUT_TOKENS`, which spends a four-minute call
+     first. `OUTLINE_THINKING_TOKENS = 28_000` (`llm/types.ts`) makes every
+     outline ask the 32,000 ceiling at once; `callForAnswer` stops a cut-off
+     at the ceiling without a retry, so the most an outline can get is
+     unchanged. Chapters, the teaser, point Shorts and talking points keep
+     `SCRIPT_THINKING_TOKENS`.
+     (c) Tests: `long-runtime.test.ts` expects the ceiling; the three
+     captured outline prompts and four calm outline hashes change only
+     `maxTokens` (each old hash reproduced with `maxTokens` set back to
+     20,000).
+     (d) Open: whether a 73,000-token outline prompt is acceptable or the
+     outline should see fewer quotes per claim is the owner's call.

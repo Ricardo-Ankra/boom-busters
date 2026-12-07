@@ -236,6 +236,16 @@ export const MAX_OUTPUT_TOKENS = 32_000
 export const SCRIPT_THINKING_TOKENS = 16_000
 
 /**
+ * The outline's thinking room (decision 509): enough that every outline asks
+ * `MAX_OUTPUT_TOKENS`. Since script grounding prints each claim's source
+ * quotes, a psych outline's prompt ran to 73,000 tokens, and on 2026-12-07
+ * Sonnet 5 wrote 20,577 and 20,130 output tokens against a 20,000 cap, so
+ * both attempts came back cut off. A cut-off retry doubles the budget up to
+ * the same ceiling, so asking it first saves a wasted four-minute call.
+ */
+export const OUTLINE_THINKING_TOKENS = 28_000
+
+/**
  * The thinking room of a request that plans a chapter's shots: the chapter's
  * shot list, its brief repair and a stretch's replan (decision 507). Sized
  * for Gemini at 4,000; on 2026-12-07 Boom & Busters routed shot lists to
