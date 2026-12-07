@@ -313,7 +313,7 @@ export type CraftVerifyStep =
   | ReviewGate
 
 /**
- * After a craft revision the editor only verifies (decision 510):
+ * After a craft revision the editor only verifies (decision 511):
  * the notes that were sent with the chapter's last revision, against its
  * current text. It raises nothing new, so the craft check converges. Its two
  * calls never share a step, as the craft check's.
