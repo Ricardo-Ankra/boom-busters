@@ -40,7 +40,7 @@ import { requireCompleteBible } from '@/inngest/lib/channel'
 import { db } from '@/lib/db'
 import { callForText } from '@/lib/answer'
 import { completeForProject } from '@/lib/answer-call'
-import { scenesForProject } from '@/lib/dossier-scenes'
+import { dossierSources } from '@/lib/dossier-scenes'
 import { toScriptClaim } from '@/lib/script-claim'
 import { proposalRefusal } from '@/lib/script-editing'
 import {
@@ -261,7 +261,7 @@ export async function regenerateSection(
 
   const usable = await scriptableClaims(db, projectId)
   const claims = usable.map((claim) => toScriptClaim(claim))
-  const scenes = await scenesForProject(projectId)
+  const { scenes, cast } = await dossierSources(projectId)
 
   try {
     // Read here, in the action that builds the request, before any mock branch.
@@ -300,6 +300,8 @@ export async function regenerateSection(
     )
     const added = addedFacts(selection, proposal, [
       chapter.contentMd,
+      ...scenes,
+      ...cast,
       ...usable.map((claim) => claim.text),
       ...[...quotes.values()].flat(),
     ])

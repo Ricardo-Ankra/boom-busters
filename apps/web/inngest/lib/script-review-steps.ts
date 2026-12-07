@@ -26,7 +26,7 @@ import {
 import type { AnswerRetry } from '@/lib/answer'
 import { completeForProject } from '@/lib/answer-call'
 import { db } from '@/lib/db'
-import { scenesForProject } from '@/lib/dossier-scenes'
+import { dossierSources, scenesForProject } from '@/lib/dossier-scenes'
 import {
   craftCheckWith,
   reviewReviseWith,
@@ -348,12 +348,17 @@ export async function reviseStep(
   const draftHashes = new Set(splitSentences(draft).map(sentenceHash))
   const kept = ctx.protectedSentences.filter((sentence) => draftHashes.has(sentenceHash(sentence)))
 
+  // The dossier's scene lines and cast, read once here: the request shows the
+  // scenes, so a fact they hold is a source the guard may let a revision use.
+  let dossierTexts: string[] = []
   let answered: string
   if (ctx.mocked) {
     answered = draft
   } else {
     try {
       const project = await getProject(db, ctx.projectId)
+      const dossier = await dossierSources(ctx.projectId)
+      dossierTexts = [...dossier.scenes, ...dossier.cast]
       const answer = await reviewReviseWith(
         completeForProject(
           ctx.projectId,
@@ -370,7 +375,7 @@ export async function reviseStep(
           previousChapters: input.previousChapters,
           claims: [...ctx.claims],
           intent: format.intent,
-          scenes: await scenesForProject(ctx.projectId),
+          scenes: dossier.scenes,
           introLine: format.introLine,
           introLinePlacement: format.introLinePlacement,
           wordsPerMinute: format.wordsPerMinute,
@@ -400,7 +405,10 @@ export async function reviseStep(
   if (kept.some((sentence) => !revisedHashes.has(sentenceHash(sentence)))) {
     return { ok: true, refused: CHANGED_PROTECTED }
   }
-  const allowed = ctx.claims.flatMap((claim) => [claim.text, ...(claim.quotes ?? [])])
+  const allowed = [
+    ...ctx.claims.flatMap((claim) => [claim.text, ...(claim.quotes ?? [])]),
+    ...dossierTexts,
+  ]
   const refusal = revisionRefusal(draft, revised, allowed)
   if (refusal !== null) return { ok: true, refused: refusal }
 

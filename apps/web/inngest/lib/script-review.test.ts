@@ -34,7 +34,11 @@ vi.mock('@boom-busters/db', async (importOriginal) => ({
 }))
 const complete = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/answer-call', () => ({ completeForProject: () => complete }))
-vi.mock('@/lib/dossier-scenes', () => ({ scenesForProject: async () => [] }))
+const dossier = vi.hoisted(() => ({ scenes: [] as string[], cast: [] as string[] }))
+vi.mock('@/lib/dossier-scenes', () => ({
+  scenesForProject: async () => dossier.scenes,
+  dossierSources: async () => dossier,
+}))
 
 // ---------------------------------------------------------------------------
 // The script
@@ -213,6 +217,8 @@ const flagging =
 
 beforeEach(() => {
   steps = []
+  dossier.scenes = []
+  dossier.cast = []
   model.flag = () => []
   model.revise = (draft) => draft
   model.craftFindings = []
@@ -514,6 +520,52 @@ describe('reviewScript', () => {
     expect(warning!.message).toContain('the automatic fix was refused: the revision added 1999')
     expect(steps.some((id) => id.startsWith('review-r2-'))).toBe(false)
     expect(result.notices.some((notice) => notice.kind === 'stopped')).toBe(true)
+  })
+
+  it('accepts a revision that uses a year only a dossier scene holds', async () => {
+    dossier.scenes = ['Around 2000, Cornell researchers staged the shirt test. It shaped the case.']
+    model.flag = flagging(UNSOURCED)
+    model.revise = (draft) =>
+      draft
+        .replace(`${UNSOURCED} `, '')
+        .replace('The bank asked no questions at first.', 'The bank asked no questions until 2000.')
+
+    const result = await reviewScript(answered, run, input())
+
+    expect(editChapter).toHaveBeenCalledTimes(1)
+    if (!result.ok) throw new Error('expected ok')
+    expect(result.chapters[2]!.contentMd).toContain('until 2000.')
+    expect(stored('ch-2')).toEqual([])
+  })
+
+  it('accepts a revision that names a person only the dossier cast holds', async () => {
+    dossier.cast = ['Nicholas Epley, a psychologist at the university']
+    model.flag = flagging(UNSOURCED)
+    model.revise = (draft) =>
+      draft
+        .replace(`${UNSOURCED} `, '')
+        .replace('The bank asked no questions at first.', 'Nicholas Epley asked no questions at first, they say.')
+
+    await reviewScript(answered, run, input())
+
+    expect(editChapter).toHaveBeenCalledTimes(1)
+    expect(stored('ch-2')).toEqual([])
+  })
+
+  it('still refuses a year that no source holds, dossier included', async () => {
+    dossier.scenes = ['Around 2000, Cornell researchers staged the shirt test.']
+    dossier.cast = ['Nicholas Epley, a psychologist']
+    model.flag = flagging(UNSOURCED)
+    model.revise = (draft) =>
+      draft.replace(
+        'The bank asked no questions at first.',
+        'The bank asked no questions until 1999.',
+      )
+
+    await reviewScript(answered, run, input())
+
+    expect(editChapter).not.toHaveBeenCalled()
+    expect(stored('ch-2')[0]!.message).toContain('the revision added 1999')
   })
 
   it('keeps a finding that survives round 2 as tried twice, with its severity, after two revisions', async () => {
