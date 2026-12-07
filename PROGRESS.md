@@ -14497,3 +14497,59 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
 - Server actions that run a review synchronously are not changed: there is
   none that calls `reviewGraphic`; the only callers are the Inngest steps
   above.
+
+## The review ends on a fix, not a check (decision (number at merge))
+
+> A real "Recheck and fix" ran r1, r2 and the final check, accepted every
+> revision and still left 12 warnings. Seven were code findings (a sentence over
+> the 25-word limit, three sentences of near-equal length, a repeat of an earlier
+> chapter, a chapter cut to 68% of its target) that a revision had just written:
+> they are only computed at the next whole-script step, so the last revision's
+> breakage was never fixed. Five were model findings that first appeared at the
+> final check, which only records. And "(tried twice)" went on every fixable
+> survivor of a chapter revised twice, sent that finding or not. Branch
+> `worktree-review-closing-round`, no migration.
+
+### Deliverables
+
+- [x] Code gate: `reviseStep` computes the chapter's fixable lint and repeat
+      findings on the new text (`codeLeft`); the loop revises again with just
+      those in `review-<r>-revise-<i>-code-<n>`, at most twice.
+- [x] Target-length guard in `reviseStep` (`targetLengthRefusal`), reason concrete
+      so the existing refusal retry can act on it.
+- [x] Closing fix round after the final check: `review-closing-revise-<i>`
+      (with `-retry` and the code gate), `review-closing-verify-<i>`, plain
+      `review-closing-code`. No fresh self-check or seam read after it.
+- [x] The craft verify generalised to any sent note (craft, self-check, seam).
+- [x] Honest labels: a per-finding count of the revisions it was sent in.
+- [x] Tests: the gate, the guard, the closing round, the labels, the verify prompt.
+
+### Decisions made
+
+- **Code gate, two tries.** After an accepted revision the chapter's `scriptLint`
+  findings (the chapter alone, which is all its own rules read) and its
+  `findRepeats` findings against the chapters before it are computed inside the
+  step and kept when `isFixable`. A non-empty `codeLeft` earns a revision in its
+  own step with all the guards. A refusal keeps the last accepted text with no
+  retry, an unchanged answer stops the gate. A result stored before the field
+  existed has no `codeLeft` and reads as none.
+- **Target-length refusal.** The floor is `CHAPTER_LENGTH_FLOOR` (0.75 of the
+  chapter's outline target, `chapterTargetWords`), the one `scriptLint` flags a
+  chapter under. A revision is refused below it when the draft was at or above it,
+  and when it is shorter than the draft when the draft was already below it.
+  Off-target-length stays unfixable as a finding.
+- **The closing round verifies only what was sent.** Model notes sent in the
+  closing revision (self-check, seam, craft) are checked by the generalised
+  verify, which judges only whether the problem each note names is still in the
+  text. Code findings are recomputed for the whole script by plain code, so a
+  closing revision that made a repeat in a later chapter is reported. A closing
+  revised chapter keeps its verified notes, the recomputed code findings and what
+  could never be sent; any other chapter keeps its final-check model findings and
+  the recomputed code findings. The round is skipped when the final check left
+  nothing fixable, and does not run when the loop ended early on a round that
+  changed nothing (no final check ran). Step ids for r2 and final are unchanged.
+- **Label wording.** `tried` counts, per chapter, the revisions that received a
+  finding with the same source, kind and sentence hash (the code gate's
+  revisions count too). A note back from a verify carries the count of the note it
+  verifies. 0 is "(found in the last check)", 1 "(tried once)", 2 "(tried
+  twice)", n "(tried n times)". The old per-chapter round count is gone.
