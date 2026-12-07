@@ -1,5 +1,11 @@
 import { channelForProject, editChapter, getProject } from '@boom-busters/db'
-import { mockCraftCheck, mockSeamCheck, mockSelfCheck, trimText } from '@boom-busters/providers'
+import {
+  mockCraftCheck,
+  mockCraftVerify,
+  mockSeamCheck,
+  mockSelfCheck,
+  trimText,
+} from '@boom-busters/providers'
 import type { ScriptClaim } from '@boom-busters/providers'
 import {
   BudgetExceededError,
@@ -29,6 +35,7 @@ import { db } from '@/lib/db'
 import { dossierSources, scenesForProject } from '@/lib/dossier-scenes'
 import {
   craftCheckWith,
+  craftVerifyWith,
   reviewReviseWith,
   seamCheckWith,
   selfCheckWith,
@@ -290,6 +297,53 @@ export async function craftStep(
     // A retry is still due: no `stopped`, so the caller makes it in its own step.
     if (answer.retry) return { ok: true, findings: [], retry: answer.retry }
     return { ok: true, findings: [], stopped: answer.issue }
+  } catch (error) {
+    return gateOr(error)
+  }
+}
+
+export type CraftVerifyStep =
+  | {
+      ok: true
+      /** The notes sent with the revision whose problem is still in the text. */
+      remaining: { sentence: string; message: string }[]
+      stopped?: string
+      retry?: AnswerRetry
+    }
+  | ReviewGate
+
+/**
+ * After a craft revision the editor only verifies (decision number at merge):
+ * the notes that were sent with the chapter's last revision, against its
+ * current text. It raises nothing new, so the craft check converges. Its two
+ * calls never share a step, as the craft check's.
+ */
+export async function craftVerifyStep(
+  ctx: ReviewContext,
+  input: { chapter: ReviewChapter; sent: readonly ReviewFinding[] },
+  second: SecondCall,
+  job?: StepBridgeJob,
+): Promise<CraftVerifyStep> {
+  await ctx.heartbeat?.()
+  const channel = await channelForProject(db, ctx.projectId)
+  const contentMd = dropFixedParagraphs(input.chapter.contentMd, channel.format)
+  if (ctx.mocked) return { ok: true, ...mockCraftVerify() }
+  try {
+    const answer = await craftVerifyWith(
+      completeForProject(ctx.projectId, {}, job),
+      {
+        contentMd,
+        findings: input.sent.map(({ warning }) => ({
+          sentence: warning.sentence,
+          kind: warning.kind,
+          message: warning.message,
+        })),
+      },
+      second,
+    )
+    if (answer.ok) return { ok: true, remaining: answer.value.remaining }
+    if (answer.retry) return { ok: true, remaining: [], retry: answer.retry }
+    return { ok: true, remaining: [], stopped: answer.issue }
   } catch (error) {
     return gateOr(error)
   }

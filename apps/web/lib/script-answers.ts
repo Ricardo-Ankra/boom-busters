@@ -2,18 +2,20 @@ import {
   buildChapterRequest,
   buildChapterRevisionRequest,
   buildCraftCheckRequest,
+  buildCraftVerifyRequest,
   buildOutlineRequest,
   buildReviewRevisionRequest,
   buildSeamCheckRequest,
   buildSelfCheckRequest,
   buildShortsRequest,
   parseCraftCheck,
+  parseCraftVerify,
   parseOutline,
   parseSeamCheck,
   parseSelfCheck,
   parseShortsCandidates,
 } from '@boom-busters/providers'
-import type { Repair } from '@boom-busters/providers'
+import type { CraftVerify, Repair } from '@boom-busters/providers'
 import type { CraftCheck, Outline, SeamCheck, ShortsCandidate } from '@boom-busters/schemas'
 import {
   answerOrStop,
@@ -116,6 +118,24 @@ export function craftCheckWith(
   return callForAnswer({
     request: buildCraftCheckRequest(input),
     parse: parseCraftCheck,
+    complete,
+    ...(second.firstOnly ? { firstOnly: true } : {}),
+    ...(second.resume ? { resume: second.resume } : {}),
+  })
+}
+
+/**
+ * The craft verify after a revision: only the notes sent are judged, never a
+ * new one. Its two calls are split as the craft check's are.
+ */
+export function craftVerifyWith(
+  complete: AnswerComplete,
+  input: Parameters<typeof buildCraftVerifyRequest>[0],
+  second: { firstOnly?: boolean; resume?: AnswerRetry } = {},
+): Promise<Answer<CraftVerify>> {
+  return callForAnswer({
+    request: buildCraftVerifyRequest(input),
+    parse: (text) => parseCraftVerify(text, input),
     complete,
     ...(second.firstOnly ? { firstOnly: true } : {}),
     ...(second.resume ? { resume: second.resume } : {}),

@@ -145,6 +145,9 @@ const model = {
   flag: (() => []) as Flag,
   revise: ((draft) => draft) as Revise,
   craftFindings: [] as { sentence: string; problem: string; fix: string }[],
+  /** The verify's answer: the 1-based notes whose problem remains, with their sentence. */
+  verify: (() => []) as (text: string) => { note: number; sentence: string }[],
+  verifies: [] as string[],
   seam: (() => []) as (script: string) => unknown[],
   requests: [] as LLMTaskRequest[],
   revisions: [] as string[],
@@ -156,6 +159,7 @@ const lastMessage = (request: LLMTaskRequest): string =>
 const isSelfCheck = (r: LLMTaskRequest) => r.system.startsWith("You are the script's reviewer")
 const isCraft = (r: LLMTaskRequest) =>
   r.system.startsWith('You are the script editor, not the writer')
+const isVerify = (r: LLMTaskRequest) => r.system.startsWith('You are verifying a revision')
 const isSeam = (r: LLMTaskRequest) => r.system.includes('reading the finished script')
 const isRevision = (r: LLMTaskRequest) => lastMessage(r).startsWith('Revise this draft once')
 
@@ -163,6 +167,17 @@ function answer(request: LLMTaskRequest): string {
   if (isSelfCheck(request)) {
     const text = lastMessage(request).replace(/^Chapter "[^"]*":\n\n/, '')
     return JSON.stringify({ warnings: model.flag(text) })
+  }
+  if (isVerify(request)) {
+    const message = lastMessage(request)
+    model.verifies.push(message)
+    const results = model.verify(message).map(({ note, sentence }) => ({
+      note,
+      remains: true,
+      sentence,
+      message: '',
+    }))
+    return JSON.stringify({ results })
   }
   if (isCraft(request)) return JSON.stringify({ findings: model.craftFindings })
   if (isSeam(request)) return JSON.stringify({ findings: model.seam(lastMessage(request)) })
@@ -222,6 +237,8 @@ beforeEach(() => {
   model.flag = () => []
   model.revise = (draft) => draft
   model.craftFindings = []
+  model.verify = () => []
+  model.verifies = []
   model.seam = () => []
   model.requests = []
   model.revisions = []
@@ -269,8 +286,8 @@ describe('reviewScript', () => {
       'review-r2-self-check-2',
     ])
     expect(steps).toContain('review-r2-seam')
-    // Round 2 re-runs the craft check on the revised chapter only.
-    expect(steps.filter((id) => id.includes('-craft-'))).toEqual(['review-r2-craft-2'])
+    // No craft note was sent with the revision, so there is nothing to verify and no craft call.
+    expect(steps.filter((id) => id.includes('-craft-'))).toEqual([])
     expect(model.requests.filter(isSelfCheck)).toHaveLength(5)
     expect(model.requests.filter(isSeam)).toHaveLength(2)
     expect(steps.some((id) => id.startsWith('review-final-'))).toBe(false)
@@ -442,7 +459,7 @@ describe('reviewScript', () => {
     expect(steps).not.toContain('review-r2-self-check-3')
     expect(steps).toContain('review-final-seam')
     expect(steps).toContain('review-final-self-check-3')
-    expect(steps).toContain('review-final-craft-3')
+    expect(steps.some((id) => id.includes('-craft-'))).toBe(false)
     expect(steps).not.toContain('review-final-self-check-2')
     expect(stored('ch-3')).toEqual([])
     expect(result).toMatchObject({ ok: true, changedChapters: [2, 3], blocking: 0, advisory: 0 })
@@ -771,6 +788,46 @@ describe('reviewScript', () => {
       'review-r1-craft-2',
       'review-r1-craft-3',
     ])
+  })
+
+  it('verifies a revised chapter against the craft notes it was sent and never runs a fresh craft check', async () => {
+    const FLAT = 'Trucks left before dawn each day.'
+    const left = { sentence: FLAT, problem: 'A flat sentence that adds nothing.', fix: 'Cut it.' }
+    // A fresh craft check would raise this brand-new note; the verify must not.
+    model.craftFindings = [
+      {
+        sentence: 'The ledgers grew thick with promises.',
+        problem: 'Brand new note.',
+        fix: 'Cut it.',
+      },
+    ]
+    model.revise = (draft) => draft.replace(`${FLAT} `, '')
+
+    const result = await reviewScript(answered, run, input({ craftLeft: { 1: [left] } }))
+
+    expect(steps).toContain('review-r2-craft-verify-1')
+    expect(steps.some((id) => /-craft-\d/.test(id))).toBe(false)
+    expect(model.requests.filter(isCraft)).toHaveLength(0)
+    expect(model.verifies).toHaveLength(1)
+    expect(model.verifies[0]).toContain('1. "Trucks left before dawn each day." (craft)')
+    expect(model.verifies[0]).not.toContain(FLAT + ' The ledgers')
+    expect(stored('ch-1')).toEqual([])
+    expect(result).toMatchObject({ ok: true, blocking: 0, advisory: 0, changedChapters: [1] })
+  })
+
+  it('keeps a craft note the verify says remains, anchored to the revised sentence', async () => {
+    const FLAT = 'Trucks left before dawn each day.'
+    const left = { sentence: FLAT, problem: 'A flat sentence that adds nothing.', fix: 'Cut it.' }
+    const REWORDED = 'Trucks left long before dawn each day.'
+    model.revise = (draft) => draft.replace(FLAT, REWORDED)
+    model.verify = () => [{ note: 1, sentence: REWORDED }]
+
+    await reviewScript(answered, run, input({ craftLeft: { 1: [left] } }))
+
+    expect(steps).toContain('review-r2-craft-verify-1')
+    const warnings = stored('ch-1')
+    expect(warnings.map((w) => w.kind)).toEqual(['craft'])
+    expect(warnings[0]!.sentence).toBe(REWORDED)
   })
 
   it('returns the budget gate from a revise step and keeps the chapters already saved', async () => {
