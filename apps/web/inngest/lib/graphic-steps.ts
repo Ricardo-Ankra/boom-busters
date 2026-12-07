@@ -148,112 +148,161 @@ export async function designPlannedGraphics(
   | { ok: true; rows: NewShotSlot[]; undesigned: number }
   | { ok: false; gate: Record<string, unknown>; rows: NewShotSlot[]; undesigned: number }
 > {
+  const planned = new Map(plannedGraphics(input.rows, input.prefix).map((g) => [g.position, g]))
   const rows: NewShotSlot[] = []
   let undesigned = 0
-  let graphics = 0
-  let charts = 0
   for (const [position, row] of input.rows.entries()) {
-    const brief = designableBrief(row)
-    if (!brief || brief.code) {
+    const graphic = planned.get(position)
+    if (!graphic) {
       rows.push(row)
       continue
     }
-    const id =
-      brief.type === 'chart' ? `${input.prefix}-chart-${charts}` : `${input.prefix}-${graphics}`
-    if (brief.type === 'chart') charts += 1
-    else graphics += 1
-    const design =
-      (options: { firstOnly: true } | { resume: AnswerRetry }, scope: string) => async () => {
-        try {
-          const result = await designGraphic(
-            { ...input.context, chapterTitle: input.chapterTitle },
-            {
-              chapterId: row.chapterId,
-              startMs: row.startMs,
-              durationMs: row.durationMs,
-              brief,
-            },
-            input.runId ? { ...options, bridgeJobScope: `${input.runId}/${scope}` } : options,
-          )
-          // Still being written on the bridge: nothing to keep yet (decision 472).
-          if (!result.ok && result.pending) return { ok: true as const, pending: true as const }
-          return {
-            ok: true as const,
-            brief: withDesign(brief, result),
-            ...(!result.ok && result.retry ? { retry: result.retry } : {}),
-          }
-        } catch (error) {
-          if (error instanceof BudgetExceededError) {
-            return { ok: false as const, gate: budgetGateData(error) }
-          }
-          throw error
-        }
-      }
-    // The first answer, and the retry it earned in a step of its own with a
-    // fresh 240 s (decision 470, after 461): two Opus answers never fit one.
-    // Each is collected over further steps while the bridge is still writing
-    // it (decision 472). A run parked on these steps before a deploy replays
-    // outcomes with neither `retry` nor `pending`, so it goes on as it did.
-    let second
-    try {
-      const first = await untilAnswered(run, id, design({ firstOnly: true }, id))
-      second =
-        first.ok && 'retry' in first && first.retry
-          ? await untilAnswered(run, `${id}-retry`, design({ resume: first.retry }, `${id}-retry`))
-          : first
-    } catch (error) {
-      if (!(error instanceof StepError)) throw error
-      undesigned += 1
-      rows.push({
-        ...row,
-        brief: withDesign(brief, { ok: false, issue: designFailedIssue(error) }),
-      })
-      continue
-    }
-    if (!second.ok) {
-      const rest = markDesignsStopped(input.rows.slice(position), second.gate)
+    const outcome = await designOneGraphic(run, {
+      graphic,
+      context: input.context,
+      chapterTitle: input.chapterTitle,
+      ...(input.runId ? { runId: input.runId } : {}),
+    })
+    if (!outcome.ok) {
+      const rest = markDesignsStopped(input.rows.slice(position), outcome.gate)
       return {
         ok: false,
-        gate: second.gate,
+        gate: outcome.gate,
         rows: [...rows, ...rest.rows],
         undesigned: undesigned + rest.undesigned,
       }
     }
-    const outcome =
-      'pending' in second
-        ? { brief: withDesign(brief, { ok: false, issue: GAVE_UP_ISSUE }) }
-        : second
-    if (outcome.brief.designIssue !== undefined) undesigned += 1
-    let designed = outcome.brief
-    if (designed.code && !designed.code.review) {
-      const timing = { chapterId: row.chapterId, startMs: row.startMs, durationMs: row.durationMs }
-      try {
-        const reviewing = async (bridgeJob?: StepBridgeJob) => {
-          const result = await reviewGraphic(
-            { ...input.context, chapterTitle: input.chapterTitle },
-            { ...timing, brief: designed },
-            bridgeJob ? { bridgeJob } : {},
-          )
-          return result.outcome === 'skipped'
-            ? null
-            : withDesign(designed, { ok: true, code: result.code })
-        }
-        // With a run the critic and its fix are bridge jobs, collected over
-        // further steps (decision 514); a review still unwritten after every
-        // collect leaves the design unreviewed, as a failed one does.
-        // Without a run, as before.
-        const reviewed = input.runId
-          ? await optionalAnsweredSteps(run, input.runId)(`${id}-review`, reviewing)
-          : await run(`${id}-review`, () => reviewing())
-        if (reviewed) designed = reviewed
-      } catch (error) {
-        // The review is a second opinion: a design it could not review stands.
-        if (!(error instanceof StepError)) throw error
-      }
-    }
-    rows.push({ ...row, brief: designed })
+    undesigned += outcome.undesigned
+    rows.push(outcome.row)
   }
   return { ok: true, rows, undesigned }
+}
+
+/** A row the designer writes for, with its position in the rows and its step id (decision 516). */
+export type PlannedGraphic = {
+  position: number
+  id: string
+  row: NewShotSlot
+  brief: DesignableBrief
+}
+
+/**
+ * Every row the designer still has to write, with the step id it has always
+ * had: graphics `<prefix>-<n>` and charts `<prefix>-chart-<n>`, counted apart.
+ */
+export function plannedGraphics(rows: readonly NewShotSlot[], prefix: string): PlannedGraphic[] {
+  const planned: PlannedGraphic[] = []
+  let graphics = 0
+  let charts = 0
+  for (const [position, row] of rows.entries()) {
+    const brief = designableBrief(row)
+    if (!brief || brief.code) continue
+    const id = brief.type === 'chart' ? `${prefix}-chart-${charts}` : `${prefix}-${graphics}`
+    if (brief.type === 'chart') charts += 1
+    else graphics += 1
+    planned.push({ position, id, row, brief })
+  }
+  return planned
+}
+
+export type OneGraphicOutcome =
+  { ok: true; row: NewShotSlot; undesigned: 0 | 1 } | { ok: false; gate: Record<string, unknown> }
+
+/**
+ * One graphic designed and reviewed (decisions 510, 514): the design in steps
+ * of its own, a failure kept as the slot's `designIssue`, a budget stop or a
+ * bridge park returned as a gate. It shares nothing with another graphic and
+ * stores nothing; the caller keeps the row.
+ */
+export async function designOneGraphic(
+  run: StepRunner,
+  input: {
+    graphic: PlannedGraphic
+    context: Omit<GraphicDesignContext, 'chapterTitle'>
+    chapterTitle: string
+    runId?: string
+  },
+): Promise<OneGraphicOutcome> {
+  const { id, row, brief } = input.graphic
+  const design =
+    (options: { firstOnly: true } | { resume: AnswerRetry }, scope: string) => async () => {
+      try {
+        const result = await designGraphic(
+          { ...input.context, chapterTitle: input.chapterTitle },
+          {
+            chapterId: row.chapterId,
+            startMs: row.startMs,
+            durationMs: row.durationMs,
+            brief,
+          },
+          input.runId ? { ...options, bridgeJobScope: `${input.runId}/${scope}` } : options,
+        )
+        // Still being written on the bridge: nothing to keep yet (decision 472).
+        if (!result.ok && result.pending) return { ok: true as const, pending: true as const }
+        return {
+          ok: true as const,
+          brief: withDesign(brief, result),
+          ...(!result.ok && result.retry ? { retry: result.retry } : {}),
+        }
+      } catch (error) {
+        if (error instanceof BudgetExceededError) {
+          return { ok: false as const, gate: budgetGateData(error) }
+        }
+        throw error
+      }
+    }
+  // The first answer, and the retry it earned in a step of its own with a
+  // fresh 240 s (decision 470, after 461): two Opus answers never fit one.
+  // Each is collected over further steps while the bridge is still writing
+  // it (decision 472). A run parked on these steps before a deploy replays
+  // outcomes with neither `retry` nor `pending`, so it goes on as it did.
+  let second
+  try {
+    const first = await untilAnswered(run, id, design({ firstOnly: true }, id))
+    second =
+      first.ok && 'retry' in first && first.retry
+        ? await untilAnswered(run, `${id}-retry`, design({ resume: first.retry }, `${id}-retry`))
+        : first
+  } catch (error) {
+    if (!(error instanceof StepError)) throw error
+    return {
+      ok: true,
+      undesigned: 1,
+      row: { ...row, brief: withDesign(brief, { ok: false, issue: designFailedIssue(error) }) },
+    }
+  }
+  if (!second.ok) return { ok: false, gate: second.gate }
+  const outcome =
+    'pending' in second ? { brief: withDesign(brief, { ok: false, issue: GAVE_UP_ISSUE }) } : second
+  const undesigned = outcome.brief.designIssue !== undefined ? 1 : 0
+  let designed = outcome.brief
+  if (designed.code && !designed.code.review) {
+    const timing = { chapterId: row.chapterId, startMs: row.startMs, durationMs: row.durationMs }
+    try {
+      const reviewing = async (bridgeJob?: StepBridgeJob) => {
+        const result = await reviewGraphic(
+          { ...input.context, chapterTitle: input.chapterTitle },
+          { ...timing, brief: designed },
+          bridgeJob ? { bridgeJob } : {},
+        )
+        return result.outcome === 'skipped'
+          ? null
+          : withDesign(designed, { ok: true, code: result.code })
+      }
+      // With a run the critic and its fix are bridge jobs, collected over
+      // further steps (decision 514); a review still unwritten after every
+      // collect leaves the design unreviewed, as a failed one does.
+      // Without a run, as before.
+      const reviewed = input.runId
+        ? await optionalAnsweredSteps(run, input.runId)(`${id}-review`, reviewing)
+        : await run(`${id}-review`, () => reviewing())
+      if (reviewed) designed = reviewed
+    } catch (error) {
+      // The review is a second opinion: a design it could not review stands.
+      if (!(error instanceof StepError)) throw error
+    }
+  }
+  return { ok: true, undesigned, row: { ...row, brief: designed } }
 }
 
 /**
