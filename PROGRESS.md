@@ -14184,3 +14184,25 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      (d) Tests: three bridge tests (a carry-on read off the probe, a reworded
      notice, a user message before the answer); the shot list budget test now
      expects 24,000.
+508. **The bridge's work folder survives a temp-file clean** (2026-11-23,
+     owner: "yes, make the code fix"; merged 2026-12-07, owner: "merge the
+     work-folder fix to master too"; first written as decision 483 on branch
+     `worktree-bridge-workdir-survives-temp-cleanup` and never merged, while
+     master used 483 for Assembly playback speed). Every bridge call failed
+     with "claude.exe exists but failed to launch ... libc" (102 in a row,
+     the Ueno Bank Paraguay shotlist among them). The binary ran fine from a
+     shell: the bridge made its work folder once at start with `mkdtempSync`
+     in %TEMP%, the folder was deleted under a bridge that had run since
+     2026-11-20, and every spawn then failed on the missing cwd, which the
+     SDK reports as a libc mismatch. A restart fixed it on the day.
+     (a) The work folder is now `~/.boom-busters-llm-bridge/work`, beside the
+     bridge's `claude` config folder, out of %TEMP%.
+     (b) `completeOnSubscription` runs `ensureWorkDir` (a recursive mkdir)
+     before every call, inside the call's error handling, so a deleted
+     folder is remade and a folder that cannot be made fails the call as
+     `upstream` without starting Claude Code. Tests: the order (folder, then
+     query), a real folder deleted between two calls and remade, and the
+     failure case.
+     (c) The PC's bridge has run this code since 2026-11-23 22:07, and with
+     decision 507 on top since 2026-12-07 as a local commit. With this on
+     master its checkout can follow master again.
