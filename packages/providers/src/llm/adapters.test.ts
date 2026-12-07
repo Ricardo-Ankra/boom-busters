@@ -257,6 +257,21 @@ describe('anthropic adapter: effort per call', () => {
     expect(c.body()['output_config']).toEqual({ effort: 'medium' })
   })
 
+  it('sends effort to a model that accepts it and drops it for one that rejects it', async () => {
+    const accepted = capture()
+    await anthropic.complete(
+      { ...request, effort: 'low' },
+      { apiKey: 'k', model: 'claude-sonnet-5', fetchImpl: accepted.fetchImpl },
+    )
+    expect(accepted.body()['output_config']).toEqual({ effort: 'low' })
+    const rejected = capture()
+    await anthropic.complete(
+      { ...request, effort: 'low' },
+      { apiKey: 'k', model: 'claude-sonnet-4-5', fetchImpl: rejected.fetchImpl },
+    )
+    expect('output_config' in rejected.body()).toBe(false)
+  })
+
   it('sends no output_config otherwise', async () => {
     const c = capture()
     await anthropic.complete(request, { apiKey: 'k', model, fetchImpl: c.fetchImpl })

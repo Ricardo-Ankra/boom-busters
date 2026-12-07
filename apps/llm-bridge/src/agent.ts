@@ -6,6 +6,7 @@ import type {
   SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk'
 import { mkdirSync } from 'node:fs'
+import { acceptsEffort } from '@boom-busters/providers/llm'
 import type { BridgeCompleteRequest, BridgeCompleteResponse } from '@boom-busters/providers/llm'
 import { BridgeCallError } from './server'
 
@@ -221,8 +222,8 @@ export async function completeOnSubscription(
   const onAbort = () => abortController.abort()
   signal.addEventListener('abort', onAbort)
 
-  // A call's own effort wins; otherwise the model's API default.
-  const effort = request.effort ?? effortFor(model)
+  // A call's own effort wins when the model accepts one; otherwise the model's API default.
+  const effort = request.effort && acceptsEffort(model) ? request.effort : effortFor(model)
   const options: Options = {
     model,
     systemPrompt: request.system,
