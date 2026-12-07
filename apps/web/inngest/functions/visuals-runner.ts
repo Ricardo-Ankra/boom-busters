@@ -35,6 +35,7 @@ import { requireVisualKeys, resolveSlotBrief } from '@/lib/visual-assets'
 import { inngest } from '../client'
 import { events } from '../events'
 import { loadOrDraftDirectorsBook, planChapterSlots, planFindings } from '../lib/direction'
+import { answeredSteps } from '../lib/bridge-jobs'
 import {
   budgetGateData,
   closeReviewGate,
@@ -216,12 +217,21 @@ export const visualsRunner = inngest.createFunction(
       // -----------------------------------------------------------------------
 
       planChapters = setup.chapters.length
+      const answered = answeredSteps((id, fn) => step.run(id, fn) as never, runId)
       const allRows: NewShotSlot[] = []
 
       for (const [index, chapter] of setup.chapters.entries()) {
-        const planned = await step.run(
+        // The chapter's plan as bridge jobs (decisions 472, 494): the shot list
+        // asks Opus to think, and its answers take 200 s and more, so the step
+        // hands back "still writing" and `shot-list-<n>-collect-<k>` collects
+        // it, instead of Vercel's 300 s ending the run in a 504. A run parked
+        // before this replays a stored outcome that is never pending.
+        const planned = await answered(
           `shot-list-${index}`,
-          async (): Promise<
+          `Chapter ${index + 1}'s shot list`,
+          async (
+            bridgeJob,
+          ): Promise<
             | { ok: true; rows: NewShotSlot[]; rejected: number }
             | { ok: false; gate: Record<string, unknown> }
           > => {
@@ -236,6 +246,7 @@ export const visualsRunner = inngest.createFunction(
                 photographed: film.photographed,
                 sets: film.sets,
                 logos: setup.logos,
+                bridgeJob,
               })
               return { ok: true, ...result }
             } catch (error) {

@@ -24,12 +24,20 @@ import {
   updateChannelSettings,
 } from '@boom-busters/db'
 import { mockDirectorsBook } from '@boom-busters/providers'
-import { DirectorsBookSchema, newId, FIRST_CHANNEL_ID } from '@boom-busters/schemas'
+import {
+  BridgeAnswerPending,
+  BudgetExceededError,
+  DirectorsBookSchema,
+  FIRST_CHANNEL_ID,
+  newId,
+  SubscriptionBridgeUnavailableError,
+} from '@boom-busters/schemas'
 import { InngestTestEngine } from '@inngest/test'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@/lib/db'
 import { notify } from '@/lib/notify'
 import { visualsReviewModel } from '@/lib/visuals-review'
+import { tookTooLong } from '../lib/bridge-jobs'
 import { forgetRunRows } from '../middleware/run-mirror'
 import { visualsRunner } from './visuals-runner'
 
@@ -547,6 +555,143 @@ describeDb('visuals-runner (mock mode)', () => {
     })
 
     expect((await getProject(db, FIXTURE_PROJECT_ID))!.visualsJob).toBeNull()
+  })
+
+  /**
+   * The shot list as a bridge job: a chapter's plan the bridge is still
+   * writing hands back `pending` with nothing stored, `shot-list-<n>-collect-<k>`
+   * asks again for the same jobs, and one never answered stops the stage
+   * saying which chapter, where it used to run into Vercel's 300 s (a 504).
+   * A fresh engine for every execution: a second run on one replays the first's steps.
+   */
+  describe('shot lists as bridge jobs', () => {
+    const fresh = () => new InngestTestEngine({ function: visualsRunner })
+    const approved = (): [{ name: string; data: Record<string, unknown> }] => [
+      { name: 'gate/voice.approved', data: { projectId: FIXTURE_PROJECT_ID } },
+    ]
+    const pending = (id: string) => ({ id, handler: () => ({ pending: true }) })
+    const planned = {
+      paragraphIndex: 0,
+      seconds: 6,
+      brief: {
+        type: 'stock',
+        coversText: 'By June, the auditors could not find the money.',
+        description: 'An empty audit office at dusk.',
+        shotSize: 'wide',
+        motion: { kind: 'static' },
+        transition: 'cut',
+        query: 'empty office dusk',
+        rejectionCriteria: [],
+      },
+    }
+    const shotListJobs = () =>
+      callLlm.mock.calls
+        .filter(([request]) => (request as { task: string }).task === 'shotlist')
+        .map(([, options]) => (options as { bridgeJob?: { scope: string } }).bridgeJob?.scope)
+
+    /** Direction answers; the shot list answers with `onShotList`. */
+    function stub(onShotList: () => Promise<unknown>): void {
+      const book = mockDirectorsBook({ caseTitle: 'Wirecard', chapterCount: 1, cast: [] })
+      callLlm.mockReset()
+      callLlm.mockImplementation((request: { task: string }) =>
+        request.task === 'direction'
+          ? Promise.resolve({ text: JSON.stringify(book) })
+          : onShotList(),
+      )
+    }
+
+    beforeEach(() => {
+      vi.stubEnv('MOCK_PROVIDERS', '')
+    })
+
+    it('hands back a pending shot list, and the collect step asks the same job and plans from it', async () => {
+      stub(() => Promise.reject(new BridgeAnswerPending('job-key')))
+      const first = await fresh().executeStep('shot-list-0', { events: approved() })
+      expect(first.result).toEqual({ pending: true, job: 'job-key' })
+      expect(await listShotSlots(db, FIXTURE_PROJECT_ID)).toHaveLength(0)
+
+      stub(() => Promise.resolve({ text: JSON.stringify({ slots: [planned] }) }))
+      const collected = await fresh().executeStep('shot-list-0-collect-1', {
+        events: approved(),
+        steps: [pending('shot-list-0')],
+      })
+      expect(collected.result).toMatchObject({ ok: true, rejected: 0 })
+      // The step part of the scope is the attempt's, never the collect's, so the bridge finds the job.
+      expect(shotListJobs()).toEqual([expect.stringMatching(/\/shot-list-0:plan$/)])
+
+      // And the run goes on to save what the collect planned, as before.
+      await fresh().executeStep('open-plan-park', {
+        events: approved(),
+        steps: [pending('shot-list-0')],
+      })
+      const slots = await listShotSlots(db, FIXTURE_PROJECT_ID)
+      expect(slots).toHaveLength(1)
+      expect((await getProject(db, FIXTURE_PROJECT_ID))?.visualsPhase).toBe('plan')
+    })
+
+    it('stops the stage naming the chapter when the bridge never answers', async () => {
+      stub(() => Promise.reject(new Error('no call expected')))
+      const { error } = await fresh().execute({
+        events: approved(),
+        steps: [
+          pending('shot-list-0'),
+          ...[1, 2, 3, 4].map((n) => pending(`shot-list-0-collect-${n}`)),
+        ],
+      })
+      expect(JSON.stringify(error)).toContain(tookTooLong("Chapter 1's shot list"))
+      expect(await listShotSlots(db, FIXTURE_PROJECT_ID)).toHaveLength(0)
+    })
+
+    it.each([
+      [
+        'a budget stop',
+        () =>
+          new BudgetExceededError({
+            provider: 'anthropic',
+            operation: 'llm.shotlist',
+            budgetUsd: 5,
+            monthSpendUsd: 5,
+            estimateUsd: 0.01,
+          }),
+      ],
+      [
+        'a bridge that is not available',
+        () =>
+          new SubscriptionBridgeUnavailableError({
+            provider: 'anthropic',
+            operation: 'llm.shotlist',
+            reason: 'offline',
+            message: 'The bridge is not reachable.',
+          }),
+      ],
+    ])('still parks the stage on the over-budget path for %s', async (_name, error) => {
+      stub(() => Promise.reject(error()))
+      const stopped = await fresh().executeStep('shot-list-0', { events: approved() })
+      expect(stopped.result).toMatchObject({ ok: false })
+
+      const parked = await fresh().executeStep('shot-list-0-over-budget', {
+        events: approved(),
+        steps: [{ id: 'shot-list-0', handler: () => stopped.result }],
+      })
+      expect(parked.result).toBeDefined()
+      expect((await getProject(db, FIXTURE_PROJECT_ID))?.stageStatus).toBe('failed')
+    })
+
+    it('goes on with an outcome stored before the deploy, asking nothing', async () => {
+      // What a run parked before this change replays: an outcome, never pending.
+      vi.stubEnv('MOCK_PROVIDERS', '1')
+      const stored = await fresh().executeStep('shot-list-0', { events: approved() })
+      expect(stored.result).toMatchObject({ ok: true })
+      vi.stubEnv('MOCK_PROVIDERS', '')
+      stub(() => Promise.reject(new Error('no call expected')))
+
+      await fresh().executeStep('open-plan-park', {
+        events: approved(),
+        steps: [{ id: 'shot-list-0', handler: () => stored.result }],
+      })
+      expect(shotListJobs()).toEqual([])
+      expect((await listShotSlots(db, FIXTURE_PROJECT_ID)).length).toBeGreaterThan(0)
+    })
   })
 
   // The copy-reused-shots step (decision 261) has no engine test: the run
