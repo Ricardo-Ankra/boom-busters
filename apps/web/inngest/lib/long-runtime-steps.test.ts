@@ -47,26 +47,37 @@ describe('perSlotStepsFit', () => {
 })
 
 describe('the counting helpers', () => {
-  it('visuals: its fixed steps, the terminal, two per chapter and two per designed slot', () => {
-    expect(visualsOtherSteps({ chapters: 0, designedSlots: 0 })).toBe(20)
-    expect(visualsOtherSteps({ chapters: 15, designedSlots: 40 })).toBe(20 + 2 * 15 + 2 * 40)
+  it('visuals: its fixed steps, the terminal, the stopped store, one per chapter and three per designed slot', () => {
+    const of = (chapters: number, designedSlots: number, storeEach: boolean) =>
+      visualsOtherSteps({ chapters, designedSlots, storeEach })
+    expect(of(0, 0, true)).toBe(21)
+    expect(of(0, 0, false)).toBe(20)
+    expect(of(15, 40, true)).toBe(21 + 15 + 3 * 40)
+    expect(of(15, 40, false)).toBe(20 + 2 * 15 + 2 * 40)
   })
   it('assembly: its fixed steps and two a paragraph without stored timings', () => {
     expect(assemblyOtherSteps({ untimedParagraphs: 0 })).toBe(9)
     expect(assemblyOtherSteps({ untimedParagraphs: 5 })).toBe(19)
   })
   it('a typical 60-minute board (360 slots, 15 chapters, timed takes) stays per-slot in both', () => {
-    expect(perSlotStepsFit(360, visualsOtherSteps({ chapters: 15, designedSlots: 80 }))).toBe(true)
+    expect(
+      perSlotStepsFit(360, visualsOtherSteps({ chapters: 15, designedSlots: 80, storeEach: true })),
+    ).toBe(true)
     expect(perSlotStepsFit(360, assemblyOtherSteps({ untimedParagraphs: 0 }))).toBe(true)
   })
   it('a shortest-slot 60-minute board (855 slots) batches visuals, which the review step pushes past the limit', () => {
-    expect(perSlotStepsFit(855, visualsOtherSteps({ chapters: 15, designedSlots: 80 }))).toBe(false)
+    expect(
+      perSlotStepsFit(855, visualsOtherSteps({ chapters: 15, designedSlots: 80, storeEach: true })),
+    ).toBe(false)
     expect(perSlotStepsFit(855, assemblyOtherSteps({ untimedParagraphs: 0 }))).toBe(true)
   })
   it('a 120-minute board of 1,710 slots batches in both', () => {
-    expect(perSlotStepsFit(1710, visualsOtherSteps({ chapters: 30, designedSlots: 100 }))).toBe(
-      false,
-    )
+    expect(
+      perSlotStepsFit(
+        1710,
+        visualsOtherSteps({ chapters: 30, designedSlots: 100, storeEach: true }),
+      ),
+    ).toBe(false)
     expect(perSlotStepsFit(1710, assemblyOtherSteps({ untimedParagraphs: 0 }))).toBe(false)
   })
   it('untimed paragraphs push assembly to batches sooner', () => {
@@ -181,7 +192,11 @@ describe('step counts', () => {
     { name: 'hold 2.5, typical slots', slots: 912 },
   ]
   it.each(cases)('$name: a 180-minute visuals run stays under 1,000 steps', async ({ slots }) => {
-    const other = visualsOtherSteps({ chapters: 35, designedSlots: Math.round(slots / 10) })
+    const other = visualsOtherSteps({
+      chapters: 35,
+      designedSlots: Math.round(slots / 10),
+      storeEach: false,
+    })
     const h = harness()
     await stepSlots(h.run, board(slots), 'resolve', {
       perSlot: perSlotStepsFit(slots, other),

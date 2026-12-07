@@ -32,24 +32,34 @@ export function perSlotStepsFit(slots: number, otherSteps: number): boolean {
  * The steps the visuals runner (`visuals-runner.ts`) takes besides one per
  * slot, worst case. A step added to the runner must change this count.
  *
- * Fixed, 19: load-narration :125, directors-book :173, direction-over-budget
- * :184, load-cast-and-sets :192, empty-plan :267, save-shot-list :291,
- * open-plan-park :334, await-plan-approval :386, plan-timed-out :393,
- * load-plan :404, resolution-over-budget :524, resolution-failed :532,
- * copy-reused-shots :547, enter-board-phase :553, finish-board :555,
- * open-gate :560, await-visuals-gate :573, gate-timed-out :580,
- * close-gate :586.
- * Terminal, 1 (it ends the run, counted anyway): shot-list-<n>-over-budget
- * :254. A budget stop in the graphics sweep ends no run (decision 510).
- * Per chapter, 2: shot-list-<n> :225 and the sweep's graphic-<n>-store :328.
- * Per designed graphic or chart slot, 2: graphic-<n>-<m> and its review
- * graphic-<n>-<m>-review (decision 389) through `designPlannedGraphics` :310
- * (`lib/graphic-steps.ts`).
+ * Fixed, 19: load-narration, directors-book, direction-over-budget,
+ * load-cast-and-sets, empty-plan, save-shot-list, open-plan-park,
+ * await-plan-approval, plan-timed-out, load-plan, resolution-over-budget,
+ * resolution-failed, copy-reused-shots, enter-board-phase, finish-board,
+ * open-gate, await-visuals-gate, gate-timed-out, close-gate.
+ * Terminal, 1 (it ends the run, counted anyway): shot-list-<n>-over-budget.
+ * A budget stop in the graphics sweep ends no run (decision 510).
+ * Two modes (decision 516), by `storeEach`. A run that fits per-slot with a
+ * store step for every graphic stores each graphic in its own step:
+ * Fixed, 1 more: graphic-stopped-store, once after the sweep's lanes settle,
+ * only when a lane stopped. Per chapter, 1: shot-list-<n>. Per designed
+ * graphic or chart slot, 3: graphic-<n>-<m> or graphic-<n>-chart-<m>, its
+ * review `<id>-review` (decision 389) and its `<id>-store`, all through
+ * `designOneGraphic` (`lib/graphic-steps.ts`).
+ * A run that would not fit stores a chapter at a time, as it always has:
+ * Per chapter, 2: shot-list-<n> and graphic-<n>-store. Per designed slot, 2:
+ * the design and its review. There is no graphic-stopped-store.
  */
 export const VISUALS_FIXED_STEPS = 19 + 1
 
-export function visualsOtherSteps(input: { chapters: number; designedSlots: number }): number {
-  return VISUALS_FIXED_STEPS + 2 * input.chapters + 2 * input.designedSlots
+export function visualsOtherSteps(input: {
+  chapters: number
+  designedSlots: number
+  storeEach: boolean
+}): number {
+  return input.storeEach
+    ? VISUALS_FIXED_STEPS + 1 + input.chapters + 3 * input.designedSlots
+    : VISUALS_FIXED_STEPS + 2 * input.chapters + 2 * input.designedSlots
 }
 
 /**
