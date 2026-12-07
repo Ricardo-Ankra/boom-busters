@@ -20,7 +20,7 @@ import {
   setProjectDirection,
   setScriptOutline,
 } from '@boom-busters/db'
-import { DEFAULT_SETTINGS, EMPTY_BIBLE } from '@boom-busters/schemas'
+import { BridgeAnswerPending, DEFAULT_SETTINGS, EMPTY_BIBLE } from '@boom-busters/schemas'
 import { NonRetriableError } from 'inngest'
 import { MAX_OUTPUT_TOKENS, mockDirectorsBook } from '@boom-busters/providers'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -28,6 +28,7 @@ import { FROZEN_BIBLE_INCOMPLETE_MESSAGE } from '@/lib/bible-gate'
 import { db } from '@/lib/db'
 import {
   draftDirectorsBook,
+  jobLabels,
   loadDirectionInputs,
   loadOrDraftDirectorsBook,
   planChapterSlots,
@@ -649,5 +650,108 @@ describe('planFindings on a setup saved before it carried the cast', () => {
       sets: [],
     })
     expect(findings.map((finding) => finding.kind)).toEqual(['size-run'])
+  })
+})
+
+/**
+ * The shot list as a bridge job (this branch, after decisions 472 and 494): a
+ * step's calls each get a job scope of their own, the same on every
+ * re-execution of the step, so a collect step reads each earlier answer back
+ * from the bridge and waits only on the call still being written.
+ */
+describe('planChapterSlots as a bridge job', () => {
+  const SENTENCE = 'Mostaque told the investors the money was there.'
+  const PARAGRAPHS: TimedParagraph[] = [
+    { chapterId: 'ch-1', index: 0, text: SENTENCE, startMs: 0, durationMs: 9000, words: [] },
+  ]
+  const still = (extra: Record<string, unknown> = {}) => ({
+    type: 'still',
+    coversText: SENTENCE,
+    description: 'A server rack in the dark.',
+    shotSize: 'close',
+    prompt: 'A server rack in the dark, 50mm lens.',
+    motion: { kind: 'static' },
+    transition: 'cut',
+    ...extra,
+  })
+  const plan = (brief: Record<string, unknown>) =>
+    JSON.stringify({ slots: [{ paragraphIndex: 0, seconds: 9, brief }] })
+  const input = {
+    projectId: FIXTURE_PROJECT_ID,
+    caseTitle: 'Stability AI',
+    chapter: { id: 'ch-1', title: 'The exit', number: 1 },
+    paragraphs: PARAGRAPHS,
+    claims: [],
+    direction: null,
+    photographed: ['Emad Mostaque'],
+  }
+  const job = { scope: 'run-1/shot-list-0', startedAt: Date.now() }
+  const jobOf = (call: number) =>
+    (callLlm.mock.calls[call]![1] as { bridgeJob?: { scope: string; holdMs: number } }).bridgeJob
+
+  beforeEach(() => {
+    vi.stubEnv('MOCK_PROVIDERS', '')
+    callLlm.mockReset()
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('asks every call as a job, with a scope of its own per call', async () => {
+    callLlm
+      .mockResolvedValueOnce({ text: '{ "slots": [ {' })
+      .mockResolvedValueOnce({ text: plan(still()) })
+      .mockResolvedValueOnce({
+        text: JSON.stringify({ briefs: [still({ depicts: ['Emad Mostaque'] })] }),
+      })
+
+    await planChapterSlots({ ...input, bridgeJob: job })
+
+    expect(callLlm).toHaveBeenCalledTimes(3)
+    const scopes = [0, 1, 2].map((call) => jobOf(call)?.scope)
+    expect(scopes).toEqual([
+      'run-1/shot-list-0:plan',
+      'run-1/shot-list-0:retry-cut-off',
+      'run-1/shot-list-0:repair',
+    ])
+    expect(jobOf(0)?.holdMs).toBeGreaterThan(0)
+  })
+
+  it('gives the same scopes again when the step runs again', async () => {
+    const answers = [
+      { text: '{ "slots": [ {' },
+      { text: plan(still()) },
+      { text: JSON.stringify({ briefs: [still({ depicts: ['Emad Mostaque'] })] }) },
+    ]
+    for (const answer of answers) callLlm.mockResolvedValueOnce(answer)
+    await planChapterSlots({ ...input, bridgeJob: job })
+    for (const answer of answers) callLlm.mockResolvedValueOnce(answer)
+    await planChapterSlots({ ...input, bridgeJob: job })
+    expect([3, 4, 5].map((call) => jobOf(call)?.scope)).toEqual(
+      [0, 1, 2].map((call) => jobOf(call)?.scope),
+    )
+  })
+
+  it('numbers a purpose that comes up again, so no two calls share a job', () => {
+    const scopes = jobLabels()
+    expect([scopes('stretch'), scopes('stretch'), scopes('plan'), scopes('retry: cut off')]).toEqual(
+      ['stretch', 'stretch-2', 'plan', 'retry-cut-off'],
+    )
+  })
+
+  it('hands a call the bridge is still writing back to the step, not swallowed by the repair', async () => {
+    callLlm
+      .mockResolvedValueOnce({ text: plan(still()) })
+      .mockRejectedValueOnce(new BridgeAnswerPending('job-repair'))
+    await expect(planChapterSlots({ ...input, bridgeJob: job })).rejects.toBeInstanceOf(
+      BridgeAnswerPending,
+    )
+  })
+
+  it('makes no job of a call without a bridge job', async () => {
+    callLlm.mockResolvedValueOnce({ text: plan(still({ depicts: ['Emad Mostaque'] })) })
+    await planChapterSlots(input)
+    expect(callLlm.mock.calls[0]![1]).not.toHaveProperty('bridgeJob')
   })
 })

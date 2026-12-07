@@ -51,11 +51,12 @@ import { NonRetriableError } from 'inngest'
 import { requireCompleteBible } from './channel'
 import { z } from 'zod'
 import { answerOrStop, callForAnswer } from '@/lib/answer'
-import { completeForProject } from '@/lib/answer-call'
+import { BRIDGE_HOLD_MS, BRIDGE_STEP_BUDGET_MS, completeForProject } from '@/lib/answer-call'
 import { db } from '@/lib/db'
 import { callLlm } from '@/lib/llm'
 import { recordRepairs } from '@/lib/notices'
 import { planChapterWith } from '@/lib/plan-chapter'
+import type { StepBridgeJob } from './bridge-jobs'
 import { plannedToRows, promptParagraphs, type TimedParagraph } from './shot-list'
 import { toScriptClaim } from '@/lib/script-claim'
 
@@ -265,6 +266,23 @@ export async function loadOrDraftDirectorsBook(projectId: string): Promise<Direc
 }
 
 /**
+ * A name for each call one step makes (the shot list as a bridge job): the
+ * call's purpose, numbered from the second time the same purpose comes up in
+ * the step. The calls come in the same order whenever the step runs again,
+ * because every earlier answer comes back from the bridge unchanged, so a
+ * call has the same label, and so the same job, on every execution.
+ */
+export function jobLabels(): (purpose: string) => string {
+  const seen = new Map<string, number>()
+  return (purpose) => {
+    const slug = purpose.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '')
+    const n = (seen.get(slug) ?? 0) + 1
+    seen.set(slug, n)
+    return n === 1 ? slug : `${slug}-${n}`
+  }
+}
+
+/**
  * One chapter's slots, planned and converted to rows. Throws
  * `BudgetExceededError` through; the caller decides whether that parks the
  * stage or fails the side job.
@@ -290,6 +308,13 @@ export async function planChapterSlots(input: {
    * by the caller, since this function reads no table of its own.
    */
   logos?: readonly LogoIndex[]
+  /**
+   * The step's bridge job: every model call goes to the bridge as a job of its
+   * own, and one the bridge is still writing throws `BridgeAnswerPending` for
+   * the step to hand back. Absent, each call is held to the step as before
+   * (the board's replan, which runs synchronously).
+   */
+  bridgeJob?: StepBridgeJob
 }): Promise<{ rows: NewShotSlot[]; rejected: number }> {
   // One read for the chapter, before any mock branch: every request this step builds shares it.
   const frozen = await channelForProject(db, input.projectId)
@@ -320,12 +345,23 @@ export async function planChapterSlots(input: {
   } else {
     // The first ask and the brief repair are the ledger's plain rows; the
     // automatic timing repair ('stretch') and the retries are named on theirs.
+    const label = jobLabels()
+    const job = input.bridgeJob
     const planned = await planChapterWith(
       (request, purpose) =>
         callLlm(request, {
           projectId: input.projectId,
           channelId: bible.channelId,
           ...(purpose === 'plan' || purpose === 'repair' ? {} : { purpose }),
+          ...(job
+            ? {
+                bridgeJob: {
+                  scope: `${job.scope}:${label(purpose)}`,
+                  holdMs: BRIDGE_HOLD_MS,
+                  deadline: job.startedAt + BRIDGE_STEP_BUDGET_MS,
+                },
+              }
+            : {}),
         }),
       { ...input, bible, shotHold },
     )

@@ -1,5 +1,5 @@
 import { parseShotList, withoutBannedWords } from '@boom-busters/providers'
-import type { PlannedSlot } from '@boom-busters/schemas'
+import { BridgeAnswerPending, type PlannedSlot } from '@boom-busters/schemas'
 import { answerOrStop, callForAnswer } from '@/lib/answer'
 import {
   chapterFindingContext,
@@ -98,6 +98,8 @@ async function repairChapterTiming(
       for (const at of indexes) replacedRows.add(at)
       if (outcome.rows.some((row) => row.type === 'headline')) headlineAdded = true
     } catch (error) {
+      // Still being written on the bridge: the step hands it back and collects it later.
+      if (error instanceof BridgeAnswerPending) throw error
       console.warn('[visuals] timing repair kept the plan as planned', error)
     }
   }

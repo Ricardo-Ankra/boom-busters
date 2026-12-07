@@ -6,7 +6,12 @@ import {
   withoutBannedWords,
 } from '@boom-busters/providers'
 import type { LLMTaskRequest, ScriptClaim } from '@boom-busters/providers'
-import { craftFindings, findingContext, repairTargets } from '@boom-busters/schemas'
+import {
+  BridgeAnswerPending,
+  craftFindings,
+  findingContext,
+  repairTargets,
+} from '@boom-busters/schemas'
 import type {
   BibleInUse,
   DirectorsBook,
@@ -154,6 +159,8 @@ export async function repairPlannedChapter(
     })
     return repaired
   } catch (error) {
+    // Still being written on the bridge: the step hands it back and collects it later.
+    if (error instanceof BridgeAnswerPending) throw error
     console.warn('[visuals] chapter repair skipped; the plan is kept as planned', error)
     return input.slots
   }

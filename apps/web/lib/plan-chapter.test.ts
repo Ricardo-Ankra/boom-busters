@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { LLMTaskRequest } from '@boom-busters/providers'
-import { BudgetExceededError, FIRST_CHANNEL_IN_USE, ValidationError } from '@boom-busters/schemas'
+import {
+  BridgeAnswerPending,
+  BudgetExceededError,
+  FIRST_CHANNEL_IN_USE,
+  ValidationError,
+} from '@boom-busters/schemas'
 import { NonRetriableError } from 'inngest'
 import { planChapterWith } from './plan-chapter'
 
@@ -176,6 +181,16 @@ describe('planChapterWith, the automatic timing repair (the stretch re-plan desi
     const asked = requests[1]!.messages.at(-1)!.content
     expect(asked).toContain(
       'Why: this news headline is on screen for 2.0 s; it needs at least 5 s; this shot and the next both quote',
+    )
+  })
+
+  it('hands a stretch the bridge is still writing back, never keeping the plan as planned', async () => {
+    const complete = vi.fn(async (_request: LLMTaskRequest, purpose: string) => {
+      if (purpose === 'stretch') throw new BridgeAnswerPending('job-stretch')
+      return { text: purpose === 'plan' ? pair : '{"briefs": []}' }
+    })
+    await expect(planChapterWith(complete, theranosInput)).rejects.toBeInstanceOf(
+      BridgeAnswerPending,
     )
   })
 
