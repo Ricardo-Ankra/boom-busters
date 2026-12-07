@@ -49,11 +49,18 @@ export function designFailedIssue(error: StepError): string {
   return `the designer failed (${error.message.trim() || 'no reason given'}); press Redesign to try again`
 }
 
-/** What every graphic after a budget stop or a bridge park says (decision 510). */
+/**
+ * What every graphic after a budget stop or a bridge park says (decision 510).
+ * The card prints "Not designed: " before it, as it does every issue.
+ */
 export function designStoppedIssue(gate: Record<string, unknown>): string {
   const why = typeof gate['message'] === 'string' ? gate['message'].trim() : ''
-  return `not designed: the designer stopped${why ? ` (${why})` : ''}; press Redesign to try again`
+  return `the designer stopped${why ? ` (${why})` : ''}; press Redesign to try again`
 }
+
+/** What a graphic says when the run that would have designed it ended first (decision 510). */
+export const DESIGN_NOT_REACHED_ISSUE =
+  'the planning run ended before the designer reached this graphic; press Redesign to try again'
 
 /**
  * Rows after a budget stop or a bridge park (decision 510): every graphic and

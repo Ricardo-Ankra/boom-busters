@@ -14250,27 +14250,34 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      and sets the plan phase, then a second sweep designs the graphics and
      charts chapter by chapter, each chapter's results written by
      `graphic-<n>-store` through `fillPlannedDesigns`. That write touches a
-     slot only while it still holds a plain planned brief of the same type
-     (no `code`, no `designIssue`), so a run parked on the plan before this
-     deploy replays the new step and changes nothing, and a producer's
-     Redesign or retype is never overwritten. Step ids `graphic-<n>-<m>`
-     are unchanged.
+     slot only while it still holds exactly the brief planned there (jsonb
+     equality at the same chapter, index and type), so a run parked on the
+     plan before this deploy replays the new step and changes nothing, and
+     a producer's Redesign, retype or stretch re-plan is never overwritten.
+     Step ids `graphic-<n>-<m>` are unchanged.
      (c) `designPlannedGraphics`: a design step that ends in Inngest's
      `StepError` (retries spent) leaves that graphic its brief with "the
      designer failed (<error>); press Redesign to try again" and goes on to
      the next; a failed review step keeps the design unreviewed. Any other
      error still throws. A budget stop or bridge park returns the gate WITH
-     every row: those designed so far, and every later graphic marked "not
-     designed: the designer stopped (<reason>)" (`markDesignsStopped`). The
+     every row: those designed so far, and every later graphic marked "the
+     designer stopped (<reason>)" (`markDesignsStopped`; the card prints
+     "Not designed:" before every issue). The
      runner then designs nothing more, marks later chapters the same way,
      and opens the plan park as usual; its summary adds "(the designer
      stopped part-way)". The two re-planners read only the gate, as before,
      but gain the per-graphic `StepError` tolerance.
      (d) While the sweep runs the plan screen already shows the shots; its
      card says "Designing graphics: N still to design" (`toDesign`, counted
-     by `awaitsDesign`) instead of "Fetching visuals", and Fetch stays
-     locked. A run that dies past `save-shot-list` leaves the plan on the
-     plan screen, where Fetch visuals resumes it (decision 279).
+     by `awaitsDesign`, which skips pre-289 `scene` graphics) instead of
+     "Fetching visuals", and Fetch stays locked. A run that dies past
+     `save-shot-list` leaves the plan on the plan screen, where Fetch
+     visuals resumes it (decision 279). So that no card says "Being
+     designed" with nothing designing it, `markUndesignedGraphics` gives
+     every plain graphic and chart "the planning run ended before the
+     designer reached this graphic" in the runner's `onFailure` and at the
+     start of `load-plan` (a Stop runs no `onFailure`), and the banner
+     yields to the fetch count while a fetch stamp is set.
      (e) Step budget: `graphic-<n>-over-budget` is gone and `graphic-<n>-store`
      is new, so `visualsOtherSteps` is 20 fixed plus 2 a chapter plus 2 a
      designed slot.
@@ -14278,8 +14285,16 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
      the plan with the graphic marked on a budget stop (both fail on the old
      code); the helper keeps a spent-step graphic with its error and designs
      the next, keeps an unreviewed design, lets other errors through, and
-     returns every row on a gate; `fillPlannedDesigns` writes only plain
-     planned slots. The spent-step case is not tested through the runner:
+     returns every row on a gate; `fillPlannedDesigns` writes only where
+     the planned brief still stands; `markUndesignedGraphics` marks only
+     plain graphics and charts; a resumed fetch marks a graphic the stopped
+     sweep left plain. The spent-step case is not tested through the runner:
      `@inngest/test` hands a throwing mocked step back as `undefined` data,
      not as the `StepError` the SDK raises (`engine.js` builds one from a
      memoised step error).
+     (g) Known, not changed: the step count's "2 a designed slot" ignores
+     `-retry` and up to four `-collect-<n>` steps an attempt (before this
+     change too). A run parked at the board gate within a few steps of the
+     1,000 line could pick batched fetch step ids on replay, since the
+     count grew by one step a chapter; the no-waste guard skips what it
+     already resolved.

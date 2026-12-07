@@ -1885,7 +1885,7 @@ function VisualBoardContent({
               <CardTitle className="text-[14px]">Shot plan</CardTitle>
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
-              {model.fetching && model.toDesign > 0 ? (
+              {model.fetching && model.toDesign > 0 && model.job?.op !== 'fetch' ? (
                 <p className="text-[13px] text-[var(--color-text-primary)]" role="status">
                   Designing graphics: {model.toDesign} still to design. The plan is saved; it opens
                   for review when they are done, and nothing is fetched before that.

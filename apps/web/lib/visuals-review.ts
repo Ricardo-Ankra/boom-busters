@@ -165,11 +165,13 @@ export { isFetching }
 
 /**
  * A graphic or chart the designer has not yet answered for (decision 510): no
- * code and no `designIssue` on a brief that parses.
+ * code, no `designIssue` and (a graphic) no pre-289 `scene` on a brief that
+ * parses.
  */
 export function awaitsDesign(slot: { type: string; brief: ShotBrief | null }): boolean {
   const { brief } = slot
   if (!brief || (slot.type !== 'graphic' && slot.type !== 'chart')) return false
+  if (brief.type === 'graphic' && brief.scene !== undefined) return false
   if (brief.type !== 'graphic' && brief.type !== 'chart') return false
   return brief.code === undefined && brief.designIssue === undefined
 }

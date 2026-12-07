@@ -4250,6 +4250,32 @@ describe('background jobs on the board (decision 286)', () => {
     expect(screen.getByRole('button', { name: /Fetch visuals/ })).toBeDisabled()
   })
 
+  it('counts the fetch, not the designs, once Fetch visuals has been pressed (decision 510)', () => {
+    const planned: SlotView = {
+      ...stockSlot,
+      status: 'unresolved',
+      candidates: [],
+      needsFetch: true,
+    }
+    render(
+      <VisualBoard
+        projectId={PROJECT}
+        channelId={CHANNEL}
+        model={model([planned], {
+          phase: 'plan',
+          fetching: true,
+          toDesign: 3,
+          job: { op: 'fetch', startedAt: RENDERED_AT },
+        })}
+        colors={COLORS}
+        brand={BRAND}
+      />,
+    )
+
+    expect(screen.queryByText(/Designing graphics:/)).not.toBeInTheDocument()
+    expect(screen.getByText('Fetching visuals: 1 slot still to land.')).toBeInTheDocument()
+  })
+
   it('counts running jobs as in progress and stuck ones as to look at on the chapter', () => {
     const running: SlotView = { ...stockSlot, job: { kind: 'refetch', startedAt: ago(1_000) } }
     const stuck: SlotView = {

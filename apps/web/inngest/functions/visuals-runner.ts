@@ -8,6 +8,7 @@ import {
   listVoiceTakes,
   releaseVisualsJob,
   fillPlannedDesigns,
+  markUndesignedGraphics,
   replaceShotList,
   scriptableClaims,
   setProjectStage,
@@ -43,7 +44,11 @@ import {
   openReviewGate,
   type GateContext,
 } from '../lib/gates'
-import { designPlannedGraphics, markDesignsStopped } from '../lib/graphic-steps'
+import {
+  DESIGN_NOT_REACHED_ISSUE,
+  designPlannedGraphics,
+  markDesignsStopped,
+} from '../lib/graphic-steps'
 import { withinFailureTolerance } from '../lib/narration'
 import { timedParagraphs } from '../lib/shot-list'
 import { perSlotStepsFit, rowAnswers, stepSlots, visualsOtherSteps } from '../lib/slot-steps'
@@ -95,6 +100,9 @@ export const visualsRunner = inngest.createFunction(
       // A fetch that died before `load-plan` must not leave "Sending the
       // fetch" on the plan card (decision 286).
       await releaseVisualsJob(db, projectId, { op: 'fetch' }).catch(() => undefined)
+      // A graphics sweep that died part-way (decision 510) leaves no card
+      // saying "Being designed" with nothing designing it.
+      await markUndesignedGraphics(db, projectId, DESIGN_NOT_REACHED_ISSUE).catch(() => undefined)
       await markStageFailed(
         { inngestRunId: '', functionId: FUNCTION_ID, projectId },
         serialiseError(event.data.error),
@@ -326,7 +334,7 @@ export const visualsRunner = inngest.createFunction(
         // Only a slot still holding its plain planned brief is written, so a
         // run parked on the plan before this step existed changes nothing.
         await step.run(`graphic-${index}-store`, () =>
-          fillPlannedDesigns(db, projectId, designed.rows),
+          fillPlannedDesigns(db, projectId, rows, designed.rows),
         )
       }
 
@@ -416,6 +424,10 @@ export const visualsRunner = inngest.createFunction(
       // is how decision 279's parked runs crashed. Inside this step, so a run
       // parked before this shipped picks it up when it resumes.
       await releaseVisualsJob(db, projectId, { op: 'fetch' })
+      // A run stopped mid-sweep runs no `onFailure` (decision 510): any
+      // graphic it left plain gets its reason before the fetch, so the plan
+      // card counts the fetch, not a design no run is doing.
+      await markUndesignedGraphics(db, projectId, DESIGN_NOT_REACHED_ISSUE)
       if (reopening) return []
 
       // Re-read, never reuse the generation-time rows: the whole point of

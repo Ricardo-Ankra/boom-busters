@@ -567,7 +567,26 @@ describeDb('visuals-runner (mock mode)', () => {
     const slots = await listShotSlots(db, FIXTURE_PROJECT_ID)
     expect(slots.map((slot) => slot.type)).toEqual(['graphic', 'stock'])
     expect(slots[0]?.brief).toMatchObject({
-      designIssue: expect.stringMatching(/^not designed: the designer stopped/),
+      designIssue: expect.stringMatching(/^the designer stopped/),
+    })
+  })
+
+  it('gives a graphic no run designed its reason as the fetch starts (decision 510)', async () => {
+    vi.stubEnv('MOCK_PROVIDERS', '')
+    planWithAGraphic(() => Promise.resolve({ text: JSON.stringify(TEXT_DESIGN) }))
+    // The planning run saved the plan and was stopped before its sweep.
+    await engine.executeStep('save-shot-list', {
+      events: [{ name: 'gate/voice.approved', data: { projectId: FIXTURE_PROJECT_ID } }],
+    })
+
+    const resume = new InngestTestEngine({ function: visualsRunner })
+    await resume.executeStep('load-plan', {
+      events: [{ name: 'visuals/fetch.resume', data: { projectId: FIXTURE_PROJECT_ID } }],
+    })
+
+    const graphic = (await listShotSlots(db, FIXTURE_PROJECT_ID)).find((s) => s.type === 'graphic')
+    expect(graphic?.brief).toMatchObject({
+      designIssue: expect.stringMatching(/^the planning run ended before the designer reached/),
     })
   })
 

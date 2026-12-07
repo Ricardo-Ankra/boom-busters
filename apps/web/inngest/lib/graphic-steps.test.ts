@@ -336,9 +336,7 @@ describe('designPlannedGraphics (decisions 289, 295)', () => {
     expect(result.rows.map((row) => row.type)).toEqual(['graphic', 'graphic', 'still', 'graphic'])
     expect(result.rows[0]!.brief).toMatchObject({ code: CODE })
     expect(result.rows[1]!.brief).toMatchObject({
-      designIssue: expect.stringMatching(
-        /^not designed: the designer stopped \(.+\); press Redesign/,
-      ),
+      designIssue: expect.stringMatching(/^the designer stopped \(.+\); press Redesign/),
     })
     expect(result.rows[2]).toBe(still)
     expect(result.rows[3]!.brief).toMatchObject({ designIssue: expect.stringMatching(/stopped/) })

@@ -330,6 +330,11 @@ describe('awaitsDesign (decision 510)', () => {
     ).toBe(false)
   })
 
+  it('never counts a graphic composed as a scene before decision 289', () => {
+    const scene = { elements: [] }
+    expect(awaitsDesign({ type: 'graphic', brief: { ...graphic, scene } as never })).toBe(false)
+  })
+
   it('never counts another type or a brief that failed its schema', () => {
     expect(awaitsDesign({ type: 'stock', brief: { type: 'stock' } as never })).toBe(false)
     expect(awaitsDesign({ type: 'graphic', brief: null })).toBe(false)
