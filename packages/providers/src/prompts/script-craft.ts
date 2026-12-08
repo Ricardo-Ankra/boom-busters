@@ -50,8 +50,9 @@ narration, wherever the chapter cut falls. It has four beats, in this order.
   paragraph, on the film's central question in plain spoken words.
 - The handover. The next sentence starts the story, or the explanation,
   unannounced. When the format has a fixed opening line,
-  the app places it here, straight after the question. The writer never
-  writes, quotes or paraphrases it.
+  the app places it here, straight after the question, and it closes the
+  opening chapter: the story starts with the next chapter's first sentence.
+  The writer never writes, quotes or paraphrases it.
 
 These rules hold for all four beats:
 
@@ -93,7 +94,7 @@ These rules hold for all four beats:
 - Every chapter raises one open question of its own, early, and does not
   answer it. A chapter answers its predecessor's question, never its own.
 
-${HAND_OFF_RULE}
+A chapter ends on its hand-off: a statement, the fact or contrast that makes the next chapter's question feel inevitable. Never a question to the audience, never an announcement that more is coming ("that part comes later", "more on that soon").
 
 - Questions are implicit, raised by sequencing and withheld facts, never
   asked aloud. The house style bans rhetorical questions to the audience,
@@ -327,8 +328,9 @@ narration, wherever the chapter cut falls. It has four beats, in this order.
   paragraph, on the film's central question in plain spoken words.
 - The handover. The next sentence starts the story, or the explanation,
   unannounced. When the format has a fixed opening line,
-  the app places it here, straight after the question. The writer never
-  writes, quotes or paraphrases it.
+  the app places it here, straight after the question, and it closes the
+  opening chapter: the story starts with the next chapter's first sentence.
+  The writer never writes, quotes or paraphrases it.
 
 These rules hold for all four beats:
 

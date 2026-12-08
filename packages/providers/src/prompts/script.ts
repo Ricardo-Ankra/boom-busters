@@ -312,9 +312,9 @@ function fixedOpeningRule(
   const line = introLine?.trim() ?? ''
   if (line === '') return ''
   const quoted = `"${literalBibleText(line)}"`
-  // A tension film speaks the line at the handover, after the opening's question, wherever it is placed.
+  // A tension film speaks the line at the handover, after the opening's question, and it closes the opening chapter.
   if (intent !== 'calm') {
-    return `\n\nThe opening ends on the film's central question, and a fixed line the channel wrote is spoken straight after it, before the story starts: ${quoted}. Plan the question so that this line follows it naturally. The script itself never says the line or paraphrases it.`
+    return `\n\nThe opening chapter ends on the film's central question, and a fixed line the channel wrote is spoken straight after it and closes that chapter: ${quoted}. Plan the question so that this line follows it naturally, and start the story with the next chapter's first sentence. The script itself never says the line or paraphrases it.`
   }
   return placement === 'after-opening'
     ? `\n\nThe opening chapter ends on a fixed line the channel wrote, spoken right after its last sentence: ${quoted}. Plan the opening so that this line follows it naturally, as the turn it leads to. The chapter itself never says the line or paraphrases it.`
@@ -334,7 +334,7 @@ function fixedOpeningBrief(
   const line = introLine?.trim() ?? ''
   if (chapterIndex !== 0 || line === '') return null
   if (intent !== 'calm') {
-    return `The narrator speaks this fixed line straight after the opening's question: "${line}". Write the question so the line follows it naturally, and start the story after it. Never say the line yourself or paraphrase it.`
+    return `The narrator speaks this fixed line straight after the opening's question: "${line}". It closes this chapter: end the chapter on the question, write nothing after it, and leave the story to start with the next chapter's first sentence. Write the question so the line follows it naturally. Never say the line yourself or paraphrase it.`
   }
   return placement === 'after-opening'
     ? `The narrator speaks this fixed line straight after your last sentence: "${line}". End the chapter so the line follows naturally: what you write is what it answers or points to. Never say the line yourself or paraphrase it.`
