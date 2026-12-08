@@ -14700,6 +14700,16 @@ reviser got the same brief, and no check looked for it.
     after it.
   - `${HAND_OFF_RULE}` interpolation restored in `SCRIPT_CRAFT` (the re-embed had
     inlined it; same text).
+- [x] Second review round: the cap alone did not let the cut land, because the
+      shrink guards run first. `revisionRefusal` (the review's, 70% of the draft)
+      takes an optional `shortestFrom`, and the runner's craft revision floor
+      (`CRAFT_REVISION_FLOOR`) does the same: for an opening chapter its fixed line
+      closes, "much shorter" is measured against `throughOpeningQuestion(draft)` (the
+      text up to and including the question paragraph); "much longer" still against
+      the whole draft. `targetLengthRefusal` gets that same opening as its draft, so
+      an already-short draft's 5% slack does not refuse the cut either. Tests run a
+      cut through `reviseStep` and the runner's `craft-revise-0` with both guards,
+      and keep the refusal for a cut of the opening itself and for a later chapter.
 
 Decisions made:
 
@@ -14714,9 +14724,14 @@ Decisions made:
   The next chapter already starts the story, so in practice the cut loses a
   restatement. Material an old outline gave chapter 0 beyond the opening (a claim
   narrated in full there) can be lost by that cut; new outlines plan none.
-- **Chapter 0's target is capped in code, not only asked of the outline**, so
-  scripts planned before this change measure their opening chapter against the
-  opening and the cut is not refused.
+- **Chapter 0's target is capped in code, not only asked of the outline**, and
+  both shrink guards measure from the opening the cut leaves, so scripts planned
+  before this change can be cut back to the question. A cut of the opening itself
+  (below 70% of it, or under the capped floor) is still refused.
+- **The retry instruction is unchanged** ("stay within 70% to 130% of the
+  chapter's current words"). It only follows a refused first revision, and for
+  the opening chapter a "much shorter" refusal now means the opening itself was
+  cut.
 - **The check reads the spoken text** (fixed lines dropped), like every lint, and
   uses the same anchor as `withFixedLines` (`paragraphAsks`), so it flags exactly
   the text the editor shows below the line.
