@@ -34,6 +34,7 @@ import {
   researchProfileOf,
   scriptLint,
   scriptTargetWords,
+  throughOpeningQuestion,
   withStandingSeverity,
   type GutterWarning,
   type NewNotice,
@@ -48,6 +49,7 @@ import {
   BudgetExceededError,
   dropFixedParagraphs,
   estimateRuntimeSec,
+  fixedLineClosesOpening,
   findRepeats,
   parseEventData,
   serialiseError,
@@ -629,7 +631,17 @@ export const scriptRunner = inngest.createFunction(
                 const revised = dropFixedParagraphs(answer.value, channel.format)
                 // A preamble, a list of changes or a fragment must never be voiced:
                 // a revision far shorter than the draft is refused and the draft kept.
-                if (countWords(revised) < countWords(draft) * CRAFT_REVISION_FLOOR) {
+                // An opening chapter its fixed line closes may be cut back to its
+                // question, so it is measured against that (decision 520).
+                const keeps =
+                  index === 0 &&
+                  fixedLineClosesOpening({
+                    intent: channel.format.intent,
+                    hasIntroLine: channel.format.introLine.trim() !== '',
+                  })
+                    ? Math.min(countWords(draft), countWords(throughOpeningQuestion(draft)))
+                    : countWords(draft)
+                if (countWords(revised) < keeps * CRAFT_REVISION_FLOOR) {
                   return { ok: true, stopped: 'the revision came back much shorter than the draft' }
                 }
                 const stored = placeFixedLines(

@@ -35,6 +35,18 @@ export function paragraphAsks(paragraph: string): boolean {
 }
 
 /**
+ * An opening chapter's text up to and including its first paragraph that ends
+ * on a question, the one `withFixedLines` puts the opening line after; the whole
+ * text when none asks. What that chapter keeps when its fixed line closes it
+ * (decision 520).
+ */
+export function throughOpeningQuestion(text: string): string {
+  const paragraphs = text.split(PARAGRAPH_BREAK)
+  const anchor = paragraphs.findIndex((paragraph) => paragraphAsks(paragraph))
+  return anchor < 0 ? text : paragraphs.slice(0, anchor + 1).join('\n\n')
+}
+
+/**
  * The format's fixed lines placed in a script's chapters: the opening line
  * straight after the first question paragraph of the first chapter (tension),
  * else as that chapter's first paragraph, or its last when the format places

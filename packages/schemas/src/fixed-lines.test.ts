@@ -4,6 +4,7 @@ import {
   isFixedParagraph,
   joinFixedParagraphs,
   splitFixedParagraphs,
+  throughOpeningQuestion,
   withFixedLines,
 } from './fixed-lines'
 
@@ -225,6 +226,21 @@ describe('splitFixedParagraphs with the line in the middle', () => {
     const parts = splitFixedParagraphs(text, f)
     expect(joinFixedParagraphs({ ...parts, body: 'Edited.' })).toBe(
       "Hook.\n\nWhy?\n\nThere's a name for this.\n\nEdited.\n\nSleep well.",
+    )
+  })
+})
+
+describe('throughOpeningQuestion', () => {
+  it('keeps the text up to and including the first paragraph that ends on a question', () => {
+    expect(
+      throughOpeningQuestion('Hook.\n\nWhy does it stay? [pause]\n\nA student walks in.'),
+    ).toBe('Hook.\n\nWhy does it stay? [pause]')
+    expect(throughOpeningQuestion('Why?\n\nThen.\n\nAnd why not?')).toBe('Why?')
+  })
+
+  it('keeps the whole text when no paragraph asks', () => {
+    expect(throughOpeningQuestion('Hook.\n\nA student walks in.')).toBe(
+      'Hook.\n\nA student walks in.',
     )
   })
 })

@@ -1284,6 +1284,93 @@ describe('the code gate after an accepted revision', () => {
     )
   })
 
+  it('accepts an opening chapter cut back to its question past both length guards', async () => {
+    withFormat({ ...defaultFormat(), intent: 'tension', introLine: 'Settle in.' })
+    const ctx = {
+      projectId: 'project-1',
+      outline,
+      claims,
+      mocked: false,
+      protectedSentences: [],
+      source: 'run' as const,
+    }
+    const question = 'The heat comes back years later. Why does it stay?'
+    const tail = [
+      'A student walks into the room in a borrowed shirt and sits down near the door.',
+      'The strangers in the room look up for a moment and then go back to their own talk.',
+      'Later the student guesses that half of them noticed the shirt and remembered it.',
+    ].join(' ')
+    model.revise = (draft) => draft.split('\n\n')[0]!
+
+    const out = await reviseStep(ctx, {
+      chapter: {
+        index: 0,
+        title: 'Chapter 1',
+        chapterId: 'ch-0',
+        contentMd: `${question}\n\nSettle in.\n\n${tail}`,
+      },
+      chapterCount: 4,
+      round: 1,
+      previousChapters: [],
+      findings: [
+        {
+          warning: {
+            kind: 'style',
+            sentence:
+              'A student walks into the room in a borrowed shirt and sits down near the door.',
+            message: OPENING_RUNS_ON,
+          },
+          source: 'lint',
+        },
+      ],
+    })
+
+    expect(out).not.toHaveProperty('refused')
+    if (!('codeLeft' in out)) throw new Error('expected an accepted revision')
+    expect(out.contentMd).toBe(`${question}\n\nSettle in.`)
+    expect(out.codeLeft!.filter((f) => f.warning.message === OPENING_RUNS_ON)).toEqual([])
+  })
+
+  it('still refuses a cut of the opening itself, and the same cut in a later chapter', async () => {
+    withFormat({ ...defaultFormat(), intent: 'tension', introLine: 'Settle in.' })
+    const ctx = {
+      projectId: 'project-1',
+      outline,
+      claims,
+      mocked: false,
+      protectedSentences: [],
+      source: 'run' as const,
+    }
+    const long =
+      'The heat comes back years later, long after the room has emptied and the night is over. Why does it stay?'
+    const tail = 'A student walks into the room in a borrowed shirt and sits down near the door.'
+    const finding = {
+      warning: { kind: 'style' as const, sentence: tail, message: 'A matter of taste.' },
+      source: 'self-check' as const,
+    }
+    model.revise = () => 'Why does it stay?'
+    const opening = await reviseStep(ctx, {
+      chapter: { index: 0, title: 'Chapter 1', chapterId: 'ch-0', contentMd: `${long}\n\n${tail}` },
+      chapterCount: 4,
+      round: 1,
+      previousChapters: [],
+      findings: [finding],
+    })
+    expect(opening).toMatchObject({
+      refused: 'the revision came back much shorter than the chapter',
+    })
+
+    model.revise = (draft) => draft.split('\n\n')[0]!
+    const later = await reviseStep(ctx, {
+      chapter: { index: 1, title: 'Chapter 2', chapterId: 'ch-1', contentMd: `${long}\n\n${tail}` },
+      chapterCount: 4,
+      round: 1,
+      previousChapters: [{ title: 'Chapter 1', contentMd: 'Why does it stay?' }],
+      findings: [finding],
+    })
+    expect(later).toHaveProperty('refused')
+  })
+
   it('runs -code-1 and stops once the lint is clean', async () => {
     model.flag = flagWinter
     model.revise = (draft, call) =>

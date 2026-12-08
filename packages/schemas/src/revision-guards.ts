@@ -75,12 +75,21 @@ export function revisionRefusal(
   before: string,
   after: string,
   allowed: readonly string[],
+  /**
+   * What "much shorter" is measured against, when that is less than the whole
+   * chapter: an opening chapter its fixed line closes may be cut back to its
+   * question (decision 520). "Much longer" is still against `before`.
+   */
+  shortestFrom?: string,
 ): string | null {
   const was = wordCount(before)
   if (was > 0) {
-    const ratio = wordCount(after) / was
-    if (ratio < REVISION_LENGTH_MIN) return 'the revision came back much shorter than the chapter'
-    if (ratio > REVISION_LENGTH_MAX) return 'the revision came back much longer than the chapter'
+    const now = wordCount(after)
+    const least = shortestFrom === undefined ? was : Math.min(was, wordCount(shortestFrom))
+    if (now < least * REVISION_LENGTH_MIN)
+      return 'the revision came back much shorter than the chapter'
+    if (now / was > REVISION_LENGTH_MAX)
+      return 'the revision came back much longer than the chapter'
   }
   const added = addedFacts(before, after, allowed)
   if (added.length > 0) return `the revision added ${added[0]}`
