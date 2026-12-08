@@ -679,7 +679,7 @@ export function criticSteer(fixes: readonly string[], guidance?: string): string
 }
 
 /**
- * How hard the critic thinks (decision 517). Unset ships first: the critic
+ * How hard the critic thinks (decision 518). Unset ships first: the critic
  * runs at its model's default effort until a measurement of its verdicts at
  * medium is approved, and a later one-line commit sets it.
  */

@@ -191,7 +191,7 @@ export async function fillPlannedDesigns(
 }
 
 /**
- * Whether a slot still holds the brief the plan wrote for it (decision 516):
+ * Whether a slot still holds the brief the plan wrote for it (decision 517):
  * the same jsonb equality `fillPlannedDesigns` writes under. False when the
  * brief was designed, stopped or edited since, or the slot is gone.
  */

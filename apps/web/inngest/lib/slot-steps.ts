@@ -39,7 +39,7 @@ export function perSlotStepsFit(slots: number, otherSteps: number): boolean {
  * open-gate, await-visuals-gate, gate-timed-out, close-gate.
  * Terminal, 1 (it ends the run, counted anyway): shot-list-<n>-over-budget.
  * A budget stop in the graphics sweep ends no run (decision 510).
- * Two modes (decision 516), by `storeEach`. A run that fits per-slot with a
+ * Two modes (decision 517), by `storeEach`. A run that fits per-slot with a
  * store step for every graphic stores each graphic in its own step:
  * Fixed, 1 more: graphic-stopped-store, once after the sweep's lanes settle,
  * only when a lane stopped. Per chapter, 1: shot-list-<n>. Per designed

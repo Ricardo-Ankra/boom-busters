@@ -33,7 +33,7 @@ export type LlmEffort = (typeof LLM_EFFORTS)[number]
 /**
  * Whether a model takes an effort level. Older models (Sonnet 4.5, Haiku 4.5,
  * the 4.6 family) reject the parameter or some of its values, so the Anthropic
- * adapter and the bridge send one only to these (decision 517).
+ * adapter and the bridge send one only to these (decision 518).
  */
 export function acceptsEffort(model: string): boolean {
   return (

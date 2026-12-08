@@ -1,5 +1,5 @@
 /**
- * Fixed lanes for the visuals stage (decision 516): the items are dealt round
+ * Fixed lanes for the visuals stage (decision 517): the items are dealt round
  * a set number of lanes by position, each lane runs its items in order, and
  * the lanes run together. The split depends only on the item count and the
  * lane count, never on timing, so Inngest replays every lane from its own

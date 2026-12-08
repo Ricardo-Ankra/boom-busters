@@ -514,7 +514,7 @@ describe('the review as a bridge job (decision 514)', () => {
   })
 })
 
-describe('plannedGraphics and designOneGraphic (decision 516)', () => {
+describe('plannedGraphics and designOneGraphic (decision 517)', () => {
   it('plannedGraphics gives the same ids as today', () => {
     const planned = plannedGraphics(
       [graphic('a'), still, chart(), graphic('b'), chart(CODE)] as never,

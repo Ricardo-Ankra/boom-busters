@@ -54,7 +54,7 @@ const callLlm = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/llm', () => ({ callLlm }))
 vi.mock('@/lib/notify', () => ({ notify: vi.fn() }))
 // A plan too big for a step per graphic is impractical to build here, so the
-// fit check can be forced to say no (decision 516). Off, it is the real one.
+// fit check can be forced to say no (decision 517). Off, it is the real one.
 const slotSteps = vi.hoisted(() => ({ forceNoFit: false, others: [] as number[] }))
 vi.mock('../lib/slot-steps', async (importOriginal) => {
   const real = await importOriginal<
@@ -549,7 +549,7 @@ describeDb('visuals-runner (mock mode)', () => {
   }
 
   /**
-   * Decision 516. Two chapters of three paragraphs, each planned as three
+   * Decision 517. Two chapters of three paragraphs, each planned as three
    * graphics whose descriptions name them `g<chapter>-<n>`; the designer
    * answers `graphics` through `design`. Every `<id>-store` step is mocked, so
    * the steps that ran are the ones whose handler was called.
@@ -673,7 +673,7 @@ describeDb('visuals-runner (mock mode)', () => {
     expect(slot?.brief).toMatchObject({ designIssue: 'the designer stopped' })
   })
 
-  it('stores a chapter at a time when a step for every graphic would not fit (decision 516)', async () => {
+  it('stores a chapter at a time when a step for every graphic would not fit (decision 517)', async () => {
     vi.stubEnv('MOCK_PROVIDERS', '')
     slotSteps.forceNoFit = true
     await planOfTwoChapters(() => Promise.resolve({ text: JSON.stringify(TEXT_DESIGN) }))
@@ -793,7 +793,7 @@ describeDb('visuals-runner (mock mode)', () => {
   })
 
   /**
-   * Decision 516. Six chapters of one paragraph each, planned as one stock shot
+   * Decision 517. Six chapters of one paragraph each, planned as one stock shot
    * named `s<chapter>`. `plan` answers a chapter's shot list, given its number.
    */
   async function planOfSixChapters(plan: (chapter: number) => Promise<unknown>) {
@@ -980,7 +980,7 @@ describeDb('visuals-runner (mock mode)', () => {
     expect(project?.stageStatus).toBe('awaiting_review')
   })
 
-  it('counts no store step for a resume run, which runs no sweep (decision 516)', async () => {
+  it('counts no store step for a resume run, which runs no sweep (decision 517)', async () => {
     await engine.executeStep('open-plan-park', {
       events: [{ name: 'gate/voice.approved', data: { projectId: FIXTURE_PROJECT_ID } }],
     })

@@ -178,7 +178,7 @@ export async function designPlannedGraphics(
   return { ok: true, rows, undesigned }
 }
 
-/** A row the designer writes for, with its position in the rows and its step id (decision 516). */
+/** A row the designer writes for, with its position in the rows and its step id (decision 517). */
 export type PlannedGraphic = {
   position: number
   id: string

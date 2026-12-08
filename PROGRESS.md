@@ -14563,7 +14563,7 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
 
 ## The visuals stage in parallel lanes (2026-12-07)
 
-> Decisions 516, 517 and 518. The visuals stage planned chapters one after
+> Decisions 517, 518 and 519. The visuals stage planned chapters one after
 > another and designed and reviewed graphics one after another, so a long board
 > ran for most of an hour. Branch `worktree-visuals-lanes`, no migration: a
 > Vercel deploy, `PUT /api/inngest`, and a bridge redeploy so `effort` passes
@@ -14582,7 +14582,7 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
 
 ### Decisions made
 
-- **Four lanes, and each graphic stored in its own step** (decision 516). The
+- **Four lanes, and each graphic stored in its own step** (decision 517). The
   lane count is fixed at four. Each graphic is stored in its own `<id>-store`
   step, with `graphic-stopped-store` for stopped rows, only when the run fits
   under Inngest's 1,000-step cap with those steps (`visualsOtherSteps` takes
@@ -14603,7 +14603,7 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
   so the answer is memoised with that step; only the visuals runner passes it.
   A resume run no longer counts a store step it never runs (`storeEach` starts
   false).
-- **Effort per call, the critic's left unset** (decision 517). A call may ask
+- **Effort per call, the critic's left unset** (decision 518). A call may ask
   for its own effort (`low` to `max`). The bridge agent uses
   `request.effort ?? effortFor(model)`; the Anthropic adapter sends
   `output_config.effort`. Effort is sent only to models that accept it
@@ -14612,7 +14612,7 @@ runner`), so an existing Short gets its own graphics by Re-plan. A shot
   `'medium'` waits for the owner to approve a measurement table after merge
   (six stored designs, critic at `high` and `medium`, read-only), and the bridge
   must be redeployed first.
-- **Two layout rules in the designer prompt** (decision 518). Rule 6 now says
+- **Two layout rules in the designer prompt** (decision 519). Rule 6 now says
   the camera push is a scale about an anchor and carries words near the edge
   outward, so edge words stay inside the safe area. New rule 7, "No overlap":
   one piece of text leaves before the next lands in its place.

@@ -1,7 +1,7 @@
 # The visuals stage in parallel lanes, a lighter critic and two layout rules
 
 Date: 2026-12-07. Status: approved approaches, design for review. Decision numbers
-516 onward (515 is the last on master).
+517 onward (516 is the last on master).
 
 ## Why
 

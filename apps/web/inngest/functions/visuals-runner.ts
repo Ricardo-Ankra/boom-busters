@@ -133,7 +133,7 @@ export const visualsRunner = inngest.createFunction(
     // Both are rebuilt from memoised step results on every replay, so stable.
     let planChapters = 0
     let planDesigned = 0
-    // Whether each graphic stores itself in a step of its own (decision 516), or each
+    // Whether each graphic stores itself in a step of its own (decision 517), or each
     // chapter does as before; decided from the memoised plan once it exists.
     let storeEach = false
 
@@ -242,7 +242,7 @@ export const visualsRunner = inngest.createFunction(
         | { ok: true; rows: NewShotSlot[]; rejected: number }
         | { ok: false; gate: Record<string, unknown> }
         | { skipped: true }
-      // Four lanes over the chapters (decision 516): each lane plans its own in
+      // Four lanes over the chapters (decision 517): each lane plans its own in
       // order, and a budget gate stops only the lane that met it. Each lane's
       // path depends on its own step results alone, so a replay agrees.
       const listed = await runLanes<
@@ -341,7 +341,7 @@ export const visualsRunner = inngest.createFunction(
       // saved plan (decisions 289, 295, 510)
       // -----------------------------------------------------------------------
 
-      // Four lanes over the whole film (decision 516): the graphics are dealt
+      // Four lanes over the whole film (decision 517): the graphics are dealt
       // round the lanes by position, each lane designs its own in order, and
       // each graphic stores itself in `<id>-store` as soon as it is designed.
       // A budget stop or a bridge park stops only the lane that met it; the

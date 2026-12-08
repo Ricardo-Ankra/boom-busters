@@ -412,7 +412,7 @@ describe('the designer prompt (decision 295)', () => {
   })
 })
 
-describe('the layout rules in the designer prompt (decision 518)', () => {
+describe('the layout rules in the designer prompt (decision 519)', () => {
   const flat = (text: string) => text.replace(/\s+/g, ' ')
   for (const frame of ['film', 'short'] as const) {
     const rules = flat(buildGraphicRequest(input({ frame })).system)

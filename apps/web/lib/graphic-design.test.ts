@@ -1748,7 +1748,7 @@ describe('channel-only techniques (spec 2026-11-04, section 8.5)', () => {
   })
 })
 
-describe('the critic asks for an effort only when one is set (decision 517)', () => {
+describe('the critic asks for an effort only when one is set (decision 518)', () => {
   const request = {
     task: 'critic' as const,
     system: 'S',
