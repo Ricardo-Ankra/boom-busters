@@ -14677,6 +14677,29 @@ reviser got the same brief, and no check looked for it.
 - [x] Tests: the lint (flags, passes, stays quiet without a line, under calm,
       after chapter 1, with no question), fixability, the code gate returning it with
       the line placed after the question, and the new prompt and craft wording.
+- [x] Review round (a fresh reviewer): the fix could not land. Fixed:
+  - `chapterTargetWords(outline, index, opening)`: chapter 0's target is capped at
+    the opening's words (`openingBudget`, 150 at 150 wpm) when
+    `fixedLineClosesOpening` (tension, a fixed opening line). The writer's "Aim for
+    about N words", the lint's chapter length and the review's length guard
+    (`targetLengthRefusal`) all read it, so cutting back to the question is no
+    longer refused and leaves no short-chapter warning. A smaller planned target
+    is kept.
+  - The tension contract's opening line no longer says "the next sentence starts
+    the story" when a fixed line closes the chapter; it says the line closes the
+    chapter and the next chapter's first sentence starts the story. The reviser's
+    "the contract wins" rule therefore agrees with the lint.
+  - The outline rule sizes chapter 0 as the opening alone: `targetWords` at most
+    the opening's words, no claim narrated in full, beat = hook, tension, question.
+  - The craft check's opening item becomes "any sentence after the question"
+    with a fixed line, and the editor is told the chapter has no hand-off of its
+    own, so it never asks for a sentence the lint would cut.
+  - The lint's anchor is the chapter's own sentence matched by `sentenceHash`, so
+    a `[pause]` closing the question's paragraph no longer pushes it onto the
+    chapter's last sentence; the message says to cut this sentence and every one
+    after it.
+  - `${HAND_OFF_RULE}` interpolation restored in `SCRIPT_CRAFT` (the re-embed had
+    inlined it; same text).
 
 Decisions made:
 
@@ -14687,8 +14710,13 @@ Decisions made:
   once.
 - **No code moves or deletes text.** `withFixedLines` still places the line after
   the first question paragraph. A sentence after it is flagged and the reviser
-  decides whether to cut it or leave it to the next chapter; the length guard
-  (decision 515) still applies to that cut.
+  cuts it; a reviser works on one chapter, so it cannot move text into the next.
+  The next chapter already starts the story, so in practice the cut loses a
+  restatement. Material an old outline gave chapter 0 beyond the opening (a claim
+  narrated in full there) can be lost by that cut; new outlines plan none.
+- **Chapter 0's target is capped in code, not only asked of the outline**, so
+  scripts planned before this change measure their opening chapter against the
+  opening and the cut is not refused.
 - **The check reads the spoken text** (fixed lines dropped), like every lint, and
   uses the same anchor as `withFixedLines` (`paragraphAsks`), so it flags exactly
   the text the editor shows below the line.
