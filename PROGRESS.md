@@ -14646,3 +14646,51 @@ Decisions made:
   the camera push is a scale about an anchor and carries words near the edge
   outward, so edge words stay inside the safe area. New rule 7, "No overlap":
   one piece of text leaves before the next lands in its place.
+
+## The fixed opening line closes the opening chapter (decision 520)
+
+2026-12-08, owner: "yes, build it". In "Why Do We Remember Embarrassing Moments
+for Years?" chapter 1 went on after the channel's fixed opening line with "A
+student pulls on a T-shirt and walks into a room of strangers…", and chapter 2
+then told the same T-shirt study in full. Script Studio showed the chapter as two
+editable stretches around the read-only line. Cause: under tension, the opening
+chapter's brief said "Write the question so the line follows it naturally, and
+start the story after it", so the writer started the story inside chapter 1,
+while chapter 2, which owns the study's claims, told it again. The review's
+reviser got the same brief, and no check looked for it.
+
+- [x] The opening chapter's brief (writer, craft revision and review revision,
+      all through `buildChapterRequest`): the line closes the chapter; end on the
+      question, write nothing after it, the story starts with the next chapter's
+      first sentence.
+- [x] The outline's fixed-line rule under tension says the same.
+- [x] The handover beat in `script-craft.md` and `script-craft-science.md`
+      (re-embedded; the science constant edited by hand, as the embed script does
+      not cover it).
+- [x] Lint `OPENING_RUNS_ON` in `scriptLint`: chapter 0, tension, a format with a
+      fixed opening line (`hasIntroLine`), and spoken text after the first paragraph
+      that ends on a question. Anchored to the first spoken sentence after it; a
+      trailing tag-only paragraph does not count. Passed by the runner's draft lint,
+      the review's whole-script lint and the code gate.
+- [x] In `FIXABLE_LINT`, so the review revises it and the code gate checks it
+      after every revision. Existing scripts are repaired by the next Recheck and fix.
+- [x] Tests: the lint (flags, passes, stays quiet without a line, under calm,
+      after chapter 1, with no question), fixability, the code gate returning it with
+      the line placed after the question, and the new prompt and craft wording.
+
+Decisions made:
+
+- **The narration order of decision 502 is unchanged.** Hook, tension, question,
+  fixed line, story. Only the chapter cut moves: the story's first sentence is
+  always the next chapter's first, so the studio shows one editable stretch with
+  the fixed line under it, and the chapter that owns the opening study tells it
+  once.
+- **No code moves or deletes text.** `withFixedLines` still places the line after
+  the first question paragraph. A sentence after it is flagged and the reviser
+  decides whether to cut it or leave it to the next chapter; the length guard
+  (decision 515) still applies to that cut.
+- **The check reads the spoken text** (fixed lines dropped), like every lint, and
+  uses the same anchor as `withFixedLines` (`paragraphAsks`), so it flags exactly
+  the text the editor shows below the line.
+- **Calm formats and formats without a fixed opening line are untouched**; their
+  briefs and lint are unchanged.
