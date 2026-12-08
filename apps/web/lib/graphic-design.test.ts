@@ -1346,6 +1346,21 @@ describe('reviewGraphic, the critic in a step of its own (decision 389, spec 202
     expect(last.content).toContain('Frame 1: 16:9 at 1.6 s')
   })
 
+  it('asks the critic at medium effort and leaves the fix at its default (decision 518)', async () => {
+    const slot = await stored()
+    inspect.mockResolvedValueOnce(photographed()).mockResolvedValueOnce(framed({}))
+    callLlm
+      .mockResolvedValueOnce(report({ keep: false, fixes: FIXES }))
+      .mockResolvedValueOnce({ text: JSON.stringify(planned('$4bn')) })
+    await reviewGraphic(CONTEXT, slot)
+    const [critic, criticOptions] = callLlm.mock.calls[0]!
+    expect(criticOptions).toMatchObject({ purpose: 'critic' })
+    expect(critic.effort).toBe('medium')
+    const [fix, fixOptions] = callLlm.mock.calls[1]!
+    expect(fixOptions).toMatchObject({ purpose: 'fix' })
+    expect('effort' in fix).toBe(false)
+  })
+
   it("hands the critic the channel's look references, before the sheets and the frames", async () => {
     const slot = await stored()
     const REF: Providers.CriticReference = {
@@ -1748,7 +1763,7 @@ describe('channel-only techniques (spec 2026-11-04, section 8.5)', () => {
   })
 })
 
-describe('the critic asks for an effort only when one is set (decision 518)', () => {
+describe("the critic's effort (decision 518)", () => {
   const request = {
     task: 'critic' as const,
     system: 'S',
@@ -1756,9 +1771,13 @@ describe('the critic asks for an effort only when one is set (decision 518)', ()
     maxTokens: 100,
   }
 
-  it('ships unset, so the critic request carries no effort', () => {
-    expect(CRITIC_EFFORT).toBeUndefined()
-    expect('effort' in criticRequestWith(CRITIC_EFFORT, request)).toBe(false)
+  it('ships at medium, after the 2026-12-08 measurement', () => {
+    expect(CRITIC_EFFORT).toBe('medium')
+    expect(criticRequestWith(CRITIC_EFFORT, request)).toEqual({ ...request, effort: 'medium' })
+  })
+
+  it('leaves the request untouched when no effort is given', () => {
+    expect('effort' in criticRequestWith(undefined, request)).toBe(false)
   })
 
   it('sets the effort on the request when one is given', () => {

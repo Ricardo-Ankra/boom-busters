@@ -14638,10 +14638,16 @@ Decisions made:
   `request.effort ?? effortFor(model)`; the Anthropic adapter sends
   `output_config.effort`. Effort is sent only to models that accept it
   (`acceptsEffort`, shared by the adapter and the bridge); any other model gets
-  none, as before. `CRITIC_EFFORT` ships undefined. Switching it to
-  `'medium'` waits for the owner to approve a measurement table after merge
-  (six stored designs, critic at `high` and `medium`, read-only), and the bridge
-  must be redeployed first.
+  none, as before. `CRITIC_EFFORT` shipped undefined, then `'medium'` on
+  2026-12-08 after the owner approved the measurement: six stored Inflection
+  AI designs, the critic called through the bridge at `high` and `medium`
+  (read-only, no ledger rows). Medium averaged 79 s and 6.0k output tokens
+  against 134 s and 11.1k; every call at both levels said "fix" with three
+  fixes, both caught the one portrait safe-area overflow, and the fix lists
+  overlapped about half (high named speech-timing misses more often). One
+  sample per design, so run-to-run spread is unmeasured. The bridge ran
+  6b383f04 first, so it passes the effort through. The fix call keeps its
+  default.
 - **Two layout rules in the designer prompt** (decision 519). Rule 6 now says
   the camera push is a scale about an anchor and carries words near the edge
   outward, so edge words stay inside the safe area. New rule 7, "No overlap":

@@ -679,11 +679,12 @@ export function criticSteer(fixes: readonly string[], guidance?: string): string
 }
 
 /**
- * How hard the critic thinks (decision 518). Unset ships first: the critic
- * runs at its model's default effort until a measurement of its verdicts at
- * medium is approved, and a later one-line commit sets it.
+ * How hard the critic thinks (decision 518). Medium since the 2026-12-08
+ * measurement: on six stored designs Sonnet 5 answered in 79 s on average
+ * against 134 s at its default (high), with half the output tokens and the
+ * same verdict on every one. The fix call keeps its model's default.
  */
-export const CRITIC_EFFORT: LlmEffort | undefined = undefined
+export const CRITIC_EFFORT: LlmEffort | undefined = 'medium'
 
 /** The critic's request with an effort on it when one is given, untouched otherwise. */
 export function criticRequestWith(
