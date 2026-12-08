@@ -22,6 +22,7 @@ import {
   type Exemplar,
   type GraphicDesignInput,
   type GraphicFrame,
+  type LlmEffort,
   type LLMTaskRequest,
   type MsgImage,
   type ReviewFrame,
@@ -678,6 +679,21 @@ export function criticSteer(fixes: readonly string[], guidance?: string): string
 }
 
 /**
+ * How hard the critic thinks (decision 518). Unset ships first: the critic
+ * runs at its model's default effort until a measurement of its verdicts at
+ * medium is approved, and a later one-line commit sets it.
+ */
+export const CRITIC_EFFORT: LlmEffort | undefined = undefined
+
+/** The critic's request with an effort on it when one is given, untouched otherwise. */
+export function criticRequestWith(
+  effort: LlmEffort | undefined,
+  request: LLMTaskRequest,
+): LLMTaskRequest {
+  return effort ? { ...request, effort } : request
+}
+
+/**
  * The review (decision 389), a critic since spec 2026-11-04 section 10.4,
  * in a step of its own after the design is stored: the design photographed
  * in the browser at the moments a viewer reads it and through its moves,
@@ -744,23 +760,26 @@ export async function reviewGraphicWith(
     let remaining = deadline - Date.now()
     if (remaining < MIN_CALL_MS) return skipped('no time left for the call')
     const reply = await complete(
-      buildCriticRequest({
-        motion,
-        plan,
-        slot: { durationMs: slot.durationMs, intent: base.intent, words: base.words },
-        metrics,
-        findings: photographed.findings,
-        sheets: {
-          ...(photographed.sheets.landscape
-            ? { landscape: image(photographed.sheets.landscape) }
-            : {}),
-          ...(photographed.sheets.portrait
-            ? { portrait: image(photographed.sheets.portrait) }
-            : {}),
-        },
-        frames,
-        references: options.references ?? [],
-      }),
+      criticRequestWith(
+        CRITIC_EFFORT,
+        buildCriticRequest({
+          motion,
+          plan,
+          slot: { durationMs: slot.durationMs, intent: base.intent, words: base.words },
+          metrics,
+          findings: photographed.findings,
+          sheets: {
+            ...(photographed.sheets.landscape
+              ? { landscape: image(photographed.sheets.landscape) }
+              : {}),
+            ...(photographed.sheets.portrait
+              ? { portrait: image(photographed.sheets.portrait) }
+              : {}),
+          },
+          frames,
+          references: options.references ?? [],
+        }),
+      ),
       { signal: AbortSignal.timeout(remaining), purpose: 'critic' },
     )
     let report: CriticReport

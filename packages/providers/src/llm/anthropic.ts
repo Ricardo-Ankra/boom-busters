@@ -1,5 +1,6 @@
 import { ValidationError } from '@boom-busters/schemas'
 import { mapNetworkError, throwForResponse } from './http'
+import { acceptsEffort } from './types'
 import type {
   CallOptions,
   KnownModel,
@@ -189,6 +190,9 @@ export const anthropic: LLMProvider = {
           max_tokens: request.maxTokens,
           system: request.system,
           messages: buildMessages(request),
+          ...(request.effort && acceptsEffort(options.model)
+            ? { output_config: { effort: request.effort } }
+            : {}),
         }),
         ...(options.signal ? { signal: options.signal } : {}),
       })

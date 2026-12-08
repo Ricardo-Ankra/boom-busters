@@ -14590,3 +14590,59 @@ Decisions made:
 - The studio heartbeat's update is conditional (`reviewStartedAt` set) and
   idempotent, so concurrent calls are harmless. `answered` keeps no state beyond
   its step id and job scope, which are distinct per chapter.
+
+## The visuals stage in parallel lanes (2026-12-07)
+
+> Decisions 517, 518 and 519. The visuals stage planned chapters one after
+> another and designed and reviewed graphics one after another, so a long board
+> ran for most of an hour. Branch `worktree-visuals-lanes`, no migration: a
+> Vercel deploy, `PUT /api/inngest`, and a bridge redeploy so `effort` passes
+> through.
+
+### Deliverables
+
+- [x] `inngest/lib/lanes.ts`: `runLanes`, four fixed lanes.
+- [x] The shot list plans four chapters at a time.
+- [x] The graphics sweep designs and reviews four graphics at a time through
+      `designOneGraphic`.
+- [x] `LLMTaskRequest.effort` carried through the bridge protocol, client and
+      agent, and the Anthropic adapter.
+- [x] Designer prompt: the camera push rule and a new "No overlap" rule.
+- [x] Tests for each.
+
+### Decisions made
+
+- **Four lanes, and each graphic stored in its own step** (decision 517). The
+  lane count is fixed at four. Each graphic is stored in its own `<id>-store`
+  step, with `graphic-stopped-store` for stopped rows, only when the run fits
+  under Inngest's 1,000-step cap with those steps (`visualsOtherSteps` takes
+  `storeEach`). A longer run falls back to one `graphic-<c>-store` step per
+  chapter after the lanes. A design stop opens the plan as before, with "(the
+  designer stopped part-way)".
+  Inngest 4.18 settles `Promise.all` lanes in waves (a round waits for its
+  slowest step), so the sweep may land nearer 70 to 90 minutes than 60. Time
+  the first run, and check on it whether the Inngest account caps concurrent
+  steps per run. The fallback (boards over about 720 planned slots) stores
+  every design only after the whole sweep, so a run that fails mid-sweep loses
+  its designs and marks them "not reached"; accepted, as such boards are rare.
+  A run parked before the deploy runs one extra store step per chapter beyond
+  the formula, so don't deploy while a visuals run with a board near 850 slots
+  is parked at a gate. The guard: a graphic whose slot no longer holds the
+  planned brief (a legacy run replaying a sweep that stopped part-way) is not
+  designed. `designOneGraphic` asks `skipDesign` inside its first design step,
+  so the answer is memoised with that step; only the visuals runner passes it.
+  A resume run no longer counts a store step it never runs (`storeEach` starts
+  false).
+- **Effort per call, the critic's left unset** (decision 518). A call may ask
+  for its own effort (`low` to `max`). The bridge agent uses
+  `request.effort ?? effortFor(model)`; the Anthropic adapter sends
+  `output_config.effort`. Effort is sent only to models that accept it
+  (`acceptsEffort`, shared by the adapter and the bridge); any other model gets
+  none, as before. `CRITIC_EFFORT` ships undefined. Switching it to
+  `'medium'` waits for the owner to approve a measurement table after merge
+  (six stored designs, critic at `high` and `medium`, read-only), and the bridge
+  must be redeployed first.
+- **Two layout rules in the designer prompt** (decision 519). Rule 6 now says
+  the camera push is a scale about an anchor and carries words near the edge
+  outward, so edge words stay inside the safe area. New rule 7, "No overlap":
+  one piece of text leaves before the next lands in its place.

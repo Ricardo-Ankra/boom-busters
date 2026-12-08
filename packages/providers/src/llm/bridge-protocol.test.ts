@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  BridgeCompleteRequestSchema,
   BRIDGE_SIGNATURE_HEADER,
   BRIDGE_TIMESTAMP_HEADER,
   MAX_CLOCK_SKEW_MS,
@@ -58,5 +59,44 @@ describe('bridge request signing (decision 469)', () => {
 
   it('refuses a signature of the wrong length without throwing', () => {
     expect(verifyBridgeSignature(SECRET, { ...signed(), signature: 'abcd' }, NOW)).toBe('mismatch')
+  })
+})
+
+describe('BridgeCompleteRequestSchema effort', () => {
+  const base = {
+    model: 'claude-sonnet-5',
+    request: {
+      task: 'research',
+      system: 'S',
+      messages: [{ role: 'user', content: 'Hi' }],
+      maxTokens: 100,
+    },
+  }
+
+  it('keeps an effort on the request', () => {
+    const parsed = BridgeCompleteRequestSchema.parse({
+      ...base,
+      request: { ...base.request, effort: 'medium' },
+    })
+    expect(parsed.request.effort).toBe('medium')
+  })
+
+  it('parses a request without effort unchanged', () => {
+    const parsed = BridgeCompleteRequestSchema.parse(base)
+    expect('effort' in parsed.request).toBe(false)
+  })
+
+  it('refuses an effort it does not know', () => {
+    expect(() =>
+      BridgeCompleteRequestSchema.parse({ ...base, request: { ...base.request, effort: 'huge' } }),
+    ).toThrow()
+  })
+
+  it('strips a key it does not know, which is what a bridge from before effort does with it', () => {
+    const parsed = BridgeCompleteRequestSchema.parse({
+      ...base,
+      request: { ...base.request, foo: 1 },
+    })
+    expect('foo' in parsed.request).toBe(false)
   })
 })

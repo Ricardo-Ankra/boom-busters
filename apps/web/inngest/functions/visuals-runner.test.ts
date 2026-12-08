@@ -23,6 +23,7 @@ import {
   updateProjectSet,
   updateChannelSettings,
 } from '@boom-busters/db'
+import { eq } from 'drizzle-orm'
 import { mockDirectorsBook } from '@boom-busters/providers'
 import {
   BridgeAnswerPending,
@@ -38,6 +39,7 @@ import { db } from '@/lib/db'
 import { notify } from '@/lib/notify'
 import { visualsReviewModel } from '@/lib/visuals-review'
 import { tookTooLong } from '../lib/bridge-jobs'
+import { visualsOtherSteps } from '../lib/slot-steps'
 import { forgetRunRows } from '../middleware/run-mirror'
 import { visualsRunner } from './visuals-runner'
 
@@ -51,6 +53,21 @@ import { visualsRunner } from './visuals-runner'
 const callLlm = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/llm', () => ({ callLlm }))
 vi.mock('@/lib/notify', () => ({ notify: vi.fn() }))
+// A plan too big for a step per graphic is impractical to build here, so the
+// fit check can be forced to say no (decision 517). Off, it is the real one.
+const slotSteps = vi.hoisted(() => ({ forceNoFit: false, others: [] as number[] }))
+vi.mock('../lib/slot-steps', async (importOriginal) => {
+  const real = await importOriginal<
+    Record<string, unknown> & { perSlotStepsFit: (slots: number, other: number) => boolean }
+  >()
+  return {
+    ...real,
+    perSlotStepsFit: (slots: number, other: number) => {
+      slotSteps.others.push(other)
+      return slotSteps.forceNoFit ? false : real.perSlotStepsFit(slots, other)
+    },
+  }
+})
 
 const describeDb = requireTestDatabase() ? describe : describe.skip
 
@@ -99,6 +116,8 @@ describeDb('visuals-runner (mock mode)', () => {
 
   afterEach(async () => {
     vi.unstubAllEnvs()
+    slotSteps.forceNoFit = false
+    slotSteps.others = []
     // Settings are a global singleton, not scoped to this test's project:
     // the route-stamping tests below repoint `modelRouting` and must put it
     // back, or a later file inherits a routing no still model answers to.
@@ -529,6 +548,351 @@ describeDb('visuals-runner (mock mode)', () => {
     })
   }
 
+  /**
+   * Decision 517. Two chapters of three paragraphs, each planned as three
+   * graphics whose descriptions name them `g<chapter>-<n>`; the designer
+   * answers `graphics` through `design`. Every `<id>-store` step is mocked, so
+   * the steps that ran are the ones whose handler was called.
+   */
+  const SECOND_CHAPTER = 'The unravelling'
+  const paragraphsOf = (chapter: number) =>
+    [0, 1, 2].map((n) => `Paragraph ${n} of chapter ${chapter}.`)
+  async function planOfTwoChapters(design: (describing: string) => Promise<{ text: string }>) {
+    const script = await createScriptVersion(db, FIXTURE_PROJECT_ID)
+    for (const [index, title] of ['The audit', SECOND_CHAPTER].entries()) {
+      await saveChapter(db, {
+        scriptId: script.id,
+        index,
+        title,
+        contentMd: paragraphsOf(index).join('\n\n'),
+        estRuntimeSec: 30,
+      })
+    }
+    const book = mockDirectorsBook({ caseTitle: 'Wirecard', chapterCount: 2, cast: [] })
+    callLlm.mockReset()
+    callLlm.mockImplementation((request: { task: string }) => {
+      const asked = JSON.stringify(request)
+      if (request.task === 'direction') return Promise.resolve({ text: JSON.stringify(book) })
+      if (request.task === 'graphics') return design(asked)
+      const chapter = asked.includes(SECOND_CHAPTER) ? 1 : 0
+      return Promise.resolve({
+        text: JSON.stringify({
+          slots: paragraphsOf(chapter).map((text, n) => ({
+            paragraphIndex: n,
+            seconds: 6,
+            brief: {
+              type: 'graphic',
+              coversText: text,
+              description: `g${chapter}-${n}`,
+              motion: { kind: 'static' },
+              transition: 'cut',
+              intent: 'The money is simply gone.',
+            },
+          })),
+        }),
+      })
+    })
+  }
+  /** Mocks each named step with a handler that records the id and writes nothing. */
+  function recording(ids: string[], ran: string[]) {
+    return ids.map((id) => ({
+      id,
+      handler: () => {
+        ran.push(id)
+        return 0
+      },
+    }))
+  }
+  it('designs every graphic of a plan with more graphics than lanes and stores each in its own step', async () => {
+    vi.stubEnv('MOCK_PROVIDERS', '')
+    await planOfTwoChapters(() => Promise.resolve({ text: JSON.stringify(TEXT_DESIGN) }))
+    vi.mocked(notify).mockClear()
+    const ran: string[] = []
+    const ids = [
+      ...[0, 1].flatMap((c) => [0, 1, 2].map((n) => `graphic-${c}-${n}-store`)),
+      'graphic-0-store',
+      'graphic-1-store',
+      'graphic-stopped-store',
+    ]
+
+    await new InngestTestEngine({ function: visualsRunner }).executeStep('open-plan-park', {
+      events: [{ name: 'gate/voice.approved', data: { projectId: FIXTURE_PROJECT_ID } }],
+      steps: recording(ids, ran),
+    })
+
+    expect([...ran].sort()).toEqual(ids.filter((id) => /^graphic-\d-\d-store$/.test(id)).sort())
+    // Six graphics, none left undesigned.
+    const bodies = vi.mocked(notify).mock.calls.map(([n]) => (n as { body: string }).body)
+    expect(bodies.at(-1)).toContain('Shot plan ready · 6 slots')
+    expect(bodies.at(-1)).not.toContain('not designed')
+  })
+
+  it('does not design a graphic whose stored brief changed since the plan (F1)', async () => {
+    vi.stubEnv('MOCK_PROVIDERS', '')
+    // The graphic each design request is for: the first paragraph it names. The
+    // test engine replays steps, so a graphic may be asked for more than once.
+    const designed = new Set<string>()
+    // Lane 1 holds g0-1, then g1-2. A run parked before this deploy meets g1-2
+    // already moved on: it changes while g0-1 is designed, before g1-2's guard runs.
+    await planOfTwoChapters(async (asked) => {
+      designed.add(/Paragraph \d of chapter \d/.exec(asked)![0])
+      if (asked.includes('Paragraph 1 of chapter 0')) {
+        const slot = (await listShotSlots(db, FIXTURE_PROJECT_ID)).find(
+          (s) => (s.brief as { description?: string }).description === 'g1-2',
+        )!
+        await db
+          .update(shotSlots)
+          .set({ brief: { ...(slot.brief as object), designIssue: 'the designer stopped' } })
+          .where(eq(shotSlots.id, slot.id))
+      }
+      return { text: JSON.stringify(TEXT_DESIGN) }
+    })
+    const ran: string[] = []
+    const ids = [...[0, 1].flatMap((c) => [0, 1, 2].map((n) => `graphic-${c}-${n}-store`))]
+
+    await new InngestTestEngine({ function: visualsRunner }).executeStep('open-plan-park', {
+      events: [{ name: 'gate/voice.approved', data: { projectId: FIXTURE_PROJECT_ID } }],
+      steps: recording(ids, ran),
+    })
+
+    // Five graphics designed; g1-2 was asked for nothing.
+    expect([...designed].sort()).toEqual(
+      [
+        'Paragraph 0 of chapter 0',
+        'Paragraph 1 of chapter 0',
+        'Paragraph 2 of chapter 0',
+        'Paragraph 0 of chapter 1',
+        'Paragraph 1 of chapter 1',
+      ].sort(),
+    )
+    // Its store step still runs, and writes nothing: the row it holds is not the planned one.
+    expect([...ran].sort()).toEqual([...ids].sort())
+    const slot = (await listShotSlots(db, FIXTURE_PROJECT_ID)).find(
+      (s) => (s.brief as { description?: string }).description === 'g1-2',
+    )
+    expect(slot?.brief).toMatchObject({ designIssue: 'the designer stopped' })
+  })
+
+  it('stores a chapter at a time when a step for every graphic would not fit (decision 517)', async () => {
+    vi.stubEnv('MOCK_PROVIDERS', '')
+    slotSteps.forceNoFit = true
+    await planOfTwoChapters(() => Promise.resolve({ text: JSON.stringify(TEXT_DESIGN) }))
+    const ran: string[] = []
+    const ids = [
+      ...[0, 1].flatMap((c) => [0, 1, 2].map((n) => `graphic-${c}-${n}-store`)),
+      'graphic-0-store',
+      'graphic-1-store',
+      'graphic-stopped-store',
+    ]
+
+    await new InngestTestEngine({ function: visualsRunner }).executeStep('open-plan-park', {
+      events: [{ name: 'gate/voice.approved', data: { projectId: FIXTURE_PROJECT_ID } }],
+      steps: recording(ids, ran),
+    })
+
+    expect([...ran].sort()).toEqual(['graphic-0-store', 'graphic-1-store'])
+  })
+
+  it('a plan with one graphic designs it; a plan with none opens the plan', async () => {
+    vi.stubEnv('MOCK_PROVIDERS', '')
+    planWithAGraphic(() => Promise.resolve({ text: JSON.stringify(TEXT_DESIGN) }))
+    const ran: string[] = []
+    await new InngestTestEngine({ function: visualsRunner }).executeStep('open-plan-park', {
+      events: [{ name: 'gate/voice.approved', data: { projectId: FIXTURE_PROJECT_ID } }],
+      steps: recording(['graphic-0-0-store', 'graphic-stopped-store', 'graphic-0-store'], ran),
+    })
+    expect(ran).toEqual(['graphic-0-0-store'])
+
+    // No graphic: the mock plan has stock slots only.
+    vi.stubEnv('MOCK_PROVIDERS', '1')
+    const none: string[] = []
+    await new InngestTestEngine({ function: visualsRunner }).executeStep('open-plan-park', {
+      events: [{ name: 'gate/voice.approved', data: { projectId: FIXTURE_PROJECT_ID } }],
+      steps: recording(['graphic-0-0-store', 'graphic-stopped-store', 'graphic-0-store'], none),
+    })
+    expect(none).toEqual([])
+  })
+
+  it("a bridge park in one lane stores the other lanes' designs and marks its own rows stopped", async () => {
+    vi.stubEnv('MOCK_PROVIDERS', '')
+    // Lane 1 holds the film's graphics 1 and 5: g0-1 and g1-2.
+    await planOfTwoChapters((asked) =>
+      asked.includes('Paragraph 1 of chapter 0')
+        ? Promise.reject(
+            new SubscriptionBridgeUnavailableError({
+              provider: 'anthropic',
+              operation: 'llm.graphics',
+              reason: 'offline',
+              message: 'The bridge is not reachable.',
+            }),
+          )
+        : Promise.resolve({ text: JSON.stringify(TEXT_DESIGN) }),
+    )
+
+    vi.mocked(notify).mockClear()
+    await new InngestTestEngine({ function: visualsRunner }).executeStep('open-plan-park', {
+      events: [{ name: 'gate/voice.approved', data: { projectId: FIXTURE_PROJECT_ID } }],
+    })
+
+    const slots = await listShotSlots(db, FIXTURE_PROJECT_ID)
+    const byName = new Map(
+      slots.map((slot) => [(slot.brief as { description: string }).description, slot.brief]),
+    )
+    for (const name of ['g0-1', 'g1-2']) {
+      expect(byName.get(name)).toMatchObject({
+        designIssue: expect.stringMatching(/^the designer stopped/),
+      })
+    }
+    for (const name of ['g0-0', 'g0-2', 'g1-0', 'g1-1']) {
+      expect((byName.get(name) as { code?: unknown }).code).toBeDefined()
+    }
+    expect((await getProject(db, FIXTURE_PROJECT_ID))?.stageStatus).toBe('awaiting_review')
+    // The plan card says why two graphics are not designed (ruling R2).
+    const bodies = vi.mocked(notify).mock.calls.map(([n]) => (n as { body: string }).body)
+    expect(bodies.at(-1)).toContain('2 graphics not designed (the designer stopped part-way)')
+  })
+
+  it('with a store a chapter, a bridge park still reaches the database through graphic-<c>-store', async () => {
+    vi.stubEnv('MOCK_PROVIDERS', '')
+    slotSteps.forceNoFit = true
+    // Lane 1 holds the film's graphics 1 and 5: g0-1 and g1-2.
+    await planOfTwoChapters((asked) =>
+      asked.includes('Paragraph 1 of chapter 0')
+        ? Promise.reject(
+            new SubscriptionBridgeUnavailableError({
+              provider: 'anthropic',
+              operation: 'llm.graphics',
+              reason: 'offline',
+              message: 'The bridge is not reachable.',
+            }),
+          )
+        : Promise.resolve({ text: JSON.stringify(TEXT_DESIGN) }),
+    )
+
+    vi.mocked(notify).mockClear()
+    await new InngestTestEngine({ function: visualsRunner }).executeStep('open-plan-park', {
+      events: [{ name: 'gate/voice.approved', data: { projectId: FIXTURE_PROJECT_ID } }],
+    })
+
+    const slots = await listShotSlots(db, FIXTURE_PROJECT_ID)
+    const byName = new Map(
+      slots.map((slot) => [(slot.brief as { description: string }).description, slot.brief]),
+    )
+    for (const name of ['g0-1', 'g1-2']) {
+      expect(byName.get(name)).toMatchObject({
+        designIssue: expect.stringMatching(/^the designer stopped/),
+      })
+    }
+    for (const name of ['g0-0', 'g0-2', 'g1-0', 'g1-1']) {
+      expect((byName.get(name) as { code?: unknown }).code).toBeDefined()
+    }
+    expect((await getProject(db, FIXTURE_PROJECT_ID))?.stageStatus).toBe('awaiting_review')
+    // The plan card says why two graphics are not designed (ruling R2).
+    const bodies = vi.mocked(notify).mock.calls.map(([n]) => (n as { body: string }).body)
+    expect(bodies.at(-1)).toContain('2 graphics not designed (the designer stopped part-way)')
+  })
+
+  /**
+   * Decision 517. Six chapters of one paragraph each, planned as one stock shot
+   * named `s<chapter>`. `plan` answers a chapter's shot list, given its number.
+   */
+  async function planOfSixChapters(plan: (chapter: number) => Promise<unknown>) {
+    const script = await createScriptVersion(db, FIXTURE_PROJECT_ID)
+    for (let index = 0; index < 6; index += 1) {
+      await saveChapter(db, {
+        scriptId: script.id,
+        index,
+        title: `Part-${index}-title`,
+        contentMd: `Paragraph of part ${index}.`,
+        estRuntimeSec: 30,
+      })
+    }
+    const book = mockDirectorsBook({ caseTitle: 'Wirecard', chapterCount: 6, cast: [] })
+    callLlm.mockReset()
+    callLlm.mockImplementation(async (request: { task: string }) => {
+      if (request.task === 'direction') return { text: JSON.stringify(book) }
+      const asked = JSON.stringify(request)
+      const chapter = [0, 1, 2, 3, 4, 5].find((n) => asked.includes(`Part-${n}-title`)) ?? 0
+      return plan(chapter)
+    })
+  }
+  const stockPlanOf = (chapter: number) => ({
+    text: JSON.stringify({
+      slots: [
+        {
+          paragraphIndex: 0,
+          seconds: 6,
+          brief: {
+            type: 'stock',
+            coversText: `Paragraph of part ${chapter}.`,
+            description: `s${chapter}`,
+            motion: { kind: 'static' },
+            transition: 'cut',
+            query: `part ${chapter}`,
+            rejectionCriteria: [],
+          },
+        },
+      ],
+    }),
+  })
+
+  it('plans six chapters in lanes and keeps chapter order', async () => {
+    vi.stubEnv('MOCK_PROVIDERS', '')
+    let inFlight = 0
+    let peak = 0
+    // Chapter 0 answers last, so finishing order is the reverse of chapter order.
+    await planOfSixChapters(async (chapter) => {
+      inFlight += 1
+      peak = Math.max(peak, inFlight)
+      await new Promise((resolve) => setTimeout(resolve, (5 - chapter) * 40))
+      inFlight -= 1
+      return stockPlanOf(chapter)
+    })
+
+    await new InngestTestEngine({ function: visualsRunner }).executeStep('save-shot-list', {
+      events: [{ name: 'gate/voice.approved', data: { projectId: FIXTURE_PROJECT_ID } }],
+    })
+
+    expect(peak).toBeGreaterThan(1)
+    const slots = await listShotSlots(db, FIXTURE_PROJECT_ID)
+    expect(slots.map((slot) => (slot.brief as { description: string }).description)).toEqual([
+      's0',
+      's1',
+      's2',
+      's3',
+      's4',
+      's5',
+    ])
+  })
+
+  it("a budget gate in chapter 3 fails the stage with chapter 3's gate", async () => {
+    vi.stubEnv('MOCK_PROVIDERS', '')
+    await planOfSixChapters((chapter) =>
+      chapter === 3
+        ? Promise.reject(
+            new BudgetExceededError({
+              provider: 'anthropic',
+              operation: 'llm.shotlist',
+              budgetUsd: 5,
+              monthSpendUsd: 5,
+              estimateUsd: 0.05,
+            }),
+          )
+        : Promise.resolve(stockPlanOf(chapter)),
+    )
+    const ran: string[] = []
+    const ids = ['shot-list-3-over-budget', ...[0, 1, 2].map((n) => `graphic-${n}-0-store`)]
+
+    const { result } = await new InngestTestEngine({ function: visualsRunner }).execute({
+      events: [{ name: 'gate/voice.approved', data: { projectId: FIXTURE_PROJECT_ID } }],
+      steps: recording(ids, ran),
+    })
+
+    expect(result).toMatchObject({ outcome: 'over-budget' })
+    expect(ran).toEqual(['shot-list-3-over-budget'])
+    expect(callLlm.mock.calls.some(([request]) => request.task === 'graphics')).toBe(false)
+  })
+
   it('saves the plan before any graphic is designed (decision 510)', async () => {
     vi.stubEnv('MOCK_PROVIDERS', '')
     planWithAGraphic(() => Promise.resolve({ text: JSON.stringify(TEXT_DESIGN) }))
@@ -614,6 +978,23 @@ describeDb('visuals-runner (mock mode)', () => {
     const project = await getProject(db, FIXTURE_PROJECT_ID)
     expect(project?.visualsPhase).toBe('board')
     expect(project?.stageStatus).toBe('awaiting_review')
+  })
+
+  it('counts no store step for a resume run, which runs no sweep (decision 517)', async () => {
+    await engine.executeStep('open-plan-park', {
+      events: [{ name: 'gate/voice.approved', data: { projectId: FIXTURE_PROJECT_ID } }],
+    })
+    await setProjectStage(db, FIXTURE_PROJECT_ID, { stage: 'visuals', stageStatus: 'failed' })
+    slotSteps.others = []
+
+    await new InngestTestEngine({ function: visualsRunner }).executeStep('open-gate', {
+      events: [{ name: 'visuals/fetch.resume', data: { projectId: FIXTURE_PROJECT_ID } }],
+    })
+
+    expect(slotSteps.others.length).toBeGreaterThan(0)
+    for (const other of slotSteps.others) {
+      expect(other).toBe(visualsOtherSteps({ chapters: 0, designedSlots: 0, storeEach: false }))
+    }
   })
 
   // Decision 323: Back to visuals reopens the board and fetches nothing, even

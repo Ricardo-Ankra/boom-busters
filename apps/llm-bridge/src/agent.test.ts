@@ -402,6 +402,39 @@ describe('flattenMessages', () => {
   })
 })
 
+describe('effort per call', () => {
+  const sonnet = { ...input, model: 'claude-sonnet-5' }
+
+  it('runs at the effort the request asked for', async () => {
+    const { deps: d, captured } = deps([success()])
+    await completeOnSubscription(
+      d,
+      { ...sonnet, request: { ...sonnet.request, effort: 'low' } },
+      new AbortController().signal,
+    )
+    expect(captured[0]!.options.effort).toBe('low')
+  })
+
+  it("falls back to the model's effort when the model rejects the one asked for", async () => {
+    const { deps: d, captured } = deps([success()])
+    const older = { ...input, model: 'claude-sonnet-4-5' }
+    await completeOnSubscription(
+      d,
+      { ...older, request: { ...older.request, effort: 'xhigh' } },
+      new AbortController().signal,
+    )
+    expect(captured[0]!.options.effort).toBe(effortFor('claude-sonnet-4-5'))
+    expect(captured[0]!.options.effort).toBeUndefined()
+  })
+
+  it("falls back to the model's effort when the request asked for none", async () => {
+    const { deps: d, captured } = deps([success()])
+    await completeOnSubscription(d, sonnet, new AbortController().signal)
+    expect(captured[0]!.options.effort).toBe(effortFor('claude-sonnet-5'))
+    expect(captured[0]!.options.effort).toBe('high')
+  })
+})
+
 describe('effortFor', () => {
   it('matches the API default for each model family', () => {
     expect(effortFor('claude-opus-5-5')).toBe('medium')

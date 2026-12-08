@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { LlmTaskSchema } from '@boom-busters/schemas'
 import { z } from 'zod'
+import { LLM_EFFORTS } from './types'
 
 /**
  * The wire between the deployed app and the subscription bridge on the
@@ -62,6 +63,7 @@ export const BridgeCompleteRequestSchema = z.object({
     messages: z.array(MsgSchema).min(1),
     maxTokens: z.number().int().positive(),
     cacheablePrefixMessages: z.number().int().nonnegative().optional(),
+    effort: z.enum(LLM_EFFORTS).optional(),
   }),
   job: BridgeJobSchema.optional(),
 })

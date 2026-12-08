@@ -26,6 +26,21 @@ export interface Msg {
   images?: MsgImage[]
 }
 
+export const LLM_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
+
+export type LlmEffort = (typeof LLM_EFFORTS)[number]
+
+/**
+ * Whether a model takes an effort level. Older models (Sonnet 4.5, Haiku 4.5,
+ * the 4.6 family) reject the parameter or some of its values, so the Anthropic
+ * adapter and the bridge send one only to these (decision 518).
+ */
+export function acceptsEffort(model: string): boolean {
+  return (
+    /^claude-(opus|haiku)-5-5/.test(model) || /^claude-(opus|sonnet|fable|mythos)-5/.test(model)
+  )
+}
+
 export interface LLMTaskRequest {
   task: LlmTask
   system: string
@@ -43,6 +58,12 @@ export interface LLMTaskRequest {
    * messages from the start; adapters without caching ignore it.
    */
   cacheablePrefixMessages?: number
+  /**
+   * The model's thinking depth for this call. Adapters that take it send it
+   * (the Anthropic API as `output_config.effort`, the bridge to Claude Code);
+   * the others ignore it. Left out, the model's own default applies.
+   */
+  effort?: LlmEffort
 }
 
 export interface TokenUsage {

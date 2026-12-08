@@ -237,6 +237,48 @@ describe.each(CASES)('$name adapter', ({ adapter, fixture, truncatedFixture }) =
   })
 })
 
+describe('anthropic adapter: effort per call', () => {
+  function capture(): { fetchImpl: typeof fetch; body: () => Record<string, unknown> } {
+    let seen: Record<string, unknown> = {}
+    const fetchImpl = (async (_url: string, init: RequestInit) => {
+      seen = JSON.parse(String(init.body)) as Record<string, unknown>
+      return new Response(JSON.stringify(FIXTURES.anthropic), { status: 200 })
+    }) as unknown as typeof fetch
+    return { fetchImpl, body: () => seen }
+  }
+  const model = anthropic.models[0]!.id
+
+  it('sends output_config.effort when the call asks for one', async () => {
+    const c = capture()
+    await anthropic.complete(
+      { ...request, effort: 'medium' },
+      { apiKey: 'k', model, fetchImpl: c.fetchImpl },
+    )
+    expect(c.body()['output_config']).toEqual({ effort: 'medium' })
+  })
+
+  it('sends effort to a model that accepts it and drops it for one that rejects it', async () => {
+    const accepted = capture()
+    await anthropic.complete(
+      { ...request, effort: 'low' },
+      { apiKey: 'k', model: 'claude-sonnet-5', fetchImpl: accepted.fetchImpl },
+    )
+    expect(accepted.body()['output_config']).toEqual({ effort: 'low' })
+    const rejected = capture()
+    await anthropic.complete(
+      { ...request, effort: 'low' },
+      { apiKey: 'k', model: 'claude-sonnet-4-5', fetchImpl: rejected.fetchImpl },
+    )
+    expect('output_config' in rejected.body()).toBe(false)
+  })
+
+  it('sends no output_config otherwise', async () => {
+    const c = capture()
+    await anthropic.complete(request, { apiKey: 'k', model, fetchImpl: c.fetchImpl })
+    expect('output_config' in c.body()).toBe(false)
+  })
+})
+
 describe('images on a message reach every vendor ahead of the text (decision 253)', () => {
   const photo = { mimeType: 'image/jpeg' as const, data: 'QUJD' }
   const withImage: LLMTaskRequest = {

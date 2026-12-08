@@ -393,7 +393,8 @@ ${FRAMES_RULE[frame]}
 6. Safe area. Everything sits inside props.safeArea at every frame, entrances included.
    Pad a full-frame layer by the insets, place anything absolutely positioned at or
    inside them, and bring an entrance in with opacity, scale or transform, never from
-   outside the insets. Only a Remotion.AbsoluteFill spans the whole frame.
+   outside the insets. Only a Remotion.AbsoluteFill spans the whole frame. The camera push is a scale about an anchor, and it carries a word near an edge outward as it grows: with the camera push at its full scale, keep every word inside props.safeArea, or anchor the push at the nearest edge, at every frame, the last one included.
+7. No overlap. No two pieces of text sit in the same place at once: give each its own place, or let the first go, so that one leaves before the next lands.
 The code is run at every 250 ms of the slot ${RUN_IN[frame]} before it is kept: a frame
 that throws, or takes more than 2 seconds, is refused. The last second shows the
 finished graphic, with words or figures on screen.

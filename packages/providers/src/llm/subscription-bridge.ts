@@ -182,6 +182,7 @@ export function withSubscriptionBridge(
           ...(request.cacheablePrefixMessages === undefined
             ? {}
             : { cacheablePrefixMessages: request.cacheablePrefixMessages }),
+          ...(request.effort === undefined ? {} : { effort: request.effort }),
         },
       }
       // A job (decision 472) is keyed on the attempt and the model alone: the

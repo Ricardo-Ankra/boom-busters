@@ -412,6 +412,23 @@ describe('the designer prompt (decision 295)', () => {
   })
 })
 
+describe('the layout rules in the designer prompt (decision 519)', () => {
+  const flat = (text: string) => text.replace(/\s+/g, ' ')
+  for (const frame of ['film', 'short'] as const) {
+    const rules = flat(buildGraphicRequest(input({ frame })).system)
+
+    it(`counts the camera push in the safe area in the ${frame} frame`, () => {
+      const start = rules.indexOf('6. Safe area.')
+      const block = rules.slice(start, rules.indexOf('The code is run at every 250 ms', start))
+      expect(block).toContain('the camera push')
+    })
+
+    it(`keeps two pieces of text out of one place in the ${frame} frame`, () => {
+      expect(rules).toContain('leaves before')
+    })
+  }
+})
+
 describe('the designer prompt reads the channel bible', () => {
   const other = buildGraphicRequest(
     input({ bible: { bible: PSYCHOLOGY_TEST_BIBLE, slotIds: EXAMPLE_SLOT_IDS } }),

@@ -13,7 +13,13 @@ vi.mock('@/lib/graphic-design', async (importOriginal) => ({
   reviewGraphic: (...args: unknown[]) => reviewGraphic(...args),
 }))
 
-import { DESIGN_COLLECTS_MAX, designPlannedGraphics, GAVE_UP_ISSUE } from './graphic-steps'
+import {
+  DESIGN_COLLECTS_MAX,
+  designOneGraphic,
+  designPlannedGraphics,
+  GAVE_UP_ISSUE,
+  plannedGraphics,
+} from './graphic-steps'
 
 const graphic = (coversText: string) => ({
   chapterId: 'c1',
@@ -505,5 +511,90 @@ describe('the review as a bridge job (decision 514)', () => {
     designGraphic.mockResolvedValueOnce({ ok: true, code: CODE })
     await designPlannedGraphics(recording().run, input({ runId: undefined }))
     expect(reviewGraphic.mock.calls[0]![2]?.bridgeJob).toBeUndefined()
+  })
+})
+
+describe('plannedGraphics and designOneGraphic (decision 517)', () => {
+  it('plannedGraphics gives the same ids as today', () => {
+    const planned = plannedGraphics(
+      [graphic('a'), still, chart(), graphic('b'), chart(CODE)] as never,
+      'graphic-2',
+    )
+    expect(planned.map((g) => g.id)).toEqual(['graphic-2-0', 'graphic-2-chart-0', 'graphic-2-1'])
+    expect(planned.map((g) => g.position)).toEqual([0, 2, 3])
+  })
+
+  it('designOneGraphic keeps a failed step as "the designer failed" and does not stop', async () => {
+    const [planned] = plannedGraphics([graphic('a')] as never, 'graphic-0')
+    const failing = new StepError('graphic-0-0', new Error('provider down'))
+    const outcome = await designOneGraphic(
+      async () => {
+        throw failing
+      },
+      { graphic: planned!, context: CONTEXT, chapterTitle: 'One' },
+    )
+    if (!outcome.ok) throw new Error('unreachable')
+    expect(outcome.undesigned).toBe(1)
+    expect(outcome.row.brief).toMatchObject({
+      designIssue: expect.stringMatching(/^the designer failed/),
+    })
+  })
+
+  it('designOneGraphic returns a budget gate', async () => {
+    const [planned] = plannedGraphics([graphic('a')] as never, 'graphic-0')
+    designGraphic.mockRejectedValue(
+      new BudgetExceededError({
+        provider: 'anthropic',
+        operation: 'llm.graphics',
+        budgetUsd: 5,
+        monthSpendUsd: 5,
+        estimateUsd: 0.05,
+      }),
+    )
+    const outcome = await designOneGraphic(async (_id, fn) => fn(), {
+      graphic: planned!,
+      context: CONTEXT,
+      chapterTitle: 'One',
+    })
+    expect(outcome.ok).toBe(false)
+    if (outcome.ok) throw new Error('unreachable')
+    expect(outcome.gate).toBeTruthy()
+  })
+
+  it('designOneGraphic skips a graphic whose guard says so, asking the designer for nothing (F1)', async () => {
+    const [planned] = plannedGraphics([graphic('a')] as never, 'graphic-0')
+    const ids: string[] = []
+    const outcome = await designOneGraphic(
+      async (id, fn) => {
+        ids.push(id)
+        return fn()
+      },
+      {
+        graphic: planned!,
+        context: CONTEXT,
+        chapterTitle: 'One',
+        runId: 'run-1',
+        skipDesign: async () => true,
+      },
+    )
+    expect(designGraphic).not.toHaveBeenCalled()
+    expect(reviewGraphic).not.toHaveBeenCalled()
+    expect(ids).toEqual(['graphic-0-0'])
+    expect(outcome).toEqual({ ok: true, row: planned!.row, undesigned: 0 })
+  })
+
+  it('designOneGraphic designs as usual when the guard says no', async () => {
+    const [planned] = plannedGraphics([graphic('a')] as never, 'graphic-0')
+    designGraphic.mockResolvedValue({ ok: true, code: CODE })
+    const guard = vi.fn(async () => false)
+    const outcome = await designOneGraphic(async (_id, fn) => fn(), {
+      graphic: planned!,
+      context: CONTEXT,
+      chapterTitle: 'One',
+      skipDesign: guard,
+    })
+    expect(guard).toHaveBeenCalledTimes(1)
+    expect(designGraphic).toHaveBeenCalledTimes(1)
+    expect(outcome.ok).toBe(true)
   })
 })
