@@ -1631,6 +1631,31 @@ describeDb('the craft loop (decision 464)', () => {
     }
   })
 
+  it('lets the craft revision cut an opening chapter back to its question when a fixed line closes it', async () => {
+    const restore = await withFormat({ introLine: FIXED_LINES[0], intent: 'tension' })
+    try {
+      const question = 'EY refused to sign the accounts. Why did the shares collapse in nine days?'
+      const tail =
+        'The story starts on a cold morning in Munich, when the auditors arrived at the head office. ' +
+        'They asked for the bank statements and waited for most of the day. ' +
+        'Nobody came down from the top floor with the papers they wanted.'
+      const stored = `${question}\n\n${FIXED_LINES[0]}\n\n${tail}`
+      const chapterId = await savedChapter(stored)
+      live(question)
+      const { result } = await engine.executeStep('craft-revise-0', {
+        events: approved(),
+        steps: [
+          ...upTo(chapterId, stored),
+          { id: 'craft-check-0', handler: () => ({ ok: true, findings: [finding] }) },
+        ],
+      })
+      expect(result).toEqual({ ok: true, contentMd: `${question}\n\n${FIXED_LINES[0]}` })
+      expect((await getChapter(db, chapterId))!.contentMd).toBe(`${question}\n\n${FIXED_LINES[0]}`)
+    } finally {
+      restore()
+    }
+  })
+
   it('keeps the first draft in the edit trail as an automatic edit', async () => {
     const chapterId = await savedChapter()
     live(text.replace(finding.sentence, 'EY did not sign.'))

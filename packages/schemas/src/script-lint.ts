@@ -1,3 +1,4 @@
+import { paragraphAsks } from './fixed-lines'
 import { readability, spokenWords } from './readability'
 import { readingTarget } from './reading-levels'
 import type { ReadingLevel } from './reading-levels'
@@ -5,12 +6,14 @@ import {
   chapterTargetWords,
   countWords,
   endsOnQuestion,
+  fixedLineClosesOpening,
   narrationTags,
   openingBudget,
+  sentenceHash,
   splitSentences,
   stripNarrationMarkup,
 } from './script'
-import type { GutterWarning } from './script'
+import type { GutterWarning, OpeningShape } from './script'
 
 /**
  * The deterministic style and length checks (decision 458).
@@ -114,6 +117,34 @@ const DIGITS = /\d{1,3}(?:,\d{3})+|\d{3,}/g
 
 function isYear(match: string): boolean {
   return /^\d{4}$/.test(match) && Number(match) >= 1000 && Number(match) <= 2099
+}
+
+/** The message on the first sentence an opening chapter speaks after its question. */
+export const OPENING_RUNS_ON =
+  "The opening chapter goes on after its question. The channel's fixed opening line is spoken straight after the question and closes the chapter, so end the chapter on the question: cut this sentence and every one after it, and let the next chapter start the story."
+
+/**
+ * Under tension, a format's fixed opening line is spoken after the opening's
+ * question (the first paragraph of chapter 0 that ends on one) and closes the
+ * chapter, so nothing is spoken after that paragraph. Read on the spoken text,
+ * fixed lines dropped; anchored to the first spoken sentence after it, as the
+ * chapter's own split returns it (a tag closing the question's paragraph joins
+ * that sentence there), matched by its hash as the gutter matches.
+ */
+function openingRunsOn(contentMd: string, sentences: readonly string[]): Found {
+  const paragraphs = contentMd.split(/\n{2,}/)
+  const anchor = paragraphs.findIndex((paragraph) => paragraphAsks(paragraph))
+  if (anchor < 0) return []
+  const after = splitSentences(paragraphs.slice(anchor + 1).join('\n\n')).filter(
+    (sentence) => stripNarrationMarkup(sentence).trim() !== '',
+  )
+  const first = after[0]
+  if (first === undefined) return []
+  // The tail's sentences are the chapter's last ones, give or take a tag that joined across the break.
+  const from = Math.max(0, sentences.length - after.length - 1)
+  const hash = sentenceHash(first)
+  const own = sentences.slice(from).find((sentence) => sentenceHash(sentence) === hash)
+  return [style(own ?? first, OPENING_RUNS_ON)]
 }
 
 /**
@@ -317,8 +348,11 @@ export function scriptLint(
   targetWords: number,
   /** The format's reading level; absent or "off" checks none (decision 498). */
   readingLevel?: ReadingLevel,
-  /** Under tension (the default) the opening's one closing question is allowed. */
-  opening?: { intent?: 'tension' | 'calm'; wordsPerMinute?: number },
+  /**
+   * Under tension (the default) the opening's one closing question is allowed;
+   * with a fixed opening line, nothing is spoken after it in chapter 0.
+   */
+  opening?: OpeningShape,
 ): LintWarning[] {
   const found: LintWarning[] = []
   const push = (chapterIndex: number, warnings: Found) => {
@@ -335,6 +369,9 @@ export function scriptLint(
         ? openingBudget(opening?.wordsPerMinute).openingWords
         : undefined
     push(chapter.index, rhetoricalQuestions(sentences, questionAllowance))
+    if (chapter.index === 0 && fixedLineClosesOpening(opening)) {
+      push(chapter.index, openingRunsOn(chapter.contentMd, sentences))
+    }
     push(chapter.index, bannedWords(sentences))
     push(chapter.index, framedAnswers(sentences))
     push(chapter.index, sentenceRuns(sentences))
@@ -348,7 +385,7 @@ export function scriptLint(
       chapterLength(
         words,
         chapter.index < outline.chapters.length
-          ? chapterTargetWords(outline, chapter.index)
+          ? chapterTargetWords(outline, chapter.index, opening)
           : undefined,
         sentences.at(-1)!,
       ),

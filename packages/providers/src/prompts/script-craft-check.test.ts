@@ -190,6 +190,33 @@ describe('the opening checks', () => {
     expect(buildCraftCheckRequest(first).system).not.toContain(INTRO_ITEM)
   })
 
+  it('with a fixed line, flags anything after the question and never asks for a hand-off there', () => {
+    const closed = buildCraftCheckRequest({ ...first, hasIntroLine: true })
+    const all = closed.system + closed.messages.map((m) => m.content).join('\n')
+    expect(closed.system).toContain(
+      "any sentence after the question: the format's fixed opening line follows it and closes this chapter",
+    )
+    expect(closed.system).not.toContain('the sentence after the question announces the rewind')
+    expect(all).toContain('never ask for a sentence after the question')
+    const planned = {
+      ...first,
+      outline: { ...outline, opening: { hook: 'H', contradiction: 'C', claims: [] } },
+    }
+    const contract = (hasIntroLine: boolean) =>
+      buildCraftCheckRequest({ ...planned, hasIntroLine })
+        .messages.map((m) => m.content)
+        .join('\n')
+    expect(contract(true)).toContain(
+      "the channel's fixed opening line follows it and closes this chapter",
+    )
+    expect(contract(false)).toContain('the next sentence starts the story without announcing it.')
+    const open = buildCraftCheckRequest(first)
+    expect(open.system).toContain('the sentence after the question announces the rewind')
+    expect(open.system + open.messages.map((m) => m.content).join('\n')).not.toContain(
+      'never ask for a sentence after the question',
+    )
+  })
+
   it('appends them to the science checklist too', () => {
     const { system } = buildCraftCheckRequest({ ...first, bible: science })
     expect(system).toContain('a study narrated for its own sake')

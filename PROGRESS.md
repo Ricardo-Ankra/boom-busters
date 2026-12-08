@@ -14652,3 +14652,94 @@ Decisions made:
   the camera push is a scale about an anchor and carries words near the edge
   outward, so edge words stay inside the safe area. New rule 7, "No overlap":
   one piece of text leaves before the next lands in its place.
+
+## The fixed opening line closes the opening chapter (decision 520)
+
+2026-12-08, owner: "yes, build it". In "Why Do We Remember Embarrassing Moments
+for Years?" chapter 1 went on after the channel's fixed opening line with "A
+student pulls on a T-shirt and walks into a room of strangers…", and chapter 2
+then told the same T-shirt study in full. Script Studio showed the chapter as two
+editable stretches around the read-only line. Cause: under tension, the opening
+chapter's brief said "Write the question so the line follows it naturally, and
+start the story after it", so the writer started the story inside chapter 1,
+while chapter 2, which owns the study's claims, told it again. The review's
+reviser got the same brief, and no check looked for it.
+
+- [x] The opening chapter's brief (writer, craft revision and review revision,
+      all through `buildChapterRequest`): the line closes the chapter; end on the
+      question, write nothing after it, the story starts with the next chapter's
+      first sentence.
+- [x] The outline's fixed-line rule under tension says the same.
+- [x] The handover beat in `script-craft.md` and `script-craft-science.md`
+      (re-embedded; the science constant edited by hand, as the embed script does
+      not cover it).
+- [x] Lint `OPENING_RUNS_ON` in `scriptLint`: chapter 0, tension, a format with a
+      fixed opening line (`hasIntroLine`), and spoken text after the first paragraph
+      that ends on a question. Anchored to the first spoken sentence after it; a
+      trailing tag-only paragraph does not count. Passed by the runner's draft lint,
+      the review's whole-script lint and the code gate.
+- [x] In `FIXABLE_LINT`, so the review revises it and the code gate checks it
+      after every revision. Existing scripts are repaired by the next Recheck and fix.
+- [x] Tests: the lint (flags, passes, stays quiet without a line, under calm,
+      after chapter 1, with no question), fixability, the code gate returning it with
+      the line placed after the question, and the new prompt and craft wording.
+- [x] Review round (a fresh reviewer): the fix could not land. Fixed:
+  - `chapterTargetWords(outline, index, opening)`: chapter 0's target is capped at
+    the opening's words (`openingBudget`, 150 at 150 wpm) when
+    `fixedLineClosesOpening` (tension, a fixed opening line). The writer's "Aim for
+    about N words", the lint's chapter length and the review's length guard
+    (`targetLengthRefusal`) all read it, so cutting back to the question is no
+    longer refused and leaves no short-chapter warning. A smaller planned target
+    is kept.
+  - The tension contract's opening line no longer says "the next sentence starts
+    the story" when a fixed line closes the chapter; it says the line closes the
+    chapter and the next chapter's first sentence starts the story. The reviser's
+    "the contract wins" rule therefore agrees with the lint.
+  - The outline rule sizes chapter 0 as the opening alone: `targetWords` at most
+    the opening's words, no claim narrated in full, beat = hook, tension, question.
+  - The craft check's opening item becomes "any sentence after the question"
+    with a fixed line, and the editor is told the chapter has no hand-off of its
+    own, so it never asks for a sentence the lint would cut.
+  - The lint's anchor is the chapter's own sentence matched by `sentenceHash`, so
+    a `[pause]` closing the question's paragraph no longer pushes it onto the
+    chapter's last sentence; the message says to cut this sentence and every one
+    after it.
+  - `${HAND_OFF_RULE}` interpolation restored in `SCRIPT_CRAFT` (the re-embed had
+    inlined it; same text).
+- [x] Second review round: the cap alone did not let the cut land, because the
+      shrink guards run first. `revisionRefusal` (the review's, 70% of the draft)
+      takes an optional `shortestFrom`, and the runner's craft revision floor
+      (`CRAFT_REVISION_FLOOR`) does the same: for an opening chapter its fixed line
+      closes, "much shorter" is measured against `throughOpeningQuestion(draft)` (the
+      text up to and including the question paragraph); "much longer" still against
+      the whole draft. `targetLengthRefusal` gets that same opening as its draft, so
+      an already-short draft's 5% slack does not refuse the cut either. Tests run a
+      cut through `reviseStep` and the runner's `craft-revise-0` with both guards,
+      and keep the refusal for a cut of the opening itself and for a later chapter.
+
+Decisions made:
+
+- **The narration order of decision 502 is unchanged.** Hook, tension, question,
+  fixed line, story. Only the chapter cut moves: the story's first sentence is
+  always the next chapter's first, so the studio shows one editable stretch with
+  the fixed line under it, and the chapter that owns the opening study tells it
+  once.
+- **No code moves or deletes text.** `withFixedLines` still places the line after
+  the first question paragraph. A sentence after it is flagged and the reviser
+  cuts it; a reviser works on one chapter, so it cannot move text into the next.
+  The next chapter already starts the story, so in practice the cut loses a
+  restatement. Material an old outline gave chapter 0 beyond the opening (a claim
+  narrated in full there) can be lost by that cut; new outlines plan none.
+- **Chapter 0's target is capped in code, not only asked of the outline**, and
+  both shrink guards measure from the opening the cut leaves, so scripts planned
+  before this change can be cut back to the question. A cut of the opening itself
+  (below 70% of it, or under the capped floor) is still refused.
+- **The retry instruction is unchanged** ("stay within 70% to 130% of the
+  chapter's current words"). It only follows a refused first revision, and for
+  the opening chapter a "much shorter" refusal now means the opening itself was
+  cut.
+- **The check reads the spoken text** (fixed lines dropped), like every lint, and
+  uses the same anchor as `withFixedLines` (`paragraphAsks`), so it flags exactly
+  the text the editor shows below the line.
+- **Calm formats and formats without a fixed opening line are untouched**; their
+  briefs and lint are unchanged.

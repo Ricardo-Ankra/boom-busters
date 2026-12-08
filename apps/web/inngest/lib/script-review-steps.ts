@@ -15,6 +15,7 @@ import {
   dropFixedParagraphs,
   estimateRuntimeSec,
   findRepeats,
+  fixedLineClosesOpening,
   paragraphAsks,
   readingFindings,
   researchProfileOf,
@@ -24,10 +25,12 @@ import {
   seamLint,
   sentenceHash,
   splitSentences,
+  throughOpeningQuestion,
   withFixedLines,
   withStandingSeverity,
   type ChannelFormat,
   type GutterWarning,
+  type OpeningShape,
   type Outline,
   type ScriptCraftFinding,
   type SeamCheckFinding,
@@ -191,7 +194,11 @@ async function codedFindings(
       ctx.outline,
       scriptTargetWords(project?.targetRuntimeMin ?? 0, format),
       format.readingLevel,
-      { intent: format.intent, wordsPerMinute: format.wordsPerMinute },
+      {
+        intent: format.intent,
+        wordsPerMinute: format.wordsPerMinute,
+        hasIntroLine: format.introLine.trim() !== '',
+      },
     ).map(({ chapterIndex, warning }) => ({
       chapterIndex,
       finding: { warning, source: 'lint' as const },
@@ -250,7 +257,11 @@ function fixableCodeLeft(
     ctx.outline,
     0,
     format.readingLevel,
-    { intent: format.intent, wordsPerMinute: format.wordsPerMinute },
+    {
+      intent: format.intent,
+      wordsPerMinute: format.wordsPerMinute,
+      hasIntroLine: format.introLine.trim() !== '',
+    },
   ).map(({ warning }) => ({ warning, source: 'lint' as const, coded: true }))
   const earlier = previous
     .map((c, at) => ({ index: c.index ?? at, contentMd: dropFixedParagraphs(c.contentMd, format) }))
@@ -467,9 +478,11 @@ export function targetLengthRefusal(
   index: number,
   draft: string,
   revised: string,
+  /** The format's opening: an opening chapter its fixed line closes is the opening alone (decision 520). */
+  opening?: OpeningShape,
 ): string | null {
   if (index >= ctx.outline.chapters.length) return null
-  const target = chapterTargetWords(ctx.outline, index)
+  const target = chapterTargetWords(ctx.outline, index, opening)
   if (target <= 0) return null
   const was = countWords(draft)
   const now = countWords(revised)
@@ -578,9 +591,19 @@ export async function reviseStep(
     ...ctx.claims.flatMap((claim) => [claim.text, ...(claim.quotes ?? [])]),
     ...dossierTexts,
   ]
+  const opening: OpeningShape = {
+    intent: format.intent,
+    wordsPerMinute: format.wordsPerMinute,
+    hasIntroLine: format.introLine.trim() !== '',
+  }
+  // An opening chapter its fixed line closes may be cut back to its question (decision 520).
+  // Its tail past the question is not the chapter's to keep, so both length guards
+  // measure from the opening the cut leaves.
+  const opensTo =
+    chapter.index === 0 && fixedLineClosesOpening(opening) ? throughOpeningQuestion(draft) : draft
   const refusal =
-    revisionRefusal(draft, revised, allowed) ??
-    targetLengthRefusal(ctx, chapter.index, draft, revised)
+    revisionRefusal(draft, revised, allowed, opensTo === draft ? undefined : opensTo) ??
+    targetLengthRefusal(ctx, chapter.index, opensTo, revised, opening)
   if (refusal !== null) return { ok: true, refused: refusal }
 
   const stored = placeFixedLines(revised, chapter.index, input.chapterCount, format)

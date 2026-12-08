@@ -41,6 +41,8 @@ export const FIXABLE_LINT: readonly string[] = [
   '[long pause] more than once',
   "The answer is framed as the channel's view",
   'A tag as its own paragraph',
+  // The opening chapter goes on after its question: a revision ends it there.
+  'The opening chapter goes on after its question',
   // Three sentences of near-equal length: a revision varies them.
   'words in a row',
 ]

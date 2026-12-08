@@ -58,6 +58,22 @@ describe('revisionRefusal', () => {
     )
   })
 
+  it('measures "much shorter" against the text the chapter may be cut back to, and "much longer" against the whole', () => {
+    // An opening chapter cut back to its 40-word opening from 100 words.
+    expect(revisionRefusal(words(100), words(40), [], words(40))).toBeNull()
+    expect(revisionRefusal(words(100), words(27), [], words(40))).toBe(
+      'the revision came back much shorter than the chapter',
+    )
+    expect(revisionRefusal(words(100), words(125), [], words(40))).toBeNull()
+    expect(revisionRefusal(words(100), words(135), [], words(40))).toBe(
+      'the revision came back much longer than the chapter',
+    )
+    // Never laxer than the whole chapter's floor.
+    expect(revisionRefusal(words(100), words(65), [], words(200))).toBe(
+      'the revision came back much shorter than the chapter',
+    )
+  })
+
   it('refuses a revision over 1.3 of the words', () => {
     expect(revisionRefusal(words(100), words(135), [])).toBe(
       'the revision came back much longer than the chapter',

@@ -108,11 +108,16 @@ describe('SCRIPT_CRAFT', () => {
       'The handover.',
       "Let's go back to the start",
       'the app places it here',
+      "the story starts with the next chapter's first sentence.",
       'where an intro rule and the beats disagree on order or timing, the beats win',
       'except the question that ends the opening',
     ]) {
       expect(SCRIPT_CRAFT).toContain(phrase)
     }
+    // The fixed opening line closes the opening chapter in both tension crafts.
+    expect(SCRIPT_CRAFT_SCIENCE).toContain(
+      "the story starts with the next chapter's first sentence.",
+    )
   })
 
   it('keeps a hedge, a standing and an unverified ban on the opening figures, whole on one line', () => {

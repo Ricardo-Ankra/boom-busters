@@ -857,9 +857,34 @@ export const CLOSE_WORDS = 110
 export function chapterTargetWords(
   outline: { chapters: readonly { targetWords: number }[] },
   index: number,
+  /**
+   * The format's opening. When its fixed line closes the opening chapter
+   * (decision 520), chapter 0 is the opening alone: its target is capped at
+   * the opening's words, whatever an older outline planned for it.
+   */
+  opening?: OpeningShape,
 ): number {
   const target = outline.chapters[index]?.targetWords ?? 0
+  if (index === 0 && fixedLineClosesOpening(opening) && outline.chapters.length > 1) {
+    return Math.min(target, openingBudget(opening?.wordsPerMinute).openingWords)
+  }
   return index === outline.chapters.length - 1 ? target + CLOSE_WORDS : target
+}
+
+/** What decides the opening chapter's shape: the format's intent, rate and whether it has a fixed opening line. */
+export interface OpeningShape {
+  intent?: 'tension' | 'calm'
+  wordsPerMinute?: number
+  hasIntroLine?: boolean
+}
+
+/**
+ * Under tension (an absent intent is tension), a format's fixed opening line is
+ * spoken straight after the opening's question and closes the opening chapter
+ * (decisions 502 and 520): nothing is spoken after it in that chapter.
+ */
+export function fixedLineClosesOpening(opening: OpeningShape | undefined): boolean {
+  return opening !== undefined && opening.intent !== 'calm' && opening.hasIntroLine === true
 }
 
 export function estimateRuntimeSec(text: string, wordsPerMinute = NARRATION_WPM): number {

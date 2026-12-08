@@ -100,7 +100,10 @@ function openingItems(half: number, minute: number, hasIntroLine: boolean): stri
     'a date, a mechanism or background before the stakes are stated',
     `no tension (two supported facts set against each other) inside the first ${half} words`,
     `the opening does not end on the central question inside the first ${minute} words, or the question does not end its paragraph`,
-    `the sentence after the question ${REWIND_ITEM}`,
+    // With a fixed line, the line closes the chapter after the question (decision 520).
+    hasIntroLine
+      ? "any sentence after the question: the format's fixed opening line follows it and closes this chapter, and the next chapter starts the story"
+      : `the sentence after the question ${REWIND_ITEM}`,
     '"in this video", a welcome, or a summary of what the film will cover',
     ...(hasIntroLine
       ? ["a sentence that repeats or paraphrases the format's fixed opening line"]
@@ -153,13 +156,18 @@ export function buildCraftCheckRequest(input: {
   const ownership = ownershipBrief(input.outline, input.chapterIndex, input.claimCount)
   const contract = tensionContract(input.outline, input.chapterIndex, input.intent, {
     wordsPerMinute: input.wordsPerMinute,
+    hasIntroLine: input.hasIntroLine === true,
   })
   const ruleBrief =
     opening && rule !== ''
       ? `This format's opening rule, which decides voice and form inside the opening: ${rule}\nIt is the rule the writer drafted under, so flag nothing the rule asks for.`
       : ''
   const openingNote = opening
-    ? `\n\nThe first minute is ${openingWords} words, its first half ${hookWords}. Report the opening findings first when you must choose, since the opening items count against the eight. The format's fixed lines are already taken out of the text you read.`
+    ? `\n\nThe first minute is ${openingWords} words, its first half ${hookWords}. Report the opening findings first when you must choose, since the opening items count against the eight. The format's fixed lines are already taken out of the text you read.${
+        input.hasIntroLine === true
+          ? " This chapter ends on the opening's question and the fixed line after it, so it has no hand-off of its own: never ask for a sentence after the question."
+          : ''
+      }`
     : ''
   const handOffNote = tension
     ? '\n\nA withheld-answer announcement at a chapter end ("that part comes later") is a fault. In the fix the sentence is replaced with a statement that makes the next question inevitable, never deleted bare: a bare cut leaves the chapter with no hand-off.'

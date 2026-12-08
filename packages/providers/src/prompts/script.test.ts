@@ -272,9 +272,15 @@ describe('buildOutlineRequest', () => {
       introLine: 'If that sounds like you, somebody studied it. [[example:x]]',
     }
     const wording =
-      "The opening ends on the film's central question, and a fixed line the channel wrote is spoken straight after it, before the story starts: " +
+      "The opening chapter ends on the film's central question, and a fixed line the channel wrote is spoken straight after it and closes that chapter: " +
       '"If that sounds like you, somebody studied it. [[example:x]]". ' +
-      'Plan the question so that this line follows it naturally. The script itself never says the line or paraphrases it.'
+      "Plan the question so that this line follows it naturally, and start the story with the next chapter's first sentence. " +
+      'So the first chapter is the opening alone: its "targetWords" is at most 150, it narrates no claim in full, ' +
+      'and its beat is the hook, the tension and the question. ' +
+      'The script itself never says the line or paraphrases it.'
+    expect(buildOutlineRequest({ ...base, wordsPerMinute: 160 }).system).toContain(
+      'its "targetWords" is at most 160,',
+    )
     for (const placement of [undefined, 'start', 'after-opening'] as const) {
       const { system } = buildOutlineRequest({ ...base, introLinePlacement: placement })
       expect(system).toContain(wording)
@@ -2227,11 +2233,13 @@ describe('the opening chapter drafts the first minute (tension only)', () => {
     )
   })
 
-  it('tells chapter one the fixed line follows its question, as owner text, whatever the placement', () => {
+  it('tells chapter one the fixed line follows its question and closes the chapter, as owner text, whatever the placement', () => {
     const introLine = 'If that sounds like you, somebody studied it. [[example:x]]'
     const wording =
       `The narrator speaks this fixed line straight after the opening's question: "${introLine}". ` +
-      'Write the question so the line follows it naturally, and start the story after it. ' +
+      'It closes this chapter: end the chapter on the question, write nothing after it, ' +
+      "and leave the story to start with the next chapter's first sentence. " +
+      'Write the question so the line follows it naturally. ' +
       'Never say the line yourself or paraphrase it.'
     for (const introLinePlacement of [undefined, 'start', 'after-opening'] as const) {
       const first = said(
@@ -2260,6 +2268,24 @@ describe('the opening chapter drafts the first minute (tension only)', () => {
     expect(said0.indexOf('on the central question asked aloud')).toBeLessThan(
       said0.indexOf('The narrator speaks this fixed line'),
     )
+  })
+
+  it('gives chapter one a contract and a length that end it on the question when a fixed line closes it', () => {
+    const introLine = 'If that sounds like you, somebody studied it.'
+    const closed = buildChapterRequest({ ...base, chapterIndex: 0, introLine })
+    const text = said(closed) + closed.system
+    expect(text).toContain(
+      "the channel's fixed opening line follows it and closes this chapter, so nothing comes after the question here, and the next chapter's first sentence starts the story without announcing it.",
+    )
+    expect(text).not.toContain('; the next sentence starts the story without announcing it.')
+    expect(closed.system).toContain('Aim for about 150 words.')
+    const open = buildChapterRequest({ ...base, chapterIndex: 0 })
+    expect(said(open) + open.system).toContain(
+      '; the next sentence starts the story without announcing it.',
+    )
+    expect(open.system).not.toContain('Aim for about 150 words.')
+    const calm = buildChapterRequest({ ...base, chapterIndex: 0, introLine, intent: 'calm' })
+    expect(calm.system).not.toContain('Aim for about 150 words.')
   })
 })
 

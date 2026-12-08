@@ -5,6 +5,7 @@ import {
   BudgetExceededError,
   defaultFormat,
   FIRST_CHANNEL_IN_USE,
+  OPENING_RUNS_ON,
   type ChannelFormat,
   type GutterWarning,
   type Outline,
@@ -1242,6 +1243,134 @@ describe('the code gate after an accepted revision', () => {
     expect(out.codeLeft![0]!.warning.sentence).toBe(variant(0))
   })
 
+  it('flags an opening chapter that goes on after the fixed line, and places the line after the question', async () => {
+    withFormat({ ...defaultFormat(), intent: 'tension', introLine: 'Settle in.' })
+    const ctx = {
+      projectId: 'project-1',
+      outline,
+      claims,
+      mocked: false,
+      protectedSentences: [],
+      source: 'run' as const,
+    }
+    const story = 'A student walks into the room in a borrowed shirt.'
+    model.revise = (draft) => draft.replace('borrowed', 'loud')
+
+    const out = await reviseStep(ctx, {
+      chapter: {
+        index: 0,
+        title: 'Chapter 1',
+        chapterId: 'ch-0',
+        contentMd: `The heat comes back years later. Why does it stay?\n\nSettle in.\n\n${story}`,
+      },
+      chapterCount: 4,
+      round: 1,
+      previousChapters: [],
+      findings: [
+        {
+          warning: { kind: 'unsourced-claim', sentence: story, message: 'No claim says this.' },
+          source: 'self-check',
+        },
+      ],
+    })
+
+    if (!('codeLeft' in out)) throw new Error('expected an accepted revision')
+    const runsOn = out.codeLeft!.filter((f) => f.warning.message === OPENING_RUNS_ON)
+    expect(runsOn).toHaveLength(1)
+    expect(runsOn[0]).toMatchObject({ source: 'lint', coded: true })
+    expect(runsOn[0]!.warning.sentence).toBe(story.replace('borrowed', 'loud'))
+    expect(out.contentMd).toBe(
+      `The heat comes back years later. Why does it stay?\n\nSettle in.\n\n${story.replace('borrowed', 'loud')}`,
+    )
+  })
+
+  it('accepts an opening chapter cut back to its question past both length guards', async () => {
+    withFormat({ ...defaultFormat(), intent: 'tension', introLine: 'Settle in.' })
+    const ctx = {
+      projectId: 'project-1',
+      outline,
+      claims,
+      mocked: false,
+      protectedSentences: [],
+      source: 'run' as const,
+    }
+    const question = 'The heat comes back years later. Why does it stay?'
+    const tail = [
+      'A student walks into the room in a borrowed shirt and sits down near the door.',
+      'The strangers in the room look up for a moment and then go back to their own talk.',
+      'Later the student guesses that half of them noticed the shirt and remembered it.',
+    ].join(' ')
+    model.revise = (draft) => draft.split('\n\n')[0]!
+
+    const out = await reviseStep(ctx, {
+      chapter: {
+        index: 0,
+        title: 'Chapter 1',
+        chapterId: 'ch-0',
+        contentMd: `${question}\n\nSettle in.\n\n${tail}`,
+      },
+      chapterCount: 4,
+      round: 1,
+      previousChapters: [],
+      findings: [
+        {
+          warning: {
+            kind: 'style',
+            sentence:
+              'A student walks into the room in a borrowed shirt and sits down near the door.',
+            message: OPENING_RUNS_ON,
+          },
+          source: 'lint',
+        },
+      ],
+    })
+
+    expect(out).not.toHaveProperty('refused')
+    if (!('codeLeft' in out)) throw new Error('expected an accepted revision')
+    expect(out.contentMd).toBe(`${question}\n\nSettle in.`)
+    expect(out.codeLeft!.filter((f) => f.warning.message === OPENING_RUNS_ON)).toEqual([])
+  })
+
+  it('still refuses a cut of the opening itself, and the same cut in a later chapter', async () => {
+    withFormat({ ...defaultFormat(), intent: 'tension', introLine: 'Settle in.' })
+    const ctx = {
+      projectId: 'project-1',
+      outline,
+      claims,
+      mocked: false,
+      protectedSentences: [],
+      source: 'run' as const,
+    }
+    const long =
+      'The heat comes back years later, long after the room has emptied and the night is over. Why does it stay?'
+    const tail = 'A student walks into the room in a borrowed shirt and sits down near the door.'
+    const finding = {
+      warning: { kind: 'style' as const, sentence: tail, message: 'A matter of taste.' },
+      source: 'self-check' as const,
+    }
+    model.revise = () => 'Why does it stay?'
+    const opening = await reviseStep(ctx, {
+      chapter: { index: 0, title: 'Chapter 1', chapterId: 'ch-0', contentMd: `${long}\n\n${tail}` },
+      chapterCount: 4,
+      round: 1,
+      previousChapters: [],
+      findings: [finding],
+    })
+    expect(opening).toMatchObject({
+      refused: 'the revision came back much shorter than the chapter',
+    })
+
+    model.revise = (draft) => draft.split('\n\n')[0]!
+    const later = await reviseStep(ctx, {
+      chapter: { index: 1, title: 'Chapter 2', chapterId: 'ch-1', contentMd: `${long}\n\n${tail}` },
+      chapterCount: 4,
+      round: 1,
+      previousChapters: [{ title: 'Chapter 1', contentMd: 'Why does it stay?' }],
+      findings: [finding],
+    })
+    expect(later).toHaveProperty('refused')
+  })
+
   it('runs -code-1 and stops once the lint is clean', async () => {
     model.flag = flagWinter
     model.revise = (draft, call) =>
@@ -1326,6 +1455,26 @@ describe('the target-length guard', () => {
       'the revision cut the chapter to 360 words; keep it at or above 398 (target 530)',
     )
     expect(targetLengthRefusal({ outline: target(530) }, 0, words(500), words(399))).toBeNull()
+  })
+
+  it('lets the opening chapter be cut back to the opening when a fixed line closes it', () => {
+    const closes = { hasIntroLine: true }
+    // A 420-word opening chapter planned at 400, cut to its 140-word opening: the target is the opening's 150.
+    expect(targetLengthRefusal({ outline: target(400) }, 0, words(420), words(140))).toContain(
+      'keep it at or above 300',
+    )
+    expect(
+      targetLengthRefusal({ outline: target(400) }, 0, words(420), words(140), closes),
+    ).toBeNull()
+    expect(
+      targetLengthRefusal({ outline: target(400) }, 0, words(420), words(100), closes),
+    ).toContain('keep it at or above 113 (target 150)')
+    expect(
+      targetLengthRefusal({ outline: target(400) }, 0, words(420), words(140), {
+        ...closes,
+        intent: 'calm',
+      }),
+    ).toContain('keep it at or above 300')
   })
 
   it('refuses a draft already below the floor losing more than 5%', () => {

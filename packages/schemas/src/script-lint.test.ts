@@ -3,12 +3,13 @@ import {
   BANNED_WORDS,
   CHAPTER_LENGTH_CEILING,
   CHAPTER_LENGTH_FLOOR,
+  OPENING_RUNS_ON,
   SCRIPT_LENGTH_CEILING,
   SCRIPT_LENGTH_FLOOR,
   TAG_WORDS,
   scriptLint,
 } from './script-lint'
-import { countWords, splitSentences } from './script'
+import { countWords, sentenceHash, splitSentences } from './script'
 
 /**
  * The deterministic style and length checks (decision 458). Free, so they run
@@ -552,6 +553,75 @@ describe('scriptLint the opening question', () => {
 
   it('flags every question under calm', () => {
     expect(flagged([{ index: 0, contentMd: askedAt(40) }], { intent: 'calm' })).toEqual([0])
+  })
+})
+
+describe('scriptLint the opening ends on its question when a fixed line follows it', () => {
+  const opening = `${sentence(20, 'a')}\n\n${sentence(10, 'b')} ${filler(6, 'q')}?`
+  const story = 'A student pulls on a shirt and walks into the room.'
+  const runsOn = (
+    chapters: Parameters<typeof scriptLint>[0],
+    options?: Parameters<typeof scriptLint>[4],
+  ) =>
+    scriptLint(chapters, noTarget, 0, undefined, options).filter(
+      (f) => f.warning.message === OPENING_RUNS_ON,
+    )
+
+  it('flags the first sentence spoken after the question paragraph', () => {
+    const found = runsOn([{ index: 0, contentMd: `${opening}\n\n${story} ${sentence(9, 'c')}` }], {
+      hasIntroLine: true,
+    })
+    expect(found).toEqual([
+      { chapterIndex: 0, warning: { kind: 'style', sentence: story, message: OPENING_RUNS_ON } },
+    ])
+    const contentMd = `${opening}\n\n${story}`
+    expect(splitSentences(contentMd)).toContain(found[0]!.warning.sentence)
+  })
+
+  it('passes an opening chapter that ends on its question', () => {
+    expect(runsOn([{ index: 0, contentMd: opening }], { hasIntroLine: true })).toEqual([])
+    expect(
+      runsOn([{ index: 0, contentMd: `${opening}\n\n[pause]` }], { hasIntroLine: true }),
+    ).toEqual([])
+  })
+
+  it('stays quiet without a fixed line, under calm, after chapter one and with no question', () => {
+    const chapter = `${opening}\n\n${story}`
+    expect(runsOn([{ index: 0, contentMd: chapter }])).toEqual([])
+    expect(runsOn([{ index: 0, contentMd: chapter }], { hasIntroLine: false })).toEqual([])
+    expect(
+      runsOn([{ index: 0, contentMd: chapter }], { intent: 'calm', hasIntroLine: true }),
+    ).toEqual([])
+    expect(runsOn([{ index: 1, contentMd: chapter }], { hasIntroLine: true })).toEqual([])
+    expect(
+      runsOn([{ index: 0, contentMd: `${sentence(20, 'a')}\n\n${story}` }], { hasIntroLine: true }),
+    ).toEqual([])
+  })
+
+  it('anchors to the story sentence as the chapter splits it when a tag closes the question', () => {
+    const contentMd = `${opening} [pause]\n\n${story} ${sentence(9, 'c')} Last one here.`
+    const found = runsOn([{ index: 0, contentMd }], { hasIntroLine: true })
+    expect(found).toHaveLength(1)
+    const anchored = found[0]!.warning.sentence
+    expect(splitSentences(contentMd)).toContain(anchored)
+    expect(sentenceHash(anchored)).toBe(sentenceHash(story))
+  })
+
+  it('measures the opening chapter against the opening, not an older outline target', () => {
+    const outline = { chapters: [{ targetWords: 400 }, { targetWords: 300 }] }
+    const short = (options?: Parameters<typeof scriptLint>[4]) =>
+      scriptLint([{ index: 0, contentMd: opening }], outline, 0, undefined, options).filter(
+        (f) => f.warning.kind === 'off-target-length',
+      )
+    // 38 words: short against 400, and against the opening's 150 as well.
+    expect(short()).toHaveLength(1)
+    expect(short({ hasIntroLine: true })[0]!.warning.message).toContain('target of 150')
+    const full = `${sentence(60, 'a')}\n\n${sentence(50, 'b')} ${filler(9, 'q')}?`
+    expect(
+      scriptLint([{ index: 0, contentMd: full }], outline, 0, undefined, {
+        hasIntroLine: true,
+      }).filter((f) => f.warning.kind === 'off-target-length'),
+    ).toEqual([])
   })
 })
 
