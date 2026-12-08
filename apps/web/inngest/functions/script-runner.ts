@@ -801,7 +801,11 @@ export const scriptRunner = inngest.createFunction(
               scriptTargetWords(setup.targetRuntimeMin, channel.format),
               chapter.index,
               channel.format.readingLevel,
-              { intent: channel.format.intent, wordsPerMinute: channel.format.wordsPerMinute },
+              {
+                intent: channel.format.intent,
+                wordsPerMinute: channel.format.wordsPerMinute,
+                hasIntroLine: channel.format.introLine.trim() !== '',
+              },
             )
             const all = [...modelWarnings, ...own, ...(chapter.craft ?? []), ...coded]
             await setChapterWarnings(db, chapter.chapterId, all)

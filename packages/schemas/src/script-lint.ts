@@ -1,3 +1,4 @@
+import { paragraphAsks } from './fixed-lines'
 import { readability, spokenWords } from './readability'
 import { readingTarget } from './reading-levels'
 import type { ReadingLevel } from './reading-levels'
@@ -114,6 +115,28 @@ const DIGITS = /\d{1,3}(?:,\d{3})+|\d{3,}/g
 
 function isYear(match: string): boolean {
   return /^\d{4}$/.test(match) && Number(match) >= 1000 && Number(match) <= 2099
+}
+
+/** The message on the first sentence an opening chapter speaks after its question. */
+export const OPENING_RUNS_ON =
+  "The opening chapter goes on after its question. The channel's fixed opening line is spoken straight after the question and closes the chapter, so end the chapter on the question and let the next chapter start the story."
+
+/**
+ * Under tension, a format's fixed opening line is spoken after the opening's
+ * question (the first paragraph of chapter 0 that ends on one) and closes the
+ * chapter, so nothing is spoken after that paragraph. Read on the spoken text,
+ * fixed lines dropped; anchored to the first spoken sentence after it.
+ */
+function openingRunsOn(contentMd: string, sentences: readonly string[]): Found {
+  const paragraphs = contentMd.split(/\n{2,}/)
+  const anchor = paragraphs.findIndex((paragraph) => paragraphAsks(paragraph))
+  if (anchor < 0) return []
+  const after = splitSentences(paragraphs.slice(anchor + 1).join('\n\n')).filter(
+    (sentence) => stripNarrationMarkup(sentence).trim() !== '',
+  )
+  const first = after[0]
+  if (first === undefined) return []
+  return [style(sentences.includes(first) ? first : sentences.at(-1)!, OPENING_RUNS_ON)]
 }
 
 /**
@@ -317,8 +340,11 @@ export function scriptLint(
   targetWords: number,
   /** The format's reading level; absent or "off" checks none (decision 498). */
   readingLevel?: ReadingLevel,
-  /** Under tension (the default) the opening's one closing question is allowed. */
-  opening?: { intent?: 'tension' | 'calm'; wordsPerMinute?: number },
+  /**
+   * Under tension (the default) the opening's one closing question is allowed;
+   * with a fixed opening line, nothing is spoken after it in chapter 0.
+   */
+  opening?: { intent?: 'tension' | 'calm'; wordsPerMinute?: number; hasIntroLine?: boolean },
 ): LintWarning[] {
   const found: LintWarning[] = []
   const push = (chapterIndex: number, warnings: Found) => {
@@ -335,6 +361,9 @@ export function scriptLint(
         ? openingBudget(opening?.wordsPerMinute).openingWords
         : undefined
     push(chapter.index, rhetoricalQuestions(sentences, questionAllowance))
+    if (questionAllowance !== undefined && opening?.hasIntroLine === true) {
+      push(chapter.index, openingRunsOn(chapter.contentMd, sentences))
+    }
     push(chapter.index, bannedWords(sentences))
     push(chapter.index, framedAnswers(sentences))
     push(chapter.index, sentenceRuns(sentences))

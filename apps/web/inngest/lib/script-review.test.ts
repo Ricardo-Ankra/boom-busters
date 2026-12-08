@@ -5,6 +5,7 @@ import {
   BudgetExceededError,
   defaultFormat,
   FIRST_CHANNEL_IN_USE,
+  OPENING_RUNS_ON,
   type ChannelFormat,
   type GutterWarning,
   type Outline,
@@ -1240,6 +1241,47 @@ describe('the code gate after an accepted revision', () => {
     expect(out.codeLeft![0]).toMatchObject({ source: 'lint', coded: true })
     expect(out.codeLeft![0]!.warning.message).toMatch(OVER_LIMIT)
     expect(out.codeLeft![0]!.warning.sentence).toBe(variant(0))
+  })
+
+  it('flags an opening chapter that goes on after the fixed line, and places the line after the question', async () => {
+    withFormat({ ...defaultFormat(), intent: 'tension', introLine: 'Settle in.' })
+    const ctx = {
+      projectId: 'project-1',
+      outline,
+      claims,
+      mocked: false,
+      protectedSentences: [],
+      source: 'run' as const,
+    }
+    const story = 'A student walks into the room in a borrowed shirt.'
+    model.revise = (draft) => draft.replace('borrowed', 'loud')
+
+    const out = await reviseStep(ctx, {
+      chapter: {
+        index: 0,
+        title: 'Chapter 1',
+        chapterId: 'ch-0',
+        contentMd: `The heat comes back years later. Why does it stay?\n\nSettle in.\n\n${story}`,
+      },
+      chapterCount: 4,
+      round: 1,
+      previousChapters: [],
+      findings: [
+        {
+          warning: { kind: 'unsourced-claim', sentence: story, message: 'No claim says this.' },
+          source: 'self-check',
+        },
+      ],
+    })
+
+    if (!('codeLeft' in out)) throw new Error('expected an accepted revision')
+    const runsOn = out.codeLeft!.filter((f) => f.warning.message === OPENING_RUNS_ON)
+    expect(runsOn).toHaveLength(1)
+    expect(runsOn[0]).toMatchObject({ source: 'lint', coded: true })
+    expect(runsOn[0]!.warning.sentence).toBe(story.replace('borrowed', 'loud'))
+    expect(out.contentMd).toBe(
+      `The heat comes back years later. Why does it stay?\n\nSettle in.\n\n${story.replace('borrowed', 'loud')}`,
+    )
   })
 
   it('runs -code-1 and stops once the lint is clean', async () => {

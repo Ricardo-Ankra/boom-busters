@@ -66,6 +66,20 @@ describe('isFixable', () => {
     for (const f of found) expect(isFixable(f, none)).toEqual({ fixable: true })
   })
 
+  it('the lint message for an opening chapter that goes on after its question is fixable', () => {
+    const found = scriptLint(
+      [{ index: 0, contentMd: 'The heat comes back. Why does it stay?\n\nA student walks in.' }],
+      noTarget,
+      0,
+      undefined,
+      { hasIntroLine: true },
+    ).filter((l) => l.warning.message.includes('The opening chapter goes on after its question'))
+    expect(found).toHaveLength(1)
+    expect(isFixable({ warning: found[0]!.warning, source: 'lint' }, none)).toEqual({
+      fixable: true,
+    })
+  })
+
   it('never fixes a length finding', () => {
     const body = `${words(40, 'a')}. ${words(39, 'b')}. Last word here.`
     const found = scriptLint(

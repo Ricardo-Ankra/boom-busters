@@ -191,7 +191,11 @@ async function codedFindings(
       ctx.outline,
       scriptTargetWords(project?.targetRuntimeMin ?? 0, format),
       format.readingLevel,
-      { intent: format.intent, wordsPerMinute: format.wordsPerMinute },
+      {
+        intent: format.intent,
+        wordsPerMinute: format.wordsPerMinute,
+        hasIntroLine: format.introLine.trim() !== '',
+      },
     ).map(({ chapterIndex, warning }) => ({
       chapterIndex,
       finding: { warning, source: 'lint' as const },
@@ -250,7 +254,11 @@ function fixableCodeLeft(
     ctx.outline,
     0,
     format.readingLevel,
-    { intent: format.intent, wordsPerMinute: format.wordsPerMinute },
+    {
+      intent: format.intent,
+      wordsPerMinute: format.wordsPerMinute,
+      hasIntroLine: format.introLine.trim() !== '',
+    },
   ).map(({ warning }) => ({ warning, source: 'lint' as const, coded: true }))
   const earlier = previous
     .map((c, at) => ({ index: c.index ?? at, contentMd: dropFixedParagraphs(c.contentMd, format) }))
