@@ -308,13 +308,15 @@ function fixedOpeningRule(
   introLine: string | undefined,
   placement: IntroLinePlacement | undefined,
   intent?: ScriptIntent,
+  wordsPerMinute?: number,
 ): string {
   const line = introLine?.trim() ?? ''
   if (line === '') return ''
   const quoted = `"${literalBibleText(line)}"`
   // A tension film speaks the line at the handover, after the opening's question, and it closes the opening chapter.
   if (intent !== 'calm') {
-    return `\n\nThe opening chapter ends on the film's central question, and a fixed line the channel wrote is spoken straight after it and closes that chapter: ${quoted}. Plan the question so that this line follows it naturally, and start the story with the next chapter's first sentence. The script itself never says the line or paraphrases it.`
+    const { openingWords } = openingBudget(wordsPerMinute)
+    return `\n\nThe opening chapter ends on the film's central question, and a fixed line the channel wrote is spoken straight after it and closes that chapter: ${quoted}. Plan the question so that this line follows it naturally, and start the story with the next chapter's first sentence. So the first chapter is the opening alone: its "targetWords" is at most ${openingWords}, it narrates no claim in full, and its beat is the hook, the tension and the question. The script itself never says the line or paraphrases it.`
   }
   return placement === 'after-opening'
     ? `\n\nThe opening chapter ends on a fixed line the channel wrote, spoken right after its last sentence: ${quoted}. Plan the opening so that this line follows it naturally, as the turn it leads to. The chapter itself never says the line or paraphrases it.`
@@ -552,7 +554,7 @@ ${
 The close is the one place the film says what it thinks. It is never a recap
 of the chapters.
 
-${openingRule(input.introRule, input.intent)}${fixedOpeningRule(input.introLine, input.introLinePlacement, input.intent)}${openingExamples(input.bible)}`,
+${openingRule(input.introRule, input.intent)}${fixedOpeningRule(input.introLine, input.introLinePlacement, input.intent, input.wordsPerMinute)}${openingExamples(input.bible)}`,
       input.bible,
     ),
     messages: [
@@ -721,7 +723,8 @@ export function tensionContract(
   outline: Outline,
   chapterIndex: number,
   intent?: ScriptIntent,
-  options: { wordsPerMinute?: number } = {},
+  /** `hasIntroLine`: the format's fixed opening line closes the opening chapter (decision 520). */
+  options: { wordsPerMinute?: number; hasIntroLine?: boolean } = {},
 ): string {
   if (intent === 'calm') return calmContract(outline, chapterIndex)
   const chapter = outline.chapters[chapterIndex]!
@@ -744,7 +747,9 @@ export function tensionContract(
     lines.push(
       `- The opening: first sentence: ${opening.hook}; then, inside the first ${hookWords} words: ${opening.contradiction}. ` +
         `The opening ends, inside the first ${openingWords} words and at the end of a paragraph, on the central question asked aloud; ` +
-        `the next sentence starts the story without announcing it.${figures}`,
+        (options.hasIntroLine === true
+          ? `the channel's fixed opening line follows it and closes this chapter, so nothing comes after the question here, and the next chapter's first sentence starts the story without announcing it.${figures}`
+          : `the next sentence starts the story without announcing it.${figures}`),
     )
   }
   if (chapter.stakes) lines.push(`- At stake in this chapter: ${chapter.stakes}`)
@@ -942,8 +947,13 @@ export function buildChapterRequest(input: {
   readingLevel?: ReadingLevel
 }): LLMTaskRequest {
   const chapter = input.outline.chapters[input.chapterIndex]!
-  // The final chapter also carries the close, so its target is raised.
-  const targetWords = chapterTargetWords(input.outline, input.chapterIndex)
+  // The final chapter also carries the close, so its target is raised; an
+  // opening chapter a fixed line closes is the opening alone (decision 520).
+  const targetWords = chapterTargetWords(input.outline, input.chapterIndex, {
+    intent: input.intent,
+    wordsPerMinute: input.wordsPerMinute,
+    hasIntroLine: (input.introLine?.trim() ?? '') !== '',
+  })
   const fixedOpening = fixedOpeningBrief(
     input.chapterIndex,
     input.introLine,
@@ -963,6 +973,7 @@ export function buildChapterRequest(input: {
   const ownership = ownershipBrief(input.outline, input.chapterIndex, input.claims.length)
   const contract = tensionContract(input.outline, input.chapterIndex, input.intent, {
     wordsPerMinute: input.wordsPerMinute,
+    hasIntroLine: (input.introLine?.trim() ?? '') !== '',
   })
   // Only a tension film's opening chapter may ask the question that ends the opening.
   const openingQuestion = input.chapterIndex === 0 && input.intent !== 'calm'

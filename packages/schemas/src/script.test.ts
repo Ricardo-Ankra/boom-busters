@@ -773,6 +773,22 @@ describe('chapterTargetWords', () => {
     expect(CLOSE_WORDS).toBe(110)
     expect(chapterTargetWords(outline, 2)).toBe(410)
   })
+
+  it('caps the opening chapter at the opening when a fixed line closes it, under tension only', () => {
+    const closes = { hasIntroLine: true }
+    expect(chapterTargetWords(outline, 0, closes)).toBe(150)
+    expect(chapterTargetWords(outline, 0, { ...closes, intent: 'tension' })).toBe(150)
+    expect(chapterTargetWords(outline, 0, { ...closes, wordsPerMinute: 160 })).toBe(160)
+    expect(chapterTargetWords(outline, 1, closes)).toBe(280)
+    expect(chapterTargetWords(outline, 0, { ...closes, intent: 'calm' })).toBe(300)
+    expect(chapterTargetWords(outline, 0, { hasIntroLine: false })).toBe(300)
+    expect(chapterTargetWords(outline, 0, {})).toBe(300)
+  })
+
+  it('keeps a smaller opening target as planned', () => {
+    const small = { chapters: [{ targetWords: 120 }, { targetWords: 280 }] }
+    expect(chapterTargetWords(small, 0, { hasIntroLine: true })).toBe(120)
+  })
 })
 
 describe('narrationTags', () => {

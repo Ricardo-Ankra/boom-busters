@@ -94,7 +94,7 @@ These rules hold for all four beats:
 - Every chapter raises one open question of its own, early, and does not
   answer it. A chapter answers its predecessor's question, never its own.
 
-A chapter ends on its hand-off: a statement, the fact or contrast that makes the next chapter's question feel inevitable. Never a question to the audience, never an announcement that more is coming ("that part comes later", "more on that soon").
+${HAND_OFF_RULE}
 
 - Questions are implicit, raised by sequencing and withheld facts, never
   asked aloud. The house style bans rhetorical questions to the audience,

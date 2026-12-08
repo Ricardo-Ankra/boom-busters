@@ -9,7 +9,7 @@ import {
   TAG_WORDS,
   scriptLint,
 } from './script-lint'
-import { countWords, splitSentences } from './script'
+import { countWords, sentenceHash, splitSentences } from './script'
 
 /**
  * The deterministic style and length checks (decision 458). Free, so they run
@@ -595,6 +595,32 @@ describe('scriptLint the opening ends on its question when a fixed line follows 
     expect(runsOn([{ index: 1, contentMd: chapter }], { hasIntroLine: true })).toEqual([])
     expect(
       runsOn([{ index: 0, contentMd: `${sentence(20, 'a')}\n\n${story}` }], { hasIntroLine: true }),
+    ).toEqual([])
+  })
+
+  it('anchors to the story sentence as the chapter splits it when a tag closes the question', () => {
+    const contentMd = `${opening} [pause]\n\n${story} ${sentence(9, 'c')} Last one here.`
+    const found = runsOn([{ index: 0, contentMd }], { hasIntroLine: true })
+    expect(found).toHaveLength(1)
+    const anchored = found[0]!.warning.sentence
+    expect(splitSentences(contentMd)).toContain(anchored)
+    expect(sentenceHash(anchored)).toBe(sentenceHash(story))
+  })
+
+  it('measures the opening chapter against the opening, not an older outline target', () => {
+    const outline = { chapters: [{ targetWords: 400 }, { targetWords: 300 }] }
+    const short = (options?: Parameters<typeof scriptLint>[4]) =>
+      scriptLint([{ index: 0, contentMd: opening }], outline, 0, undefined, options).filter(
+        (f) => f.warning.kind === 'off-target-length',
+      )
+    // 38 words: short against 400, and against the opening's 150 as well.
+    expect(short()).toHaveLength(1)
+    expect(short({ hasIntroLine: true })[0]!.warning.message).toContain('target of 150')
+    const full = `${sentence(60, 'a')}\n\n${sentence(50, 'b')} ${filler(9, 'q')}?`
+    expect(
+      scriptLint([{ index: 0, contentMd: full }], outline, 0, undefined, {
+        hasIntroLine: true,
+      }).filter((f) => f.warning.kind === 'off-target-length'),
     ).toEqual([])
   })
 })

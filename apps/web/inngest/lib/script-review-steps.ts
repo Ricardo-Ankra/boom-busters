@@ -28,6 +28,7 @@ import {
   withStandingSeverity,
   type ChannelFormat,
   type GutterWarning,
+  type OpeningShape,
   type Outline,
   type ScriptCraftFinding,
   type SeamCheckFinding,
@@ -475,9 +476,11 @@ export function targetLengthRefusal(
   index: number,
   draft: string,
   revised: string,
+  /** The format's opening: an opening chapter its fixed line closes is the opening alone (decision 520). */
+  opening?: OpeningShape,
 ): string | null {
   if (index >= ctx.outline.chapters.length) return null
-  const target = chapterTargetWords(ctx.outline, index)
+  const target = chapterTargetWords(ctx.outline, index, opening)
   if (target <= 0) return null
   const was = countWords(draft)
   const now = countWords(revised)
@@ -588,7 +591,11 @@ export async function reviseStep(
   ]
   const refusal =
     revisionRefusal(draft, revised, allowed) ??
-    targetLengthRefusal(ctx, chapter.index, draft, revised)
+    targetLengthRefusal(ctx, chapter.index, draft, revised, {
+      intent: format.intent,
+      wordsPerMinute: format.wordsPerMinute,
+      hasIntroLine: format.introLine.trim() !== '',
+    })
   if (refusal !== null) return { ok: true, refused: refusal }
 
   const stored = placeFixedLines(revised, chapter.index, input.chapterCount, format)

@@ -1370,6 +1370,26 @@ describe('the target-length guard', () => {
     expect(targetLengthRefusal({ outline: target(530) }, 0, words(500), words(399))).toBeNull()
   })
 
+  it('lets the opening chapter be cut back to the opening when a fixed line closes it', () => {
+    const closes = { hasIntroLine: true }
+    // A 420-word opening chapter planned at 400, cut to its 140-word opening: the target is the opening's 150.
+    expect(targetLengthRefusal({ outline: target(400) }, 0, words(420), words(140))).toContain(
+      'keep it at or above 300',
+    )
+    expect(
+      targetLengthRefusal({ outline: target(400) }, 0, words(420), words(140), closes),
+    ).toBeNull()
+    expect(
+      targetLengthRefusal({ outline: target(400) }, 0, words(420), words(100), closes),
+    ).toContain('keep it at or above 113 (target 150)')
+    expect(
+      targetLengthRefusal({ outline: target(400) }, 0, words(420), words(140), {
+        ...closes,
+        intent: 'calm',
+      }),
+    ).toContain('keep it at or above 300')
+  })
+
   it('refuses a draft already below the floor losing more than 5%', () => {
     const refusal = targetLengthRefusal({ outline: target(530) }, 0, words(300), words(280))
     expect(refusal).toContain('the revision cut the chapter to 280 words')
