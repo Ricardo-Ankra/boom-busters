@@ -1,10 +1,12 @@
 'use server'
 
+import { createHash } from 'node:crypto'
 import {
   claimThumbnailSetRequest,
   clearThumbnailSetRequest,
   ensurePublishRecord,
   getThumbnail,
+  landPaintedPicture,
   listCastMembers,
   listDismissedCastNames,
   listThumbnails,
@@ -43,7 +45,8 @@ import {
 } from '@/lib/publish-action-guards'
 import type { ActionResult } from '@/lib/publish-action-guards'
 import { metadataGrounding } from '@/lib/publish-grounding'
-import { deleteObject } from '@/lib/storage'
+import { deleteObject, putObject, storageConfigured, thumbnailPictureKey } from '@/lib/storage'
+import { readThumbnailUpload } from '@/lib/thumbnail-upload-file'
 import { inngest } from '@/inngest/client'
 import { events } from '@/inngest/events'
 
@@ -372,6 +375,59 @@ export async function switchThumbnailPicture(thumbnailId: string): Promise<Actio
   const failed = await sendPackageEvent(loaded, 'compose')
   if (failed) {
     await swapThumbnailPictures(db, thumbnailId, { state: row.state, error: row.error })
+    return failed
+  }
+
+  revalidatePath(`/projects/${loaded.projectId}`)
+  return { ok: true }
+}
+
+/**
+ * The owner's own picture for a generated package (decision 524): it takes the
+ * painted picture's place, which becomes the previous one, and the package's
+ * headline is set on it by the same compose. Free: nothing is painted. Who the
+ * photo shows is unknown, so `depicts` empties; Back to previous picture brings
+ * the painted picture back with its people.
+ */
+export async function uploadThumbnailPicture(formData: FormData): Promise<ActionResult> {
+  await requireOwner()
+  const loaded = await loadPackage(String(formData.get('thumbnailId') ?? ''))
+  if (!isLoaded(loaded)) return loaded
+  const { row } = loaded
+  if (row.source !== 'generated') {
+    return { ok: false, error: 'Only a generated thumbnail takes a picture of your own.' }
+  }
+  const now = new Date()
+  if (thumbnailInFlight(row, now) || planning(loaded.record, now)) {
+    return { ok: false, error: IN_FLIGHT_REFUSAL }
+  }
+  // A picture the owner has not seen composed must not become the previous one.
+  if (row.pictureKey !== null && row.state !== 'ready') {
+    return { ok: false, error: NOT_COMPOSED_REFUSAL }
+  }
+
+  const upload = await readThumbnailUpload(formData.get('file'), 'master')
+  if (!upload.ok) return upload
+  if (!storageConfigured()) {
+    return { ok: false, error: 'Uploads need R2 configured. There is nowhere to store the image.' }
+  }
+
+  const contentHash = createHash('sha256').update(upload.bytes).digest('hex').slice(0, 16)
+  const pictureKey = thumbnailPictureKey({
+    targetId: loaded.record.targetId,
+    contentHash,
+    ext: upload.ext,
+  })
+  await putObject(pictureKey, upload.bytes, upload.mime)
+  // Under the record's lock: a thumbnail that went onto the video meanwhile stores nothing.
+  const { landed, deleteKeys } = await landPaintedPicture(db, row.id, pictureKey, { depicts: [] })
+  await deleteOrphans(deleteKeys)
+  if (!landed) return { ok: false, error: LOCKED_REFUSAL }
+
+  const failed = await sendPackageEvent(loaded, 'compose')
+  if (failed) {
+    // The picture stays; failed, the card offers the free compose.
+    await updateThumbnail(db, row.id, { state: 'failed', error: failed.error ?? null })
     return failed
   }
 
