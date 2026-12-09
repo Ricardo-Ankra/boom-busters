@@ -109,6 +109,40 @@ const REAL_CAST_RULE = `- Every person listed under "Cast, already photographed"
   verbatim where one is given. Add principals the cast does not cover when
   the claims name them; never drop a cast member.`
 
+/** One cast line per member: name, role, and the look or identity under `label` where there is one. */
+function castLines(members: readonly DirectionCastInput[], label: string): string {
+  return members
+    .map(
+      (member) =>
+        `- ${member.name}, ${member.role}` +
+        (member.identityString ? `. ${label}: ${member.identityString}` : ''),
+    )
+    .join('\n')
+}
+
+/**
+ * The cast part of the chapter message: the photographed people in real
+ * mode, the already-cast characters in invented mode (a real person's photos
+ * are never in an invented film's cast). Empty when there is no one to list.
+ */
+function castMessage(mode: CastMode, cast: readonly DirectionCastInput[]): string {
+  if (mode === 'invented') {
+    const characters = cast.filter((member) => member.kind === 'invented')
+    if (characters.length === 0) return ''
+    return (
+      'Characters, already cast (one character each, exact name):\n' +
+      castLines(characters, 'Look') +
+      '\n\n'
+    )
+  }
+  if (cast.length === 0) return ''
+  return (
+    'Cast, already photographed (one principal each, exact name, depiction "likeness"):\n' +
+    castLines(cast, 'Identity') +
+    '\n\n'
+  )
+}
+
 export function buildDirectorsBookRequest(input: {
   /** The channel bible the project froze: the house look and the channel's own rules. */
   bible: BibleInUse
@@ -121,29 +155,7 @@ export function buildDirectorsBookRequest(input: {
 }): LLMTaskRequest {
   const mode = input.bible.bible.castMode
   const cast = input.cast ?? []
-  const castLines = (members: readonly DirectionCastInput[], label: string) =>
-    members
-      .map(
-        (member) =>
-          `- ${member.name}, ${member.role}` +
-          (member.identityString ? `. ${label}: ${member.identityString}` : ''),
-      )
-      .join('\n')
-  const castText =
-    mode === 'invented'
-      ? cast.some((member) => member.kind === 'invented')
-        ? 'Characters, already cast (one character each, exact name):\n' +
-          castLines(
-            cast.filter((member) => member.kind === 'invented'),
-            'Look',
-          ) +
-          '\n\n'
-        : ''
-      : cast.length === 0
-        ? ''
-        : 'Cast, already photographed (one principal each, exact name, depiction "likeness"):\n' +
-          castLines(cast, 'Identity') +
-          '\n\n'
+  const castText = castMessage(mode, cast)
   const chapterText = input.chapters
     .map((chapter, index) => {
       const head = [`Chapter ${index + 1}: ${chapter.title}`]

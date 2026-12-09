@@ -149,7 +149,9 @@ export function referencesPrefix(
  * into a prompt whose own `fillSlots` leaves the owner's text as typed.
  */
 export function peopleRules(inUse: BibleInUse): string {
-  return literalBibleText(fillSlots(PEOPLE_RULES_TEMPLATE, inUse))
+  const template =
+    inUse.bible.castMode === 'invented' ? INVENTED_PEOPLE_RULES_TEMPLATE : PEOPLE_RULES_TEMPLATE
+  return literalBibleText(fillSlots(template, inUse))
 }
 
 const PEOPLE_RULES_TEMPLATE = `  People come in three kinds and they never mix:
@@ -162,6 +164,27 @@ const PEOPLE_RULES_TEMPLATE = `  People come in three kinds and they never mix:
       book as one sentence; it already begins with their full name and role.
       List them in "depicts" by name alone.
   (c) Anyone unnamed: [[example:direction-background-people]], employees, staff, an aide, a driver, a
+      crowd. No name and no identity string; the bible's People section says
+      how they are written.
+`
+
+/**
+ * The same rules for a channel whose recurring people are invented characters:
+ * a real person the claims name is never generated, so the "named person not
+ * photographed" kind becomes a character whose portrait is missing.
+ */
+const INVENTED_PEOPLE_RULES_TEMPLATE = `  People come in four kinds and they never mix:
+  (a) A name in "Photographed" above. Name them by full name and role and
+      write NO physical description of them whatever: no age, build, height,
+      hair, beard, glasses, skin or face. The photograph is the likeness.
+      Clothing, posture, place, light and what they are doing are yours.
+      List them in "depicts" by name alone, never with the role after it.
+  (b) A character from the book NOT in "Photographed" (their portrait is
+      missing): write their look from the book as one sentence, beginning
+      with their name; list them in "depicts" by name alone.
+  (c) A real person the claims name: never in a still.
+      Their beat is an archival slot or a redirect: the apparatus, the room, the paper, the result, or a character living the finding. Never in "depicts".
+  (d) Anyone unnamed: [[example:direction-background-people]], employees, staff, an aide, a driver, a
       crowd. No name and no identity string; the bible's People section says
       how they are written.
 `

@@ -15,6 +15,7 @@ import {
   parseShotList,
   parseShotRepair,
   parseShotRepairAnswers,
+  peopleRules,
   referencesPrefix,
   GRAPHIC_INTENT_RULES,
   GRAPHIC_NOT_A_CHART,
@@ -1369,5 +1370,26 @@ describe('the shot list for a second channel (the channel bible lift)', () => {
       },
     })
     expect(system).toContain(`(c) Anyone unnamed: ${typed},`)
+  })
+})
+
+describe('the people rules by cast mode', () => {
+  const invented = {
+    ...FIRST_CHANNEL_IN_USE,
+    bible: { ...FIRST_CHANNEL_IN_USE.bible, castMode: 'invented' as const },
+  }
+
+  it('never lets a real person the claims name into a still in invented mode', () => {
+    const rules = peopleRules(invented)
+    expect(rules).toContain('People come in four kinds')
+    expect(rules).toContain('A real person the claims name: never in a still.')
+    expect(rules).not.toContain('Write their identity string from the')
+  })
+
+  it('keeps the real-mode rules as they were', () => {
+    const rules = peopleRules(FIRST_CHANNEL_IN_USE)
+    expect(rules).toContain('People come in three kinds')
+    expect(rules).toContain('Write their identity string from the')
+    expect(rules).not.toContain('A real person the claims name: never in a still.')
   })
 })
