@@ -161,10 +161,15 @@ export default async function ProjectPage({
   // Who and which rooms the producer removed that the book still names: what
   // each card's "Restore from the book" brings back (decision 291).
   const book = DirectorsBookSchema.safeParse(project.direction)
+  const castMode = channel.bible.castMode
   const [restorableCast, restorableSets] =
     showCast && book.success
       ? await Promise.all([
-          restorableCastNames(db, project.id, book.data.principals),
+          restorableCastNames(
+            db,
+            project.id,
+            castMode === 'invented' ? book.data.characters : book.data.principals,
+          ),
           restorableSetNames(db, project.id, book.data.locations),
         ])
       : [[], []]
@@ -570,6 +575,7 @@ export default async function ProjectPage({
           photoUrls={castPhotoUrls}
           restorable={restorableCast}
           notices={notices}
+          castMode={castMode}
         />
       ) : null}
 
@@ -640,6 +646,7 @@ export default async function ProjectPage({
           castMembers={cast.map((member) => ({ id: member.id, name: member.name }))}
           // Every card on the board picks its own notices (decision 293).
           notices={notices}
+          castMode={castMode}
           colors={{
             accent: settings.brandKit.colors.accent,
             surface: settings.brandKit.colors.surface,

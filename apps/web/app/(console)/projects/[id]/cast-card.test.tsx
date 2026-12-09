@@ -14,6 +14,9 @@ const actions = vi.hoisted(() => ({
   removeCastPhotoAction: vi.fn(),
   describeCastMemberAction: vi.fn(),
   restoreCastFromBookAction: vi.fn(),
+  generateCastPortraitAction: vi.fn(),
+  chooseCastPortraitAction: vi.fn(),
+  addCharacterAction: vi.fn(),
 }))
 vi.mock('./cast-actions', () => actions)
 
@@ -301,5 +304,113 @@ describe('CastCard', () => {
     expect(
       within(screen.getByRole('region', { name: 'Prem Akkaraju' })).queryByRole('status'),
     ).not.toBeInTheDocument()
+  })
+  describe('invented mode', () => {
+    const maya: CastMember = {
+      ...emad,
+      id: '01J0000000000000000000000D',
+      name: 'Maya',
+      role: 'a first-time investor',
+      identityString: 'woman in her thirties, short black hair, green coat',
+      guardrail: 'never a real person',
+      kind: 'invented',
+      photos: [{ ...emad.photos[0]!, contentHash: 'gen1', origin: 'generated' }],
+    }
+    const candidate = {
+      id: 'cand-1',
+      provider: 'gemini',
+      kind: 'image',
+      sourceUrl: 'https://img/new.png',
+      r2Key: 'boom-busters/stills/p/new.png',
+      width: 1024,
+      height: 1280,
+    }
+    const renderInvented = (members: CastMember[] = [maya], restorable: string[] = []) =>
+      render(
+        <CastCard
+          projectId={PROJECT}
+          members={members}
+          photoUrls={{ gen1: 'https://img/gen1' }}
+          castMode="invented"
+          restorable={restorable}
+        />,
+      )
+
+    it('shows the invented heading, the generated tag and the portrait buttons', async () => {
+      renderInvented()
+      expect(screen.getByText('Cast (invented for this film)')).toBeInTheDocument()
+      expect(screen.getByText('generated')).toBeInTheDocument()
+      expect(screen.getByText(maya.identityString)).toBeInTheDocument()
+      for (const name of [
+        'Generate again',
+        'Generate another angle',
+        'Upload a photo',
+        'Remove',
+        'Add a character',
+      ]) {
+        expect(screen.getByRole('button', { name })).toBeInTheDocument()
+      }
+      expect(screen.queryByRole('button', { name: /Describe from photos/ })).toBeNull()
+    })
+
+    it('offers Generate portrait to a character with no photo', () => {
+      renderInvented([{ ...maya, photos: [] }])
+      expect(screen.getByRole('button', { name: 'Generate portrait' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Generate again' })).toBeNull()
+    })
+
+    it('keeps the real card in real mode', () => {
+      render(<CastCard projectId={PROJECT} members={[emad]} photoUrls={{}} />)
+      expect(screen.getByText('Cast')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Generate again' })).toBeNull()
+    })
+
+    it('uses the new candidate only when asked', async () => {
+      actions.generateCastPortraitAction.mockResolvedValue({ ok: true, candidates: [candidate] })
+      renderInvented([{ ...maya, photos: [] }])
+      await userEvent.click(screen.getByRole('button', { name: 'Generate portrait' }))
+      expect(actions.generateCastPortraitAction).toHaveBeenCalledWith(maya.id, 'front')
+      expect(actions.chooseCastPortraitAction).not.toHaveBeenCalled()
+      await userEvent.click(await screen.findByRole('button', { name: 'Use this one' }))
+      expect(actions.chooseCastPortraitAction).toHaveBeenCalledWith(
+        expect.objectContaining({
+          memberId: maya.id,
+          view: 'front',
+          sourceUrl: candidate.sourceUrl,
+          r2Key: candidate.r2Key,
+          width: 1024,
+          height: 1280,
+        }),
+      )
+    })
+
+    it('drops the candidate on Keep the current one without choosing', async () => {
+      actions.generateCastPortraitAction.mockResolvedValue({ ok: true, candidates: [candidate] })
+      renderInvented()
+      await userEvent.click(screen.getByRole('button', { name: 'Generate another angle' }))
+      expect(actions.generateCastPortraitAction).toHaveBeenCalledWith(maya.id, 'three-quarter')
+      await userEvent.click(await screen.findByRole('button', { name: 'Keep the current one' }))
+      expect(actions.chooseCastPortraitAction).not.toHaveBeenCalled()
+      expect(screen.queryByRole('button', { name: 'Use this one' })).toBeNull()
+    })
+
+    it('adds a character with a name, role and look', async () => {
+      renderInvented([])
+      await userEvent.type(screen.getByLabelText('Name'), 'Dev')
+      await userEvent.type(screen.getByLabelText('Role'), 'a sceptical saver')
+      await userEvent.type(screen.getByLabelText('Look'), 'man in his fifties, grey beard')
+      await userEvent.click(screen.getByRole('button', { name: 'Add a character' }))
+      expect(actions.addCharacterAction).toHaveBeenCalledWith(PROJECT, {
+        name: 'Dev',
+        role: 'a sceptical saver',
+        look: 'man in his fifties, grey beard',
+      })
+    })
+
+    it('restores from the book', async () => {
+      renderInvented([maya], ['Dev'])
+      await userEvent.click(screen.getByRole('button', { name: 'Restore from the book' }))
+      expect(actions.restoreCastFromBookAction).toHaveBeenCalledWith(PROJECT)
+    })
   })
 })

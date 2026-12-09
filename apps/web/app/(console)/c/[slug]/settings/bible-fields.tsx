@@ -2,6 +2,7 @@
 
 import {
   BIBLE_SECTIONS,
+  CAST_MODES,
   ChannelBibleSchema,
   READING_TARGETS,
   RESEARCH_PROFILE_KEYS,
@@ -48,6 +49,12 @@ type Kind =
   | 'entries'
   | 'formats'
   | 'profile'
+  | 'cast-mode'
+
+const CAST_MODE_LABELS: Record<(typeof CAST_MODES)[number], string> = {
+  real: 'Real people',
+  invented: 'Invented characters',
+}
 
 interface FieldMeta {
   label: string
@@ -75,6 +82,11 @@ const FIELD_META: Partial<Record<keyof ChannelBible, FieldMeta>> = {
     label: 'Research profile',
     hint: 'How the dossier researches a case.',
     kind: 'profile',
+  },
+  castMode: {
+    label: 'Cast',
+    hint: 'Real people shown by likeness (documentaries about named people), or invented characters made for each film (channels about ideas).',
+    kind: 'cast-mode',
   },
   caseCategories: {
     label: 'Case categories',
@@ -439,6 +451,11 @@ function ValueView({
     const known = RESEARCH_PROFILE_KEYS.find((key) => key === value)
     return <p className="text-[14px]">{RESEARCH_PROFILE_LABELS[known ?? 'investigation'].label}</p>
   }
+  if (kind === 'cast-mode') {
+    return (
+      <p className="text-[14px]">{CAST_MODE_LABELS[value === 'invented' ? 'invented' : 'real']}</p>
+    )
+  }
   if (kind === 'categories') {
     const categories = value as ChannelBible['caseCategories']
     return categories.length === 0 ? (
@@ -547,6 +564,28 @@ export function SectionEditor({
                 ))}
               </Select>
               <p className={mutedClass}>{RESEARCH_PROFILE_LABELS[profile].description}</p>
+            </div>
+          )
+        }
+
+        if (meta.kind === 'cast-mode') {
+          return (
+            <div key={key} className="flex flex-col gap-1.5">
+              <Label htmlFor={fieldId}>{meta.label}</Label>
+              <Select
+                id={fieldId}
+                value={value === 'invented' ? 'invented' : 'real'}
+                disabled={disabled}
+                className="w-56"
+                onChange={(event) => onChange(key, event.target.value)}
+              >
+                {CAST_MODES.map((option) => (
+                  <option key={option} value={option}>
+                    {CAST_MODE_LABELS[option]}
+                  </option>
+                ))}
+              </Select>
+              {meta.hint ? <p className={mutedClass}>{meta.hint}</p> : null}
             </div>
           )
         }

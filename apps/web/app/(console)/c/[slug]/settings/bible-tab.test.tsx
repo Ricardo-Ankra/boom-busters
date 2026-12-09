@@ -507,6 +507,21 @@ describe('BibleTab', () => {
     expect(editBibleSectionAction.mock.calls[0]![2]).toMatchObject({ researchProfile: 'science' })
   })
 
+  it('edits the cast setting in Look', async () => {
+    editBibleSectionAction.mockResolvedValue({ ok: true, draft: draftOf() })
+    renderTab(null)
+    await userEvent.click(screen.getByRole('button', { name: 'Edit Look' }))
+
+    const cast = screen.getByLabelText('Cast')
+    expect(within(cast).getByRole('option', { name: 'Real people' })).toBeInTheDocument()
+    expect(within(cast).getByRole('option', { name: 'Invented characters' })).toBeInTheDocument()
+    expect(screen.getByText(/Real people shown by likeness/)).toBeInTheDocument()
+    await userEvent.selectOptions(cast, 'invented')
+    await userEvent.click(screen.getByRole('button', { name: 'Done editing Look' }))
+
+    expect(editBibleSectionAction.mock.calls[0]![2]).toMatchObject({ castMode: 'invented' })
+  })
+
   it('stays in the editor when the save is refused', async () => {
     editBibleSectionAction.mockResolvedValue({ ok: false, error: 'country: too long' })
     renderTab(null)
