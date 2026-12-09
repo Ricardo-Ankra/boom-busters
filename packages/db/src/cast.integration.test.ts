@@ -1,6 +1,6 @@
 import { ValidationError } from '@boom-busters/schemas'
 import { ensureFirstChannel } from './channels'
-import type { CastPhoto } from '@boom-busters/schemas'
+import type { CastPhoto, Character } from '@boom-busters/schemas'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import { createCase, truncateCases } from './cases'
 import {
@@ -13,6 +13,7 @@ import {
   listDismissedCastNames,
   restorableCastNames,
   restoreCastFromPrincipals,
+  seedCastFromCharacters,
   seedCastFromPrincipals,
   setCastPhotos,
   setCastXHandle,
@@ -58,6 +59,53 @@ suite('cast members', () => {
       category: 'collapse',
     })
     projectId = (await createProjectFromCase(db, { caseId: kase.id, title: 'Stability AI' })).id
+  })
+
+  describe('invented characters', () => {
+    const maya: Character = {
+      name: 'Maya',
+      role: 'a nurse',
+      identityString: 'a tired nurse in her thirties',
+      guardrail: 'never smiling',
+    }
+    const sam: Character = {
+      name: 'Sam',
+      role: 'her brother',
+      identityString: 'a lanky man in a grey coat',
+      guardrail: 'never in uniform',
+    }
+
+    it('seeds each character once as an invented member', async () => {
+      const added = await seedCastFromCharacters(db, projectId, [maya, sam])
+      expect(added.map((m) => [m.name, m.kind])).toEqual([
+        ['Maya', 'invented'],
+        ['Sam', 'invented'],
+      ])
+      expect(await seedCastFromCharacters(db, projectId, [maya])).toEqual([])
+    })
+
+    it('does not reseed a character the producer removed', async () => {
+      const [member] = await seedCastFromCharacters(db, projectId, [maya])
+      await dismissCastMember(db, member!.id)
+      expect(await seedCastFromCharacters(db, projectId, [maya])).toEqual([])
+    })
+
+    it('restores a removed character from the book', async () => {
+      const [member] = await seedCastFromCharacters(db, projectId, [maya])
+      await dismissCastMember(db, member!.id)
+      expect(await restorableCastNames(db, projectId, [maya])).toEqual(['Maya'])
+      const [restored] = await restoreCastFromPrincipals(db, projectId, [maya])
+      expect(restored!.kind).toBe('invented')
+    })
+
+    it('reads an existing row as real', async () => {
+      const member = await insertCastMember(db, {
+        projectId,
+        name: 'Emad Mostaque',
+        role: 'founder',
+      })
+      expect(member.kind).toBe('real')
+    })
   })
 
   it('inserts, lists in creation order, and reads back parsed', async () => {

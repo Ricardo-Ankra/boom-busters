@@ -1,6 +1,13 @@
 import { and, asc, eq, isNotNull, isNull, sql } from 'drizzle-orm'
 import { CastMemberSchema, MAX_CAST_PHOTOS, ValidationError } from '@boom-busters/schemas'
-import type { CastMember, CastPhoto, Principal } from '@boom-busters/schemas'
+import type {
+  CastKind,
+  CastMember,
+  CastPhoto,
+  Character,
+  Depiction,
+  Principal,
+} from '@boom-busters/schemas'
 import type { Database } from './client'
 import { castMembers } from './schema'
 import type { CastMemberRow } from './schema'
@@ -19,6 +26,15 @@ import type { CastMemberRow } from './schema'
  * here skips dismissed rows; only the seeder and `insertCastMember` see them.
  */
 
+/** A named person a book carries: a `Principal` or a `Character` both fit. */
+export type BookPerson = {
+  name: string
+  role: string
+  identityString: string
+  guardrail: string
+  depiction?: Depiction
+}
+
 function toMember(row: CastMemberRow): CastMember {
   return CastMemberSchema.parse({
     id: row.id,
@@ -27,7 +43,7 @@ function toMember(row: CastMemberRow): CastMember {
     role: row.role,
     identityString: row.identityString,
     guardrail: row.guardrail,
-    kind: 'real',
+    kind: row.kind,
     xHandle: row.xHandle,
     photos: row.photos,
   })
@@ -77,7 +93,7 @@ export async function getCastMember(db: Database, id: string): Promise<CastMembe
  */
 export async function insertCastMember(
   db: Database,
-  input: { projectId: string; name: string; role: string },
+  input: { projectId: string; name: string; role: string; kind?: CastKind },
 ): Promise<CastMember> {
   const name = input.name.trim()
   const role = input.role.trim()
@@ -105,6 +121,7 @@ export async function insertCastMember(
       .update(castMembers)
       .set({
         role,
+        kind: input.kind ?? 'real',
         dismissedAt: null,
         photos: [],
         createdAt: sql`now()`,
@@ -116,7 +133,7 @@ export async function insertCastMember(
   }
   const [row] = await db
     .insert(castMembers)
-    .values({ projectId: input.projectId, name, role })
+    .values({ projectId: input.projectId, name, role, kind: input.kind ?? 'real' })
     .returning()
   return toMember(row!)
 }
@@ -267,12 +284,52 @@ export async function seedCastFromPrincipals(
   return added
 }
 
+/**
+ * Seed the cast from the book's invented characters (the psych channel's
+ * per-film cast). Same skip rules as `seedCastFromPrincipals`: a name already
+ * in the cast, live or dismissed, in any case, is left alone. Returns the
+ * members it added, each `kind: 'invented'`.
+ */
+export async function seedCastFromCharacters(
+  db: Database,
+  projectId: string,
+  characters: readonly Character[],
+): Promise<CastMember[]> {
+  const existing = await db
+    .select({ name: castMembers.name })
+    .from(castMembers)
+    .where(eq(castMembers.projectId, projectId))
+  const taken = new Set(existing.map((row) => row.name.trim().toLowerCase()))
+
+  const added: CastMember[] = []
+  for (const character of characters) {
+    const name = character.name.trim()
+    const key = name.toLowerCase()
+    if (!name || taken.has(key)) continue
+    taken.add(key)
+    const [row] = await db
+      .insert(castMembers)
+      .values({
+        projectId,
+        name,
+        role: character.role.trim(),
+        identityString: character.identityString.trim(),
+        guardrail: character.guardrail.trim(),
+        kind: 'invented',
+      })
+      .onConflictDoNothing()
+      .returning()
+    if (row) added.push(toMember(row))
+  }
+  return added
+}
+
 /** The removed members a book still names, each with the principal that names it. */
 async function removedNamedBy(
   db: Database,
   projectId: string,
-  principals: readonly Principal[],
-): Promise<{ row: CastMemberRow; principal: Principal }[]> {
+  principals: readonly BookPerson[],
+): Promise<{ row: CastMemberRow; principal: BookPerson }[]> {
   const rows = await db.select().from(castMembers).where(eq(castMembers.projectId, projectId))
   const key = (name: string) => name.trim().toLowerCase()
   // A name someone live already carries, in any case, is never offered back:
@@ -284,7 +341,7 @@ async function removedNamedBy(
       .filter((row) => row.dismissedAt !== null && !live.has(key(row.name)))
       .map((row) => [key(row.name), row]),
   )
-  const found: { row: CastMemberRow; principal: Principal }[] = []
+  const found: { row: CastMemberRow; principal: BookPerson }[] = []
   for (const principal of principals) {
     if (principal.depiction === 'anonymous') continue
     const row = byName.get(key(principal.name))
@@ -304,7 +361,7 @@ async function removedNamedBy(
 export async function restorableCastNames(
   db: Database,
   projectId: string,
-  principals: readonly Principal[],
+  principals: readonly BookPerson[],
 ): Promise<string[]> {
   return (await removedNamedBy(db, projectId, principals)).map(({ row }) => row.name)
 }
@@ -321,7 +378,7 @@ export async function restorableCastNames(
 export async function restoreCastFromPrincipals(
   db: Database,
   projectId: string,
-  principals: readonly Principal[],
+  principals: readonly BookPerson[],
 ): Promise<CastMember[]> {
   const restored: CastMember[] = []
   for (const { row, principal } of await removedNamedBy(db, projectId, principals)) {
