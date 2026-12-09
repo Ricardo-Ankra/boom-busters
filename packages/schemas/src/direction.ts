@@ -352,6 +352,29 @@ export function castWarnings(
 }
 
 /**
+ * A book written for a real cast, read under an invented-cast bible: the
+ * project moved onto that bible after its book was drafted. Such a book has
+ * no characters and draws the real people the claims name as likenesses,
+ * which an invented film never does, so it is drafted again rather than
+ * reused. An invented book names its characters and keeps every real person
+ * archival-only; one the producer emptied of characters draws no likeness
+ * either, so their edit is never thrown away.
+ */
+export function bookPredatesInventedCast(
+  castMode: 'real' | 'invented' | undefined,
+  book: {
+    principals: readonly { depiction: string }[]
+    characters?: readonly unknown[]
+  } | null,
+): boolean {
+  if (castMode !== 'invented' || !book) return false
+  return (
+    (book.characters ?? []).length === 0 &&
+    book.principals.some((person) => person.depiction === 'likeness')
+  )
+}
+
+/**
  * References the producer holds that no brief calls on (the silent half of
  * decision 253 and 264).
  *

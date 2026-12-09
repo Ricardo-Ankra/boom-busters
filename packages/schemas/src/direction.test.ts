@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  bookPredatesInventedCast,
   castWarnings,
   containsPhrase,
   craftFindings,
@@ -115,6 +116,40 @@ describe('castWarnings', () => {
     ])
     expect(castWarnings(null, ['Jan Marsalek'])).toEqual([])
     expect(castWarnings(book, [])).toEqual([])
+  })
+})
+
+describe('bookPredatesInventedCast', () => {
+  const realBook = {
+    principals: [{ depiction: 'likeness' }, { depiction: 'anonymous' }],
+    characters: [],
+  }
+
+  it('flags a real-cast book read under an invented bible', () => {
+    expect(bookPredatesInventedCast('invented', realBook)).toBe(true)
+    // A book stored before books had characters at all reads the same way.
+    expect(bookPredatesInventedCast('invented', { principals: realBook.principals })).toBe(true)
+  })
+
+  it('leaves the same book alone under a real bible or no mode', () => {
+    expect(bookPredatesInventedCast('real', realBook)).toBe(false)
+    expect(bookPredatesInventedCast(undefined, realBook)).toBe(false)
+  })
+
+  it('leaves an invented book alone, and one the producer emptied of characters', () => {
+    expect(
+      bookPredatesInventedCast('invented', {
+        principals: [{ depiction: 'archival-only' }],
+        characters: [{ name: 'Maya' }],
+      }),
+    ).toBe(false)
+    expect(
+      bookPredatesInventedCast('invented', {
+        principals: [{ depiction: 'archival-only' }, { depiction: 'anonymous' }],
+        characters: [],
+      }),
+    ).toBe(false)
+    expect(bookPredatesInventedCast('invented', null)).toBe(false)
   })
 })
 

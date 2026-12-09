@@ -2,12 +2,18 @@
 
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
+  channelForProject,
   claimTake,
   createScriptVersion,
+  currentBible,
   deleteCastMember,
+  getProject,
   insertCastMember,
   listCastMembers,
   FIXTURE_PROJECT_ID,
+  moveProjectBible,
+  setProjectDirection,
+  withTemporaryBible,
   listShotSlots,
   replaceShotList,
   requireTestDatabase,
@@ -19,6 +25,7 @@ import {
   storeTakeAudio,
   truncateRunMirror,
 } from '@boom-busters/db'
+import { mockDirectorsBook } from '@boom-busters/providers'
 import { db } from '@/lib/db'
 import {
   needsExcerptIn,
@@ -28,6 +35,7 @@ import {
 } from '@boom-busters/compositions/social'
 import {
   DEFAULT_SETTINGS,
+  DirectorsBookSchema,
   excerptPlacement,
   JOB_STALE_MS,
   newId,
@@ -563,6 +571,31 @@ describeDb('timing notes on the board model (the stretch re-plan design, 3.1)', 
     expect((await listCastMembers(db, FIXTURE_PROJECT_ID)).map((m) => m.name)).not.toContain(
       'Zed Portraitless',
     )
+  })
+
+  it('asks for a redraft when a real-cast book meets an invented bible', async () => {
+    const note =
+      'The book was written for real people before this film moved to invented characters; press Redraft direction, then Re-plan shot list.'
+    const stored = DirectorsBookSchema.safeParse(
+      (await getProject(db, FIXTURE_PROJECT_ID))?.direction,
+    )
+    const before = stored.success ? stored.data : null
+    const { bible, channelId } = await channelForProject(db, FIXTURE_PROJECT_ID)
+    const realBook = mockDirectorsBook({
+      caseTitle: 'T',
+      chapterCount: 1,
+      cast: [{ name: 'Thomas Gilovich', role: 'Psychologist', identityString: '', kind: 'real' }],
+    })
+    await setProjectDirection(db, FIXTURE_PROJECT_ID, realBook)
+    try {
+      expect((await visualsReviewModel(db, FIXTURE_PROJECT_ID)).decisions).not.toContain(note)
+      await withTemporaryBible(db, channelId, { ...bible, castMode: 'invented' }, async () => {
+        await moveProjectBible(db, FIXTURE_PROJECT_ID, (await currentBible(db, channelId)).id)
+        expect((await visualsReviewModel(db, FIXTURE_PROJECT_ID)).decisions).toContain(note)
+      })
+    } finally {
+      await setProjectDirection(db, FIXTURE_PROJECT_ID, before)
+    }
   })
 
   it('keeps timing notes out of the craft notes and the Fix count', async () => {

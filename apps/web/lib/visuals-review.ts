@@ -39,6 +39,7 @@ import {
   normaliseArticleUrl,
   latestTakes,
   nameMatches,
+  bookPredatesInventedCast,
   castWarnings,
   claimCarriesPost,
   excerptPlacement,
@@ -935,7 +936,7 @@ export async function visualsReviewModel(
    * slot. `castWarnings` below reuses this same cast rather than loading it
    * again.
    */
-  const [cast, sets, { settings, channelId }] = await Promise.all([
+  const [cast, sets, { settings, channelId, bible }] = await Promise.all([
     listCastMembers(db, projectId),
     listProjectSets(db, projectId),
     channelForProject(db, projectId),
@@ -1279,6 +1280,13 @@ export async function visualsReviewModel(
     // What no rewrite of a brief can clear: a cast member the book forgot
     // (decision 253), references nothing names, shots shared between slots.
     decisions: [
+      // Re-plan reuses the stored book, so a real-cast book on a project that
+      // moved onto an invented bible needs the producer's redraft first.
+      ...(bookPredatesInventedCast(bible.castMode, direction)
+        ? [
+            'The book was written for real people before this film moved to invented characters; press Redraft direction, then Re-plan shot list.',
+          ]
+        : []),
       ...castWarnings(
         direction,
         cast.map((member) => member.name),
