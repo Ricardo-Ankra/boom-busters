@@ -277,8 +277,9 @@ export async function loadOrDraftDirectorsBook(projectId: string): Promise<Direc
   // film's people and rooms, and a re-run of the stage is the only time the
   // runner reads it again (decision 265). Both seeders skip what is there
   // and what the producer removed, so this is free when nothing changed.
-  const frozen = requireCompleteBible(await channelForProject(db, projectId))
-  await seedCast(projectId, frozen.bible.castMode, stored.data)
+  // Only the cast mode is read: a stored book never needed a complete bible to be reused.
+  const { bible } = await channelForProject(db, projectId)
+  await seedCast(projectId, bible.castMode, stored.data)
   await seedSetsFromLocations(db, projectId, stored.data.locations)
   return stored.data
 }

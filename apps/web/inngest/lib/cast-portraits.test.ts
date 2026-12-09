@@ -126,4 +126,41 @@ describe('castPortraitSteps', () => {
     await castPortraitSteps(step, projectId)
     expect(ids).toEqual(['portraits-due', 'cast-portrait-maya', 'cast-portrait-kit'])
   })
+
+  it('runs only the list when nothing is due', async () => {
+    frozenBible('real')
+    const ids: string[] = []
+    await castPortraitSteps(
+      {
+        run: async (id, fn) => {
+          ids.push(id)
+          return fn()
+        },
+      },
+      projectId,
+    )
+    expect(ids).toEqual(['portraits-due'])
+  })
+
+  it('still makes the second portrait when the first reports a failure', async () => {
+    frozenBible('invented')
+    mocks.listCastMembers.mockResolvedValue([maya, member({ id: 'kit', name: 'Kit' })])
+    mocks.getCastMember.mockImplementation(async (_db: unknown, id: string) =>
+      member({ id, name: id }),
+    )
+    mocks.generatePortraitCandidates.mockRejectedValueOnce(new Error('refused'))
+    const ids: string[] = []
+    await castPortraitSteps(
+      {
+        run: async (id, fn) => {
+          ids.push(id)
+          return fn()
+        },
+      },
+      projectId,
+    )
+    expect(ids).toEqual(['portraits-due', 'cast-portrait-maya', 'cast-portrait-kit'])
+    expect(mocks.generatePortraitCandidates).toHaveBeenCalledTimes(2)
+    expect(mocks.storeCastPortrait).toHaveBeenCalledTimes(1)
+  })
 })

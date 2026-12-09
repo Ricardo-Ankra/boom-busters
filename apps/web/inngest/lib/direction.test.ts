@@ -148,6 +148,31 @@ describeDb('direction helpers (mock mode)', () => {
       }
     })
 
+    it('reuses a stored book and seeds its principals under an incomplete frozen bible', async () => {
+      const channel = await createChannel(db, {
+        name: 'Blank channel',
+        handle: null,
+        slug: `blank-${Math.random().toString(36).slice(2, 8)}`,
+        settings: DEFAULT_SETTINGS,
+        bible: EMPTY_BIBLE,
+      })
+      const kase = await createCase(db, { channelId: channel.id, title: 'T', category: 'collapse' })
+      const blank = await createProjectFromCase(db, { caseId: kase.id, title: 'T' })
+      callLlm.mockClear()
+      const stored = mockDirectorsBook({
+        caseTitle: 'T',
+        chapterCount: 1,
+        cast: [{ name: 'Emad Mostaque', role: 'Founder', identityString: '', kind: 'real' }],
+      })
+      await setProjectDirection(db, blank.id, stored)
+
+      const book = await loadOrDraftDirectorsBook(blank.id)
+
+      expect(book).toEqual(stored)
+      expect((await listCastMembers(db, blank.id)).map((m) => m.name)).toEqual(['Emad Mostaque'])
+      expect(callLlm).not.toHaveBeenCalled()
+    })
+
     it('seeds principals as today when the frozen bible is real', async () => {
       await emptyCast()
       await insertCastMember(db, {
