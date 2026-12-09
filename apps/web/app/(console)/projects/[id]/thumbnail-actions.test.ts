@@ -34,6 +34,7 @@ import {
   removeThumbnailAction,
   saveThumbnail,
   switchThumbnailPicture,
+  uploadThumbnailPicture,
 } from './thumbnail-actions'
 
 /**
@@ -114,6 +115,29 @@ const BENCH_LOCKED = 'The video is uploading. Wait for it to finish.'
 const THUMBNAIL_LOCKED = 'This is on YouTube or in a test. It can no longer change here.'
 const ALL_HELD =
   'All three thumbnails are held. Take one out of the line-up or remove an upload to generate more.'
+
+/** A JPEG start, one APP0 segment, then the frame header with the given size. */
+function jpegBytes(width: number, height: number, fill = 0): Buffer {
+  const bytes = Buffer.alloc(48, 0)
+  Buffer.from([0xff, 0xd8, 0xff, 0xe0]).copy(bytes, 0)
+  bytes.writeUInt16BE(16, 4)
+  bytes.write('JFIF', 6, 'ascii')
+  Buffer.from([0xff, 0xc0]).copy(bytes, 20)
+  bytes.writeUInt16BE(17, 22)
+  bytes[24] = 8
+  bytes.writeUInt16BE(height, 25)
+  bytes.writeUInt16BE(width, 27)
+  // Bytes after the frame header, so two pictures can differ.
+  bytes[40] = fill
+  return bytes
+}
+
+function pictureForm(thumbnailId: string, bytes: Buffer = jpegBytes(1920, 1080)): FormData {
+  const form = new FormData()
+  form.set('thumbnailId', thumbnailId)
+  form.set('file', new File([new Uint8Array(bytes)], 'mine.jpg'))
+  return form
+}
 
 async function storedRecord() {
   const record = await getPublishRecord(db, 'master', FIXTURE_PROJECT_ID)
@@ -1005,6 +1029,157 @@ describeDb('the thumbnail actions', () => {
       })
       expect(await switchThumbnailPicture(row.id)).toEqual({ ok: true })
       expect((await storedRecord()).uploadedThumbKeys).toEqual(['composed-0.jpg'])
+    })
+  })
+
+  describe('uploadThumbnailPicture', () => {
+    it('your picture replaces the painted one and the headline is set on it', async () => {
+      const id = await recordId()
+      const row = await addPackage(id, 0, {
+        headline: 'Who’s Left?',
+        highlight: 'Left',
+        pictureKey: 'painted.png',
+        depicts: ['Mustafa Suleyman'],
+      })
+
+      expect(await uploadThumbnailPicture(pictureForm(row.id))).toEqual({ ok: true })
+
+      const after = (await listThumbnails(db, id))[0]!
+      expect(after.pictureKey).toMatch(
+        new RegExp(`^boom-busters/thumbs/${FIXTURE_PROJECT_ID}/art-[0-9a-f]+\\.jpg$`),
+      )
+      expect(storageSeam.putObject).toHaveBeenCalledWith(
+        after.pictureKey,
+        expect.anything(),
+        'image/jpeg',
+      )
+      expect(after).toMatchObject({
+        previousPictureKey: 'painted.png',
+        // Nobody knows who the owner's photo shows; the painted one keeps its people.
+        depicts: [],
+        previousDepicts: ['Mustafa Suleyman'],
+        headline: 'Who’s Left?',
+        highlight: 'Left',
+        state: 'painting',
+      })
+      expect(inngestSeam.send).toHaveBeenCalledTimes(1)
+      expect(inngestSeam.send.mock.calls[0]![0].data).toEqual({
+        projectId: FIXTURE_PROJECT_ID,
+        targetId: FIXTURE_PROJECT_ID,
+        mode: 'compose',
+        thumbnailId: row.id,
+      })
+
+      // Back to previous picture puts the painted one back, with its people.
+      await db.update(thumbnails).set({ state: 'ready' }).where(eq(thumbnails.id, row.id))
+      expect(await switchThumbnailPicture(row.id)).toEqual({ ok: true })
+      expect((await listThumbnails(db, id))[0]).toMatchObject({
+        pictureKey: 'painted.png',
+        depicts: ['Mustafa Suleyman'],
+      })
+    })
+
+    it('a card whose paint failed takes your picture', async () => {
+      const id = await recordId()
+      const row = await addPackage(id, 0, {
+        state: 'failed',
+        error: 'The image model refused.',
+        pictureKey: null,
+        composedKey: null,
+      })
+
+      expect(await uploadThumbnailPicture(pictureForm(row.id))).toEqual({ ok: true })
+
+      expect((await listThumbnails(db, id))[0]).toMatchObject({
+        previousPictureKey: null,
+        state: 'painting',
+        error: null,
+      })
+    })
+
+    it('refuses a file that is not a picture it can use, storing nothing', async () => {
+      const id = await recordId()
+      const row = await addPackage(id, 0)
+
+      const small = await uploadThumbnailPicture(pictureForm(row.id, jpegBytes(640, 360)))
+      expect(small.ok).toBe(false)
+      const text = new FormData()
+      text.set('thumbnailId', row.id)
+      text.set('file', new File(['not an image'], 'notes.txt'))
+      expect(await uploadThumbnailPicture(text)).toEqual({
+        ok: false,
+        error: 'Only PNG or JPEG files can be dropped here. Export one from Canva.',
+      })
+
+      expect(storageSeam.putObject).not.toHaveBeenCalled()
+      expect(inngestSeam.send).not.toHaveBeenCalled()
+      expect((await listThumbnails(db, id))[0]).toEqual(row)
+    })
+
+    it('refuses an uploaded thumbnail, one being made and one not yet composed', async () => {
+      const id = await recordId()
+      const uploaded = await addPackage(id, 0, { source: 'uploaded', pictureKey: null })
+      const making = await addPackage(id, 1, { state: 'painting' })
+      const uncomposed = await addPackage(id, 2, { state: 'failed' })
+
+      expect(await uploadThumbnailPicture(pictureForm(uploaded.id))).toEqual({
+        ok: false,
+        error: 'Only a generated thumbnail takes a picture of your own.',
+      })
+      expect(await uploadThumbnailPicture(pictureForm(making.id))).toEqual({
+        ok: false,
+        error: IN_FLIGHT,
+      })
+      expect(await uploadThumbnailPicture(pictureForm(uncomposed.id))).toEqual({
+        ok: false,
+        error: 'Compose this thumbnail again first. It is free.',
+      })
+      expect(storageSeam.putObject).not.toHaveBeenCalled()
+      expect(inngestSeam.send).not.toHaveBeenCalled()
+    })
+
+    it('refuses a thumbnail that is on YouTube or in a test', async () => {
+      const id = await recordId()
+      const row = await addPackage(id, 0)
+      await lineUp(id, row.id, 'On the video')
+      await updatePublishRecord(db, id, { status: 'live', youtubeVideoId: 'abc123' })
+
+      expect(await uploadThumbnailPicture(pictureForm(row.id))).toEqual({
+        ok: false,
+        error: THUMBNAIL_LOCKED,
+      })
+      expect(storageSeam.putObject).not.toHaveBeenCalled()
+    })
+
+    it('refuses an unknown id before reading the file', async () => {
+      expect(await uploadThumbnailPicture(pictureForm(MISSING_ID))).toEqual({
+        ok: false,
+        error: 'Unknown thumbnail',
+      })
+      expect(storageSeam.putObject).not.toHaveBeenCalled()
+    })
+
+    it('keeps your picture when the compose cannot be requested', async () => {
+      const id = await recordId()
+      const row = await addPackage(id, 0, { pictureKey: 'painted.png' })
+      inngestSeam.send.mockRejectedValueOnce(new Error('down'))
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+      try {
+        expect(await uploadThumbnailPicture(pictureForm(row.id))).toEqual({
+          ok: false,
+          error: 'Could not reach Inngest to start the work.',
+        })
+      } finally {
+        logged.mockRestore()
+      }
+      // Failed with the picture in place: the card offers the free compose.
+      const after = (await listThumbnails(db, id))[0]!
+      expect(after.pictureKey).toMatch(/art-[0-9a-f]+\.jpg$/)
+      expect(after).toMatchObject({
+        previousPictureKey: 'painted.png',
+        state: 'failed',
+        error: 'Could not reach Inngest to start the work.',
+      })
     })
   })
 

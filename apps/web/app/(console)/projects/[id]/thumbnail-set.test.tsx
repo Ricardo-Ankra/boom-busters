@@ -20,6 +20,7 @@ const saveThumbnail = vi.fn()
 const removeThumbnailAction = vi.fn()
 const changeThumbnailPicture = vi.fn()
 const switchThumbnailPicture = vi.fn()
+const uploadThumbnailPicture = vi.fn()
 const uploadThumbnail = vi.fn()
 vi.mock('./publish-actions', () => ({
   uploadThumbnail: (...args: unknown[]) => uploadThumbnail(...args),
@@ -32,6 +33,7 @@ vi.mock('./thumbnail-actions', () => ({
   removeThumbnailAction: (...args: unknown[]) => removeThumbnailAction(...args),
   changeThumbnailPicture: (...args: unknown[]) => changeThumbnailPicture(...args),
   switchThumbnailPicture: (...args: unknown[]) => switchThumbnailPicture(...args),
+  uploadThumbnailPicture: (...args: unknown[]) => uploadThumbnailPicture(...args),
 }))
 
 const addAsVariant = vi.fn()
@@ -57,6 +59,7 @@ beforeEach(() => {
     removeThumbnailAction,
     changeThumbnailPicture,
     switchThumbnailPicture,
+    uploadThumbnailPicture,
     addAsVariant,
     uploadThumbnail,
   ]) {
@@ -759,6 +762,62 @@ describe('ThumbnailSet', () => {
       expect(screen.getByRole('textbox', { name: 'Change the picture' })).toBeDisabled()
       expect(screen.getByRole('button', { name: 'Change picture' })).toBeDisabled()
       expect(screen.getByRole('button', { name: 'Back to previous picture' })).toBeDisabled()
+    })
+  })
+
+  describe('your own picture', () => {
+    const one = (over: Partial<ThumbnailProp> = {}) =>
+      item({ record: record({ thumbnails: [pack(over)] }) })
+    const ID = '01HQ00000000000000000000K1'
+    const LABEL = 'Use my own picture…'
+    const HINT = 'Use my own picture is free: the headline goes on your PNG or JPEG.'
+
+    it('a generated card sends your picture with its id', async () => {
+      const user = userEvent.setup()
+      render(<ThumbnailSet item={one()} />)
+      expect(screen.getByText(HINT)).toBeInTheDocument()
+      const input = screen.getByLabelText(LABEL)
+      expect(input).toHaveAttribute('accept', 'image/png,image/jpeg')
+      await user.upload(input, new File(['jpeg bytes'], 'mine.jpg', { type: 'image/jpeg' }))
+      expect(uploadThumbnailPicture).toHaveBeenCalledTimes(1)
+      const formData = uploadThumbnailPicture.mock.calls[0]![0] as FormData
+      expect(formData.get('thumbnailId')).toBe(ID)
+      expect((formData.get('file') as File).name).toBe('mine.jpg')
+      expect(toast).toHaveBeenCalledWith({ title: 'Setting the headline on your picture' })
+    })
+
+    it('refuses a file that is neither PNG nor JPEG in words', async () => {
+      const user = userEvent.setup({ applyAccept: false })
+      render(<ThumbnailSet item={one()} />)
+      await user.upload(
+        screen.getByLabelText(LABEL),
+        new File(['x'], 'mine.webp', { type: 'image/webp' }),
+      )
+      expect(uploadThumbnailPicture).not.toHaveBeenCalled()
+      expect(screen.getByText('Only PNG or JPEG: export one from Canva.')).toBeInTheDocument()
+    })
+
+    it('a card whose paint failed with no picture still takes one', () => {
+      render(<ThumbnailSet item={one({ state: 'failed', error: 'Refused.', hasPicture: false })} />)
+      expect(screen.getByLabelText(LABEL)).toBeEnabled()
+    })
+
+    it('waits while the card is being made or needs composing', () => {
+      const { rerender } = render(<ThumbnailSet item={one({ inFlight: true })} />)
+      expect(screen.getByLabelText(LABEL)).toBeDisabled()
+      rerender(
+        <ThumbnailSet
+          item={one({ state: 'failed', error: 'Compose failed.', hasPicture: true })}
+        />,
+      )
+      expect(screen.getByLabelText(LABEL)).toBeDisabled()
+    })
+
+    it('an uploaded thumbnail and a locked one have none', () => {
+      const { rerender } = render(<ThumbnailSet item={one({ source: 'uploaded', idea: null })} />)
+      expect(screen.queryByLabelText(LABEL)).toBeNull()
+      rerender(<ThumbnailSet item={one({ locked: true })} />)
+      expect(screen.queryByLabelText(LABEL)).toBeNull()
     })
   })
 

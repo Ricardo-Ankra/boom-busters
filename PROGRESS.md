@@ -14878,3 +14878,38 @@ member has a generated portrait". Two causes, read from production read-only:
 Left as is: the book's 9,700-token first budget, which the bridge always
 overruns. With the bridge job the retry has time to land; raising the first
 budget would save the second call and is worth a look on its own.
+
+## Your own picture under a generated headline (decision 525)
+
+2026-12-09, owner: wanted to upload a picture and have a generated card's
+headline set on it, then use that card as a variant. Owner also approved raising
+the server action body cap.
+
+- [x] `uploadThumbnailPicture(formData)` in the thumbnail actions: the owner's PNG
+      or JPEG is stored as the card's picture under `thumbs/<project>/art-<hash>`
+      through `landPaintedPicture`, so the painted picture becomes the previous
+      one, and a compose event sets the headline, highlight and mark on it.
+- [x] "Use my own picture…" in a generated card's buttons, beside Regenerate
+      picture, with a line saying it is free.
+- [x] `readThumbnailUpload` in `lib/thumbnail-upload-file.ts`: the one server
+      check (bytes sniffed, 2 MB, the target's minimum size) for both uploads.
+- [x] `experimental.serverActions.bodySizeLimit: '3mb'` in `next.config.ts`.
+- [x] Tests: the check itself; the action's swap, compose event, refusals,
+      locked card and Inngest failure; the card's button, refusal and states.
+
+Decisions made:
+
+- **Nobody is listed as shown.** The app cannot know who the owner's photo
+  shows, so `depicts` empties; the painted picture keeps its people as
+  `previousDepicts`, and Back to previous picture restores both.
+- **The rules of Regenerate picture apply.** Refused while the card is being
+  made, and on a card whose picture is not composed, so an uncomposed picture
+  never becomes the previous one. A card whose paint failed with no picture
+  takes one.
+- **A failed compose request keeps the picture.** The card is marked failed with
+  the reason and offers the free Compose again.
+- **The cap was the real limit on uploads.** Next.js accepts 1 MB of action body
+  by default, so a thumbnail between 1 and 2 MB, as a 1280×720 photo saved as PNG
+  often is, was refused before the action ran although the dropzone said 2 MB.
+  3 MB covers the 2 MB file plus the form framing and stays under Vercel's
+  4.5 MB edge limit, which decision 205's revert was about.

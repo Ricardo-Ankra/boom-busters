@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { Loader2, RefreshCw, Save, Sparkles } from 'lucide-react'
+import { ImagePlus, Loader2, RefreshCw, Save, Sparkles } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import {
   HIGHLIGHT_MAX,
@@ -22,7 +22,7 @@ import { Input } from '@/components/ui/input'
 import type { PublishItemModel, PublishRecordProp, ThumbnailProp } from '@/lib/publish-review'
 import { addAsVariant } from './line-up-actions'
 import { useAction } from './project-controls'
-import { ThumbnailUploader } from './thumbnail-upload'
+import { THUMB_UPLOAD_TYPES, ThumbnailUploader, fileRefusal } from './thumbnail-upload'
 import {
   changeThumbnailPicture,
   generateThumbnailSet,
@@ -31,6 +31,7 @@ import {
   removeThumbnailAction,
   saveThumbnail,
   switchThumbnailPicture,
+  uploadThumbnailPicture,
 } from './thumbnail-actions'
 
 /**
@@ -65,6 +66,71 @@ function useDraft(saved: string): [string, (value: string) => void] {
     if (value.trim() === seen || value.trim() === saved) setValue(saved)
   }
   return [value, setValue]
+}
+
+/**
+ * Use my own picture… (decision 525): the owner's PNG or JPEG takes the painted
+ * picture's place and the card's headline is set on it. A file input dressed as
+ * a button, like the uploader's; the server re-checks the file.
+ */
+function OwnPictureButton({
+  thumbnailId,
+  disabled,
+  act,
+  pressed,
+}: {
+  thumbnailId: string
+  disabled: boolean
+  act: ReturnType<typeof useAction>['act']
+  pressed: string | null
+}) {
+  const [error, setError] = React.useState<string | null>(null)
+  const key = `own-${thumbnailId}`
+
+  const onFile = async (file: File | undefined) => {
+    if (!file) return
+    setError(null)
+    const refusal = await fileRefusal(file, 'master')
+    if (refusal) {
+      setError(refusal)
+      return
+    }
+    const formData = new FormData()
+    formData.set('thumbnailId', thumbnailId)
+    formData.set('file', file)
+    await act(() => uploadThumbnailPicture(formData), 'Setting the headline on your picture', key)
+  }
+
+  return (
+    <>
+      <label className={'inline-flex' + (disabled ? ' opacity-50' : '')}>
+        <input
+          type="file"
+          accept={THUMB_UPLOAD_TYPES.join(',')}
+          className="sr-only"
+          disabled={disabled}
+          onChange={(event) => {
+            void onFile(event.target.files?.[0])
+            event.target.value = ''
+          }}
+        />
+        <span
+          className={
+            'inline-flex min-h-[40px] items-center gap-2 rounded-[8px] border border-[var(--color-border)] px-3 py-2 text-[13px]' +
+            (disabled ? ' cursor-not-allowed' : ' cursor-pointer')
+          }
+        >
+          {pressed === key ? (
+            <Loader2 aria-hidden className="h-4 w-4 animate-spin" />
+          ) : (
+            <ImagePlus aria-hidden className="h-4 w-4" />
+          )}
+          Use my own picture…
+        </span>
+      </label>
+      {error ? <p className="w-full text-[12px] text-[var(--color-danger)]">{error}</p> : null}
+    </>
+  )
 }
 
 function PackageCard({
@@ -295,6 +361,9 @@ function PackageCard({
           <p className="text-[12px] text-[var(--color-text-muted)]">
             Regenerate picture paints what this says and buys a new image.
           </p>
+          <p className="text-[12px] text-[var(--color-text-muted)]">
+            Use my own picture is free: the headline goes on your PNG or JPEG.
+          </p>
         </div>
       ) : null}
 
@@ -411,6 +480,12 @@ function PackageCard({
                 <RefreshCw aria-hidden className="h-4 w-4" />
                 Regenerate picture
               </Button>
+              <OwnPictureButton
+                thumbnailId={pack.id}
+                disabled={waiting || canRecompose}
+                act={act}
+                pressed={pressed}
+              />
               {canRecompose ? (
                 <p className="w-full text-[12px] text-[var(--color-text-muted)]">
                   Compose again is free. Regenerate picture and Change picture wait for it.

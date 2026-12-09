@@ -16,10 +16,10 @@ import { uploadThumbnail } from './publish-actions'
 const CANVA_TEMPLATES = 'https://www.canva.com/youtube-thumbnails/templates/'
 
 /** What YouTube's thumbnails.set takes that this app stores: PNG and JPEG (decision 523). */
-const THUMB_UPLOAD_TYPES: readonly string[] = ['image/png', 'image/jpeg']
+export const THUMB_UPLOAD_TYPES: readonly string[] = ['image/png', 'image/jpeg']
 
 /** Why the file cannot be a thumbnail for this kind of video, in words; null when it can. */
-async function fileRefusal(
+export async function fileRefusal(
   file: File,
   targetType: PublishItemModel['targetType'],
 ): Promise<string | null> {

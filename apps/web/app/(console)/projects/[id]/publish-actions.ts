@@ -63,9 +63,9 @@ import { shortNarration } from '@/lib/title-drafting'
 import { pillarOf } from '@/lib/pillar'
 import { testRunningReason } from '@/lib/test-running'
 import { searchTags } from '@/lib/search-tags'
-import { imageDimensions, sniffImageMime } from '@/lib/remote-image'
+import { readThumbnailUpload } from '@/lib/thumbnail-upload-file'
 import { deleteObject, putObject, R2_PREFIX, storageConfigured } from '@/lib/storage'
-import { THUMB_LIMIT, THUMB_MAX_BYTES, thumbnailDimensionError } from '@/lib/thumbnail-rules'
+import { THUMB_LIMIT } from '@/lib/thumbnail-rules'
 import { inngest } from '@/inngest/client'
 import {
   completeFrozenBible,
@@ -364,23 +364,6 @@ export async function generateDescription(
 // may import whatever it likes, so the two sides no longer keep their own
 // copies of the numbers (decision 251).
 
-/**
- * The two formats YouTube's thumbnails.set takes that an upload may be, read
- * from the file's own first bytes (decision 523). The stored key keeps the
- * extension, which is how the publish run picks the content type it sends.
- */
-const UPLOAD_FORMATS = {
-  'image/png': 'png',
-  'image/jpeg': 'jpg',
-} as const
-
-type UploadMime = keyof typeof UPLOAD_FORMATS
-
-function uploadMime(bytes: Buffer): UploadMime | null {
-  const sniffed = sniffImageMime(bytes)
-  return sniffed === 'image/png' || sniffed === 'image/jpeg' ? sniffed : null
-}
-
 export async function uploadThumbnail(formData: FormData): Promise<ActionResult> {
   await requireOwner()
 
@@ -392,25 +375,10 @@ export async function uploadThumbnail(formData: FormData): Promise<ActionResult>
   const projectId = await projectIdOf(type, targetId)
   if (!projectId) return { ok: false, error: 'Unknown target' }
 
-  const file = formData.get('file')
-  if (!(file instanceof File)) return { ok: false, error: 'No file arrived.' }
-  if (file.size > THUMB_MAX_BYTES) {
-    return { ok: false, error: 'YouTube thumbnails must be 2 MB or less.' }
-  }
-
-  const bytes = Buffer.from(await file.arrayBuffer())
-  const mime = uploadMime(bytes)
-  const dimensions = mime ? imageDimensions(bytes, mime) : null
-  if (!mime || !dimensions) {
-    return {
-      ok: false,
-      error: 'Only PNG or JPEG files can be dropped here. Export one from Canva.',
-    }
-  }
-  // Per target type: a Short's thumbnail is vertical, and enforcing the
-  // master's 16:9 floor on one refused the correct file (decision 251).
-  const tooSmall = thumbnailDimensionError(type, dimensions)
-  if (tooSmall) return { ok: false, error: tooSmall }
+  // PNG or JPEG, read from the bytes, under 2 MB and at least the target's size.
+  const upload = await readThumbnailUpload(formData.get('file'), type)
+  if (!upload.ok) return upload
+  const { bytes, mime, ext } = upload
 
   if (!storageConfigured()) {
     return { ok: false, error: 'Uploads need R2 configured — there is nowhere to store the image.' }
@@ -439,7 +407,7 @@ export async function uploadThumbnail(formData: FormData): Promise<ActionResult>
   const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 16)
   // Keyed by target: the master's targetId IS the projectId, so its keys
   // keep their historical shape; a Short's live under its own id.
-  const key = `${R2_PREFIX}/thumbs/${targetId}/${hash}.${UPLOAD_FORMATS[mime]}`
+  const key = `${R2_PREFIX}/thumbs/${targetId}/${hash}.${ext}`
   const held =
     type === 'master'
       ? rows.some((row) => row.composedKey === key)
