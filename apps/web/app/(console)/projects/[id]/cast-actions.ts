@@ -28,13 +28,15 @@ import {
   UlidSchema,
   ValidationError,
 } from '@boom-busters/schemas'
-import type { CastMember, CastPhoto, NoticeTarget } from '@boom-busters/schemas'
+import type { CastMember, CastPhoto, NoticeTarget, SlotCandidate } from '@boom-busters/schemas'
 import { createHash } from 'node:crypto'
 import { revalidatePath } from 'next/cache'
 import { auth } from '@/auth'
 import { callForAnswer } from '@/lib/answer'
 import { completeForProject } from '@/lib/answer-call'
 import { requireCompleteBible } from '@/inngest/lib/channel'
+import { makePortrait } from '@/inngest/lib/cast-portraits'
+import { generatePortraitCandidates, storeCastPortrait } from '@/lib/cast-portraits'
 import { db } from '@/lib/db'
 import { recordRepairs } from '@/lib/notices'
 import { fetchRemoteImage } from '@/lib/remote-image'
@@ -118,6 +120,110 @@ export async function addCastMemberAction(
   }
 }
 
+/**
+ * Add a character the film invents (spec section 4): the look is the identity
+ * string, and one front portrait is made at once. The member is saved whatever
+ * the portrait does; a failed portrait leaves the card offering Generate.
+ */
+export async function addCharacterAction(
+  projectId: string,
+  input: { name: string; role: string; look: string },
+): Promise<ActionResult> {
+  await requireOwner()
+  const invalid = badIds(projectId)
+  if (invalid) return invalid
+  if (!(await getProject(db, projectId)))
+    return { ok: false, error: 'This project no longer exists.' }
+  try {
+    const member = await insertCastMember(db, {
+      projectId,
+      name: input.name,
+      role: input.role,
+      kind: 'invented',
+      identityString: input.look,
+    })
+    await makePortrait(member.id)
+    refresh(projectId)
+    return { ok: true }
+  } catch (error) {
+    return failure(error, 'The character could not be added.')
+  }
+}
+
+/**
+ * Candidates for an invented member's casting portrait. Refused before the
+ * generator is called when the result could not be kept: a real person has no
+ * generated portrait, another angle needs the front one, a full member has
+ * nowhere to put it. `chooseCastPortraitAction` keeps one.
+ */
+export async function generateCastPortraitAction(
+  memberId: string,
+  view: 'front' | 'three-quarter',
+): Promise<ActionResult & { candidates?: SlotCandidate[] }> {
+  await requireOwner()
+  const invalid = badIds(memberId)
+  if (invalid) return invalid
+  if (view !== 'front' && view !== 'three-quarter') return { ok: false, error: 'Unknown view.' }
+  const member = await getCastMember(db, memberId)
+  if (!member) return { ok: false, error: 'This cast member no longer exists.' }
+  if (member.kind !== 'invented') {
+    return { ok: false, error: 'Only an invented cast member has a generated portrait.' }
+  }
+  if (view === 'three-quarter' && !member.photos.some((photo) => photo.view === 'front')) {
+    return { ok: false, error: 'Another angle needs the front portrait first.' }
+  }
+  if (member.photos.length >= MAX_CAST_PHOTOS) {
+    return {
+      ok: false,
+      error: `${member.name} already has ${MAX_CAST_PHOTOS} photos. Remove one to add another.`,
+    }
+  }
+  try {
+    return { ok: true, candidates: await generatePortraitCandidates(member, view) }
+  } catch (error) {
+    return failure(error, 'The portrait could not be generated.')
+  }
+}
+
+/**
+ * Keep the chosen candidate as the member's generated portrait. The client
+ * names the candidate, never a place to read from: `storeCastPortrait` reads
+ * its bytes through `candidateBytes`, which refuses any key outside this
+ * project's stills prefix.
+ */
+export async function chooseCastPortraitAction(input: {
+  memberId: string
+  r2Key?: string | null
+  sourceUrl: string
+  width: number
+  height: number
+  view: 'front' | 'three-quarter'
+}): Promise<ActionResult> {
+  await requireOwner()
+  const invalid = badIds(input.memberId)
+  if (invalid) return invalid
+  if (
+    (input.view !== 'front' && input.view !== 'three-quarter') ||
+    !Number.isInteger(input.width) ||
+    input.width <= 0 ||
+    !Number.isInteger(input.height) ||
+    input.height <= 0
+  ) {
+    return { ok: false, error: 'That candidate could not be recorded.' }
+  }
+  const member = await getCastMember(db, input.memberId)
+  if (!member) return { ok: false, error: 'This cast member no longer exists.' }
+  try {
+    await storeCastPortrait(member, input, input.view, {
+      replaceGeneratedFront: input.view === 'front',
+    })
+    refresh(member.projectId)
+    return { ok: true }
+  } catch (error) {
+    return failure(error, 'The portrait could not be saved.')
+  }
+}
+
 export async function updateCastMemberAction(
   memberId: string,
   patch: { name?: string; role?: string; identityString?: string; guardrail?: string },
@@ -166,7 +272,14 @@ export async function restoreCastFromBookAction(
   if (!project) return { ok: false, error: 'This project no longer exists.' }
   const book = DirectorsBookSchema.safeParse(project.direction)
   if (!book.success) return { ok: false, error: NO_BOOK_YET }
-  const restored = await restoreCastFromPrincipals(db, projectId, book.data.principals)
+  // An invented film's recurring people are the book's characters; a real
+  // one's are its principals.
+  const { bible } = await channelForProject(db, projectId)
+  const restored = await restoreCastFromPrincipals(
+    db,
+    projectId,
+    bible.castMode === 'invented' ? book.data.characters : book.data.principals,
+  )
   refresh(projectId)
   return { ok: true, restored: restored.length }
 }
