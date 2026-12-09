@@ -1,4 +1,11 @@
-import { channelForProject, getCastMember, listCastMembers } from '@boom-busters/db'
+import {
+  channelForProject,
+  getCastMember,
+  getProject,
+  listCastMembers,
+  seedCastFromCharacters,
+} from '@boom-busters/db'
+import { DirectorsBookSchema } from '@boom-busters/schemas'
 import { db } from '@/lib/db'
 import { generatePortraitCandidates, storeCastPortrait } from '@/lib/cast-portraits'
 
@@ -11,12 +18,19 @@ import { generatePortraitCandidates, storeCastPortrait } from '@/lib/cast-portra
 
 /**
  * Ids of the active invented members with no photo, when the frozen bible
- * casts invented characters; none otherwise. Read inside the step that uses
+ * casts invented characters (after seeding any the stored book gained); none
+ * otherwise. Read inside the step that uses
  * it, never from an earlier step's output.
  */
 export async function portraitsDue(projectId: string): Promise<string[]> {
   const frozen = await channelForProject(db, projectId)
   if (frozen.bible.castMode !== 'invented') return []
+  // The stored book may have gained characters since the cast was seeded (the
+  // producer edited it on the Direction card). Seeding is idempotent and
+  // leaves dismissed names alone.
+  const project = await getProject(db, projectId)
+  const book = DirectorsBookSchema.safeParse(project?.direction)
+  if (book.success) await seedCastFromCharacters(db, projectId, book.data.characters)
   const members = await listCastMembers(db, projectId)
   return members
     .filter((member) => member.kind === 'invented' && member.photos.length === 0)

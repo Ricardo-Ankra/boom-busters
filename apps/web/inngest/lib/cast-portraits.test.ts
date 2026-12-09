@@ -3,10 +3,13 @@
 import { BudgetExceededError, ValidationError } from '@boom-busters/schemas'
 import type { CastMember, CastPhoto } from '@boom-busters/schemas'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { mockDirectorsBook } from '@boom-busters/providers'
 import { castPortraitSteps, makePortrait, portraitsDue } from './cast-portraits'
 
 const mocks = vi.hoisted(() => ({
   channelForProject: vi.fn(),
+  getProject: vi.fn(),
+  seedCastFromCharacters: vi.fn(),
   getCastMember: vi.fn(),
   listCastMembers: vi.fn(),
   generatePortraitCandidates: vi.fn(),
@@ -15,6 +18,8 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@boom-busters/db', () => ({
   channelForProject: mocks.channelForProject,
+  getProject: mocks.getProject,
+  seedCastFromCharacters: mocks.seedCastFromCharacters,
   getCastMember: mocks.getCastMember,
   listCastMembers: mocks.listCastMembers,
 }))
@@ -58,6 +63,10 @@ beforeEach(() => {
   vi.clearAllMocks()
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
   mocks.listCastMembers.mockResolvedValue([maya, sam, emad])
+  mocks.getProject.mockResolvedValue({
+    direction: mockDirectorsBook({ caseTitle: 'x', chapterCount: 1, castMode: 'invented' }),
+  })
+  mocks.seedCastFromCharacters.mockResolvedValue([])
   mocks.getCastMember.mockResolvedValue(maya)
   mocks.generatePortraitCandidates.mockResolvedValue([candidate])
   mocks.storeCastPortrait.mockResolvedValue(maya)
@@ -70,6 +79,47 @@ describe('portraitsDue', () => {
     frozenBible('real')
     expect(await portraitsDue(projectId)).toEqual([])
     frozenBible()
+    expect(await portraitsDue(projectId)).toEqual([])
+  })
+
+  it('seeds the cast from the stored book in invented mode, before listing', async () => {
+    frozenBible('invented')
+    const order: string[] = []
+    mocks.seedCastFromCharacters.mockImplementation(async () => {
+      order.push('seed')
+      return []
+    })
+    mocks.listCastMembers.mockImplementation(async () => {
+      order.push('list')
+      return [maya]
+    })
+    await portraitsDue(projectId)
+    expect(order).toEqual(['seed', 'list'])
+    expect(mocks.seedCastFromCharacters).toHaveBeenCalledWith(
+      {},
+      projectId,
+      expect.arrayContaining([expect.objectContaining({ name: '[mock] Maya' })]),
+    )
+  })
+
+  it('does not seed in real mode', async () => {
+    frozenBible('real')
+    await portraitsDue(projectId)
+    expect(mocks.seedCastFromCharacters).not.toHaveBeenCalled()
+  })
+
+  it('skips seeding when the stored book does not parse', async () => {
+    frozenBible('invented')
+    mocks.getProject.mockResolvedValue({ direction: { nonsense: true } })
+    expect(await portraitsDue(projectId)).toEqual(['maya'])
+    expect(mocks.seedCastFromCharacters).not.toHaveBeenCalled()
+  })
+
+  it('lists only what seeding leaves: a dismissed name is not revived', async () => {
+    frozenBible('invented')
+    // seeding is idempotent and respects dismissals, so the db layer hands
+    // back no row for the dismissed name; the due list is the listed rows.
+    mocks.listCastMembers.mockResolvedValue([sam])
     expect(await portraitsDue(projectId)).toEqual([])
   })
 })

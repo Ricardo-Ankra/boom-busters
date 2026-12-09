@@ -14,7 +14,6 @@ import {
   listShotSlots,
   replaceNotices,
   replaceShotList,
-  seedCastFromCharacters,
   requireTestDatabase,
   saveChapter,
   seed,
@@ -200,7 +199,6 @@ describeDb('visuals-replanner (mock mode)', () => {
     it('makes portraits for characters the stored book gained, before a re-plan', async () => {
       const book = mockDirectorsBook({ caseTitle: 'x', chapterCount: 1, castMode: 'invented' })
       await setProjectDirection(db, FIXTURE_PROJECT_ID, { ...book, visualThesis: 'owner edit' })
-      await seedCastFromCharacters(db, FIXTURE_PROJECT_ID, book.characters)
       const { result } = await new InngestTestEngine({ function: visualsReplanner }).execute({
         events: replanEvent('shots'),
       })
