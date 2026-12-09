@@ -79,7 +79,7 @@ test.describe('the cast', () => {
  * The invented cast: a channel whose bible says `castMode: 'invented'` shows
  * the Cast card for made-up characters. The suite blanks R2, so no portrait
  * can be stored: Maya has none and offers Generate portrait, and Sam's own
- * portrait fails quietly, which the add action tolerates.
+ * portrait is not made, which the add action reports and tolerates.
  *
  * The channel and project are this describe's own, removed afterwards.
  */
@@ -92,7 +92,7 @@ async function removeInventedChannel(): Promise<void> {
   const connection = createDb(e2eDatabaseUrl(), { max: 1 })
   try {
     const slug = INVENTED_SLUG
-    // The portrait Sam's add attempts bills the channel before storage fails.
+    // Harmless safety net: with storage off no portrait is bought, so no row is expected.
     await connection.sql`delete from cost_ledger where channel_id in (select id from channels where slug = ${slug})`
     await connection.sql`delete from cast_members where project_id in (select id from projects where channel_id in (select id from channels where slug = ${slug}))`
     await connection.sql`delete from projects where channel_id in (select id from channels where slug = ${slug})`
