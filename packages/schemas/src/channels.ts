@@ -38,6 +38,11 @@ export function slugFromName(name: string): string {
     .replace(/-+$/g, '')
 }
 
+/** Whether a channel's films show real named people or invented stand-ins for the viewer. */
+export const CAST_MODES = ['real', 'invented'] as const
+export const CastModeSchema = z.enum(CAST_MODES)
+export type CastMode = z.infer<typeof CastModeSchema>
+
 /**
  * The channel bible: the per-channel facts the prompts used to hard-code.
  * Every field defaults to empty so a new channel starts as a blank form.
@@ -70,11 +75,6 @@ export const BibleLanguageSchema = z
  * Every field defaults to empty so a new channel starts as a blank form.
  * Strict: an unknown key is refused, so a typo in a draft fails loudly.
  */
-/** Whether a channel's films show real named people or invented stand-ins for the viewer. */
-export const CAST_MODES = ['real', 'invented'] as const
-export const CastModeSchema = z.enum(CAST_MODES)
-export type CastMode = z.infer<typeof CastModeSchema>
-
 export const ChannelBibleSchema = z
   .object({
     subject: z.string().max(2000).default(''),
