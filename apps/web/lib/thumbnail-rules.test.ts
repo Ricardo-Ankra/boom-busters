@@ -54,6 +54,7 @@ describe('thumbnailHint', () => {
     expect(hint).toMatch(/9:16/)
     expect(hint).toMatch(/1080×1920/)
     expect(hint).not.toMatch(/1280×720/)
+    expect(hint).toMatch(/PNG or JPEG/)
   })
 
   it('tells a master it is required, and 16:9', () => {
@@ -62,7 +63,7 @@ describe('thumbnailHint', () => {
     expect(hint).toMatch(/1280×720/)
     expect(hint).toMatch(/need one before upload/i)
     expect(hint).toBe(
-      'Thumbnail: generate a set, or export from Canva. 16:9, 1280×720 ideal, up to 3, 2 MB max for an upload. Masters need one before upload.',
+      'Thumbnail: generate a set, or export from Canva. 16:9, 1280×720 ideal, up to 3, PNG or JPEG, 2 MB max for an upload. Masters need one before upload.',
     )
   })
 })

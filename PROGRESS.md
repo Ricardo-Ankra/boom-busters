@@ -14824,3 +14824,26 @@ Decisions made:
 This amends decision 521's "the cast freezes at project start": a project can
 still be moved onto a newer bible with Use the latest bible, and from then on its
 book follows that bible's cast mode.
+
+## Thumbnail uploads take JPEGs (decision 523)
+
+2026-12-09, owner asked whether a thumbnail upload has to be a PNG and then asked
+for JPEG support. YouTube's thumbnails.set takes both, and build spec section 9
+already said "JPEG/PNG"; only the upload refused JPEGs.
+
+- [x] The dropzone accepts `image/png,image/jpeg`, the button reads "Choose an
+      image…", and the hint says "PNG or JPEG".
+- [x] `uploadThumbnail` reads the format from the file's first bytes and its size
+      with `imageDimensions` from `lib/remote-image.ts`, the reader that pasted
+      image links and channel logos already go through.
+- [x] A JPEG is stored under `thumbs/<target>/<hash>.jpg` with `image/jpeg`.
+- [x] Tests: a JPEG stored as one, a small JPEG refused like a small PNG, a WebP
+      refused in words, and the client sends a JPEG and refuses a WebP.
+
+Decisions made:
+
+- **The extension carries the format.** The publish run already sends
+  `image/jpeg` for a `.jpg` key (generated thumbnails are JPEGs), so an uploaded
+  JPEG needs no new field and nothing downstream changes.
+- **No WebP.** thumbnails.set does not list it, so the upload stays at the two
+  formats YouTube takes.

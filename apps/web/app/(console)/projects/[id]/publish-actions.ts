@@ -63,6 +63,7 @@ import { shortNarration } from '@/lib/title-drafting'
 import { pillarOf } from '@/lib/pillar'
 import { testRunningReason } from '@/lib/test-running'
 import { searchTags } from '@/lib/search-tags'
+import { imageDimensions, sniffImageMime } from '@/lib/remote-image'
 import { deleteObject, putObject, R2_PREFIX, storageConfigured } from '@/lib/storage'
 import { THUMB_LIMIT, THUMB_MAX_BYTES, thumbnailDimensionError } from '@/lib/thumbnail-rules'
 import { inngest } from '@/inngest/client'
@@ -363,13 +364,21 @@ export async function generateDescription(
 // may import whatever it likes, so the two sides no longer keep their own
 // copies of the numbers (decision 251).
 
-/** PNG IHDR: signature, then the first chunk is always IHDR — width and
- *  height are big-endian at fixed offsets. No image library needed. */
-function pngDimensions(bytes: Buffer): { width: number; height: number } | null {
-  const signature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
-  if (bytes.length < 24 || !bytes.subarray(0, 8).equals(signature)) return null
-  if (bytes.toString('ascii', 12, 16) !== 'IHDR') return null
-  return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) }
+/**
+ * The two formats YouTube's thumbnails.set takes that an upload may be, read
+ * from the file's own first bytes (decision 523). The stored key keeps the
+ * extension, which is how the publish run picks the content type it sends.
+ */
+const UPLOAD_FORMATS = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+} as const
+
+type UploadMime = keyof typeof UPLOAD_FORMATS
+
+function uploadMime(bytes: Buffer): UploadMime | null {
+  const sniffed = sniffImageMime(bytes)
+  return sniffed === 'image/png' || sniffed === 'image/jpeg' ? sniffed : null
 }
 
 export async function uploadThumbnail(formData: FormData): Promise<ActionResult> {
@@ -390,9 +399,13 @@ export async function uploadThumbnail(formData: FormData): Promise<ActionResult>
   }
 
   const bytes = Buffer.from(await file.arrayBuffer())
-  const dimensions = pngDimensions(bytes)
-  if (!dimensions) {
-    return { ok: false, error: 'Only PNG files can be dropped here — export one from Canva.' }
+  const mime = uploadMime(bytes)
+  const dimensions = mime ? imageDimensions(bytes, mime) : null
+  if (!mime || !dimensions) {
+    return {
+      ok: false,
+      error: 'Only PNG or JPEG files can be dropped here. Export one from Canva.',
+    }
   }
   // Per target type: a Short's thumbnail is vertical, and enforcing the
   // master's 16:9 floor on one refused the correct file (decision 251).
@@ -400,7 +413,7 @@ export async function uploadThumbnail(formData: FormData): Promise<ActionResult>
   if (tooSmall) return { ok: false, error: tooSmall }
 
   if (!storageConfigured()) {
-    return { ok: false, error: 'Uploads need R2 configured — there is nowhere to store the PNG.' }
+    return { ok: false, error: 'Uploads need R2 configured — there is nowhere to store the image.' }
   }
 
   const record = await ensurePublishRecord(db, type, targetId)
@@ -426,16 +439,16 @@ export async function uploadThumbnail(formData: FormData): Promise<ActionResult>
   const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 16)
   // Keyed by target: the master's targetId IS the projectId, so its keys
   // keep their historical shape; a Short's live under its own id.
-  const key = `${R2_PREFIX}/thumbs/${targetId}/${hash}.png`
+  const key = `${R2_PREFIX}/thumbs/${targetId}/${hash}.${UPLOAD_FORMATS[mime]}`
   const held =
     type === 'master'
       ? rows.some((row) => row.composedKey === key)
       : record.uploadedThumbKeys.includes(key)
   if (held) {
-    return { ok: false, error: 'That exact PNG is already uploaded.' }
+    return { ok: false, error: 'That exact image is already uploaded.' }
   }
 
-  await putObject(key, bytes, 'image/png')
+  await putObject(key, bytes, mime)
   if (type === 'master') {
     // A master's picture is a thumbnail on the bench: no approval, no variant,
     // nothing written to the record. A variant puts it on the video.

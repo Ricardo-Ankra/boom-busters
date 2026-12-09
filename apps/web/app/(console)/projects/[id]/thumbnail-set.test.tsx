@@ -1083,10 +1083,11 @@ describe('the master’s uploader', () => {
   const fileInput = (container: HTMLElement) =>
     container.querySelector('input[type="file"]') as HTMLInputElement
 
-  it('Choose a PNG stores a thumbnail for a master', async () => {
+  it('Choose an image stores a thumbnail for a master', async () => {
     const user = userEvent.setup()
     const { container } = render(<ThumbnailSet item={item()} />)
-    expect(screen.getByText('Choose a PNG…')).toBeInTheDocument()
+    expect(screen.getByText('Choose an image…')).toBeInTheDocument()
+    expect(fileInput(container)).toHaveAttribute('accept', 'image/png,image/jpeg')
     expect(
       screen.getByRole('link', { name: 'Open the Canva thumbnail templates' }),
     ).toHaveAttribute('href', 'https://www.canva.com/youtube-thumbnails/templates/')
@@ -1101,14 +1102,26 @@ describe('the master’s uploader', () => {
     expect((formData.get('file') as File).name).toBe('thumb.png')
   })
 
-  it('refuses a file that is not a PNG in words', async () => {
+  it('sends a JPEG like a PNG', async () => {
+    const user = userEvent.setup()
+    const { container } = render(<ThumbnailSet item={item()} />)
+    await user.upload(
+      fileInput(container),
+      new File(['jpeg bytes'], 'thumb.jpg', { type: 'image/jpeg' }),
+    )
+    expect(uploadThumbnail).toHaveBeenCalledTimes(1)
+    const formData = uploadThumbnail.mock.calls[0]![0] as FormData
+    expect((formData.get('file') as File).name).toBe('thumb.jpg')
+  })
+
+  it('refuses a file that is neither PNG nor JPEG in words', async () => {
     // applyAccept off: a real browser filters on the accept attribute; the
     // handler's own refusal, which shows the reason, is what is under test.
     const user = userEvent.setup({ applyAccept: false })
     const { container } = render(<ThumbnailSet item={item()} />)
-    await user.upload(fileInput(container), new File(['x'], 'thumb.jpg', { type: 'image/jpeg' }))
+    await user.upload(fileInput(container), new File(['x'], 'thumb.webp', { type: 'image/webp' }))
     expect(uploadThumbnail).not.toHaveBeenCalled()
-    expect(screen.getByText(/only pngs/i)).toBeInTheDocument()
+    expect(screen.getByText('Only PNG or JPEG: export one from Canva.')).toBeInTheDocument()
 
     const big = new File([new Uint8Array(2 * 1024 * 1024 + 1)], 'big.png', { type: 'image/png' })
     await user.upload(fileInput(container), big)
@@ -1146,7 +1159,7 @@ describe('the master’s uploader', () => {
         })}
       />,
     )
-    expect(screen.queryByText('Choose a PNG…')).not.toBeInTheDocument()
+    expect(screen.queryByText('Choose an image…')).not.toBeInTheDocument()
     expect(container.querySelector('input[type="file"]')).toBeNull()
     expect(
       screen.queryByRole('link', { name: 'Open the Canva thumbnail templates' }),

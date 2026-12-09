@@ -203,7 +203,7 @@ describe('ShortEditor', () => {
       item: item({ record: record({ thumbs: [{ key: 'k/one.png', url: 'https://r2/one.png' }] }) }),
     })
     expect(screen.getByTestId('thumb-dropzone')).toBeInTheDocument()
-    expect(screen.getByText('Choose a PNG…')).toBeInTheDocument()
+    expect(screen.getByText('Choose an image…')).toBeInTheDocument()
     expect(screen.getByText('Set via the API')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Remove' }))
     expect(removeThumbnail).toHaveBeenCalledWith('short', SHORT, 'k/one.png')
@@ -226,15 +226,15 @@ describe('ShortEditor', () => {
     expect(formData.get('targetId')).toBe(SHORT)
   })
 
-  it('refuses a file that is not a PNG, or is over 2 MB, in words', async () => {
+  it('refuses a file that is neither PNG nor JPEG, or is over 2 MB, in words', async () => {
     // applyAccept off: a real browser filters on the accept attribute; the
     // handler's own refusal, which shows the reason, is what is under test.
     const user = userEvent.setup({ applyAccept: false })
     const { container } = renderEditor()
     const input = container.querySelector('input[type="file"]') as HTMLInputElement
-    await user.upload(input, new File(['x'], 'thumb.jpg', { type: 'image/jpeg' }))
+    await user.upload(input, new File(['x'], 'thumb.webp', { type: 'image/webp' }))
     expect(uploadThumbnail).not.toHaveBeenCalled()
-    expect(screen.getByText(/only pngs/i)).toBeInTheDocument()
+    expect(screen.getByText('Only PNG or JPEG: export one from Canva.')).toBeInTheDocument()
 
     const big = new File([new Uint8Array(2 * 1024 * 1024 + 1)], 'big.png', { type: 'image/png' })
     await user.upload(input, big)
