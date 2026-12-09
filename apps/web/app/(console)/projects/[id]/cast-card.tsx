@@ -109,7 +109,16 @@ export function CastCard({
       try {
         const result = await run()
         if (result.ok) {
-          toast({ title: success })
+          // A warning is a part that failed while the rest worked (a character
+          // added whose portrait could not be made); it is told, not hidden.
+          toast(
+            result.warning
+              ? {
+                  title: `${success}; the portrait could not be made: ${result.warning}`,
+                  variant: 'error',
+                }
+              : { title: success },
+          )
           router.refresh()
         } else {
           toast({ title: 'That did not work', description: result.error, variant: 'error' })
@@ -670,6 +679,13 @@ function InventedRow({
   const rowBusy = busy !== null && busy.startsWith(member.id)
   const main = mainPhoto(member)
   const hasFront = member.photos.some((photo) => photo.view === 'front')
+  const generatedFront = member.photos.some(
+    (photo) => photo.view === 'front' && photo.origin === 'generated',
+  )
+  // An uploaded face is the producer's own: nothing generated sits beside it.
+  const uploadedFront = member.photos.some(
+    (photo) => photo.view === 'front' && photo.origin === 'uploaded',
+  )
   const full = member.photos.length >= MAX_CAST_PHOTOS
   const mainUrl = main ? photoUrls[main.contentHash] : undefined
 
@@ -822,27 +838,58 @@ function InventedRow({
 
       <Notices notices={notices} />
 
+      {member.photos.length > 0 ? (
+        <ul aria-label={`${member.name} photos`} className="flex flex-wrap gap-2">
+          {member.photos.map((photo) => (
+            <li
+              key={photo.contentHash}
+              className="flex items-center gap-1 rounded-md border border-[var(--color-border)] px-2 py-1"
+            >
+              <span className="text-[12px]">{`${VIEW_LABELS[photo.view]}, ${photo.origin}`}</span>
+              <Button
+                variant="ghost"
+                disabled={rowBusy}
+                aria-label={`Remove ${VIEW_LABELS[photo.view].toLowerCase()} photo of ${member.name}`}
+                onClick={() =>
+                  void act(
+                    `${member.id}:photo`,
+                    () =>
+                      removeCastPhotoAction({
+                        memberId: member.id,
+                        contentHash: photo.contentHash,
+                      }),
+                    'Photo removed',
+                  )
+                }
+              >
+                Remove
+              </Button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
       <div className="flex flex-wrap gap-2">
         <Button
           variant="outline"
-          disabled={rowBusy || (full && !hasFront)}
+          disabled={rowBusy || uploadedFront || (full && !generatedFront)}
           onClick={() => void generate('front')}
         >
-          {main ? 'Generate again' : 'Generate portrait'}
+          {hasFront ? 'Generate again' : 'Generate portrait'}
         </Button>
         <Button
           variant="outline"
-          disabled={rowBusy || !hasFront || full}
+          disabled={rowBusy || !hasFront || full || uploadedFront}
           onClick={() => void generate('three-quarter')}
         >
           Generate another angle
         </Button>
         <Button
           variant="outline"
-          disabled={rowBusy || full}
+          disabled={rowBusy || (full && !generatedFront)}
           onClick={() => inputRef.current?.click()}
         >
-          Upload a photo
+          {generatedFront ? 'Upload a photo instead' : 'Upload a photo'}
         </Button>
         <input
           ref={inputRef}
@@ -856,11 +903,16 @@ function InventedRow({
             if (!file) return
             void act(
               `${member.id}:upload`,
-              () => uploadPhoto(member.id, file, hasFront ? 'three-quarter' : 'front'),
+              () => uploadPhoto(member.id, file, uploadedFront ? 'three-quarter' : 'front'),
               'Photo added',
             )
           }}
         />
+        {uploadedFront ? (
+          <p className="basis-full text-[12px] text-[var(--color-text-muted)]">
+            Remove the uploaded photo to generate one
+          </p>
+        ) : null}
         <ConfirmButton
           variant="outline"
           busy={rowBusy}

@@ -344,7 +344,7 @@ describe('CastCard', () => {
       for (const name of [
         'Generate again',
         'Generate another angle',
-        'Upload a photo',
+        'Upload a photo instead',
         'Remove',
         'Add a character',
       ]) {
@@ -405,6 +405,55 @@ describe('CastCard', () => {
         role: 'a sceptical saver',
         look: 'man in his fifties, grey beard',
       })
+    })
+
+    it('an upload beside a generated front is labelled as a replacement and sent as the front', async () => {
+      renderInvented()
+      await userEvent.upload(
+        screen.getByLabelText('Upload a photo of Maya'),
+        new File([new Uint8Array([1, 2, 3])], 'maya.jpg', { type: 'image/jpeg' }),
+      )
+      await waitFor(() => expect(actions.finaliseCastPhotoAction).toHaveBeenCalled())
+      expect(actions.finaliseCastPhotoAction).toHaveBeenCalledWith(
+        expect.objectContaining({ memberId: maya.id, view: 'front' }),
+      )
+    })
+
+    it('removes one photo of an invented member', async () => {
+      renderInvented()
+      await userEvent.click(screen.getByRole('button', { name: 'Remove front photo of Maya' }))
+      expect(actions.removeCastPhotoAction).toHaveBeenCalledWith({
+        memberId: maya.id,
+        contentHash: 'gen1',
+      })
+    })
+
+    it('disables generating beside an uploaded front, and says how to get it back', () => {
+      const uploaded: CastMember = {
+        ...maya,
+        photos: [{ ...maya.photos[0]!, contentHash: 'up1', origin: 'uploaded' }],
+      }
+      renderInvented([uploaded])
+      expect(screen.getByRole('button', { name: 'Generate again' })).toBeDisabled()
+      expect(screen.getByRole('button', { name: 'Generate another angle' })).toBeDisabled()
+      expect(screen.getByText('Remove the uploaded photo to generate one')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Upload a photo' })).toBeEnabled()
+    })
+
+    it('tells the producer when a character was added without its portrait', async () => {
+      actions.addCharacterAction.mockResolvedValue({ ok: true, warning: 'refused' })
+      renderInvented([])
+      await userEvent.type(screen.getByLabelText('Name'), 'Dev')
+      await userEvent.type(screen.getByLabelText('Role'), 'a sceptical saver')
+      await userEvent.type(screen.getByLabelText('Look'), 'man in his fifties')
+      await userEvent.click(screen.getByRole('button', { name: 'Add a character' }))
+      await waitFor(() =>
+        expect(toast).toHaveBeenCalledWith(
+          expect.objectContaining({
+            title: 'Dev added to the cast; the portrait could not be made: refused',
+          }),
+        ),
+      )
     })
 
     it('restores from the book', async () => {
