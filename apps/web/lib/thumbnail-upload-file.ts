@@ -7,7 +7,7 @@ import {
 
 /**
  * The server's check of an uploaded thumbnail image, shared by the finished
- * thumbnail upload and a generated card's own picture (decisions 523 and 524).
+ * thumbnail upload and a generated card's own picture (decisions 523 and 525).
  * The format is read from the file's first bytes, never its name or type: PNG
  * and JPEG, the two YouTube's thumbnails.set takes. The stored key keeps the
  * extension, which is how the publish run picks the content type it sends.

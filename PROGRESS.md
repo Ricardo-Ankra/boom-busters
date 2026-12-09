@@ -14848,7 +14848,7 @@ Decisions made:
 - **No WebP.** thumbnails.set does not list it, so the upload stays at the two
   formats YouTube takes.
 
-## Your own picture under a generated headline (decision 524)
+## Your own picture under a generated headline (decision 525)
 
 2026-12-09, owner: wanted to upload a picture and have a generated card's
 headline set on it, then use that card as a variant. Owner also approved raising

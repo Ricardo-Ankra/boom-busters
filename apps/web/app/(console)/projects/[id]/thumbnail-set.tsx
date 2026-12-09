@@ -69,7 +69,7 @@ function useDraft(saved: string): [string, (value: string) => void] {
 }
 
 /**
- * Use my own picture… (decision 524): the owner's PNG or JPEG takes the painted
+ * Use my own picture… (decision 525): the owner's PNG or JPEG takes the painted
  * picture's place and the card's headline is set on it. A file input dressed as
  * a button, like the uploader's; the server re-checks the file.
  */

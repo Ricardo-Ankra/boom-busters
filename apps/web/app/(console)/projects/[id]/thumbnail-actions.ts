@@ -383,7 +383,7 @@ export async function switchThumbnailPicture(thumbnailId: string): Promise<Actio
 }
 
 /**
- * The owner's own picture for a generated package (decision 524): it takes the
+ * The owner's own picture for a generated package (decision 525): it takes the
  * painted picture's place, which becomes the previous one, and the package's
  * headline is set on it by the same compose. Free: nothing is painted. Who the
  * photo shows is unknown, so `depicts` empties; Back to previous picture brings

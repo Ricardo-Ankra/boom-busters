@@ -89,7 +89,7 @@ const nextConfig: NextConfig = {
     proxyTimeout: 30_000,
     // Thumbnail uploads go through an action and may be 2 MB (YouTube's
     // ceiling); Next's default cap is 1 MB of request body, multipart framing
-    // included, so a 1 to 2 MB file failed before the action ran (decision 524).
+    // included, so a 1 to 2 MB file failed before the action ran (decision 525).
     // 3 MB leaves room for the framing. Larger files cannot come this way:
     // Vercel 413s request bodies over ~4.5 MB at its edge regardless of what
     // Next would accept, which is why music goes browser → R2 directly
