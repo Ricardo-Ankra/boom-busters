@@ -1199,7 +1199,7 @@ describeDb('visuals-runner (mock mode)', () => {
       expect((await getProject(db, FIXTURE_PROJECT_ID))?.visualsPhase).toBe('plan')
     })
 
-    it("hands back a pending Director's Book, and the collect step drafts it from the same job (decision 523)", async () => {
+    it("hands back a pending Director's Book, and the collect step drafts it from the same job (decision 524)", async () => {
       const book = mockDirectorsBook({ caseTitle: 'Wirecard', chapterCount: 1, cast: [] })
       callLlm.mockReset()
       callLlm.mockImplementation(() => Promise.reject(new BridgeAnswerPending('book-job')))

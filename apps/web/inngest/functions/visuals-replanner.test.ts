@@ -342,7 +342,7 @@ describeDb('visuals-replanner (mock mode)', () => {
     })
     expect((await listShotSlots(db, FIXTURE_PROJECT_ID))[0]?.brief['description']).toBe('old plan')
   })
-  it('op direction: a book the bridge is still writing is collected in a later step (decision 523)', async () => {
+  it('op direction: a book the bridge is still writing is collected in a later step (decision 524)', async () => {
     vi.stubEnv('MOCK_PROVIDERS', '')
     const book = mockDirectorsBook({ caseTitle: 'collected', chapterCount: 1 })
     let asks = 0

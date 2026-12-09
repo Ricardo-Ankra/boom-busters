@@ -188,7 +188,7 @@ export const visualsRunner = inngest.createFunction(
       // The Director's Book (decision 252): once per film, reused when stored
       // -----------------------------------------------------------------------
 
-      // A bridge job collected across steps (decision 523), as the shot list
+      // A bridge job collected across steps (decision 524), as the shot list
       // below: the book's answer and its cut-off retry ran past Vercel's 300 s.
       // A run parked before this replays a stored outcome that is never pending.
       const answered = answeredSteps((id, fn) => step.run(id, fn) as never, runId)

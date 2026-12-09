@@ -229,7 +229,7 @@ async function seedCast(
 export async function draftDirectorsBook(
   projectId: string,
   /**
-   * The step's bridge job (decision 523): the book's answer takes four minutes
+   * The step's bridge job (decision 524): the book's answer takes four minutes
    * and more, and with its cut-off retry ran past Vercel's 300 s, so the call
    * goes to the bridge as a job and a step still waiting hands back
    * `BridgeAnswerPending` for a later step to collect. Absent, the call is

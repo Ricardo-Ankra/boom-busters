@@ -117,7 +117,7 @@ export const visualsReplanner = inngest.createFunction(
       // -----------------------------------------------------------------------
 
       if (op === 'direction') {
-        // A bridge job collected across steps (decision 523): the book's answer
+        // A bridge job collected across steps (decision 524): the book's answer
         // and its cut-off retry ran past Vercel's 300 s and ended in a 504.
         const answered = answeredSteps((id, fn) => step.run(id, fn) as never, runId)
         const drafted = await answered(

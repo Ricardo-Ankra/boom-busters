@@ -14825,7 +14825,7 @@ This amends decision 521's "the cast freezes at project start": a project can
 still be moved onto a newer bible with Use the latest bible, and from then on its
 book follows that bible's cast mode.
 
-## The Director's Book as a bridge job; leftover real people on an invented cast (decision 523)
+## The Director's Book as a bridge job; leftover real people on an invented cast (decision 524)
 
 2026-12-09, owner: Redraft direction on "Why Do We Remember Embarrassing Moments
 for Years?" made no faces, and Generate on a cast row said "Only an invented cast
