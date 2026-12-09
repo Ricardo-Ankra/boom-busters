@@ -15,7 +15,12 @@
 
 import { stripBannedWords } from '@boom-busters/providers'
 import type { ReferenceLimits } from '@boom-busters/providers'
-import { PHOTOGRAPH_LINE, PLATE_PHOTOGRAPH_LINE, TEASER_COMPOSITION } from './photograph-lines'
+import {
+  PHOTOGRAPH_LINE,
+  PLATE_PHOTOGRAPH_LINE,
+  PORTRAIT_PHOTOGRAPH_LINE,
+  TEASER_COMPOSITION,
+} from './photograph-lines'
 import {
   depictedMembers,
   MAX_CHARACTER_REFERENCES,
@@ -278,7 +283,7 @@ export function planStillReferences(
   }
 }
 
-export type StillKind = 'still' | 'plate' | 'teaser' | 'short'
+export type StillKind = 'still' | 'plate' | 'teaser' | 'short' | 'portrait'
 
 export interface StillPromptInput {
   /** The brief's stored prompt. */
@@ -302,15 +307,21 @@ export interface StillPromptInput {
  */
 export function assembleStillPrompt(input: StillPromptInput): string {
   const kind = input.kind ?? 'still'
-  const camera = input.camera ? describeCamera(input.camera, input.layout, input.shotSize) : null
+  const portrait = kind === 'portrait'
+  const camera =
+    input.camera && !portrait ? describeCamera(input.camera, input.layout, input.shotSize) : null
   const references = referenceSentences(input.people, input.set, camera !== null)
   return [
-    kind === 'plate' ? '' : framingLead(input.camera, input.shotSize),
+    kind === 'plate' || portrait ? '' : framingLead(input.camera, input.shotSize),
     camera ?? '',
     stripBannedWords(sceneOf(input.scene)),
     kind === 'teaser' || kind === 'short' ? TEASER_COMPOSITION : '',
     references.join(' '),
-    kind === 'plate' ? PLATE_PHOTOGRAPH_LINE : PHOTOGRAPH_LINE,
+    portrait
+      ? PORTRAIT_PHOTOGRAPH_LINE
+      : kind === 'plate'
+        ? PLATE_PHOTOGRAPH_LINE
+        : PHOTOGRAPH_LINE,
   ]
     .filter((part) => part.trim() !== '')
     .join('\n\n')

@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import type { CastMember, ProjectSet } from '@boom-busters/schemas'
-import { PHOTOGRAPH_LINE, PLATE_PHOTOGRAPH_LINE, TEASER_COMPOSITION } from './photograph-lines'
+import {
+  PHOTOGRAPH_LINE,
+  PLATE_PHOTOGRAPH_LINE,
+  PORTRAIT_PHOTOGRAPH_LINE,
+  TEASER_COMPOSITION,
+} from './photograph-lines'
 import { framingLead } from './set-plates'
 import {
   assembleStillPrompt,
@@ -255,5 +260,20 @@ describe('assembleStillPrompt (decision 287)', () => {
       ...referenceSentences([{ name: 'X', photos: 1 }], { name: 'Room', plates: 1 }, false),
     ]
     for (const line of lines) expect(line).not.toMatch(forbidden)
+  })
+})
+
+describe('portrait stills', () => {
+  it('closes a portrait with the casting line and no framing lead', () => {
+    const text = assembleStillPrompt({
+      scene: 'Maya: late twenties, grey hoodie',
+      layout: '',
+      people: [],
+      set: null,
+      kind: 'portrait',
+    })
+    expect(text.endsWith(PORTRAIT_PHOTOGRAPH_LINE)).toBe(true)
+    expect(text).not.toContain(PHOTOGRAPH_LINE)
+    expect(text.startsWith('Maya: late twenties')).toBe(true)
   })
 })

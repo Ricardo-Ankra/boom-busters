@@ -39,6 +39,7 @@ import { createHash } from 'node:crypto'
 import { revalidatePath } from 'next/cache'
 import { auth } from '@/auth'
 import { db } from '@/lib/db'
+import { candidateBytes } from '@/lib/candidate-bytes'
 import { fetchRemoteImage } from '@/lib/remote-image'
 import { NO_BOOK_YET } from '@/lib/restore-from-book'
 import { draftSetLayout } from '@/lib/set-layout'
@@ -46,12 +47,10 @@ import { setPlateBrief } from '@/lib/set-plates'
 import { buildSetSheet } from '@/lib/set-sheet'
 import {
   deleteObject,
-  getObjectBytes,
   headObject,
   presignPut,
   putObject,
   setPlateKey,
-  stillKey,
   storageConfigured,
 } from '@/lib/storage'
 import { generateStillCandidates } from '@/lib/visual-assets'
@@ -63,15 +62,6 @@ export interface ActionResult {
 
 /** A set's reference plates are photographs like the cast's; the same 15 MB ceiling applies. */
 const MAX_SET_PLATE_BYTES = 15 * 1024 * 1024
-
-/**
- * Where this project's generated stills live, taken from the key helper
- * itself so there is one spelling of the prefix in the app.
- */
-function projectStillsPrefix(projectId: string): string {
-  const key = stillKey({ projectId, contentHash: 'x' })
-  return key.slice(0, key.lastIndexOf('/') + 1)
-}
 
 async function requireOwner(): Promise<string> {
   const session = await auth()
@@ -486,29 +476,8 @@ export async function chooseSetPlateAction(input: {
     return { ok: false, error: 'Photo uploads need R2 configured; there is nowhere to store them.' }
   }
 
-  let bytes: Buffer
-  if (input.r2Key) {
-    // Only a still this project just generated may be copied in. The key is
-    // the client's to name, and an arbitrary one would make this action a
-    // reader of any object in the bucket.
-    if (!input.r2Key.startsWith(projectStillsPrefix(set.projectId))) {
-      return {
-        ok: false,
-        error: 'That candidate is no longer available; generate the plate again.',
-      }
-    }
-    try {
-      const object = await getObjectBytes(input.r2Key)
-      bytes = Buffer.from(object.bytes)
-    } catch {
-      return {
-        ok: false,
-        error: 'That candidate is no longer available; generate the plate again.',
-      }
-    }
-  } else if (input.sourceUrl.startsWith('data:')) {
-    bytes = Buffer.from(input.sourceUrl.slice(input.sourceUrl.indexOf(',') + 1), 'base64')
-  } else {
+  const bytes = await candidateBytes(set.projectId, input)
+  if (!bytes) {
     return { ok: false, error: 'That candidate is no longer available; generate the plate again.' }
   }
 

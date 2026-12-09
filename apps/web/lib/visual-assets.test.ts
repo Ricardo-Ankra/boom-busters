@@ -47,6 +47,7 @@ import { PHOTOGRAPH_LINE } from './photograph-lines'
 import { assembleStillPrompt, REFERENCE_MARKER } from './still-prompt'
 import {
   generateStillCandidates,
+  generationsFor,
   plateEstimateUsd,
   referenceBudgets,
   resolveSlotBrief,
@@ -1419,5 +1420,11 @@ describeDb('a live-only route the cache no longer holds (decision 288)', () => {
     await expect(
       generateStillCandidates({ ...still, depicts: [] }, FIXTURE_PROJECT_ID),
     ).rejects.toThrow(/does not offer the image model "gemini-unknown-image"/)
+  })
+})
+
+describe('generationsFor', () => {
+  it('buys one image for a portrait', () => {
+    expect(generationsFor('portrait')).toBe(1)
   })
 })
