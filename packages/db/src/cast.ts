@@ -93,10 +93,17 @@ export async function getCastMember(db: Database, id: string): Promise<CastMembe
  */
 export async function insertCastMember(
   db: Database,
-  input: { projectId: string; name: string; role: string; kind?: CastKind },
+  input: {
+    projectId: string
+    name: string
+    role: string
+    kind?: CastKind
+    identityString?: string
+  },
 ): Promise<CastMember> {
   const name = input.name.trim()
   const role = input.role.trim()
+  const identityString = input.identityString?.trim()
   if (!name) throw new ValidationError('A cast member needs a name.', { field: 'name' })
   if (!role) throw new ValidationError('A cast member needs a role.', { field: 'role' })
   const [same] = await db
@@ -122,6 +129,7 @@ export async function insertCastMember(
       .set({
         role,
         kind: input.kind ?? 'real',
+        ...(identityString !== undefined ? { identityString } : {}),
         dismissedAt: null,
         photos: [],
         createdAt: sql`now()`,
@@ -133,7 +141,13 @@ export async function insertCastMember(
   }
   const [row] = await db
     .insert(castMembers)
-    .values({ projectId: input.projectId, name, role, kind: input.kind ?? 'real' })
+    .values({
+      projectId: input.projectId,
+      name,
+      role,
+      kind: input.kind ?? 'real',
+      ...(identityString !== undefined ? { identityString } : {}),
+    })
     .returning()
   return toMember(row!)
 }

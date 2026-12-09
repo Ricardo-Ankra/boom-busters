@@ -98,6 +98,52 @@ suite('cast members', () => {
       expect(restored!.kind).toBe('invented')
     })
 
+    it('inserts an invented member with its look', async () => {
+      const member = await insertCastMember(db, {
+        projectId,
+        name: 'Maya',
+        role: 'a nurse',
+        kind: 'invented',
+        identityString: ' late twenties, grey hoodie ',
+      })
+      expect(member).toMatchObject({
+        kind: 'invented',
+        identityString: 'late twenties, grey hoodie',
+      })
+    })
+
+    it('takes the new look when a dismissed member is re-added with one', async () => {
+      const member = await insertCastMember(db, {
+        projectId,
+        name: 'Maya',
+        role: 'a nurse',
+        kind: 'invented',
+        identityString: 'old look',
+      })
+      await dismissCastMember(db, member.id)
+      const back = await insertCastMember(db, {
+        projectId,
+        name: 'Maya',
+        role: 'a nurse',
+        kind: 'invented',
+        identityString: 'late twenties, grey hoodie',
+      })
+      expect(back.id).toBe(member.id)
+      expect(back.identityString).toBe('late twenties, grey hoodie')
+    })
+
+    it('revives a dismissed invented member as real when no kind is given', async () => {
+      const member = await insertCastMember(db, {
+        projectId,
+        name: 'Maya',
+        role: 'a nurse',
+        kind: 'invented',
+      })
+      await dismissCastMember(db, member.id)
+      const back = await insertCastMember(db, { projectId, name: 'Maya', role: 'a nurse' })
+      expect(back.kind).toBe('real')
+    })
+
     it('reads an existing row as real', async () => {
       const member = await insertCastMember(db, {
         projectId,
