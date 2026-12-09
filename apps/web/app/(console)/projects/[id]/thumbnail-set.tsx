@@ -22,7 +22,7 @@ import { Input } from '@/components/ui/input'
 import type { PublishItemModel, PublishRecordProp, ThumbnailProp } from '@/lib/publish-review'
 import { addAsVariant } from './line-up-actions'
 import { useAction } from './project-controls'
-import { THUMB_UPLOAD_TYPES, ThumbnailUploader, fileRefusal } from './thumbnail-upload'
+import { THUMB_UPLOAD_TYPES, ThumbnailUploader, prepareThumbnailFile } from './thumbnail-upload'
 import {
   changeThumbnailPicture,
   generateThumbnailSet,
@@ -85,20 +85,35 @@ function OwnPictureButton({
   pressed: string | null
 }) {
   const [error, setError] = React.useState<string | null>(null)
+  const [note, setNote] = React.useState<string | null>(null)
+  const [preparing, setPreparing] = React.useState(false)
   const key = `own-${thumbnailId}`
 
   const onFile = async (file: File | undefined) => {
     if (!file) return
     setError(null)
-    const refusal = await fileRefusal(file, 'master')
-    if (refusal) {
-      setError(refusal)
+    setNote(null)
+    // A file over 2 MB is made smaller first (decision 526), which takes a moment.
+    setPreparing(true)
+    let prepared: Awaited<ReturnType<typeof prepareThumbnailFile>>
+    try {
+      prepared = await prepareThumbnailFile(file, 'master')
+    } finally {
+      setPreparing(false)
+    }
+    if (!prepared.ok) {
+      setError(prepared.error)
       return
     }
     const formData = new FormData()
     formData.set('thumbnailId', thumbnailId)
-    formData.set('file', file)
-    await act(() => uploadThumbnailPicture(formData), 'Setting the headline on your picture', key)
+    formData.set('file', prepared.file)
+    const sent = await act(
+      () => uploadThumbnailPicture(formData),
+      'Setting the headline on your picture',
+      key,
+    )
+    if (sent) setNote(prepared.note)
   }
 
   return (
@@ -120,7 +135,7 @@ function OwnPictureButton({
             (disabled ? ' cursor-not-allowed' : ' cursor-pointer')
           }
         >
-          {pressed === key ? (
+          {preparing || pressed === key ? (
             <Loader2 aria-hidden className="h-4 w-4 animate-spin" />
           ) : (
             <ImagePlus aria-hidden className="h-4 w-4" />
@@ -129,6 +144,9 @@ function OwnPictureButton({
         </span>
       </label>
       {error ? <p className="w-full text-[12px] text-[var(--color-danger)]">{error}</p> : null}
+      {note ? (
+        <p className="w-full text-[12px] text-[var(--color-text-secondary)]">{note}</p>
+      ) : null}
     </>
   )
 }

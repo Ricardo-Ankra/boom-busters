@@ -14913,3 +14913,42 @@ Decisions made:
   often is, was refused before the action ran although the dropzone said 2 MB.
   3 MB covers the 2 MB file plus the form framing and stays under Vercel's
   4.5 MB edge limit, which decision 205's revert was about.
+
+## A thumbnail over 2 MB is made smaller in the browser (decision 526)
+
+The owner asked for a thumbnail over 2 MB to be resized in the app instead of
+being refused and re-exported. Both uploads now shrink such a file before it is
+sent: the finished-thumbnail dropzone (master and Short) and "Use my own
+picture…" on a generated card.
+
+- [x] `shrinkToFit` in `lib/client-image.ts`: under the limit the file goes as
+      picked; over it the image is scaled to cover the target's ideal size and
+      saved as JPEG at 0.92, then 0.85, 0.75 and 0.65 until it fits.
+- [x] `coveredSize`: the smallest size of the same shape that still covers the
+      box; it never enlarges.
+- [x] `ideal` on each thumbnail rule: 1280×720 for a master, 1080×1920 for a
+      Short.
+- [x] `prepareThumbnailFile` in `thumbnail-upload.tsx`: the type check, the
+      shrink, then the size and dimension checks on the file that will go.
+- [x] A grey line under the button says it was made smaller: "Made smaller to
+      fit: 6 MB became 0.6 MB, 1280×720, JPEG."
+- [x] The dropzone hint says "over 2 MB is made smaller" in place of "2 MB max".
+- [x] Tests: `coveredSize`, `shrinkToFit` (untouched, resized, quality steps,
+      refusals), `prepareThumbnailFile` for both targets, and both screens'
+      refusal when the browser cannot decode.
+
+Decisions made:
+
+- **In the browser, not on the server.** A body over Vercel's 4.5 MB never
+  reaches the action, and a phone photo is often bigger than that, so only the
+  browser can shrink every file the owner might pick.
+- **Cover the ideal, never below it.** Scaling to cover 1280×720 (or 1080×1920)
+  keeps the picture at YouTube's recommended size and keeps it above the
+  minimum the server checks; the shape is kept, so a wrong shape is still
+  refused in the same words as before.
+- **Always JPEG when shrunk.** A photo at 1280×720 as JPEG is a few hundred KB;
+  as PNG it can stay near 2 MB. A file under 2 MB is not touched, so a PNG with
+  sharp text that already fits stays a PNG.
+- **Refusals stay in words.** If the browser cannot decode the file, or even
+  0.65 leaves it over 2 MB, the owner is told to export a JPEG and nothing is
+  sent.

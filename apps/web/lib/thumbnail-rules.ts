@@ -36,14 +36,28 @@ export interface ThumbnailRule {
   minHeight: number
   /** What to export, in the copy the dropzone shows. */
   recommended: string
+  /** The same size as numbers: what a file over 2 MB is shrunk to cover (decision 526). */
+  ideal: { width: number; height: number }
   shape: '16:9' | '9:16'
 }
 
 export const THUMBNAIL_RULES: Record<ThumbnailTarget, ThumbnailRule> = {
-  master: { minWidth: 1280, minHeight: 720, recommended: '1280×720', shape: '16:9' },
+  master: {
+    minWidth: 1280,
+    minHeight: 720,
+    recommended: '1280×720',
+    ideal: { width: 1280, height: 720 },
+    shape: '16:9',
+  },
   // 720x1280 is the master floor stood on its end; 1080x1920 is what Canva's
   // Shorts preset exports, and it clears this comfortably.
-  short: { minWidth: 720, minHeight: 1280, recommended: '1080×1920', shape: '9:16' },
+  short: {
+    minWidth: 720,
+    minHeight: 1280,
+    recommended: '1080×1920',
+    ideal: { width: 1080, height: 1920 },
+    shape: '9:16',
+  },
 }
 
 export function thumbnailRule(target: ThumbnailTarget): ThumbnailRule {
@@ -73,11 +87,13 @@ export function thumbnailDimensionError(
  *  Canva export gets wrong. */
 export function thumbnailHint(target: ThumbnailTarget): string {
   const rule = thumbnailRule(target)
-  const spec = `${rule.shape}, ${rule.recommended} ideal, up to ${THUMB_LIMIT}, PNG or JPEG, 2 MB max.`
+  // A file over 2 MB is made smaller in the browser (decision 526), so the
+  // hint no longer sends the owner back to Canva for that.
+  const spec = `${rule.shape}, ${rule.recommended} ideal, up to ${THUMB_LIMIT}, PNG or JPEG; over 2 MB is made smaller.`
 
   return target === 'master'
     ? `Thumbnail: generate a set, or export from Canva. ${rule.shape}, ${rule.recommended} ideal, ` +
-        `up to ${THUMB_LIMIT}, PNG or JPEG, 2 MB max for an upload. Masters need one before upload.`
+        `up to ${THUMB_LIMIT}, PNG or JPEG; over 2 MB is made smaller. Masters need one before upload.`
     : `Thumbnail: optional for a Short. The feed plays the video itself, but search and ` +
         `channel pages show it. Vertical ${spec}`
 }

@@ -1185,7 +1185,11 @@ describe('the master’s uploader', () => {
     const big = new File([new Uint8Array(2 * 1024 * 1024 + 1)], 'big.png', { type: 'image/png' })
     await user.upload(fileInput(container), big)
     expect(uploadThumbnail).not.toHaveBeenCalled()
-    expect(screen.getByText(/2 MB thumbnail limit/i)).toBeInTheDocument()
+    // A file over 2 MB is made smaller first (decision 526); jsdom cannot
+    // decode an image, so here the shrink is refused in words.
+    expect(
+      await screen.findByText(/could not make that image smaller\. Export it under 2 MB/i),
+    ).toBeInTheDocument()
   })
 
   it('the uploader is disabled with its reason when three thumbnails are held', () => {
