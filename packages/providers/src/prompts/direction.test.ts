@@ -411,6 +411,37 @@ describe('buildDirectorsBookRequest for a second channel (the channel bible lift
   })
 })
 
+describe('mock book characters in invented mode', () => {
+  const member = (name: string) => ({
+    name,
+    role: 'Patient',
+    identityString: `${name} look`,
+    kind: 'invented' as const,
+  })
+
+  it('lists the seeded default protagonist once, with the cast look', () => {
+    const book = mockDirectorsBook({
+      caseTitle: 'x',
+      chapterCount: 1,
+      castMode: 'invented',
+      cast: [member('[mock] Maya')],
+    })
+    expect(book.characters.map((c) => c.name)).toEqual(['[mock] Maya'])
+    expect(book.characters[0]!.identityString).toBe('[mock] Maya look')
+  })
+
+  it('never exceeds the character limit', () => {
+    const book = mockDirectorsBook({
+      caseTitle: 'x',
+      chapterCount: 1,
+      castMode: 'invented',
+      cast: ['Ann', 'Bo', 'Cy', 'Di'].map(member),
+    })
+    expect(book.characters).toHaveLength(3)
+    expect(book.characters.map((c) => c.name)).toEqual(['[mock] Maya', 'Ann', 'Bo'])
+  })
+})
+
 describe('invented cast mode', () => {
   const invented = {
     ...FIRST_CHANNEL_IN_USE,

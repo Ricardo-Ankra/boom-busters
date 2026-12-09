@@ -360,6 +360,33 @@ export function parseDirectorsBook(
  * guardrail and identity fields are exercised on the plan screen without a
  * real name ever appearing in a fixture.
  */
+/**
+ * The mock book's characters in invented mode: the default protagonist first,
+ * then the cast's invented members. A name already listed, in any case, is
+ * listed once (the cast's version, so a redraft keeps its look), and the book
+ * never exceeds the character limit.
+ */
+function mockCharacters(cast: readonly DirectionCastInput[]): DirectorsBook['characters'] {
+  const byName = new Map<string, DirectorsBook['characters'][number]>()
+  const add = (character: DirectorsBook['characters'][number]) =>
+    byName.set(character.name.trim().toLowerCase(), character)
+  add({
+    name: '[mock] Maya',
+    role: '[mock] the viewer',
+    identityString: '[mock] late twenties, grey hoodie',
+    guardrail: '[mock] never mocked',
+  })
+  for (const member of cast.filter((member) => member.kind === 'invented')) {
+    add({
+      name: member.name,
+      role: member.role,
+      identityString: member.identityString || `[mock] ${member.name}, ${member.role}`,
+      guardrail: '[mock] never mocked',
+    })
+  }
+  return [...byName.values()].slice(0, BOOK_CHARACTERS_MAX)
+}
+
 export function mockDirectorsBook(input: {
   caseTitle: string
   chapterCount: number
@@ -390,24 +417,7 @@ export function mockDirectorsBook(input: {
     ],
     anchorObject: '[mock] a bound annual report',
     neverShow: ['[mock] cash in bags'],
-    characters: invented
-      ? [
-          {
-            name: '[mock] Maya',
-            role: '[mock] the viewer',
-            identityString: '[mock] late twenties, grey hoodie',
-            guardrail: '[mock] never mocked',
-          },
-          ...(input.cast ?? [])
-            .filter((member) => member.kind === 'invented')
-            .map((member) => ({
-              name: member.name,
-              role: member.role,
-              identityString: member.identityString || `[mock] ${member.name}, ${member.role}`,
-              guardrail: '[mock] never mocked',
-            })),
-        ]
-      : [],
+    characters: invented ? mockCharacters(input.cast ?? []) : [],
     principals: [
       ...castPrincipals,
       {
