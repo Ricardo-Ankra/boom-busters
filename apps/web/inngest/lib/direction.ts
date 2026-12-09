@@ -31,6 +31,7 @@ import type {
   ScriptClaim,
 } from '@boom-busters/providers'
 import {
+  bookPredatesInventedCast,
   claimCarriesArticle,
   claimCarriesPost,
   craftFindings,
@@ -267,7 +268,8 @@ export async function draftDirectorsBook(projectId: string): Promise<DirectorsBo
 /**
  * The stored book when it parses (the owner may have edited it on the plan
  * screen, and a re-run of the stage must not throw that away); a fresh draft
- * otherwise.
+ * otherwise, and for a real-cast book the project's invented bible has
+ * outgrown (`bookPredatesInventedCast`).
  */
 export async function loadOrDraftDirectorsBook(projectId: string): Promise<DirectorsBook> {
   const project = await getProject(db, projectId)
@@ -279,6 +281,13 @@ export async function loadOrDraftDirectorsBook(projectId: string): Promise<Direc
   // and what the producer removed, so this is free when nothing changed.
   // Only the cast mode is read: a stored book never needed a complete bible to be reused.
   const { bible } = await channelForProject(db, projectId)
+  // A project moved onto an invented-cast bible after its book was drafted
+  // holds a book of real likenesses and no characters: draft it again, so the
+  // film gets its characters and their portraits instead of real faces.
+  if (bookPredatesInventedCast(bible.castMode, stored.data)) {
+    console.warn(`[direction] ${projectId}: the stored book predates the invented cast; redrafting`)
+    return draftDirectorsBook(projectId)
+  }
   await seedCast(projectId, bible.castMode, stored.data)
   await seedSetsFromLocations(db, projectId, stored.data.locations)
   return stored.data

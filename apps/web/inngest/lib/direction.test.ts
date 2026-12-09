@@ -20,7 +20,12 @@ import {
   setProjectDirection,
   setScriptOutline,
 } from '@boom-busters/db'
-import { BridgeAnswerPending, DEFAULT_SETTINGS, EMPTY_BIBLE } from '@boom-busters/schemas'
+import {
+  BridgeAnswerPending,
+  DEFAULT_SETTINGS,
+  DirectorsBookSchema,
+  EMPTY_BIBLE,
+} from '@boom-busters/schemas'
 import { NonRetriableError } from 'inngest'
 import { MAX_OUTPUT_TOKENS, mockDirectorsBook } from '@boom-busters/providers'
 import type * as Db from '@boom-busters/db'
@@ -143,6 +148,43 @@ describeDb('direction helpers (mock mode)', () => {
         await emptyCast()
         await loadOrDraftDirectorsBook(FIXTURE_PROJECT_ID)
         expect(await castNames()).toEqual([{ name: '[mock] Maya', kind: 'invented' }])
+      } finally {
+        await emptyCast()
+      }
+    })
+
+    it('redrafts a real-cast book once the project is on an invented bible', async () => {
+      await emptyCast()
+      const realBook = mockDirectorsBook({
+        caseTitle: 'T',
+        chapterCount: 1,
+        cast: [{ name: 'Thomas Gilovich', role: 'Psychologist', identityString: '', kind: 'real' }],
+      })
+      await setProjectDirection(db, FIXTURE_PROJECT_ID, realBook)
+      frozenCastMode.value = 'invented'
+      try {
+        const book = await loadOrDraftDirectorsBook(FIXTURE_PROJECT_ID)
+        expect(book.characters.map((c) => c.name)).toEqual(['[mock] Maya'])
+        expect(book.principals.some((p) => p.depiction === 'likeness')).toBe(false)
+        expect(
+          DirectorsBookSchema.parse((await getProject(db, FIXTURE_PROJECT_ID))?.direction),
+        ).toEqual(book)
+        expect(await castNames()).toEqual([{ name: '[mock] Maya', kind: 'invented' }])
+      } finally {
+        await emptyCast()
+      }
+    })
+
+    it('reuses an invented book the producer emptied of characters', async () => {
+      await emptyCast()
+      frozenCastMode.value = 'invented'
+      try {
+        const drafted = await draftDirectorsBook(FIXTURE_PROJECT_ID)
+        const emptied = { ...drafted, characters: [] }
+        await setProjectDirection(db, FIXTURE_PROJECT_ID, emptied)
+        await emptyCast()
+        expect(await loadOrDraftDirectorsBook(FIXTURE_PROJECT_ID)).toEqual(emptied)
+        expect(await castNames()).toEqual([])
       } finally {
         await emptyCast()
       }

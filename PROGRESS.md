@@ -14794,3 +14794,33 @@ already started keep the real-people cast.
 
 Spec: `docs/superpowers/specs/2026-12-09-invented-cast-design.md`. Plan:
 `docs/superpowers/plans/2026-12-09-invented-cast.md`.
+
+## A real-cast book redrafts under an invented bible (decision 522)
+
+2026-12-09, owner: "Why Do We Remember Embarrassing Moments for Years?" was moved
+onto the Psych bible after it switched to invented characters (version 5), but
+its stored Director's Book was drafted in real mode: 11 psychologists as
+likenesses and no characters. The visuals run reused that book, so the film got
+no characters and no portraits. Owner asked for the book to redraft itself.
+
+- [x] `bookPredatesInventedCast(castMode, book)` in schemas: invented mode, no
+      characters, and at least one likeness principal.
+- [x] The visuals run's book step redrafts such a book instead of reusing it, so
+      the characters are seeded and portrayed in the same run.
+- [x] The plan screen names it ("press Redraft direction, then Re-plan shot
+      list"), because Re-plan shot list reuses the stored book.
+- [x] Tests: the check itself, the runner redraft and the reuse of an invented
+      book the producer emptied, and the plan-screen note.
+
+Decisions made:
+
+- **A likeness is the tell, not an empty character list.** An invented book never
+  draws a real person as a likeness, so a producer who removes every character
+  from an invented book keeps their edit; only a book written for real people is
+  redrafted.
+- **The stale book's edits are not kept.** It was written for the wrong cast, so
+  the redraft replaces it whole.
+
+This amends decision 521's "the cast freezes at project start": a project can
+still be moved onto a newer bible with Use the latest bible, and from then on its
+book follows that bible's cast mode.
