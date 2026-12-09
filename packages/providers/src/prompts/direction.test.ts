@@ -108,6 +108,7 @@ describe('buildDirectorsBookRequest with a cast (decision 253)', () => {
       name: 'Emad Mostaque',
       role: 'Founder and former CEO, Stability AI',
       identityString: 'Emad Mostaque, founder: oval face, short dark hair, close-cropped beard',
+      kind: 'real' as const,
     },
   ]
   const request = buildDirectorsBookRequest({
@@ -407,5 +408,113 @@ describe('buildDirectorsBookRequest for a second channel (the channel bible lift
     expect(at).toBeGreaterThan(system.indexOf('Shot rules adapted in part from'))
     expect(system.slice(at)).toContain(`\n\n${rules}`)
     expect(system.indexOf('Limits (the app checks them)')).toBeGreaterThan(at)
+  })
+})
+
+describe('invented cast mode', () => {
+  const invented = {
+    ...FIRST_CHANNEL_IN_USE,
+    bible: { ...FIRST_CHANNEL_IN_USE.bible, castMode: 'invented' as const },
+  }
+  const maya = {
+    name: 'Maya',
+    role: 'the viewer',
+    identityString: 'late twenties, grey hoodie',
+    guardrail: 'never mocked',
+  }
+  const validBook = mockDirectorsBook({ caseTitle: 'Wirecard', chapterCount: 2 })
+
+  it('asks for characters and archival-only real people in invented mode', () => {
+    const { system, messages } = buildDirectorsBookRequest({
+      bible: invented,
+      caseTitle: 'Wirecard',
+      chapters: CHAPTERS,
+      claims: CLAIMS,
+      cast: [{ name: 'Maya', role: 'the viewer', identityString: 'grey hoodie', kind: 'invented' }],
+    })
+    expect(system).toContain('"characters"')
+    expect(system).toContain(
+      'Real people the claims name are never generated: depiction "archival-only", and their beats are an archival slot or a redirect.',
+    )
+    expect(system).not.toContain('Cast, already photographed')
+    expect(messages[1]!.content).toContain(
+      'Characters, already cast (one character each, exact name):\n- Maya, the viewer. Look: grey hoodie',
+    )
+  })
+
+  it('lists only invented members in the cast message', () => {
+    const { messages } = buildDirectorsBookRequest({
+      bible: invented,
+      caseTitle: 'Wirecard',
+      chapters: CHAPTERS,
+      claims: CLAIMS,
+      cast: [
+        { name: 'Markus Braun', role: 'chief executive', identityString: '', kind: 'real' },
+        { name: 'Maya', role: 'the viewer', identityString: 'grey hoodie', kind: 'invented' },
+      ],
+    })
+    expect(messages[1]!.content).not.toContain('Markus Braun')
+  })
+
+  it('never mentions characters in real mode', () => {
+    const { system } = buildDirectorsBookRequest({
+      bible: FIRST_CHANNEL_IN_USE,
+      caseTitle: 'Wirecard',
+      chapters: CHAPTERS,
+      claims: CLAIMS,
+    })
+    expect(system).not.toContain('"characters"')
+  })
+
+  it('drops characters a model volunteers in real mode', () => {
+    const book = parseDirectorsBook(
+      JSON.stringify({ ...validBook, characters: [maya] }),
+      validBook.chapters.length,
+    )
+    expect(book.characters).toEqual([])
+  })
+
+  it('keeps characters in invented mode and trims an overlong look', () => {
+    const notes: Repair[] = []
+    const book = parseDirectorsBook(
+      JSON.stringify({ ...validBook, characters: [{ ...maya, identityString: 'x'.repeat(700) }] }),
+      validBook.chapters.length,
+      (repair) => notes.push(repair),
+      'invented',
+    )
+    expect(book.characters[0]!.identityString.length).toBeLessThanOrEqual(BOOK_TEXT_MAX)
+    expect(notes).toContainEqual({ action: 'trimmed', field: "Maya's look" })
+  })
+
+  it('keeps the first three characters and says so', () => {
+    const notes: Repair[] = []
+    const four = ['A', 'B', 'C', 'D'].map((name) => ({ ...maya, name }))
+    const book = parseDirectorsBook(
+      JSON.stringify({ ...validBook, characters: four }),
+      validBook.chapters.length,
+      (repair) => notes.push(repair),
+      'invented',
+    )
+    expect(book.characters.map((c) => c.name)).toEqual(['A', 'B', 'C'])
+    expect(describeRepairs(notes)).toContain('Kept the first 3 characters')
+  })
+
+  it('mocks one character and no likeness principal in invented mode', () => {
+    const book = mockDirectorsBook({ caseTitle: 't', chapterCount: 2, castMode: 'invented' })
+    expect(book.characters.map((c) => c.name)).toEqual(['[mock] Maya'])
+    expect(book.principals.filter((p) => p.depiction === 'likeness')).toEqual([])
+  })
+
+  it('mocks every invented cast input as a character', () => {
+    const book = mockDirectorsBook({
+      caseTitle: 't',
+      chapterCount: 2,
+      castMode: 'invented',
+      cast: [
+        { name: 'Sam', role: 'a friend', identityString: 'tall, green coat', kind: 'invented' },
+      ],
+    })
+    expect(book.characters.map((c) => c.name)).toEqual(['[mock] Maya', 'Sam'])
+    expect(book.characters[1]!.identityString).toBe('tall, green coat')
   })
 })

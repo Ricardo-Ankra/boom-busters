@@ -188,6 +188,7 @@ export async function loadDirectionInputs(projectId: string): Promise<{
     name: member.name,
     role: member.role,
     identityString: member.identityString,
+    kind: member.kind,
   }))
   const photographed = members
     .filter((member) => member.photos.length > 0)

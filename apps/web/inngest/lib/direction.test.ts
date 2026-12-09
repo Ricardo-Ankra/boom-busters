@@ -121,8 +121,13 @@ describeDb('direction helpers (mock mode)', () => {
       caseTitle: 'Stability AI',
       chapterCount: 1,
       cast: [
-        { name: 'Emad Mostaque', role: 'Founder', identityString: 'oval face, short dark hair' },
-        { name: 'Prem Akkaraju', role: 'CEO from 2024', identityString: '' },
+        {
+          name: 'Emad Mostaque',
+          role: 'Founder',
+          identityString: 'oval face, short dark hair',
+          kind: 'real',
+        },
+        { name: 'Prem Akkaraju', role: 'CEO from 2024', identityString: '', kind: 'real' },
       ],
     })
     callLlm.mockResolvedValueOnce({ text: JSON.stringify(answer) })

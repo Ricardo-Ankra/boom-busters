@@ -1,6 +1,6 @@
 import type { BibleInUse, ChannelBible } from '@boom-busters/schemas'
 import { channelRulesBlock, literalBibleText } from './bible'
-import { DIRECTION_CRAFT } from './direction-craft'
+import { DIRECTION_CRAFT, DIRECTION_PEOPLE_INVENTED } from './direction-craft'
 
 /** Where direction-craft.md puts the channel's visual register: one line that stands for its whole bullet. */
 const REGISTER_TOKEN = '- {{visualRegister}}\n'
@@ -38,9 +38,25 @@ export function registerBullet(visualRegister: string): string {
  * is owner-typed, so it goes in protected from that pass.
  */
 export function directionCraft(bible: ChannelBible): string {
-  return DIRECTION_CRAFT.replace(REGISTER_TOKEN, () =>
+  return peopleSection(DIRECTION_CRAFT, bible).replace(REGISTER_TOKEN, () =>
     literalBibleText(registerBullet(bible.visualRegister)),
   )
+}
+
+const PEOPLE_HEADING = '## People\n'
+const PRE_FLIGHT_HEADING = '## Pre-flight'
+
+/**
+ * The craft with its `## People` section (up to the Pre-flight heading)
+ * replaced by the invented-cast one when the channel's recurring people are
+ * invented characters. Real mode returns the text untouched.
+ */
+function peopleSection(craft: string, bible: ChannelBible): string {
+  if (bible.castMode !== 'invented') return craft
+  const start = craft.indexOf(PEOPLE_HEADING)
+  const end = craft.indexOf(PRE_FLIGHT_HEADING)
+  if (start < 0 || end < start) return craft
+  return craft.slice(0, start) + DIRECTION_PEOPLE_INVENTED + '\n' + craft.slice(end)
 }
 
 /** The channel's own direction rules, protected so `fillSlots` leaves their text as typed. */
