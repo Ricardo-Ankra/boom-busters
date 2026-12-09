@@ -117,26 +117,39 @@ export const visualsReplanner = inngest.createFunction(
       // -----------------------------------------------------------------------
 
       if (op === 'direction') {
-        const drafted = await step.run('redraft-book', async () => {
-          try {
-            await draftDirectorsBook(projectId)
-            return { ok: true as const }
-          } catch (error) {
-            if (error instanceof BudgetExceededError) {
-              return { ok: false as const, gate: budgetGateData(error) }
-            }
-            // Two answers refused or cut off (decision 292): the stored book
-            // stays, and the Direction card says why (decision 293), in the
-            // answer's own words rather than the first draft's stage label.
-            if (error instanceof NonRetriableError) {
-              return {
-                ok: false as const,
-                stopped: error instanceof AnswerStopped ? error.issue : error.message,
+        // A bridge job collected across steps (decision 524): the book's answer
+        // and its cut-off retry ran past Vercel's 300 s and ended in a 504.
+        const answered = answeredSteps((id, fn) => step.run(id, fn) as never, runId)
+        const drafted = await answered(
+          'redraft-book',
+          "The Director's Book",
+          async (
+            bridgeJob,
+          ): Promise<
+            | { ok: true }
+            | { ok: false; gate: Record<string, unknown> }
+            | { ok: false; stopped: string }
+          > => {
+            try {
+              await draftDirectorsBook(projectId, bridgeJob)
+              return { ok: true as const }
+            } catch (error) {
+              if (error instanceof BudgetExceededError) {
+                return { ok: false as const, gate: budgetGateData(error) }
               }
+              // Two answers refused or cut off (decision 292): the stored book
+              // stays, and the Direction card says why (decision 293), in the
+              // answer's own words rather than the first draft's stage label.
+              if (error instanceof NonRetriableError) {
+                return {
+                  ok: false as const,
+                  stopped: error instanceof AnswerStopped ? error.issue : error.message,
+                }
+              }
+              throw error
             }
-            throw error
-          }
-        })
+          },
+        )
         if (!drafted.ok && 'gate' in drafted) {
           await step.run('redraft-over-budget', () =>
             markSideJobFailed(ctx, 'The redraft stopped', drafted.gate, { subject: 'direction' }),

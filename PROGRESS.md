@@ -14847,3 +14847,34 @@ Decisions made:
   JPEG needs no new field and nothing downstream changes.
 - **No WebP.** thumbnails.set does not list it, so the upload stays at the two
   formats YouTube takes.
+
+## The Director's Book as a bridge job; leftover real people on an invented cast (decision 524)
+
+2026-12-09, owner: Redraft direction on "Why Do We Remember Embarrassing Moments
+for Years?" made no faces, and Generate on a cast row said "Only an invented cast
+member has a generated portrait". Two causes, read from production read-only:
+
+- The redraft never landed. The book call on the bridge (Sonnet 5.5, 9,700
+  tokens) is cut off every time, because thinking counts towards the budget
+  (22k to 32k output tokens for 4k to 13k characters of answer). Its first answer
+  takes 176 to 261 s, and the retry at double the budget runs in the same step, so
+  all three tries were killed at Vercel's 300 s (a 504). The book stayed the old
+  real-people one, so no characters were seeded and no portraits made. The same
+  step survived at 295 s earlier the same day, so this predates the invented cast.
+- The Cast card drew every row of an invented film as a character, including
+  the 11 real psychologists the old book seeded, and offered them Generate.
+
+- [x] `draftDirectorsBook` and `loadOrDraftDirectorsBook` take the step's bridge
+      job; the visuals run's `directors-book` step and the re-plan's
+      `redraft-book` step run through `answeredSteps`, collected in
+      `<id>-collect-<n>` as the shot list is (decisions 472, 494, 513). A run parked
+      before this replays an outcome that is never pending.
+- [x] In invented mode the Cast card shows a real person as unused ("Invented
+      films never draw real people"), with Remove and no portrait buttons, and
+      counts only characters towards the portraits still needed.
+- [x] Tests: the runner's pending book and its collect, the re-plan's collected
+      redraft, and the card's unused real row.
+
+Left as is: the book's 9,700-token first budget, which the bridge always
+overruns. With the bridge job the retry has time to land; raising the first
+budget would save the second call and is worth a look on its own.

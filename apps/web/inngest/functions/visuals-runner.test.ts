@@ -1199,6 +1199,29 @@ describeDb('visuals-runner (mock mode)', () => {
       expect((await getProject(db, FIXTURE_PROJECT_ID))?.visualsPhase).toBe('plan')
     })
 
+    it("hands back a pending Director's Book, and the collect step drafts it from the same job (decision 524)", async () => {
+      const book = mockDirectorsBook({ caseTitle: 'Wirecard', chapterCount: 1, cast: [] })
+      callLlm.mockReset()
+      callLlm.mockImplementation(() => Promise.reject(new BridgeAnswerPending('book-job')))
+      const first = await fresh().executeStep('directors-book', { events: approved() })
+      expect(first.result).toEqual({ pending: true, job: 'book-job' })
+
+      callLlm.mockReset()
+      callLlm.mockImplementation(() => Promise.resolve({ text: JSON.stringify(book) }))
+      const collected = await fresh().executeStep('directors-book-collect-1', {
+        events: approved(),
+        steps: [pending('directors-book')],
+      })
+      expect(collected.result).toMatchObject({
+        ok: true,
+        book: { visualThesis: book.visualThesis },
+      })
+      const scopes = callLlm.mock.calls
+        .filter(([request]) => (request as { task: string }).task === 'direction')
+        .map(([, options]) => (options as { bridgeJob?: { scope: string } }).bridgeJob?.scope)
+      expect(scopes).toEqual([expect.stringMatching(/\/directors-book:answer$/)])
+    })
+
     it('stops the stage naming the chapter when the bridge never answers', async () => {
       stub(() => Promise.reject(new Error('no call expected')))
       const { error } = await fresh().execute({

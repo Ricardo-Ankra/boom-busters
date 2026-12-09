@@ -226,7 +226,17 @@ async function seedCast(
  * producer's remaining job is the photograph; members already present, and
  * anyone the producer removed, are left as they are.
  */
-export async function draftDirectorsBook(projectId: string): Promise<DirectorsBook> {
+export async function draftDirectorsBook(
+  projectId: string,
+  /**
+   * The step's bridge job (decision 524): the book's answer takes four minutes
+   * and more, and with its cut-off retry ran past Vercel's 300 s, so the call
+   * goes to the bridge as a job and a step still waiting hands back
+   * `BridgeAnswerPending` for a later step to collect. Absent, the call is
+   * held to the step as before.
+   */
+  bridgeJob?: StepBridgeJob,
+): Promise<DirectorsBook> {
   const inputs = await loadDirectionInputs(projectId)
   // Read here, inside the step that drafts, never from an earlier step's output.
   // The gate sits before the mock branch.
@@ -248,7 +258,7 @@ export async function draftDirectorsBook(projectId: string): Promise<DirectorsBo
       request: buildDirectorsBookRequest({ ...inputs, bible: frozen }),
       parse: (text, note) =>
         parseDirectorsBook(text, inputs.chapters.length, note, frozen.bible.castMode),
-      complete: completeForProject(projectId),
+      complete: completeForProject(projectId, {}, bridgeJob),
     })
     book = answerOrStop(answer, "The director's book could not be drafted")
     repairs = answer.ok ? answer.repairs : undefined
@@ -271,10 +281,13 @@ export async function draftDirectorsBook(projectId: string): Promise<DirectorsBo
  * otherwise, and for a real-cast book the project's invented bible has
  * outgrown (`bookPredatesInventedCast`).
  */
-export async function loadOrDraftDirectorsBook(projectId: string): Promise<DirectorsBook> {
+export async function loadOrDraftDirectorsBook(
+  projectId: string,
+  bridgeJob?: StepBridgeJob,
+): Promise<DirectorsBook> {
   const project = await getProject(db, projectId)
   const stored = DirectorsBookSchema.safeParse(project?.direction)
-  if (!stored.success) return draftDirectorsBook(projectId)
+  if (!stored.success) return draftDirectorsBook(projectId, bridgeJob)
   // A book drafted before the cast or the sets existed still names the
   // film's people and rooms, and a re-run of the stage is the only time the
   // runner reads it again (decision 265). Both seeders skip what is there
@@ -286,7 +299,7 @@ export async function loadOrDraftDirectorsBook(projectId: string): Promise<Direc
   // film gets its characters and their portraits instead of real faces.
   if (bookPredatesInventedCast(bible.castMode, stored.data)) {
     console.warn(`[direction] ${projectId}: the stored book predates the invented cast; redrafting`)
-    return draftDirectorsBook(projectId)
+    return draftDirectorsBook(projectId, bridgeJob)
   }
   await seedCast(projectId, bible.castMode, stored.data)
   await seedSetsFromLocations(db, projectId, stored.data.locations)

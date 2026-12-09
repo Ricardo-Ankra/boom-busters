@@ -353,6 +353,20 @@ describe('CastCard', () => {
       expect(screen.queryByRole('button', { name: /Describe from photos/ })).toBeNull()
     })
 
+    it('shows a real person left by an earlier book as unused, with Remove and no portrait', async () => {
+      const gilovich: CastMember = { ...emad, name: 'Thomas Gilovich', photos: [], kind: 'real' }
+      renderInvented([{ ...maya, photos: [] }, gilovich])
+      // Only the character counts towards the portraits still needed.
+      expect(screen.getByText('1 character still needs a portrait.')).toBeInTheDocument()
+      const row = screen.getByRole('region', { name: 'Thomas Gilovich' })
+      expect(within(row).getByText(/Invented films never draw real people/)).toBeInTheDocument()
+      expect(within(row).queryByRole('button', { name: /Generate/ })).toBeNull()
+      expect(screen.getAllByRole('button', { name: 'Generate portrait' })).toHaveLength(1)
+      await userEvent.click(within(row).getByRole('button', { name: 'Remove person' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Remove Thomas Gilovich' }))
+      expect(actions.removeCastMemberAction).toHaveBeenCalledWith(gilovich.id)
+    })
+
     it('offers Generate portrait to a character with no photo', () => {
       renderInvented([{ ...maya, photos: [] }])
       expect(screen.getByRole('button', { name: 'Generate portrait' })).toBeInTheDocument()
