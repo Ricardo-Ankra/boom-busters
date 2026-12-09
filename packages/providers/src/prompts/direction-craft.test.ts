@@ -310,6 +310,13 @@ describe('DIRECTION_PEOPLE_INVENTED', () => {
     expect(invented).toContain(
       "Characters are fictional: invent an ordinary first name, never a real or public person's name, and a face that resembles no real or public person.",
     )
+    expect(real).toContain('shows that person')
+    expect(real).toContain('names them in full and lists them in')
+    expect(invented).not.toContain('shows that person')
+    expect(invented).not.toContain('names them in full and lists them in')
+    expect(invented).not.toContain('the person doing what the sentence says they did')
+    expect(invented).toContain('No prompt shows a real person, and none lists one in "depicts".')
+    expect(invented).toContain('never a likeness of a real person.')
     expect(invented).toContain('## Pre-flight, before answering')
     expect(invented).toContain('## Per-model prompt recipes')
   })

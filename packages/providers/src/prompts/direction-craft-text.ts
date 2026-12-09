@@ -55,8 +55,48 @@ function peopleSection(craft: string, bible: ChannelBible): string {
   if (bible.castMode !== 'invented') return craft
   const start = craft.indexOf(PEOPLE_HEADING)
   const end = craft.indexOf(PRE_FLIGHT_HEADING)
-  if (start < 0 || end < start) return craft
-  return craft.slice(0, start) + DIRECTION_PEOPLE_INVENTED + '\n' + craft.slice(end)
+  if (start < 0 || end < start) throw new Error('direction craft: People section not found')
+  return inventedLines(craft.slice(0, start) + DIRECTION_PEOPLE_INVENTED + '\n' + craft.slice(end))
+}
+
+/**
+ * Real-mode lines that tell the director to show a named person by likeness,
+ * each with its invented-mode wording. Exact text: a swap that finds nothing
+ * throws, so an edit to direction-craft.md can never silently leave a
+ * contradiction of the invented People section in the prompt.
+ */
+const INVENTED_LINE_SWAPS: readonly (readonly [string, string])[] = [
+  [
+    'the person doing what the sentence says they did.',
+    'a character or the evidence carrying what the sentence says, never a likeness of a real person.',
+  ],
+  [
+    'A sentence that names a person or a place shows that person\n  or that place.',
+    'A sentence that names a real person shows their apparatus, room, paper\n  or result, or a character living it; a sentence that names a place shows\n  that place.',
+  ],
+  [
+    'a sentence that names a person or a place shows\n  that person or that place.',
+    'a sentence that names a real person shows their apparatus, room, paper\n  or result, or a character living it; a sentence that names a place shows\n  that place.',
+  ],
+  [
+    '- Add the full name and role of any person shown, and their identity\n  string ONLY when no photograph of them exists; where one does, the\n  photograph is the likeness and the identity string stays out of the\n  prompt.\n',
+    '- Name a character shown by first name and role. Never add a physical\n  description of them; their portrait is the likeness.\n',
+  ],
+  [
+    '- Every prompt showing a real person names them in full and lists them in\n  "depicts" by name alone, no role after it. It carries their identity\n  string only where no photograph of them exists; a photographed person\'s\n  prompt carries no physical description of them at all.\n',
+    '- No prompt shows a real person, and none lists one in "depicts". A prompt\n  showing a character names them by first name and lists them in "depicts"\n  by name alone, no role after it; it carries no physical description of\n  them at all.\n',
+  ],
+]
+
+function inventedLines(craft: string): string {
+  let out = craft
+  for (const [from, to] of INVENTED_LINE_SWAPS) {
+    if (!out.includes(from)) {
+      throw new Error(`direction craft: invented-mode swap source missing: ${from.slice(0, 50)}`)
+    }
+    out = out.replace(from, () => to)
+  }
+  return out
 }
 
 /** The channel's own direction rules, protected so `fillSlots` leaves their text as typed. */
