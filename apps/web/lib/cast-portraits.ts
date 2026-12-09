@@ -11,7 +11,7 @@ import type { CastMember, CastPhoto, SlotCandidate, StillBrief } from '@boom-bus
 import { createHash } from 'node:crypto'
 import { candidateBytes } from '@/lib/candidate-bytes'
 import { db } from '@/lib/db'
-import { castPhotoKey, putObject, storageConfigured } from '@/lib/storage'
+import { castPhotoKey, deleteObject, putObject, storageConfigured } from '@/lib/storage'
 import { generateStillCandidates } from '@/lib/visual-assets'
 
 export type PortraitView = 'front' | 'three-quarter'
@@ -64,6 +64,16 @@ export async function generatePortraitCandidates(
   )
 }
 
+/** The member's generated front portrait, if any: the only photo a new face may replace. */
+export function generatedFrontOf(member: Pick<CastMember, 'photos'>): CastPhoto | undefined {
+  return member.photos.find((photo) => photo.view === 'front' && photo.origin === 'generated')
+}
+
+/** The member's uploaded front photo, if any: the producer's own face, never replaced by a generated one. */
+export function uploadedFrontOf(member: Pick<CastMember, 'photos'>): CastPhoto | undefined {
+  return member.photos.find((photo) => photo.view === 'front' && photo.origin === 'uploaded')
+}
+
 /**
  * Keep a chosen candidate as a generated cast photo. A generated front photo
  * may be replaced on request; an uploaded one never is. Refuses past the
@@ -75,10 +85,10 @@ export async function storeCastPortrait(
   view: PortraitView,
   options: { replaceGeneratedFront?: boolean } = {},
 ): Promise<CastMember> {
-  const kept =
-    options.replaceGeneratedFront && view === 'front'
-      ? member.photos.filter((photo) => !(photo.view === 'front' && photo.origin === 'generated'))
-      : member.photos
+  const replacing = options.replaceGeneratedFront && view === 'front'
+  const kept = replacing
+    ? member.photos.filter((photo) => !(photo.view === 'front' && photo.origin === 'generated'))
+    : member.photos
   if (kept.length >= MAX_CAST_PHOTOS) {
     throw new ValidationError(`${member.name} can keep at most ${MAX_CAST_PHOTOS} photos.`, {
       field: 'photos',
@@ -112,5 +122,14 @@ export async function storeCastPortrait(
     view,
     origin: 'generated',
   }
-  return setCastPhotos(db, member.id, [...kept, photo])
+  const updated = await setCastPhotos(db, member.id, [...kept, photo])
+  // The replaced portraits' objects are orphans now; a failed delete costs
+  // storage, never the save.
+  for (const old of member.photos.filter((entry) => !kept.includes(entry))) {
+    if (old.r2Key === key) continue
+    await deleteObject(old.r2Key).catch((error: unknown) => {
+      console.error('[cast] could not delete a replaced portrait', old.r2Key, error)
+    })
+  }
+  return updated
 }

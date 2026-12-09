@@ -17,6 +17,8 @@ vi.mock('@/lib/db', () => ({ db: {} }))
 const storage = vi.hoisted(() => ({
   configured: true,
   puts: [] as { key: string; contentType: string }[],
+  deletes: [] as string[],
+  failDelete: false,
 }))
 vi.mock('@/lib/storage', () => ({
   storageConfigured: () => storage.configured,
@@ -27,6 +29,10 @@ vi.mock('@/lib/storage', () => ({
   putObject: async (key: string, _bytes: unknown, contentType: string) => {
     storage.puts.push({ key, contentType })
     return { key }
+  },
+  deleteObject: async (key: string) => {
+    storage.deletes.push(key)
+    if (storage.failDelete) throw new Error('delete refused')
   },
   getObjectBytes: async () => ({ bytes: new Uint8Array([1]), contentType: 'image/png' }),
 }))
@@ -74,6 +80,8 @@ const hashOf = (b: Buffer) => createHash('sha256').update(b).digest('hex')
 beforeEach(() => {
   storage.configured = true
   storage.puts = []
+  storage.deletes = []
+  storage.failDelete = false
   dbMock.setCastPhotos.mockClear()
   dbMock.getProject.mockReset()
   visuals.generateStillCandidates.mockClear()
@@ -191,6 +199,33 @@ describe('storeCastPortrait', () => {
     )
     expect(kept.photos.some((p) => p.origin === 'uploaded')).toBe(true)
     expect(kept.photos).toHaveLength(2)
+  })
+  it('deletes the replaced generated front once the new one is saved', async () => {
+    await storeCastPortrait(
+      member([photo('old', 'front', 'generated')]),
+      candidateOf(Buffer.from('portrait-two')),
+      'front',
+      { replaceGeneratedFront: true },
+    )
+    expect(storage.deletes).toEqual(['k/old'])
+  })
+  it('keeps the save when the replaced object cannot be deleted', async () => {
+    storage.failDelete = true
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const again = await storeCastPortrait(
+      member([photo('old', 'front', 'generated')]),
+      candidateOf(Buffer.from('portrait-two')),
+      'front',
+      { replaceGeneratedFront: true },
+    )
+    expect(again.photos).toHaveLength(1)
+    expect(console.error).toHaveBeenCalled()
+  })
+  it('deletes nothing when no portrait is replaced', async () => {
+    await storeCastPortrait(member([]), candidateOf(bytes), 'front', {
+      replaceGeneratedFront: true,
+    })
+    expect(storage.deletes).toEqual([])
   })
   it('refuses a fifth photo', async () => {
     const four = ['a', 'b', 'c', 'd'].map((h) => photo(h, 'profile', 'uploaded'))
