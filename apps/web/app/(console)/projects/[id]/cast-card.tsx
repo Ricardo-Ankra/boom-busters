@@ -101,7 +101,10 @@ export function CastCard({
       members.some((member) => member.photos.length === 0) ||
       members.some((member) => noticesFor(notices, 'cast', member.id).length > 0),
   )
-  const unphotographed = members.filter((member) => member.photos.length === 0).length
+  // In an invented film a real person (left by a book drafted for real people)
+  // is never drawn, so only the characters count towards what needs a face.
+  const counted = invented ? members.filter((member) => member.kind === 'invented') : members
+  const unphotographed = counted.filter((member) => member.photos.length === 0).length
 
   const act = React.useCallback(
     async (key: string, run: () => Promise<ActionResult>, success: string) => {
@@ -203,7 +206,9 @@ export function CastCard({
                 <Avatar member={member} photoUrls={photoUrls} />
                 <span className="text-[13px]">
                   {member.name}
-                  {member.photos.length === 0 ? (
+                  {invented && member.kind !== 'invented' ? (
+                    <span className="text-[var(--color-text-muted)]"> · not used in this film</span>
+                  ) : member.photos.length === 0 ? (
                     <span className="text-[var(--color-text-muted)]"> · no photo yet</span>
                   ) : null}
                 </span>
@@ -213,7 +218,9 @@ export function CastCard({
         ) : (
           <>
             {members.map((member) =>
-              invented ? (
+              invented && member.kind !== 'invented' ? (
+                <UnusedRealRow key={member.id} member={member} busy={busy} act={act} />
+              ) : invented ? (
                 <InventedRow
                   key={member.id}
                   member={member}
@@ -649,6 +656,48 @@ function AddPerson({ projectId, busy, act }: { projectId: string; busy: string |
         Add person
       </Button>
     </form>
+  )
+}
+
+/**
+ * A real person on an invented film's cast: left there by a Director's Book
+ * drafted for real people before the film moved to invented characters. An
+ * invented film never draws a real person, so the row offers no portrait,
+ * only removal.
+ */
+function UnusedRealRow({
+  member,
+  busy,
+  act,
+}: {
+  member: CastMember
+  busy: string | null
+  act: Act
+}) {
+  const rowBusy = busy !== null && busy.startsWith(member.id)
+  return (
+    <section
+      aria-label={member.name}
+      className="flex flex-wrap items-start justify-between gap-3 rounded-md border border-[var(--color-border)] p-3"
+    >
+      <div className="space-y-1">
+        <p className="text-[14px] font-medium">{member.name}</p>
+        <p className="text-[12px] text-[var(--color-text-secondary)]">
+          A real person from a book drafted before this film moved to invented characters. Invented
+          films never draw real people, so this entry is not used. Remove it to tidy the cast.
+        </p>
+      </div>
+      <ConfirmButton
+        variant="outline"
+        busy={rowBusy}
+        label="Remove person"
+        confirmLabel={`Remove ${member.name}`}
+        consequence="A redraft of the Director's Book will not add them back."
+        onConfirm={() =>
+          act(`${member.id}:remove`, () => removeCastMemberAction(member.id), 'Person removed')
+        }
+      />
+    </section>
   )
 }
 

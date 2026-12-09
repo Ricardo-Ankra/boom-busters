@@ -32,6 +32,7 @@ import {
   StillRouteSchema,
   visualsCoverage,
 } from '@boom-busters/schemas'
+import type { DirectorsBook } from '@boom-busters/schemas'
 import { NonRetriableError } from 'inngest'
 import { db } from '@/lib/db'
 import { requireVisualKeys, resolveSlotBrief } from '@/lib/visual-assets'
@@ -187,16 +188,28 @@ export const visualsRunner = inngest.createFunction(
       // The Director's Book (decision 252): once per film, reused when stored
       // -----------------------------------------------------------------------
 
-      const direction = await step.run('directors-book', async () => {
-        try {
-          return { ok: true as const, book: await loadOrDraftDirectorsBook(projectId) }
-        } catch (error) {
-          if (error instanceof BudgetExceededError) {
-            return { ok: false as const, gate: budgetGateData(error) }
+      // A bridge job collected across steps (decision 523), as the shot list
+      // below: the book's answer and its cut-off retry ran past Vercel's 300 s.
+      // A run parked before this replays a stored outcome that is never pending.
+      const answered = answeredSteps((id, fn) => step.run(id, fn) as never, runId)
+      const direction = await answered(
+        'directors-book',
+        "The Director's Book",
+        async (
+          bridgeJob,
+        ): Promise<
+          { ok: true; book: DirectorsBook } | { ok: false; gate: Record<string, unknown> }
+        > => {
+          try {
+            return { ok: true, book: await loadOrDraftDirectorsBook(projectId, bridgeJob) }
+          } catch (error) {
+            if (error instanceof BudgetExceededError) {
+              return { ok: false, gate: budgetGateData(error) }
+            }
+            throw error
           }
-          throw error
-        }
-      })
+        },
+      )
       if (!direction.ok) {
         await step.run('direction-over-budget', () => markStageFailed(ctx, direction.gate))
         return { projectId, outcome: 'over-budget' as const }
@@ -239,7 +252,6 @@ export const visualsRunner = inngest.createFunction(
       // -----------------------------------------------------------------------
 
       planChapters = setup.chapters.length
-      const answered = answeredSteps((id, fn) => step.run(id, fn) as never, runId)
       // Each chapter's planned rows, kept apart so the design sweep below
       // names its steps by chapter as it always has (`graphic-<n>-<m>`).
       const plannedByChapter: NewShotSlot[][] = []

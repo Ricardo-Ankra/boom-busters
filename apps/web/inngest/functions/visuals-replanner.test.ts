@@ -342,6 +342,31 @@ describeDb('visuals-replanner (mock mode)', () => {
     })
     expect((await listShotSlots(db, FIXTURE_PROJECT_ID))[0]?.brief['description']).toBe('old plan')
   })
+  it('op direction: a book the bridge is still writing is collected in a later step (decision 523)', async () => {
+    vi.stubEnv('MOCK_PROVIDERS', '')
+    const book = mockDirectorsBook({ caseTitle: 'collected', chapterCount: 1 })
+    let asks = 0
+    callLlm.mockReset()
+    callLlm.mockImplementation((request: { task?: string }) => {
+      if (request.task === 'direction' && (asks += 1) === 1) {
+        return Promise.reject(new BridgeAnswerPending('still writing'))
+      }
+      return Promise.resolve({ text: JSON.stringify(book) })
+    })
+
+    const { result } = await engine.execute({ events: replanEvent('direction') })
+    expect(result).toMatchObject({ outcome: 'redrafted' })
+    expect((await getProject(db, FIXTURE_PROJECT_ID))?.direction).toMatchObject({
+      visualThesis: book.visualThesis,
+    })
+    // Every ask named the redraft's first call, so the collect found the same job.
+    const scopes = callLlm.mock.calls
+      .filter(([request]) => (request as { task?: string }).task === 'direction')
+      .map(([, options]) => (options as { bridgeJob?: { scope: string } }).bridgeJob?.scope)
+    expect(scopes.length).toBeGreaterThanOrEqual(2)
+    for (const scope of scopes) expect(scope).toMatch(/^\w+\/redraft-book:answer$/)
+  })
+
   it('op direction: two refused books stop the redraft and keep the stored book (decision 292)', async () => {
     vi.stubEnv('MOCK_PROVIDERS', '')
     callLlm.mockReset()
