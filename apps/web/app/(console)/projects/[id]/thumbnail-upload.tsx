@@ -8,19 +8,22 @@ import type { useAction } from './project-controls'
 import { uploadThumbnail } from './publish-actions'
 
 /**
- * The PNG upload both kinds of video share: a master's section 2 and a Short's
+ * The PNG or JPEG upload both kinds of video share: a master's section 2 and a Short's
  * strip. The checks and the call to the server live here once; the server
  * re-checks everything (decision 251).
  */
 
 const CANVA_TEMPLATES = 'https://www.canva.com/youtube-thumbnails/templates/'
 
+/** What YouTube's thumbnails.set takes that this app stores: PNG and JPEG (decision 523). */
+const THUMB_UPLOAD_TYPES: readonly string[] = ['image/png', 'image/jpeg']
+
 /** Why the file cannot be a thumbnail for this kind of video, in words; null when it can. */
 async function fileRefusal(
   file: File,
   targetType: PublishItemModel['targetType'],
 ): Promise<string | null> {
-  if (file.type !== 'image/png') return 'Only PNGs: export one from Canva.'
+  if (!THUMB_UPLOAD_TYPES.includes(file.type)) return 'Only PNG or JPEG: export one from Canva.'
   if (file.size > THUMB_MAX_BYTES) return 'That file is over YouTube’s 2 MB thumbnail limit.'
   // Dimensions, when the browser can decode here; the server re-checks.
   if (typeof createImageBitmap === 'function') {
@@ -71,7 +74,7 @@ function useThumbnailUpload(
 }
 
 /**
- * The hint, the drop zone with `Choose a PNG…`, and the Canva link. What
+ * The hint, the drop zone with `Choose an image…`, and the Canva link. What
  * follows inside the drop zone (a Short's strip) is passed as children.
  */
 export function ThumbnailUploader({
@@ -106,7 +109,7 @@ export function ThumbnailUploader({
           <label className={'inline-flex' + (disabled ? ' opacity-50' : '')}>
             <input
               type="file"
-              accept="image/png"
+              accept={THUMB_UPLOAD_TYPES.join(',')}
               className="sr-only"
               disabled={disabled}
               onChange={(e) => {
@@ -125,7 +128,7 @@ export function ThumbnailUploader({
               ) : (
                 <ImagePlus aria-hidden className="h-4 w-4" />
               )}
-              Choose a PNG…
+              Choose an image…
             </span>
           </label>
           <a

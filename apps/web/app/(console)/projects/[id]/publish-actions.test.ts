@@ -177,12 +177,30 @@ function pngBytes(width: number, height: number): Buffer {
   return bytes
 }
 
-function pngForm(): FormData {
+/** A JPEG start, one APP0 segment, then the frame header with the given size. */
+function jpegBytes(width: number, height: number): Buffer {
+  const bytes = Buffer.alloc(48)
+  Buffer.from([0xff, 0xd8, 0xff, 0xe0]).copy(bytes, 0)
+  bytes.writeUInt16BE(16, 4)
+  bytes.write('JFIF', 6, 'ascii')
+  Buffer.from([0xff, 0xc0]).copy(bytes, 20)
+  bytes.writeUInt16BE(17, 22)
+  bytes[24] = 8
+  bytes.writeUInt16BE(height, 25)
+  bytes.writeUInt16BE(width, 27)
+  return bytes
+}
+
+function thumbForm(bytes: Buffer, name: string): FormData {
   const form = new FormData()
   form.set('targetType', 'master')
   form.set('targetId', FIXTURE_PROJECT_ID)
-  form.set('file', new File([new Uint8Array(pngBytes(1280, 720))], 'thumb.png'))
+  form.set('file', new File([new Uint8Array(bytes)], name))
   return form
+}
+
+function pngForm(): FormData {
+  return thumbForm(pngBytes(1280, 720), 'thumb.png')
 }
 
 /** A one-chapter master: enough for the description to gloss one chapter. */
@@ -1298,8 +1316,44 @@ describeDb('uploading a thumbnail', () => {
     // The same file twice is refused.
     expect(await uploadThumbnail(pngForm())).toEqual({
       ok: false,
-      error: 'That exact PNG is already uploaded.',
+      error: 'That exact image is already uploaded.',
     })
+  })
+
+  it('takes a JPEG and stores it as one', async () => {
+    const record = await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)
+
+    expect(await uploadThumbnail(thumbForm(jpegBytes(1280, 720), 'thumb.jpg'))).toEqual({
+      ok: true,
+    })
+
+    const [row] = await listThumbnails(db, record.id)
+    expect(row).toMatchObject({ source: 'uploaded', state: 'ready' })
+    expect(row?.composedKey).toMatch(/^boom-busters\/thumbs\/.+\.jpg$/)
+    expect(storageSeam.putObject).toHaveBeenCalledWith(
+      row?.composedKey,
+      expect.anything(),
+      'image/jpeg',
+    )
+  })
+
+  it('refuses a JPEG under 1280×720 the way it refuses a PNG', async () => {
+    const small = await uploadThumbnail(thumbForm(jpegBytes(640, 360), 'small.jpg'))
+    const smallPng = await uploadThumbnail(thumbForm(pngBytes(640, 360), 'small.png'))
+    expect(small.ok).toBe(false)
+    expect(small).toEqual(smallPng)
+    expect(storageSeam.putObject).not.toHaveBeenCalled()
+  })
+
+  it('refuses a format that is neither PNG nor JPEG', async () => {
+    const webp = Buffer.alloc(32)
+    webp.write('RIFF', 0, 'ascii')
+    webp.write('WEBPVP8 ', 8, 'ascii')
+    expect(await uploadThumbnail(thumbForm(webp, 'thumb.webp'))).toEqual({
+      ok: false,
+      error: 'Only PNG or JPEG files can be dropped here. Export one from Canva.',
+    })
+    expect(storageSeam.putObject).not.toHaveBeenCalled()
   })
 
   it('refuses a fourth thumbnail', async () => {

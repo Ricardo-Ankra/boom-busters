@@ -1575,7 +1575,7 @@ export const publishRecords = pgTable(
     privacyStatus: privacyStatusEnum('privacy_status').notNull().default('private'),
     publishAt: timestamp('publish_at', { withTimezone: true }),
     /**
-     * Canva PNGs. The first is set via thumbnails.set; the rest are kept for
+     * Canva PNGs or JPEGs. The first is set via thumbnails.set; the rest are kept for
      * manual Test & Compare, which has no API (spec section 9).
      */
     uploadedThumbKeys: text('uploaded_thumb_keys')
