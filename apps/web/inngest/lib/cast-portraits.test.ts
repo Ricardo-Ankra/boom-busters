@@ -24,6 +24,8 @@ vi.mock('@boom-busters/db', () => ({
   listCastMembers: mocks.listCastMembers,
 }))
 vi.mock('@/lib/db', () => ({ db: {} }))
+const storage = vi.hoisted(() => ({ configured: true }))
+vi.mock('@/lib/storage', () => ({ storageConfigured: () => storage.configured }))
 vi.mock('@/lib/cast-portraits', () => ({
   generatePortraitCandidates: mocks.generatePortraitCandidates,
   storeCastPortrait: mocks.storeCastPortrait,
@@ -61,6 +63,7 @@ function frozenBible(castMode?: 'real' | 'invented') {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  storage.configured = true
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
   mocks.listCastMembers.mockResolvedValue([maya, sam, emad])
   mocks.getProject.mockResolvedValue({
@@ -150,9 +153,30 @@ describe('makePortrait', () => {
     expect(await makePortrait('maya')).toEqual({ ok: false, reason: expect.any(String) })
   })
 
-  it('reports a storage failure without throwing', async () => {
-    mocks.storeCastPortrait.mockRejectedValueOnce(new ValidationError('no storage'))
+  it('retries the store once with the same candidate before giving up', async () => {
+    mocks.storeCastPortrait.mockRejectedValueOnce(new Error('blip'))
+    expect(await makePortrait('maya')).toEqual({ ok: true })
+    expect(mocks.storeCastPortrait).toHaveBeenCalledTimes(2)
+    expect(mocks.generatePortraitCandidates).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports a storage failure without throwing, naming the lost candidate in the log', async () => {
+    mocks.generatePortraitCandidates.mockResolvedValue([{ ...candidate, r2Key: 'stills/lost.png' }])
+    mocks.storeCastPortrait.mockRejectedValue(new ValidationError('no storage'))
     expect(await makePortrait('maya')).toEqual({ ok: false, reason: 'no storage' })
+    expect(mocks.storeCastPortrait).toHaveBeenCalledTimes(2)
+    expect(console.error).toHaveBeenCalledWith(
+      '[cast] portrait failed',
+      'maya',
+      'stills/lost.png',
+      'no storage',
+    )
+  })
+
+  it('buys nothing when storage is not configured', async () => {
+    storage.configured = false
+    expect(await makePortrait('maya')).toEqual({ ok: false, reason: expect.stringMatching(/R2/) })
+    expect(mocks.generatePortraitCandidates).not.toHaveBeenCalled()
   })
 
   it('reports an empty candidate list', async () => {

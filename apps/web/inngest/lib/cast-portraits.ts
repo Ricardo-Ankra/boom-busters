@@ -8,6 +8,7 @@ import {
 import { DirectorsBookSchema } from '@boom-busters/schemas'
 import { db } from '@/lib/db'
 import { generatePortraitCandidates, storeCastPortrait } from '@/lib/cast-portraits'
+import { storageConfigured } from '@/lib/storage'
 
 /**
  * Casting portraits for a film's invented characters, made between the
@@ -46,23 +47,36 @@ export async function portraitsDue(projectId: string): Promise<string[]> {
 export async function makePortrait(
   memberId: string,
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
+  // The candidate is bought before it is stored; its key is what a failed
+  // store leaves behind, so the log names it.
+  let r2Key: string | null | undefined
   try {
     const member = await getCastMember(db, memberId)
     if (!member) return { ok: true }
     if (member.photos.length > 0) return { ok: true }
+    // Nowhere to keep a portrait means nothing is bought for it.
+    if (!storageConfigured()) {
+      return {
+        ok: false,
+        reason: 'Photo uploads need R2 configured; there is nowhere to store them.',
+      }
+    }
     const candidates = await generatePortraitCandidates(member, 'front')
     const candidate = candidates[0]
     if (!candidate) return { ok: false, reason: 'No portrait came back.' }
+    r2Key = candidate.r2Key
     // A generated candidate always carries its size; the fallback satisfies the type.
-    await storeCastPortrait(
-      member,
-      { ...candidate, width: candidate.width ?? 1024, height: candidate.height ?? 1024 },
-      'front',
-    )
+    const sized = { ...candidate, width: candidate.width ?? 1024, height: candidate.height ?? 1024 }
+    try {
+      await storeCastPortrait(member, sized, 'front')
+    } catch {
+      // Once more with the same candidate: it is already paid for.
+      await storeCastPortrait(member, sized, 'front')
+    }
     return { ok: true }
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error)
-    console.error('[cast] portrait failed', memberId, reason)
+    console.error('[cast] portrait failed', memberId, r2Key ?? '', reason)
     return { ok: false, reason }
   }
 }
