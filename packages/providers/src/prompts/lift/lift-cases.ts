@@ -214,6 +214,7 @@ const BOOK: DirectorsBook = {
   motifs: ['reflections in dark glass', 'a lanyard on a desk', 'printed pages under lamplight'],
   anchorObject: 'a bound annual report',
   neverShow: ['cash in bags', 'handcuffs'],
+  characters: [],
   principals: [
     {
       name: 'Markus Braun',
@@ -579,6 +580,29 @@ const shotListCases: LiftCase[] = [
       paragraphs: PARAGRAPHS,
       claims: CLAIMS,
       sets: SETS,
+    }),
+  ),
+  liftAware('shotlist-invented', (bible) =>
+    buildShotListRequest({
+      bible: { ...bible, bible: { ...bible.bible, castMode: 'invented' } },
+      caseTitle: 'The anchoring study',
+      chapterTitle: 'The wheel',
+      chapterNumber: 1,
+      paragraphs: PARAGRAPHS,
+      claims: CLAIMS,
+      direction: {
+        ...BOOK,
+        principals: [],
+        characters: [
+          {
+            name: 'Maya',
+            role: 'the viewer, the you of the narration',
+            identityString: 'late twenties, medium build, shoulder-length dark hair, grey hoodie',
+            guardrail: 'never shown mocked or in distress',
+          },
+        ],
+      },
+      photographed: ['Maya'],
     }),
   ),
   liftAware('shotlist-photographed-only', (bible) =>
@@ -1041,8 +1065,28 @@ const directionCases: LiftCase[] = [
           name: 'Markus Braun',
           role: 'chief executive',
           identityString: 'Markus Braun, late forties, shaved head, rimless glasses',
+          kind: 'real',
         },
-        { name: 'Jan Marsalek', role: 'chief operating officer', identityString: '' },
+        { name: 'Jan Marsalek', role: 'chief operating officer', identityString: '', kind: 'real' },
+      ],
+    }),
+  ),
+  liftAware('direction-book-invented', (bible) =>
+    buildDirectorsBookRequest({
+      bible: { ...bible, bible: { ...bible.bible, castMode: 'invented' } },
+      caseTitle: 'The anchoring study',
+      chapters: [
+        { title: 'The wheel', paragraphs: ['A number is spun, and people guess from it.'] },
+        { title: 'The pull', paragraphs: ['The guess sticks to the number it started near.'] },
+      ],
+      claims: CLAIMS,
+      cast: [
+        {
+          name: 'Maya',
+          role: 'the viewer, the you of the narration',
+          identityString: 'late twenties, medium build, shoulder-length dark hair, grey hoodie',
+          kind: 'invented',
+        },
       ],
     }),
   ),

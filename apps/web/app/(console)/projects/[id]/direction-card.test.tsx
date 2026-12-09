@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockDirectorsBook } from '@boom-busters/providers'
 import type { Notice } from '@boom-busters/schemas'
 import type { ActionResult } from './visuals-actions'
-import { DirectionCard } from './direction-card'
+import { DirectionCard, fromForm, toForm } from './direction-card'
 
 const saveDirectionAction = vi.fn()
 const redraftDirectionAction = vi.fn()
@@ -203,5 +203,50 @@ describe('DirectionCard notices (decision 293)', () => {
     render(<DirectionCard projectId={PROJECT} direction={book} act={act} />)
     expect(screen.queryByRole('status')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Dismiss note' })).toBeNull()
+  })
+  describe('characters', () => {
+    const maya = {
+      name: 'Maya',
+      role: 'a first-time investor',
+      identityString: 'woman in her thirties, short black hair',
+      guardrail: 'never shown as a real person',
+    }
+    it('round-trips characters through the form', () => {
+      const withCast = { ...book, characters: [maya] }
+      expect(fromForm(toForm(withCast)).characters).toEqual([maya])
+    })
+    it('shows the field only for a book with characters or an invented channel', () => {
+      const { rerender } = render(<DirectionCard projectId={PROJECT} direction={book} act={act} />)
+      expect(screen.queryByLabelText(/^Characters/)).toBeNull()
+      rerender(<DirectionCard projectId={PROJECT} direction={book} act={act} castMode="invented" />)
+      expect(screen.getByLabelText(/^Characters/)).toBeInTheDocument()
+      rerender(
+        <DirectionCard projectId={PROJECT} direction={{ ...book, characters: [maya] }} act={act} />,
+      )
+      expect(screen.getByLabelText(/^Characters/)).toHaveValue(
+        'Maya | a first-time investor | woman in her thirties, short black hair | never shown as a real person',
+      )
+    })
+    it('saves an edited characters line', async () => {
+      render(<DirectionCard projectId={PROJECT} direction={book} act={act} castMode="invented" />)
+      await userEvent.type(
+        screen.getByLabelText(/^Characters/),
+        'Dev | a saver | man in his fifties | never a real person',
+      )
+      await userEvent.click(screen.getByRole('button', { name: 'Save direction' }))
+      expect(saveDirectionAction).toHaveBeenCalledWith(
+        PROJECT,
+        expect.objectContaining({
+          characters: [
+            {
+              name: 'Dev',
+              role: 'a saver',
+              identityString: 'man in his fifties',
+              guardrail: 'never a real person',
+            },
+          ],
+        }),
+      )
+    })
   })
 })

@@ -7,6 +7,7 @@ import { fillSlots, markersIn } from './bible'
 import {
   BANNED_PROMPT_WORDS,
   DIRECTION_CRAFT,
+  DIRECTION_PEOPLE_INVENTED,
   stripBannedWords,
   withoutBannedWords,
 } from './direction-craft'
@@ -292,5 +293,31 @@ describe('the channel register in the craft (the channel bible lift)', () => {
     for (const id of markersIn(DIRECTION_CRAFT)) {
       expect(FIRST_CHANNEL_BIBLE.examples[id], id).toBeDefined()
     }
+  })
+})
+
+describe('DIRECTION_PEOPLE_INVENTED', () => {
+  it('holds the embedded invented People section identical to its markdown', () => {
+    const md = readFileSync(new URL('./direction-people-invented.md', import.meta.url), 'utf8')
+    expect(DIRECTION_PEOPLE_INVENTED.replace(/\r\n/g, '\n')).toBe(md.replace(/\r\n/g, '\n'))
+  })
+
+  it('swaps the People section in invented mode only', () => {
+    const real = directionCraft({ ...FIRST_CHANNEL_BIBLE, castMode: 'real' })
+    const invented = directionCraft({ ...FIRST_CHANNEL_BIBLE, castMode: 'invented' })
+    expect(real).toContain('Every named public figure in the claims is shown by likeness')
+    expect(invented).not.toContain('Every named public figure in the claims is shown by likeness')
+    expect(invented).toContain(
+      "Characters are fictional: invent an ordinary first name, never a real or public person's name, and a face that resembles no real or public person.",
+    )
+    expect(real).toContain('shows that person')
+    expect(real).toContain('names them in full and lists them in')
+    expect(invented).not.toContain('shows that person')
+    expect(invented).not.toContain('names them in full and lists them in')
+    expect(invented).not.toContain('the person doing what the sentence says they did')
+    expect(invented).toContain('No prompt shows a real person, and none lists one in "depicts".')
+    expect(invented).toContain('never a likeness of a real person.')
+    expect(invented).toContain('## Pre-flight, before answering')
+    expect(invented).toContain('## Per-model prompt recipes')
   })
 })

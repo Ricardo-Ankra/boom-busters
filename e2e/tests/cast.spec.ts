@@ -74,3 +74,112 @@ test.describe('the cast', () => {
     await expect(again.getByRole('region', { name: NAME })).toHaveCount(0, { timeout: 15_000 })
   })
 })
+
+/**
+ * The invented cast: a channel whose bible says `castMode: 'invented'` shows
+ * the Cast card for made-up characters. The suite blanks R2, so no portrait
+ * can be stored: Maya has none and offers Generate portrait, and Sam's own
+ * portrait is not made, which the add action reports and tolerates.
+ *
+ * The channel and project are this describe's own, removed afterwards.
+ */
+const INVENTED_SLUG = 'e2e-invented-cast'
+let inventedProjectId = ''
+
+async function removeInventedChannel(): Promise<void> {
+  const { createDb } = await import('@boom-busters/db')
+  const { e2eDatabaseUrl } = await import('../database')
+  const connection = createDb(e2eDatabaseUrl(), { max: 1 })
+  try {
+    const slug = INVENTED_SLUG
+    // Harmless safety net: with storage off no portrait is bought, so no row is expected.
+    await connection.sql`delete from cost_ledger where channel_id in (select id from channels where slug = ${slug})`
+    await connection.sql`delete from cast_members where project_id in (select id from projects where channel_id in (select id from channels where slug = ${slug}))`
+    await connection.sql`delete from projects where channel_id in (select id from channels where slug = ${slug})`
+    await connection.sql`delete from cases where channel_id in (select id from channels where slug = ${slug})`
+    await connection.sql`delete from vidiq_credits where channel_id in (select id from channels where slug = ${slug})`
+    await connection.sql`update channels set current_bible_id = null where slug = ${slug}`
+    await connection.sql`delete from channel_bibles where channel_id in (select id from channels where slug = ${slug})`
+    await connection.sql`delete from channels where slug = ${slug}`
+  } finally {
+    await connection.sql.end({ timeout: 5 })
+  }
+}
+
+async function seedInventedCast(): Promise<void> {
+  await removeInventedChannel()
+  const {
+    createDb,
+    createChannel,
+    createCase,
+    createProjectFromCase,
+    setProjectStage,
+    insertCastMember,
+  } = await import('@boom-busters/db')
+  const { DEFAULT_SETTINGS, EMPTY_BIBLE } = await import('@boom-busters/schemas')
+  const { e2eDatabaseUrl } = await import('../database')
+  const connection = createDb(e2eDatabaseUrl(), { max: 1 })
+  try {
+    const channel = await createChannel(connection.db, {
+      name: 'Invented Cast Channel',
+      handle: null,
+      slug: INVENTED_SLUG,
+      settings: DEFAULT_SETTINGS,
+      bible: { ...EMPTY_BIBLE, castMode: 'invented' },
+    })
+    const kase = await createCase(connection.db, {
+      channelId: channel.id,
+      title: 'Invented cast case (E2E)',
+      category: 'psychology',
+    })
+    const project = await createProjectFromCase(connection.db, {
+      caseId: kase.id,
+      title: 'Invented cast film (E2E)',
+    })
+    inventedProjectId = project.id
+    await setProjectStage(connection.db, project.id, {
+      stage: 'script',
+      stageStatus: 'awaiting_review',
+    })
+    await insertCastMember(connection.db, {
+      projectId: project.id,
+      name: '[mock] Maya',
+      role: 'a first-time investor',
+      kind: 'invented',
+      identityString: 'woman in her thirties, short black hair, green coat',
+    })
+  } finally {
+    await connection.sql.end({ timeout: 5 })
+  }
+}
+
+test.describe('the invented cast', () => {
+  test.setTimeout(120_000)
+
+  test.beforeAll(async () => {
+    await seedInventedCast()
+  })
+
+  test.afterAll(async () => {
+    await removeInventedChannel()
+  })
+
+  test('shows the invented card, offers a portrait, and adds a character', async ({ page }) => {
+    await page.goto(`/projects/${inventedProjectId}`)
+
+    const card = page.getByLabel('Cast', { exact: true })
+    await expect(card.getByText('Cast (invented for this film)')).toBeVisible({ timeout: 30_000 })
+
+    const maya = card.getByRole('region', { name: '[mock] Maya' })
+    await expect(maya).toBeVisible()
+    await expect(maya.getByRole('button', { name: 'Generate portrait' })).toBeVisible()
+
+    const form = card.getByRole('form', { name: 'Add a character' })
+    await form.getByLabel('Name').fill('Sam')
+    await form.getByLabel('Role').fill('the partner')
+    await form.getByLabel('Look').fill('denim jacket')
+    await form.getByRole('button', { name: 'Add a character' }).click()
+
+    await expect(card.getByRole('region', { name: 'Sam' })).toBeVisible({ timeout: 30_000 })
+  })
+})

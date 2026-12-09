@@ -470,6 +470,13 @@
       "when": 1796395854231,
       "tag": "0066_script_review_started",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1796829842280,
+      "tag": "0067_cast_member_kind",
+      "breakpoints": true
     }
   ]
 }

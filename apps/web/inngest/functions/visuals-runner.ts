@@ -37,6 +37,7 @@ import { db } from '@/lib/db'
 import { requireVisualKeys, resolveSlotBrief } from '@/lib/visual-assets'
 import { inngest } from '../client'
 import { events } from '../events'
+import { castPortraitSteps } from '../lib/cast-portraits'
 import { loadOrDraftDirectorsBook, planChapterSlots, planFindings } from '../lib/direction'
 import { answeredSteps } from '../lib/bridge-jobs'
 import {
@@ -200,6 +201,11 @@ export const visualsRunner = inngest.createFunction(
         await step.run('direction-over-budget', () => markStageFailed(ctx, direction.gate))
         return { projectId, outcome: 'over-budget' as const }
       }
+
+      // Casting portraits for invented characters (spec section 4), after the
+      // book that seeds them and before the cast is read, so the shot list's
+      // stills carry each face. A failed portrait never stops the plan.
+      await castPortraitSteps(step, projectId)
 
       // The film's people and rooms, read AFTER the book's step, because
       // drafting the book is what seeds them (decisions 253, 264). Read before

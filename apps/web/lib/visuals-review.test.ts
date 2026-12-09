@@ -4,6 +4,9 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import {
   claimTake,
   createScriptVersion,
+  deleteCastMember,
+  insertCastMember,
+  listCastMembers,
   FIXTURE_PROJECT_ID,
   listShotSlots,
   replaceShotList,
@@ -86,6 +89,7 @@ function member(overrides: Partial<CastMember>): CastMember {
     role: 'Auditor',
     identityString: '',
     guardrail: '',
+    kind: 'real',
     xHandle: 'danaokafor',
     photos: [
       {
@@ -95,6 +99,7 @@ function member(overrides: Partial<CastMember>): CastMember {
         width: 800,
         height: 800,
         view: 'front',
+        origin: 'uploaded',
       },
     ],
     ...overrides,
@@ -530,6 +535,34 @@ describeDb('timing notes on the board model (the stretch re-plan design, 3.1)', 
       offered: true,
       blocked: null,
     })
+  })
+
+  it('names an invented character with no portrait, and leaves real members alone', async () => {
+    const invented = await insertCastMember(db, {
+      projectId: FIXTURE_PROJECT_ID,
+      name: 'Zed Portraitless',
+      role: 'the saver',
+      kind: 'invented',
+      identityString: 'a man in a grey coat',
+    })
+    const real = await insertCastMember(db, {
+      projectId: FIXTURE_PROJECT_ID,
+      name: 'Real Nophoto',
+      role: 'a founder',
+    })
+    try {
+      const { decisions } = await visualsReviewModel(db, FIXTURE_PROJECT_ID)
+      expect(decisions).toContain(
+        'Zed Portraitless has no portrait yet, so stills of this character will vary.',
+      )
+      expect(decisions.some((d) => d.startsWith('Real Nophoto has no portrait'))).toBe(false)
+    } finally {
+      await deleteCastMember(db, invented.id)
+      await deleteCastMember(db, real.id)
+    }
+    expect((await listCastMembers(db, FIXTURE_PROJECT_ID)).map((m) => m.name)).not.toContain(
+      'Zed Portraitless',
+    )
   })
 
   it('keeps timing notes out of the craft notes and the Fix count', async () => {

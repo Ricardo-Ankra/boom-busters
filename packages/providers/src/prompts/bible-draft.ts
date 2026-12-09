@@ -42,6 +42,8 @@ const FIELD_NOTES: Record<keyof ChannelBible, string> = {
   hedgingRules:
     "string: the channel's rules for claims it cannot fully stand behind, as short bullet lines",
   visualRegister: 'string: the look of the films, as one paragraph a picture editor could follow',
+  castMode:
+    '"real" or "invented": "real" when the films are about real named people shown by likeness; "invented" when the films follow fictional stand-ins for the viewer',
   examples: 'object keyed by example id (see the examples listed below)',
   hooks:
     'array of up to 12 entries { text: string, note: string, drawnFrom: [{ videoId, channel, title }] }: opening hook lines for cases this channel could make',

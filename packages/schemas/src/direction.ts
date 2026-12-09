@@ -43,6 +43,18 @@ export const PrincipalSchema = z.object({
 })
 export type Principal = z.infer<typeof PrincipalSchema>
 
+/** An invented stand-in the film follows (a viewer proxy, never a real person). */
+export const BOOK_CHARACTERS_MAX = 3
+
+export const CharacterSchema = z.object({
+  name: line,
+  role: line,
+  /** Pasted verbatim into every prompt that shows this character. */
+  identityString: line,
+  guardrail: line,
+})
+export type Character = z.infer<typeof CharacterSchema>
+
 export const ChapterDirectionSchema = z.object({
   /** 1-based position in the script, the numbering the prompt shows the model. */
   chapter: z.number().int().min(1),
@@ -67,6 +79,7 @@ export const DirectorsBookSchema = z.object({
   anchorObject: line,
   neverShow: z.array(line).max(BOOK_LIST_MAX),
   principals: z.array(PrincipalSchema).max(BOOK_LIST_MAX),
+  characters: z.array(CharacterSchema).max(BOOK_CHARACTERS_MAX).default([]),
   locations: z.array(z.object({ name: line, look: line })).max(BOOK_LIST_MAX),
   chapters: z.array(ChapterDirectionSchema).min(1),
   finalImage: line,
@@ -102,6 +115,15 @@ export function renderDirectorsBook(
       lines.push(
         `- ${person.name} (${person.depiction}), ${person.role}. Identity: ${person.identityString}. ` +
           `Guardrail: ${person.guardrail}`,
+      )
+    }
+  }
+  if (book.characters.length > 0) {
+    lines.push('Characters:')
+    for (const character of book.characters) {
+      lines.push(
+        `- ${character.name}, ${character.role}. Look: ${character.identityString}. ` +
+          `Guardrail: ${character.guardrail}`,
       )
     }
   }
@@ -310,11 +332,18 @@ function runSize(brief: { type: string; shotSize?: string | undefined }): string
  * by hand, and a book that covers four of five people still plans four.
  */
 export function castWarnings(
-  book: { principals: readonly { name: string }[] } | null,
+  book: {
+    principals: readonly { name: string }[]
+    characters?: readonly { name: string }[]
+  } | null,
   castNames: readonly string[],
 ): string[] {
   if (!book) return []
-  const named = new Set(book.principals.map((principal) => principal.name.trim().toLowerCase()))
+  const named = new Set(
+    [...book.principals, ...(book.characters ?? [])].map((person) =>
+      person.name.trim().toLowerCase(),
+    ),
+  )
   return castNames
     .filter((name) => !named.has(name.trim().toLowerCase()))
     .map(

@@ -240,6 +240,7 @@ async function main(): Promise<void> {
           width: meta.width,
           height: meta.height,
           view: entry.view,
+          origin: 'uploaded',
         })
       }
       castMembers.push({ name: member.name, photos })

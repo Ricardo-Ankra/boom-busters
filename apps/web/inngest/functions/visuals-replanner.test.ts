@@ -32,6 +32,7 @@ import { BridgeAnswerPending, newId, noticesFor } from '@boom-busters/schemas'
 import type { ShotBrief } from '@boom-busters/schemas'
 import type * as Notices from '@/lib/notices'
 import { InngestTestEngine } from '@inngest/test'
+import type * as Db from '@boom-busters/db'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@/lib/db'
 import { notify } from '@/lib/notify'
@@ -46,6 +47,30 @@ import { bookKept, replannerFailure, visualsReplanner } from './visuals-replanne
  */
 
 vi.mock('@/lib/notify', () => ({ notify: vi.fn() }))
+
+// The frozen bible's castMode, set per test; every other read is the real one.
+const frozenCastMode = vi.hoisted(() => ({ value: undefined as 'real' | 'invented' | undefined }))
+vi.mock('@boom-busters/db', async (importOriginal) => {
+  const actual = await importOriginal<typeof Db>()
+  return {
+    ...actual,
+    channelForProject: async (...args: Parameters<typeof actual.channelForProject>) => {
+      const frozen = await actual.channelForProject(...args)
+      return frozenCastMode.value
+        ? { ...frozen, bible: { ...frozen.bible, castMode: frozenCastMode.value } }
+        : frozen
+    },
+  }
+})
+// The portrait provider and storage, never paid for here.
+const portraitCalls = vi.hoisted(() => ({
+  generate: vi.fn(),
+  store: vi.fn(),
+}))
+vi.mock('@/lib/cast-portraits', () => ({
+  generatePortraitCandidates: portraitCalls.generate,
+  storeCastPortrait: portraitCalls.store,
+}))
 const callLlm = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/llm', () => ({ callLlm }))
 
@@ -143,6 +168,46 @@ describeDb('visuals-replanner (mock mode)', () => {
 
   afterEach(() => {
     vi.unstubAllEnvs()
+    frozenCastMode.value = undefined
+  })
+
+  describe('invented cast portraits (spec section 4)', () => {
+    beforeEach(async () => {
+      portraitCalls.generate.mockReset()
+      portraitCalls.store.mockReset()
+      portraitCalls.generate.mockResolvedValue([{ sourceUrl: 'u', width: 1, height: 1 }])
+      for (const member of await listCastMembers(db, FIXTURE_PROJECT_ID)) {
+        await deleteCastMember(db, member.id)
+      }
+      frozenCastMode.value = 'invented'
+    })
+    afterEach(async () => {
+      for (const member of await listCastMembers(db, FIXTURE_PROJECT_ID)) {
+        await deleteCastMember(db, member.id)
+      }
+    })
+
+    it('makes portraits for new characters after a redraft', async () => {
+      const { result } = await engine.execute({ events: replanEvent('direction') })
+      expect(result).toMatchObject({ outcome: 'redrafted' })
+      expect(portraitCalls.generate).toHaveBeenCalledWith(
+        expect.objectContaining({ name: '[mock] Maya', kind: 'invented' }),
+        'front',
+      )
+    })
+
+    it('makes portraits for characters the stored book gained, before a re-plan', async () => {
+      const book = mockDirectorsBook({ caseTitle: 'x', chapterCount: 1, castMode: 'invented' })
+      await setProjectDirection(db, FIXTURE_PROJECT_ID, { ...book, visualThesis: 'owner edit' })
+      const { result } = await new InngestTestEngine({ function: visualsReplanner }).execute({
+        events: replanEvent('shots'),
+      })
+      expect(result).toMatchObject({ outcome: 'replanned' })
+      expect(portraitCalls.generate).toHaveBeenCalledWith(
+        expect.objectContaining({ name: '[mock] Maya' }),
+        'front',
+      )
+    })
   })
 
   it('op shots replaces the slots and keeps the owner’s book', async () => {
@@ -463,6 +528,7 @@ describeDb('visuals-replanner op repair (decision 271)', () => {
         width: 1000,
         height: 1200,
         view: 'front',
+        origin: 'uploaded',
       },
     ])
     await replaceShotList(db, FIXTURE_PROJECT_ID, [

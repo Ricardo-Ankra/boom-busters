@@ -1290,6 +1290,13 @@ export async function visualsReviewModel(
         cast.filter((member) => member.photos.length > 0).map((member) => member.name),
         sets.filter((set) => set.plates.length > 0).map((set) => set.name),
       ),
+      // An invented character with no portrait is drawn from words alone, so
+      // its face drifts from still to still (spec section 4).
+      ...cast
+        .filter((member) => member.kind === 'invented' && member.photos.length === 0)
+        .map(
+          (member) => `${member.name} has no portrait yet, so stills of this character will vary.`,
+        ),
       ...sharedShotWarnings(reusable),
     ],
     repair: repairSummary(findingSlots, findings),

@@ -512,6 +512,7 @@ describeDb('publishModel thumbnail packages', () => {
           width: 100,
           height: 100,
           view: 'front',
+          origin: 'uploaded',
         },
       ])
       await dismissCastMember(db, made[2]!)

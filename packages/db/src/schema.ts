@@ -6,6 +6,7 @@ import {
   newId,
 } from '@boom-busters/schemas'
 import type {
+  CastKind,
   BibleDraftInputs,
   BibleDraftJob,
   BibleResearchDigest,
@@ -1301,6 +1302,8 @@ export const castMembers = pgTable(
     role: text('role').notNull(),
     identityString: text('identity_string').notNull().default(''),
     guardrail: text('guardrail').notNull().default(''),
+    /** 'real' for a person in the story, 'invented' for a per-film character. */
+    kind: text('kind').notNull().default('real').$type<CastKind>(),
     /**
      * The X handle this person posts under (decision 284), stored lower case
      * without the `@` and compared case-insensitively. Feeds the social

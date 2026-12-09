@@ -1,4 +1,5 @@
 import {
+  BOOK_CHARACTERS_MAX,
   BOOK_ERA_LOCKS_MAX,
   BOOK_LIST_MAX,
   BOOK_MOTIFS,
@@ -6,7 +7,7 @@ import {
   DirectorsBookSchema,
   ValidationError,
 } from '@boom-busters/schemas'
-import type { BibleInUse, DirectorsBook } from '@boom-busters/schemas'
+import type { BibleInUse, CastKind, CastMode, DirectorsBook } from '@boom-busters/schemas'
 import { z } from 'zod'
 import { fillSlots } from './bible'
 import { directionCraft, directionRules } from './direction-craft-text'
@@ -33,6 +34,8 @@ export interface DirectionCastInput {
   name: string
   role: string
   identityString: string
+  /** A real person's photographs, or a character invented for the film. */
+  kind: CastKind
 }
 
 export interface DirectionChapterInput {
@@ -44,7 +47,7 @@ export interface DirectionChapterInput {
   withhold?: string | undefined
 }
 
-const BOOK_SHAPE = `Return JSON of this exact shape:
+const bookShape = (mode: CastMode) => `Return JSON of this exact shape:
 {
   "visualThesis": string (one or two sentences: what this film looks like, including its people, and why),
   "eraLocks": [{"span": "1995 to 2008", "rules": "period-correct objects, named"}],
@@ -54,7 +57,7 @@ const BOOK_SHAPE = `Return JSON of this exact shape:
   "neverShow": [string] (this story's exclusions, beyond the bible's),
   "principals": [{"name", "role", "depiction": "likeness"|"anonymous"|"archival-only",
                   "identityString": string, "guardrail": string}],
-  "locations": [{"name", "look"}],
+${mode === 'invented' ? '  "characters": [{"name", "role", "identityString", "guardrail"}],\n' : ''}  "locations": [{"name", "look"}],
   "chapters": [{"chapter": number (1-based, one entry per chapter, in order),
                 "dominantShotFamily": "environment"|"document"|"human"|"data"|"map"|"object",
                 "moodShift": string, "keyImage": string}],
@@ -63,7 +66,82 @@ const BOOK_SHAPE = `Return JSON of this exact shape:
 
 Limits (the app checks them): every text value at most ${BOOK_TEXT_MAX} characters;
 1 to ${BOOK_ERA_LOCKS_MAX} era locks; exactly ${BOOK_MOTIFS} motifs; at most ${BOOK_LIST_MAX} never-shows,
-${BOOK_LIST_MAX} principals and ${BOOK_LIST_MAX} locations; one chapter entry per chapter, numbered as given.`
+${BOOK_LIST_MAX} principals and ${BOOK_LIST_MAX} locations${mode === 'invented' ? `, at most ${BOOK_CHARACTERS_MAX} characters` : ''}; one chapter entry per chapter, numbered as given.`
+
+/** The leading rules of the book in real mode: the people are the real ones the claims name. */
+const REAL_BOOK_RULES = `- Principals are the real people the claims name, and every one of them is
+  "likeness": the film shows the actual person, by AI likeness, under an
+  on-screen illustrative disclaimer. Never choose "archival-only" yourself;
+  that is the producer's call after the book is drafted. "anonymous" is only
+  for people the claims do not name.
+- "identityString" begins with the full name and role, then the face as
+  press photographs of the period show it: face shape, hair, beard or none,
+  glasses or none, apparent age range, build, typical dress. It is what an
+  image model reads when it has no photograph, so a job title and a jacket
+  are not enough. Never a generic description that could be anyone.
+- "guardrail" lists only that person's defamation and mockery exclusions:
+  [[example:direction-guardrail-book]]; re-created scenes in ordinary settings are the
+  point of the film.`
+
+/** The same slot in invented mode: the recurring people are characters made up for the film. */
+const INVENTED_BOOK_RULES = `- "characters" are the film's recurring invented people: one to ${BOOK_CHARACTERS_MAX}, the
+  first always the protagonist, who stands for "you" in the narration. Each
+  has an ordinary invented first name, never a real or public person's
+  name, unique within the film.
+- A character's "identityString" is the look: age range, build, hair, skin
+  tone and everyday clothing, as an image model reads it to draw a
+  portrait. Never compared to a named real person, and never a generic
+  description that could be anyone.
+- A character's "guardrail" lists only the topic exclusions specific to
+  them: what they are never shown doing or wearing in this film.
+- Every real person the claims name (a researcher, a historical subject) is
+  a principal with depiction "archival-only"; a real person is never
+  generated. Study participants, passers-by and crowds are "anonymous"
+  principals.
+- Every member listed under "Characters, already cast" is kept as a
+  character with that exact name and its look copied verbatim where one is
+  given. Add characters the cast does not cover only up to the limit; never
+  drop a cast member.`
+
+/** The closing cast rule of the real-mode book. */
+const REAL_CAST_RULE = `- Every person listed under "Cast, already photographed" is a principal with
+  that exact name, depiction "likeness", and the identity string copied
+  verbatim where one is given. Add principals the cast does not cover when
+  the claims name them; never drop a cast member.`
+
+/** One cast line per member: name, role, and the look or identity under `label` where there is one. */
+function castLines(members: readonly DirectionCastInput[], label: string): string {
+  return members
+    .map(
+      (member) =>
+        `- ${member.name}, ${member.role}` +
+        (member.identityString ? `. ${label}: ${member.identityString}` : ''),
+    )
+    .join('\n')
+}
+
+/**
+ * The cast part of the chapter message: the photographed people in real
+ * mode, the already-cast characters in invented mode (a real person's photos
+ * are never in an invented film's cast). Empty when there is no one to list.
+ */
+function castMessage(mode: CastMode, cast: readonly DirectionCastInput[]): string {
+  if (mode === 'invented') {
+    const characters = cast.filter((member) => member.kind === 'invented')
+    if (characters.length === 0) return ''
+    return (
+      'Characters, already cast (one character each, exact name):\n' +
+      castLines(characters, 'Look') +
+      '\n\n'
+    )
+  }
+  if (cast.length === 0) return ''
+  return (
+    'Cast, already photographed (one principal each, exact name, depiction "likeness"):\n' +
+    castLines(cast, 'Identity') +
+    '\n\n'
+  )
+}
 
 export function buildDirectorsBookRequest(input: {
   /** The channel bible the project froze: the house look and the channel's own rules. */
@@ -75,19 +153,9 @@ export function buildDirectorsBookRequest(input: {
   /** The project's cast, if any; each becomes a likeness principal with the exact name. */
   cast?: readonly DirectionCastInput[]
 }): LLMTaskRequest {
+  const mode = input.bible.bible.castMode
   const cast = input.cast ?? []
-  const castText =
-    cast.length === 0
-      ? ''
-      : 'Cast, already photographed (one principal each, exact name, depiction "likeness"):\n' +
-        cast
-          .map(
-            (member) =>
-              `- ${member.name}, ${member.role}` +
-              (member.identityString ? `. Identity: ${member.identityString}` : ''),
-          )
-          .join('\n') +
-        '\n\n'
+  const castText = castMessage(mode, cast)
   const chapterText = input.chapters
     .map((chapter, index) => {
       const head = [`Chapter ${index + 1}: ${chapter.title}`]
@@ -107,22 +175,10 @@ everything that does not.
 
 ${directionCraft(input.bible.bible)}${directionRules(input.bible)}
 
-${BOOK_SHAPE}
+${bookShape(mode)}
 
 Rules for the book:
-- Principals are the real people the claims name, and every one of them is
-  "likeness": the film shows the actual person, by AI likeness, under an
-  on-screen illustrative disclaimer. Never choose "archival-only" yourself;
-  that is the producer's call after the book is drafted. "anonymous" is only
-  for people the claims do not name.
-- "identityString" begins with the full name and role, then the face as
-  press photographs of the period show it: face shape, hair, beard or none,
-  glasses or none, apparent age range, build, typical dress. It is what an
-  image model reads when it has no photograph, so a job title and a jacket
-  are not enough. Never a generic description that could be anyone.
-- "guardrail" lists only that person's defamation and mockery exclusions:
-  [[example:direction-guardrail-book]]; re-created scenes in ordinary settings are the
-  point of the film.
+${mode === 'invented' ? INVENTED_BOOK_RULES : REAL_BOOK_RULES}
 - "neverShow" is for this story's factual honesty: [[example:direction-never-show-examples]]. It is not a list of settings the principals may not appear in.
 - Era locks name objects, not adjectives.
 - Era locks constrain what a frame may contain; they are never the subject
@@ -147,10 +203,7 @@ Rules for the book:
   note says in words where the accent belongs in the story, and never
   carries a hex code, grain or grade.
 - One chapter entry per chapter, numbered as given, in order.
-- Every person listed under "Cast, already photographed" is a principal with
-  that exact name, depiction "likeness", and the identity string copied
-  verbatim where one is given. Add principals the cast does not cover when
-  the claims name them; never drop a cast member.`,
+${mode === 'invented' ? '' : REAL_CAST_RULE}`,
       input.bible,
     ),
     messages: [
@@ -187,8 +240,16 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  * Direction card shows: "era rule 2", "Emad Mostaque's identity", "Kept the
  * first 12 never-shows". Items are numbered as the model wrote the list; a
  * cap keeps the first items, so the numbers of those kept do not move.
+ *
+ * Characters belong to invented mode: a real-mode book drops any a model
+ * volunteers, and an invented-mode book trims their text and keeps the first
+ * `BOOK_CHARACTERS_MAX`.
  */
-export function repairDirectorsBook(raw: unknown, note: Note = ignoreRepairs): unknown {
+export function repairDirectorsBook(
+  raw: unknown,
+  note: Note = ignoreRepairs,
+  castMode: CastMode = 'real',
+): unknown {
   if (!isRecord(raw)) return raw
   const text = (value: unknown, field: string) => trimField(value, BOOK_TEXT_MAX, field, note)
   /** The first `max` items (a cut reported under `name`), each repaired by `fix`. */
@@ -220,6 +281,19 @@ export function repairDirectorsBook(raw: unknown, note: Note = ignoreRepairs): u
     neverShow: list(raw['neverShow'], BOOK_LIST_MAX, 'never-shows', (item, at) =>
       text(item, `never-show ${at + 1}`),
     ),
+    characters:
+      castMode === 'invented'
+        ? list(raw['characters'], BOOK_CHARACTERS_MAX, 'characters', (person, at) => {
+            if (!isRecord(person)) return person
+            const who = called(person, `character ${at + 1}`)
+            return {
+              ...person,
+              role: text(person['role'], `${who}'s role`),
+              identityString: text(person['identityString'], `${who}'s look`),
+              guardrail: text(person['guardrail'], `${who}'s guardrail`),
+            }
+          })
+        : [],
     principals: list(raw['principals'], BOOK_LIST_MAX, 'principals', (person, at) => {
       if (!isRecord(person)) return person
       const who = called(person, `principal ${at + 1}`)
@@ -255,11 +329,12 @@ export function parseDirectorsBook(
   text: string,
   chapterCount: number,
   note: Note = ignoreRepairs,
+  castMode: CastMode = 'real',
 ): DirectorsBook {
   // Cast coverage is reported by `castWarnings` on the plan screen rather
   // than enforced here: a book that covers four of five people plans four.
   const raw = parseJsonCompletion(text, Envelope, "director's book")
-  const parsed = DirectorsBookSchema.safeParse(repairDirectorsBook(raw, note))
+  const parsed = DirectorsBookSchema.safeParse(repairDirectorsBook(raw, note, castMode))
   if (!parsed.success) {
     throw new ValidationError(`The director's book is malformed: ${formatIssues(parsed.error)}`, {
       field: "director's book",
@@ -285,13 +360,42 @@ export function parseDirectorsBook(
  * guardrail and identity fields are exercised on the plan screen without a
  * real name ever appearing in a fixture.
  */
+/**
+ * The mock book's characters in invented mode: the default protagonist first,
+ * then the cast's invented members. A name already listed, in any case, is
+ * listed once (the cast's version, so a redraft keeps its look), and the book
+ * never exceeds the character limit.
+ */
+function mockCharacters(cast: readonly DirectionCastInput[]): DirectorsBook['characters'] {
+  const byName = new Map<string, DirectorsBook['characters'][number]>()
+  const add = (character: DirectorsBook['characters'][number]) =>
+    byName.set(character.name.trim().toLowerCase(), character)
+  add({
+    name: '[mock] Maya',
+    role: '[mock] the viewer',
+    identityString: '[mock] late twenties, grey hoodie',
+    guardrail: '[mock] never mocked',
+  })
+  for (const member of cast.filter((member) => member.kind === 'invented')) {
+    add({
+      name: member.name,
+      role: member.role,
+      identityString: member.identityString || `[mock] ${member.name}, ${member.role}`,
+      guardrail: '[mock] never mocked',
+    })
+  }
+  return [...byName.values()].slice(0, BOOK_CHARACTERS_MAX)
+}
+
 export function mockDirectorsBook(input: {
   caseTitle: string
   chapterCount: number
   cast?: readonly DirectionCastInput[]
+  castMode?: CastMode
 }): DirectorsBook {
+  const invented = input.castMode === 'invented'
   const families = ['environment', 'document', 'human', 'data', 'map', 'object'] as const
-  const castPrincipals = (input.cast ?? []).map((member) => ({
+  const castPrincipals = (invented ? [] : (input.cast ?? [])).map((member) => ({
     name: member.name,
     role: member.role,
     depiction: 'likeness' as const,
@@ -313,6 +417,7 @@ export function mockDirectorsBook(input: {
     ],
     anchorObject: '[mock] a bound annual report',
     neverShow: ['[mock] cash in bags'],
+    characters: invented ? mockCharacters(input.cast ?? []) : [],
     principals: [
       ...castPrincipals,
       {

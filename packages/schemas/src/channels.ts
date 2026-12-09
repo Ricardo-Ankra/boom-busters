@@ -38,6 +38,11 @@ export function slugFromName(name: string): string {
     .replace(/-+$/g, '')
 }
 
+/** Whether a channel's films show real named people or invented stand-ins for the viewer. */
+export const CAST_MODES = ['real', 'invented'] as const
+export const CastModeSchema = z.enum(CAST_MODES)
+export type CastMode = z.infer<typeof CastModeSchema>
+
 /**
  * The channel bible: the per-channel facts the prompts used to hard-code.
  * Every field defaults to empty so a new channel starts as a blank form.
@@ -88,6 +93,7 @@ export const ChannelBibleSchema = z
     voiceDonts: z.array(z.string().max(300)).max(12).default([]),
     hedgingRules: z.string().max(4000).default(''),
     visualRegister: z.string().max(2000).default(''),
+    castMode: CastModeSchema.default('real'),
     examples: z.record(z.string().regex(SLOT_ID_PATTERN), z.string().max(6000)).default({}),
     hooks: z.array(BibleExampleEntrySchema).max(12).default([]),
     openings: z.array(BibleExampleEntrySchema).max(12).default([]),
@@ -181,7 +187,7 @@ export const BIBLE_SECTIONS: Record<BibleSection, readonly (keyof ChannelBible)[
   ],
   formats: ['formats'],
   voice: ['narrationRegister', 'voiceDos', 'voiceDonts', 'hedgingRules', 'scriptRulesMd'],
-  look: ['visualRegister', 'directionRulesMd'],
+  look: ['visualRegister', 'castMode', 'directionRulesMd'],
   examples: ['examples'],
   hooks: ['hooks', 'openings', 'titles'],
   search: ['language', 'country', 'channelTags', 'channelHashtag'],
@@ -251,6 +257,7 @@ export const FIRST_CHANNEL_BIBLE: ChannelBible = {
   narrationRegister: 'plain, specific, unhurried',
   visualRegister:
     "the Netflix money documentary. Dark, patient, photographic realism. The people, in the rooms where it happened: principals at the table, in the corridor, at the podium, re-created with a reconstruction's restraint. Empty rooms, documents and objects are punctuation between them, not the film.",
+  castMode: 'real',
   titleStyle: 'Sober, specific, curiosity-driven',
   ctaLine: 'The full story is on the channel',
   caseCategories: [

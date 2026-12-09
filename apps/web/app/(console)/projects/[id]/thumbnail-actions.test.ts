@@ -412,6 +412,7 @@ describeDb('the thumbnail actions', () => {
       width: 800,
       height: 800,
       view: 'front' as const,
+      origin: 'uploaded' as const,
     }
 
     async function stored(id: string, thumbnailId: string) {

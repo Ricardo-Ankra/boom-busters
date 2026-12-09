@@ -3,20 +3,30 @@
 import * as React from 'react'
 import { useRouter } from 'next/navigation'
 import { CAST_PHOTO_VIEWS, MAX_CAST_PHOTOS, noticesFor } from '@boom-busters/schemas'
-import type { CastMember, CastPhotoView, Notice } from '@boom-busters/schemas'
+import type {
+  CastMember,
+  CastMode,
+  CastPhotoView,
+  Notice,
+  SlotCandidate,
+} from '@boom-busters/schemas'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input, Label, Select } from '@/components/ui/input'
 import { useToast } from '@/components/ui/toast'
 import { ConfirmButton } from '@/components/confirm-button'
 import { Notices } from '@/components/notices'
+import { candidateThumb } from '@/components/candidate-media'
 import { readImageSize, toUploadableImage } from '@/lib/client-image'
 import {
   addCastMemberAction,
   addCastPhotoFromUrlAction,
+  addCharacterAction,
+  chooseCastPortraitAction,
   createCastPhotoUploadAction,
   describeCastMemberAction,
   finaliseCastPhotoAction,
+  generateCastPortraitAction,
   removeCastMemberAction,
   removeCastPhotoAction,
   restoreCastFromBookAction,
@@ -67,6 +77,8 @@ export interface CastCardProps {
    * own, such as an identity the describe call trimmed to fit.
    */
   notices?: readonly Notice[]
+  /** The channel's cast mode: invented characters have generated portraits, not likenesses. */
+  castMode?: CastMode
 }
 
 export function CastCard({
@@ -75,14 +87,17 @@ export function CastCard({
   photoUrls,
   restorable = [],
   notices = [],
+  castMode = 'real',
 }: CastCardProps) {
+  const invented = castMode === 'invented'
   const router = useRouter()
   const { toast } = useToast()
   const [busy, setBusy] = React.useState<string | null>(null)
   // Open while anyone still needs a photo or has a notice to read: both sit
   // on the member's row, which only the open card shows.
   const [open, setOpen] = React.useState(
-    members.length === 0 ||
+    invented ||
+      members.length === 0 ||
       members.some((member) => member.photos.length === 0) ||
       members.some((member) => noticesFor(notices, 'cast', member.id).length > 0),
   )
@@ -94,7 +109,16 @@ export function CastCard({
       try {
         const result = await run()
         if (result.ok) {
-          toast({ title: success })
+          // A warning is a part that failed while the rest worked (a character
+          // added whose portrait could not be made); it is told, not hidden.
+          toast(
+            result.warning
+              ? {
+                  title: `${success}; the portrait could not be made: ${result.warning}`,
+                  variant: 'error',
+                }
+              : { title: success },
+          )
           router.refresh()
         } else {
           toast({ title: 'That did not work', description: result.error, variant: 'error' })
@@ -116,18 +140,29 @@ export function CastCard({
     <Card aria-label="Cast">
       <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
         <div>
-          <CardTitle>Cast</CardTitle>
+          <CardTitle>{invented ? 'Cast (invented for this film)' : 'Cast'}</CardTitle>
           <CardDescription>
-            The real people this film shows. Everyone the Director&apos;s Book names is added here
-            with a description when it is drafted; add anyone it missed, remove anyone it should not
-            show. Upload one photo of each person: it goes to the image model as a reference so
-            generated stills show this person, and is never placed in the video.
+            {invented
+              ? 'The characters this film invents: stand-ins for the viewer, never real people. Each gets a generated casting portrait that goes to the image model as a reference, so every still shows the same face. Generate again if a portrait is wrong, add another angle, or upload a photo of your own.'
+              : null}
+            {invented ? null : (
+              <>
+                The real people this film shows. Everyone the Director&apos;s Book names is added
+                here with a description when it is drafted; add anyone it missed, remove anyone it
+                should not show. Upload one photo of each person: it goes to the image model as a
+                reference so generated stills show this person, and is never placed in the video.
+              </>
+            )}
           </CardDescription>
           {unphotographed > 0 ? (
             <p className="mt-2 text-[12px] text-[var(--color-warning)]" role="status">
-              {unphotographed === 1
-                ? '1 person still needs a photo.'
-                : `${unphotographed} people still need a photo.`}
+              {invented
+                ? unphotographed === 1
+                  ? '1 character still needs a portrait.'
+                  : `${unphotographed} characters still need a portrait.`
+                : unphotographed === 1
+                  ? '1 person still needs a photo.'
+                  : `${unphotographed} people still need a photo.`}
             </p>
           ) : null}
           {restorable.length > 0 ? (
@@ -137,7 +172,7 @@ export function CastCard({
           ) : null}
         </div>
         <div className="flex flex-wrap gap-2">
-          {restorable.length > 0 ? (
+          {restorable.length > 0 && !invented ? (
             <Button
               variant="outline"
               disabled={busy !== null}
@@ -177,17 +212,49 @@ export function CastCard({
           </ul>
         ) : (
           <>
-            {members.map((member) => (
-              <MemberRow
-                key={member.id}
-                member={member}
-                notices={noticesFor(notices, 'cast', member.id)}
-                photoUrls={photoUrls}
-                busy={busy}
-                act={act}
-              />
-            ))}
-            <AddPerson projectId={projectId} busy={busy} act={act} />
+            {members.map((member) =>
+              invented ? (
+                <InventedRow
+                  key={member.id}
+                  member={member}
+                  notices={noticesFor(notices, 'cast', member.id)}
+                  photoUrls={photoUrls}
+                  busy={busy}
+                  act={act}
+                />
+              ) : (
+                <MemberRow
+                  key={member.id}
+                  member={member}
+                  notices={noticesFor(notices, 'cast', member.id)}
+                  photoUrls={photoUrls}
+                  busy={busy}
+                  act={act}
+                />
+              ),
+            )}
+            {invented ? (
+              <>
+                <AddCharacter projectId={projectId} busy={busy} act={act} />
+                {restorable.length > 0 ? (
+                  <Button
+                    variant="outline"
+                    disabled={busy !== null}
+                    onClick={() =>
+                      void act(
+                        'restore',
+                        () => restoreCastFromBookAction(projectId),
+                        `Restored ${restorable.length} from the book. Press Re-plan shot list for the plan to use ${restorable.length === 1 ? 'it' : 'them'}.`,
+                      )
+                    }
+                  >
+                    Restore from the book
+                  </Button>
+                ) : null}
+              </>
+            ) : (
+              <AddPerson projectId={projectId} busy={busy} act={act} />
+            )}
           </>
         )}
       </CardContent>
@@ -230,6 +297,56 @@ function Avatar({
 
 type Act = (key: string, run: () => Promise<ActionResult>, success: string) => Promise<void>
 
+/**
+ * Browser → R2 for one photo: convert, hash, ask for a URL, PUT, read the size, finalise.
+ * Shared by the real card's rows and the invented card's Upload a photo.
+ */
+async function uploadPhoto(
+  memberId: string,
+  picked: File,
+  view: CastPhotoView,
+): Promise<ActionResult> {
+  // An AVIF becomes a JPEG before anything else happens, so the hash, the
+  // upload and the recorded photo all describe the file the models will
+  // actually be given (decision 266).
+  const ready = await toUploadableImage(picked)
+  if (!ready.ok) return ready
+  const file = ready.file
+
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  const digest = await crypto.subtle.digest('SHA-256', bytes)
+  const contentHash = Array.from(new Uint8Array(digest))
+    .map((byte) => byte.toString(16).padStart(2, '0'))
+    .join('')
+
+  const created = await createCastPhotoUploadAction({
+    memberId: memberId,
+    mimeType: file.type,
+    fileSize: file.size,
+    contentHash,
+  })
+  if (!created.ok || !created.url) return created
+
+  const put = await fetch(created.url, {
+    method: 'PUT',
+    body: file,
+    headers: { 'Content-Type': file.type },
+  })
+  if (!put.ok) {
+    return { ok: false, error: `Storage refused the upload (${put.status}). Try again.` }
+  }
+
+  const size = await readImageSize(file)
+  return finaliseCastPhotoAction({
+    memberId: memberId,
+    mimeType: file.type,
+    contentHash,
+    width: size.width,
+    height: size.height,
+    view,
+  })
+}
+
 function MemberRow({
   member,
   notices,
@@ -252,47 +369,7 @@ function MemberRow({
   const inputRef = React.useRef<HTMLInputElement | null>(null)
   const rowBusy = busy !== null && busy.startsWith(member.id)
 
-  const upload = async (picked: File): Promise<ActionResult> => {
-    // An AVIF becomes a JPEG before anything else happens, so the hash, the
-    // upload and the recorded photo all describe the file the models will
-    // actually be given (decision 266).
-    const ready = await toUploadableImage(picked)
-    if (!ready.ok) return ready
-    const file = ready.file
-
-    const bytes = new Uint8Array(await file.arrayBuffer())
-    const digest = await crypto.subtle.digest('SHA-256', bytes)
-    const contentHash = Array.from(new Uint8Array(digest))
-      .map((byte) => byte.toString(16).padStart(2, '0'))
-      .join('')
-
-    const created = await createCastPhotoUploadAction({
-      memberId: member.id,
-      mimeType: file.type,
-      fileSize: file.size,
-      contentHash,
-    })
-    if (!created.ok || !created.url) return created
-
-    const put = await fetch(created.url, {
-      method: 'PUT',
-      body: file,
-      headers: { 'Content-Type': file.type },
-    })
-    if (!put.ok) {
-      return { ok: false, error: `Storage refused the upload (${put.status}). Try again.` }
-    }
-
-    const size = await readImageSize(file)
-    return finaliseCastPhotoAction({
-      memberId: member.id,
-      mimeType: file.type,
-      contentHash,
-      width: size.width,
-      height: size.height,
-      view,
-    })
-  }
+  const upload = (picked: File): Promise<ActionResult> => uploadPhoto(member.id, picked, view)
 
   return (
     <section
@@ -570,6 +647,357 @@ function AddPerson({ projectId, busy, act }: { projectId: string; busy: string |
         disabled={busy !== null || !name.trim() || !role.trim()}
       >
         Add person
+      </Button>
+    </form>
+  )
+}
+
+/** The newest generated or uploaded front view, else whatever photo comes first. */
+function mainPhoto(member: CastMember) {
+  return member.photos.find((photo) => photo.view === 'front') ?? member.photos[0]
+}
+
+type PortraitCandidate = { view: 'front' | 'three-quarter'; candidate: SlotCandidate }
+
+function InventedRow({
+  member,
+  notices,
+  photoUrls,
+  busy,
+  act,
+}: {
+  member: CastMember
+  notices: readonly Notice[]
+  photoUrls: Readonly<Record<string, string>>
+  busy: string | null
+  act: Act
+}) {
+  const [editing, setEditing] = React.useState(false)
+  const [look, setLook] = React.useState(member.identityString)
+  const [pending, setPending] = React.useState<PortraitCandidate | null>(null)
+  const inputRef = React.useRef<HTMLInputElement | null>(null)
+  const rowBusy = busy !== null && busy.startsWith(member.id)
+  const main = mainPhoto(member)
+  const hasFront = member.photos.some((photo) => photo.view === 'front')
+  const generatedFront = member.photos.some(
+    (photo) => photo.view === 'front' && photo.origin === 'generated',
+  )
+  // An uploaded face is the producer's own: nothing generated sits beside it.
+  const uploadedFront = member.photos.some(
+    (photo) => photo.view === 'front' && photo.origin === 'uploaded',
+  )
+  const full = member.photos.length >= MAX_CAST_PHOTOS
+  const mainUrl = main ? photoUrls[main.contentHash] : undefined
+
+  const generate = (view: 'front' | 'three-quarter') =>
+    act(
+      `${member.id}:generate`,
+      async () => {
+        const result = await generateCastPortraitAction(member.id, view)
+        if (!result.ok) return result
+        const candidate = result.candidates?.[0]
+        if (!candidate) return { ok: false, error: 'No portrait came back. Try again.' }
+        setPending({ view, candidate })
+        return result
+      },
+      `New portrait of ${member.name} ready to review`,
+    )
+
+  const useCandidate = (choice: PortraitCandidate) =>
+    act(
+      `${member.id}:choose`,
+      async () => {
+        const result = await chooseCastPortraitAction({
+          memberId: member.id,
+          r2Key: choice.candidate.r2Key ?? null,
+          sourceUrl: choice.candidate.sourceUrl,
+          width: choice.candidate.width ?? 0,
+          height: choice.candidate.height ?? 0,
+          view: choice.view,
+        })
+        if (result.ok) setPending(null)
+        return result
+      },
+      `Portrait of ${member.name} saved`,
+    )
+
+  const thumb = pending ? candidateThumb(pending.candidate) : undefined
+
+  return (
+    <section
+      aria-label={member.name}
+      className="space-y-3 rounded-md border border-[var(--color-border)] p-3"
+    >
+      <div className="flex flex-wrap items-start gap-4">
+        <div className="space-y-1">
+          {mainUrl ? (
+            <img
+              src={mainUrl}
+              alt={`${member.name}, portrait`}
+              className="h-40 w-32 rounded-md object-cover"
+              width={128}
+              height={160}
+            />
+          ) : (
+            <div className="grid h-40 w-32 place-items-center rounded-md bg-[var(--color-surface-2)] px-2 text-center text-[12px] text-[var(--color-text-muted)]">
+              {main ? VIEW_LABELS[main.view] : 'No portrait yet'}
+            </div>
+          )}
+          {main?.origin === 'generated' ? (
+            <span className="inline-block rounded-[4px] bg-[var(--color-surface-2)] px-1.5 py-0.5 text-[10px] font-semibold">
+              generated
+            </span>
+          ) : null}
+        </div>
+        {pending ? (
+          <div className="space-y-2">
+            {thumb ? (
+              <img
+                src={thumb}
+                alt={`New portrait of ${member.name}`}
+                className="h-40 w-32 rounded-md object-cover"
+                width={128}
+                height={160}
+              />
+            ) : (
+              <div className="grid h-40 w-32 place-items-center rounded-md bg-[var(--color-surface-2)] text-[12px]">
+                New portrait
+              </div>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="primary"
+                disabled={rowBusy}
+                onClick={() => void useCandidate(pending)}
+              >
+                Use this one
+              </Button>
+              <Button variant="outline" disabled={rowBusy} onClick={() => setPending(null)}>
+                Keep the current one
+              </Button>
+            </div>
+          </div>
+        ) : null}
+        <div className="min-w-[220px] flex-1 space-y-2">
+          <div>
+            <p className="text-[14px] font-medium">{member.name}</p>
+            <p className="text-[12px] text-[var(--color-text-muted)]">{member.role}</p>
+          </div>
+          {editing ? (
+            <div className="space-y-2">
+              <Label htmlFor={`cast-${member.id}-look`}>{`Look of ${member.name}`}</Label>
+              <textarea
+                id={`cast-${member.id}-look`}
+                rows={3}
+                value={look}
+                onChange={(event) => setLook(event.target.value)}
+                className="w-full rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-2 text-[13px]"
+              />
+              <div className="flex gap-2">
+                <Button
+                  variant="primary"
+                  disabled={rowBusy}
+                  onClick={() =>
+                    void act(
+                      `${member.id}:save`,
+                      async () => {
+                        const result = await updateCastMemberAction(member.id, {
+                          identityString: look,
+                        })
+                        if (result.ok) setEditing(false)
+                        return result
+                      },
+                      `${member.name} saved`,
+                    )
+                  }
+                >
+                  Save
+                </Button>
+                <Button
+                  variant="outline"
+                  disabled={rowBusy}
+                  onClick={() => {
+                    setLook(member.identityString)
+                    setEditing(false)
+                  }}
+                >
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-1">
+              <p className="text-[13px]">{member.identityString}</p>
+              <Button variant="ghost" disabled={rowBusy} onClick={() => setEditing(true)}>
+                Edit
+              </Button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <Notices notices={notices} />
+
+      {member.photos.length > 0 ? (
+        <ul aria-label={`${member.name} photos`} className="flex flex-wrap gap-2">
+          {member.photos.map((photo) => (
+            <li
+              key={photo.contentHash}
+              className="flex items-center gap-1 rounded-md border border-[var(--color-border)] px-2 py-1"
+            >
+              <span className="text-[12px]">{`${VIEW_LABELS[photo.view]}, ${photo.origin}`}</span>
+              <Button
+                variant="ghost"
+                disabled={rowBusy}
+                aria-label={`Remove ${VIEW_LABELS[photo.view].toLowerCase()} photo of ${member.name}`}
+                onClick={() =>
+                  void act(
+                    `${member.id}:photo`,
+                    () =>
+                      removeCastPhotoAction({
+                        memberId: member.id,
+                        contentHash: photo.contentHash,
+                      }),
+                    'Photo removed',
+                  )
+                }
+              >
+                Remove
+              </Button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      <div className="flex flex-wrap gap-2">
+        <Button
+          variant="outline"
+          disabled={rowBusy || uploadedFront || (full && !generatedFront)}
+          onClick={() => void generate('front')}
+        >
+          {hasFront ? 'Generate again' : 'Generate portrait'}
+        </Button>
+        <Button
+          variant="outline"
+          disabled={rowBusy || !hasFront || full || uploadedFront}
+          onClick={() => void generate('three-quarter')}
+        >
+          Generate another angle
+        </Button>
+        <Button
+          variant="outline"
+          disabled={rowBusy || (full && !generatedFront)}
+          onClick={() => inputRef.current?.click()}
+        >
+          {generatedFront ? 'Upload a photo instead' : 'Upload a photo'}
+        </Button>
+        <input
+          ref={inputRef}
+          type="file"
+          accept="image/jpeg,image/png,image/webp,image/avif,.avif"
+          className="hidden"
+          aria-label={`Upload a photo of ${member.name}`}
+          onChange={(event) => {
+            const file = event.target.files?.[0]
+            event.target.value = ''
+            if (!file) return
+            void act(
+              `${member.id}:upload`,
+              () => uploadPhoto(member.id, file, uploadedFront ? 'three-quarter' : 'front'),
+              'Photo added',
+            )
+          }}
+        />
+        {uploadedFront ? (
+          <p className="basis-full text-[12px] text-[var(--color-text-muted)]">
+            Remove the uploaded photo to generate one
+          </p>
+        ) : null}
+        <ConfirmButton
+          variant="outline"
+          busy={rowBusy}
+          label="Remove"
+          confirmLabel={`Remove ${member.name}`}
+          consequence="Their portraits are deleted and a redraft of the Director's Book will not add them back. Stills already generated are kept."
+          onConfirm={() =>
+            act(`${member.id}:remove`, () => removeCastMemberAction(member.id), 'Character removed')
+          }
+        />
+      </div>
+    </section>
+  )
+}
+
+function AddCharacter({
+  projectId,
+  busy,
+  act,
+}: {
+  projectId: string
+  busy: string | null
+  act: Act
+}) {
+  const [name, setName] = React.useState('')
+  const [role, setRole] = React.useState('')
+  const [look, setLook] = React.useState('')
+  return (
+    <form
+      aria-label="Add a character"
+      className="space-y-3"
+      onSubmit={(event) => {
+        event.preventDefault()
+        void act(
+          'add',
+          async () => {
+            const result = await addCharacterAction(projectId, { name, role, look })
+            if (result.ok) {
+              setName('')
+              setRole('')
+              setLook('')
+            }
+            return result
+          },
+          `${name.trim()} added to the cast`,
+        )
+      }}
+    >
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="space-y-1">
+          <Label htmlFor="cast-new-character-name">Name</Label>
+          <Input
+            id="cast-new-character-name"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            placeholder="Maya"
+          />
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor="cast-new-character-role">Role</Label>
+          <Input
+            id="cast-new-character-role"
+            value={role}
+            onChange={(event) => setRole(event.target.value)}
+            placeholder="a first-time investor"
+          />
+        </div>
+      </div>
+      <div className="space-y-1">
+        <Label htmlFor="cast-new-character-look">Look</Label>
+        <textarea
+          id="cast-new-character-look"
+          rows={2}
+          value={look}
+          onChange={(event) => setLook(event.target.value)}
+          placeholder="woman in her thirties, short black hair, green coat"
+          className="w-full rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-2 text-[13px]"
+        />
+      </div>
+      <Button
+        type="submit"
+        variant="outline"
+        disabled={busy !== null || !name.trim() || !role.trim() || !look.trim()}
+      >
+        Add a character
       </Button>
     </form>
   )

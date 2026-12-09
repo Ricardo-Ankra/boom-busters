@@ -751,6 +751,7 @@ describeDb('thumbnail set (mock mode)', () => {
             width: 100,
             height: 100,
             view: 'front',
+            origin: 'uploaded',
           },
         ])
         await db
@@ -845,6 +846,7 @@ describeDb('thumbnail set (mock mode)', () => {
         width: 100,
         height: 100,
         view: 'front' as const,
+        origin: 'uploaded' as const,
       }
 
       /** Someone the producer removed from the cast; the returned function deletes the row. */
@@ -1113,6 +1115,7 @@ describeDb('thumbnail set (mock mode)', () => {
         width: 100,
         height: 100,
         view: 'front' as const,
+        origin: 'uploaded' as const,
       })
 
       /** Two cast members with one portrait each, both depicted by the first package. */

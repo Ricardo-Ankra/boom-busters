@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import { SHOT_FAMILIES } from '@boom-busters/schemas'
-import type { DirectorsBook, Notice, Principal } from '@boom-busters/schemas'
+import type { CastMode, Character, DirectorsBook, Notice, Principal } from '@boom-busters/schemas'
 import { Notices } from '@/components/notices'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -40,6 +40,7 @@ interface DirectionForm {
   motifs: string
   anchorObject: string
   neverShow: string
+  characters: string
   principals: string
   locations: string
   chapters: string
@@ -68,6 +69,12 @@ export function toForm(book: DirectorsBook): DirectionForm {
     motifs: lines(book.motifs),
     anchorObject: book.anchorObject,
     neverShow: lines(book.neverShow),
+    characters: lines(
+      book.characters.map(
+        (person) =>
+          `${person.name} | ${person.role} | ${person.identityString} | ${person.guardrail}`,
+      ),
+    ),
     principals: lines(
       book.principals.map(
         (person) =>
@@ -85,6 +92,13 @@ export function toForm(book: DirectorsBook): DirectionForm {
 }
 
 const FAMILY_SET: ReadonlySet<string> = new Set(SHOT_FAMILIES)
+
+function parseCharacter(line: string): Character {
+  const [name = '', role = '', identityString = '', guardrail = ''] = line
+    .split('|')
+    .map((part) => part.trim())
+  return { name, role, identityString, guardrail }
+}
 
 function parsePrincipal(line: string): Principal {
   const [name = '', role = '', depiction = 'anonymous', identityString = '', guardrail = ''] = line
@@ -113,6 +127,7 @@ export function fromForm(form: DirectionForm): DirectorsBook {
     motifs: unlines(form.motifs),
     anchorObject: form.anchorObject.trim(),
     neverShow: unlines(form.neverShow),
+    characters: unlines(form.characters).map(parseCharacter),
     principals: unlines(form.principals).map(parsePrincipal),
     locations: unlines(form.locations).map((line) => {
       const [name, look] = splitFirst(line, ':')
@@ -142,6 +157,7 @@ export function DirectionCard({
   pressed = null,
   act,
   notices = [],
+  castMode = 'real',
 }: {
   projectId: string
   direction: DirectorsBook | null
@@ -152,6 +168,8 @@ export function DirectionCard({
   act: Act
   /** What the book's repair trimmed, or why a redraft stopped (decision 293). */
   notices?: readonly Notice[]
+  /** The channel's cast mode: an invented one shows the characters field even while the book has none. */
+  castMode?: CastMode
 }) {
   const [form, setForm] = React.useState<DirectionForm | null>(direction ? toForm(direction) : null)
   // Keyed on the book's content, not its identity. Every router.refresh()
@@ -210,6 +228,13 @@ export function DirectionCard({
               value={form.neverShow}
               onChange={field('neverShow')}
             />
+            {castMode === 'invented' || (direction?.characters.length ?? 0) > 0 ? (
+              <Field
+                label="Characters (one per line: name | role | look | guardrail)"
+                value={form.characters}
+                onChange={field('characters')}
+              />
+            ) : null}
             <Field
               label="Principals (one per line: name | role | likeness, anonymous or archival-only | identity | guardrail)"
               value={form.principals}

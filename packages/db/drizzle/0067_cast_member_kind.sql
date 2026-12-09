@@ -1,0 +1,1 @@
+ALTER TABLE "cast_members" ADD COLUMN "kind" text DEFAULT 'real' NOT NULL;

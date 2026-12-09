@@ -15,3 +15,7 @@ export const PLATE_PHOTOGRAPH_LINE =
 /** The teaser is cropped to 9:16 by the compositor; this keeps the subject inside the crop. */
 export const TEASER_COMPOSITION =
   'The subject sits in the centre third, with headroom above for the hook text and nothing important in the bottom quarter, where captions sit.'
+
+/** A generated casting portrait of an invented character (invented cast): plain, so it can serve as a reference. */
+export const PORTRAIT_PHOTOGRAPH_LINE =
+  'A plain casting photograph: head and shoulders, facing the camera, neutral expression, even soft light, plain neutral background. An ordinary person who resembles no real or public person.'

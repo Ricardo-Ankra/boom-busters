@@ -3,6 +3,7 @@ import {
   deriveIngredients,
   liveSearchReport,
   livePublishedAt,
+  inventedPeopleIn,
   openingIsStale,
   syntheticLikenesses,
 } from './publish-review'
@@ -105,6 +106,28 @@ describe('syntheticLikenesses with the cast', () => {
       },
     ]
     expect(syntheticLikenesses(slots, ['Emad Mostaque'])).toEqual(['Emad Mostaque', 'Nobody Known'])
+  })
+})
+
+describe('inventedPeopleIn', () => {
+  it('splits invented people out of the likenesses', () => {
+    const cast = [
+      { name: 'Maya', kind: 'invented' as const },
+      { name: 'Emad Mostaque', kind: 'real' as const },
+    ]
+    const slots = [
+      { brief: stillBrief(['Maya', 'Emad Mostaque']), candidates: [candidate('fal', true)] },
+    ]
+    const likenesses = syntheticLikenesses(
+      slots,
+      cast.map((member) => member.name),
+    )
+    expect([...likenesses].sort()).toEqual(['Emad Mostaque', 'Maya'])
+    expect(inventedPeopleIn(likenesses, cast)).toEqual(['Maya'])
+  })
+
+  it('leaves out a name the cast does not hold', () => {
+    expect(inventedPeopleIn(['Nobody Known'], [{ name: 'Maya', kind: 'invented' }])).toEqual([])
   })
 })
 

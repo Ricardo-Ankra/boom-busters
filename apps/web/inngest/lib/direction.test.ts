@@ -23,6 +23,7 @@ import {
 import { BridgeAnswerPending, DEFAULT_SETTINGS, EMPTY_BIBLE } from '@boom-busters/schemas'
 import { NonRetriableError } from 'inngest'
 import { MAX_OUTPUT_TOKENS, mockDirectorsBook } from '@boom-busters/providers'
+import type * as Db from '@boom-busters/db'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FROZEN_BIBLE_INCOMPLETE_MESSAGE } from '@/lib/bible-gate'
 import { db } from '@/lib/db'
@@ -38,6 +39,21 @@ import type { TimedParagraph } from './shot-list'
 
 const callLlm = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/llm', () => ({ callLlm }))
+
+// The frozen bible's castMode, set per test; every other read is the real one.
+const frozenCastMode = vi.hoisted(() => ({ value: undefined as 'real' | 'invented' | undefined }))
+vi.mock('@boom-busters/db', async (importOriginal) => {
+  const actual = await importOriginal<typeof Db>()
+  return {
+    ...actual,
+    channelForProject: async (...args: Parameters<typeof actual.channelForProject>) => {
+      const frozen = await actual.channelForProject(...args)
+      return frozenCastMode.value
+        ? { ...frozen, bible: { ...frozen.bible, castMode: frozenCastMode.value } }
+        : frozen
+    },
+  }
+})
 
 // The notice store has its own tests (decision 293); here only what the
 // draft hands it matters.
@@ -91,6 +107,84 @@ describeDb('direction helpers (mock mode)', () => {
 
   afterEach(() => {
     vi.unstubAllEnvs()
+    frozenCastMode.value = undefined
+  })
+
+  describe('seeding by the frozen bible castMode (invented cast)', () => {
+    async function castNames(): Promise<{ name: string; kind: string }[]> {
+      return (await listCastMembers(db, FIXTURE_PROJECT_ID)).map(({ name, kind }) => ({
+        name,
+        kind,
+      }))
+    }
+    async function emptyCast(): Promise<void> {
+      for (const member of await listCastMembers(db, FIXTURE_PROJECT_ID)) {
+        await deleteCastMember(db, member.id)
+      }
+    }
+
+    it('seeds characters and no principals when the frozen bible is invented', async () => {
+      await emptyCast()
+      frozenCastMode.value = 'invented'
+      try {
+        const book = await draftDirectorsBook(FIXTURE_PROJECT_ID)
+        expect(book.characters.map((c) => c.name)).toEqual(['[mock] Maya'])
+        expect(await castNames()).toEqual([{ name: '[mock] Maya', kind: 'invented' }])
+      } finally {
+        await emptyCast()
+      }
+    })
+
+    it('seeds characters again from a stored invented book', async () => {
+      await emptyCast()
+      frozenCastMode.value = 'invented'
+      try {
+        await loadOrDraftDirectorsBook(FIXTURE_PROJECT_ID)
+        await emptyCast()
+        await loadOrDraftDirectorsBook(FIXTURE_PROJECT_ID)
+        expect(await castNames()).toEqual([{ name: '[mock] Maya', kind: 'invented' }])
+      } finally {
+        await emptyCast()
+      }
+    })
+
+    it('reuses a stored book and seeds its principals under an incomplete frozen bible', async () => {
+      const channel = await createChannel(db, {
+        name: 'Blank channel',
+        handle: null,
+        slug: `blank-${Math.random().toString(36).slice(2, 8)}`,
+        settings: DEFAULT_SETTINGS,
+        bible: EMPTY_BIBLE,
+      })
+      const kase = await createCase(db, { channelId: channel.id, title: 'T', category: 'collapse' })
+      const blank = await createProjectFromCase(db, { caseId: kase.id, title: 'T' })
+      callLlm.mockClear()
+      const stored = mockDirectorsBook({
+        caseTitle: 'T',
+        chapterCount: 1,
+        cast: [{ name: 'Emad Mostaque', role: 'Founder', identityString: '', kind: 'real' }],
+      })
+      await setProjectDirection(db, blank.id, stored)
+
+      const book = await loadOrDraftDirectorsBook(blank.id)
+
+      expect(book).toEqual(stored)
+      expect((await listCastMembers(db, blank.id)).map((m) => m.name)).toEqual(['Emad Mostaque'])
+      expect(callLlm).not.toHaveBeenCalled()
+    })
+
+    it('seeds principals as today when the frozen bible is real', async () => {
+      await emptyCast()
+      await insertCastMember(db, {
+        projectId: FIXTURE_PROJECT_ID,
+        name: 'Emad Mostaque',
+        role: 'Founder',
+      })
+      const book = await draftDirectorsBook(FIXTURE_PROJECT_ID)
+      expect(book.characters).toEqual([])
+      expect((await castNames()).map((m) => m.kind)).toEqual(['real'])
+      await emptyCast()
+    })
   })
 
   it('drafts the cast into the book as likeness principals (decision 253)', async () => {
@@ -103,7 +197,9 @@ describeDb('direction helpers (mock mode)', () => {
       role: 'Founder',
     })
     const inputs = await loadDirectionInputs(FIXTURE_PROJECT_ID)
-    expect(inputs.cast).toEqual([{ name: 'Emad Mostaque', role: 'Founder', identityString: '' }])
+    expect(inputs.cast).toEqual([
+      { name: 'Emad Mostaque', role: 'Founder', identityString: '', kind: 'real' },
+    ])
     // No photograph yet, so nothing for the shot list to treat as photographed.
     expect(inputs.photographed).toEqual([])
     const book = await loadOrDraftDirectorsBook(FIXTURE_PROJECT_ID)
@@ -121,8 +217,13 @@ describeDb('direction helpers (mock mode)', () => {
       caseTitle: 'Stability AI',
       chapterCount: 1,
       cast: [
-        { name: 'Emad Mostaque', role: 'Founder', identityString: 'oval face, short dark hair' },
-        { name: 'Prem Akkaraju', role: 'CEO from 2024', identityString: '' },
+        {
+          name: 'Emad Mostaque',
+          role: 'Founder',
+          identityString: 'oval face, short dark hair',
+          kind: 'real',
+        },
+        { name: 'Prem Akkaraju', role: 'CEO from 2024', identityString: '', kind: 'real' },
       ],
     })
     callLlm.mockResolvedValueOnce({ text: JSON.stringify(answer) })
@@ -183,6 +284,7 @@ describeDb('direction helpers (mock mode)', () => {
         width: 1000,
         height: 1200,
         view: 'front',
+        origin: 'uploaded',
       },
     ])
 

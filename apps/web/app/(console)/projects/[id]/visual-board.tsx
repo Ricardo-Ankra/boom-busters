@@ -31,6 +31,7 @@ import {
 } from '@boom-busters/schemas'
 import type {
   BrandKitStored,
+  CastMode,
   GraphicCodePayload,
   GraphicElement,
   Notice,
@@ -1662,6 +1663,7 @@ function VisualBoardContent({
   setPhotos = [],
   castMembers = [],
   notices = [],
+  castMode = 'real',
 }: {
   projectId: string
   model: VisualsReviewModel
@@ -1675,6 +1677,8 @@ function VisualBoardContent({
    * its own with `noticesFor`, so a notice whose slot is gone shows nowhere.
    */
   notices?: readonly Notice[]
+  /** The channel's cast mode, for the Direction card's characters field. */
+  castMode?: CastMode
 }) {
   const router = useRouter()
   const { toast } = useToast()
@@ -1879,6 +1883,7 @@ function VisualBoardContent({
             }
             act={act}
             notices={noticesFor(notices, 'direction')}
+            castMode={castMode}
           />
           <Card>
             <CardHeader>

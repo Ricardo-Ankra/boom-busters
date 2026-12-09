@@ -192,6 +192,12 @@ export interface PublishItemModel {
    */
   syntheticLikenesses: string[]
   /**
+   * The part of `syntheticLikenesses` that is invented people (an invented
+   * cast member), so the card names them apart from real people. The label
+   * stays on for both; only the wording differs.
+   */
+  inventedPeople: string[]
+  /**
    * Where the topic, format and pillar keywords show up across the master's
    * copy. Information only. Null for a Short.
    */
@@ -234,6 +240,18 @@ export interface PublishItemModel {
  */
 export function canonicalCastName(entry: string, castNames: readonly string[]): string {
   return castNames.find((name) => nameMatches(entry, name)) ?? entry.trim()
+}
+
+/**
+ * The names in `likenesses` whose cast member is invented. A name the cast
+ * does not hold counts as a real person, as it always has.
+ */
+export function inventedPeopleIn(
+  likenesses: readonly string[],
+  cast: readonly { name: string; kind: 'real' | 'invented' }[],
+): string[] {
+  const invented = new Set(cast.filter((member) => member.kind === 'invented').map((m) => m.name))
+  return likenesses.filter((name) => invented.has(name))
 }
 
 /**
@@ -946,6 +964,7 @@ export async function publishModel(
           )
         : null,
       syntheticLikenesses: masterLikenesses,
+      inventedPeople: inventedPeopleIn(masterLikenesses, cast),
       cohesion: masterCohesion(),
       thumbnailSetCostUsd: masterSet.costUsd,
       studioUrl: masterRecord?.youtubeVideoId
@@ -983,6 +1002,7 @@ export async function publishModel(
       relatedLinkChecked: short.relatedLinkChecked,
       record: record ? await shortRecordProp(record) : null,
       syntheticLikenesses: likenesses,
+      inventedPeople: inventedPeopleIn(likenesses, cast),
       cohesion: null,
       thumbnailSetCostUsd: null,
       studioUrl: null,

@@ -222,3 +222,15 @@ describe('the seed bible hedging rules', () => {
     expect(rules).not.toContain('adjudicated')
   })
 })
+
+describe('cast mode', () => {
+  it('reads a stored bible without castMode as real', () => {
+    expect(ChannelBibleReadSchema.parse({}).castMode).toBe('real')
+  })
+  it('refuses an unknown cast mode', () => {
+    expect(ChannelBibleSchema.safeParse({ castMode: 'mascot' }).success).toBe(false)
+  })
+  it('puts castMode in the look section', () => {
+    expect(BIBLE_SECTIONS.look).toContain('castMode')
+  })
+})

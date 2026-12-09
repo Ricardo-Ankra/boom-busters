@@ -47,6 +47,7 @@ import { PHOTOGRAPH_LINE } from './photograph-lines'
 import { assembleStillPrompt, REFERENCE_MARKER } from './still-prompt'
 import {
   generateStillCandidates,
+  generationsFor,
   plateEstimateUsd,
   referenceBudgets,
   resolveSlotBrief,
@@ -98,6 +99,7 @@ function photo(hash: string, view: 'front' | 'profile' | 'three-quarter' | 'full
     width: 1000,
     height: 1200,
     view,
+    origin: 'uploaded' as const,
   }
 }
 
@@ -162,6 +164,7 @@ describeDb('generateStillCandidates with the cast', () => {
         width: 1000,
         height: 1200,
         view: 'front',
+        origin: 'uploaded',
       },
     ])
 
@@ -516,6 +519,7 @@ describeDb('generateStillCandidates with the cast', () => {
         width: 10,
         height: 10,
         view: 'other',
+        origin: 'uploaded',
       },
     ])
     // Already decorated: the declaration is written once, never stacked.
@@ -1416,5 +1420,11 @@ describeDb('a live-only route the cache no longer holds (decision 288)', () => {
     await expect(
       generateStillCandidates({ ...still, depicts: [] }, FIXTURE_PROJECT_ID),
     ).rejects.toThrow(/does not offer the image model "gemini-unknown-image"/)
+  })
+})
+
+describe('generationsFor', () => {
+  it('buys one image for a portrait', () => {
+    expect(generationsFor('portrait')).toBe(1)
   })
 })

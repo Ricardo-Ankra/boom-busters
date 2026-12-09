@@ -28,13 +28,20 @@ import {
   UlidSchema,
   ValidationError,
 } from '@boom-busters/schemas'
-import type { CastMember, CastPhoto, NoticeTarget } from '@boom-busters/schemas'
+import type { CastMember, CastPhoto, NoticeTarget, SlotCandidate } from '@boom-busters/schemas'
 import { createHash } from 'node:crypto'
 import { revalidatePath } from 'next/cache'
 import { auth } from '@/auth'
 import { callForAnswer } from '@/lib/answer'
 import { completeForProject } from '@/lib/answer-call'
 import { requireCompleteBible } from '@/inngest/lib/channel'
+import { makePortrait } from '@/inngest/lib/cast-portraits'
+import {
+  generatedFrontOf,
+  generatePortraitCandidates,
+  storeCastPortrait,
+  uploadedFrontOf,
+} from '@/lib/cast-portraits'
 import { db } from '@/lib/db'
 import { recordRepairs } from '@/lib/notices'
 import { fetchRemoteImage } from '@/lib/remote-image'
@@ -62,6 +69,23 @@ import {
 export interface ActionResult {
   ok: boolean
   error?: string
+  /** The action worked but one part of it did not; the card says so. */
+  warning?: string
+}
+
+const NO_STORAGE = 'Photo uploads need R2 configured; there is nowhere to store them.'
+
+/**
+ * The photos an invented member keeps when a new face arrives: the generated
+ * front is replaced, never mixed with the producer's upload. `replaced` is
+ * the photo to delete once the new list is saved.
+ */
+function afterNewFace(member: CastMember): { kept: CastPhoto[]; replaced?: CastPhoto } {
+  const replaced = member.kind === 'invented' ? generatedFrontOf(member) : undefined
+  return {
+    kept: replaced ? member.photos.filter((photo) => photo !== replaced) : [...member.photos],
+    ...(replaced ? { replaced } : {}),
+  }
 }
 
 /** Reference photos are small by nature; a 15 MB ceiling leaves room for a full-frame JPEG. */
@@ -118,6 +142,124 @@ export async function addCastMemberAction(
   }
 }
 
+/**
+ * Add a character the film invents (spec section 4): the look is the identity
+ * string, and one front portrait is made at once. The member is saved whatever
+ * the portrait does; a failed portrait leaves the card offering Generate.
+ */
+export async function addCharacterAction(
+  projectId: string,
+  input: { name: string; role: string; look: string },
+): Promise<ActionResult> {
+  await requireOwner()
+  const invalid = badIds(projectId)
+  if (invalid) return invalid
+  if (!(await getProject(db, projectId)))
+    return { ok: false, error: 'This project no longer exists.' }
+  try {
+    const member = await insertCastMember(db, {
+      projectId,
+      name: input.name,
+      role: input.role,
+      kind: 'invented',
+      identityString: input.look,
+    })
+    const portrait = await makePortrait(member.id)
+    refresh(projectId)
+    return portrait.ok ? { ok: true } : { ok: true, warning: portrait.reason }
+  } catch (error) {
+    return failure(error, 'The character could not be added.')
+  }
+}
+
+/**
+ * Candidates for an invented member's casting portrait. Refused before the
+ * generator is called when the result could not be kept: a real person has no
+ * generated portrait, another angle needs the front one, a full member has
+ * nowhere to put it. `chooseCastPortraitAction` keeps one.
+ */
+export async function generateCastPortraitAction(
+  memberId: string,
+  view: 'front' | 'three-quarter',
+): Promise<ActionResult & { candidates?: SlotCandidate[] }> {
+  await requireOwner()
+  const invalid = badIds(memberId)
+  if (invalid) return invalid
+  if (view !== 'front' && view !== 'three-quarter') return { ok: false, error: 'Unknown view.' }
+  const member = await getCastMember(db, memberId)
+  if (!member) return { ok: false, error: 'This cast member no longer exists.' }
+  if (member.kind !== 'invented') {
+    return { ok: false, error: 'Only an invented cast member has a generated portrait.' }
+  }
+  if (view === 'three-quarter' && !member.photos.some((photo) => photo.view === 'front')) {
+    return { ok: false, error: 'Another angle needs the front portrait first.' }
+  }
+  if (uploadedFrontOf(member)) {
+    return { ok: false, error: 'Remove the uploaded photo to generate one.' }
+  }
+  // A new front replaces the generated one, so it does not need a free slot.
+  const generatedFront = generatedFrontOf(member)
+  const kept =
+    view === 'front' ? member.photos.filter((photo) => photo !== generatedFront) : member.photos
+  if (kept.length >= MAX_CAST_PHOTOS) {
+    return {
+      ok: false,
+      error: `${member.name} already has ${MAX_CAST_PHOTOS} photos. Remove one to add another.`,
+    }
+  }
+  if (!storageConfigured()) return { ok: false, error: NO_STORAGE }
+  try {
+    return { ok: true, candidates: await generatePortraitCandidates(member, view) }
+  } catch (error) {
+    return failure(error, 'The portrait could not be generated.')
+  }
+}
+
+/**
+ * Keep the chosen candidate as the member's generated portrait. The client
+ * names the candidate, never a place to read from: `storeCastPortrait` reads
+ * its bytes through `candidateBytes`, which refuses any key outside this
+ * project's stills prefix.
+ */
+export async function chooseCastPortraitAction(input: {
+  memberId: string
+  r2Key?: string | null
+  sourceUrl: string
+  width: number
+  height: number
+  view: 'front' | 'three-quarter'
+}): Promise<ActionResult> {
+  await requireOwner()
+  const invalid = badIds(input.memberId)
+  if (invalid) return invalid
+  if (
+    (input.view !== 'front' && input.view !== 'three-quarter') ||
+    !Number.isInteger(input.width) ||
+    input.width <= 0 ||
+    !Number.isInteger(input.height) ||
+    input.height <= 0
+  ) {
+    return { ok: false, error: 'That candidate could not be recorded.' }
+  }
+  const member = await getCastMember(db, input.memberId)
+  if (!member) return { ok: false, error: 'This cast member no longer exists.' }
+  if (member.kind !== 'invented') {
+    return { ok: false, error: 'Only an invented cast member has a generated portrait.' }
+  }
+  if (uploadedFrontOf(member)) {
+    return { ok: false, error: 'Remove the uploaded photo to keep a generated one.' }
+  }
+  try {
+    await storeCastPortrait(member, input, input.view, {
+      replaceGeneratedFront: input.view === 'front',
+    })
+    refresh(member.projectId)
+    return { ok: true }
+  } catch (error) {
+    return failure(error, 'The portrait could not be saved.')
+  }
+}
+
 export async function updateCastMemberAction(
   memberId: string,
   patch: { name?: string; role?: string; identityString?: string; guardrail?: string },
@@ -166,7 +308,14 @@ export async function restoreCastFromBookAction(
   if (!project) return { ok: false, error: 'This project no longer exists.' }
   const book = DirectorsBookSchema.safeParse(project.direction)
   if (!book.success) return { ok: false, error: NO_BOOK_YET }
-  const restored = await restoreCastFromPrincipals(db, projectId, book.data.principals)
+  // An invented film's recurring people are the book's characters; a real
+  // one's are its principals.
+  const { bible } = await channelForProject(db, projectId)
+  const restored = await restoreCastFromPrincipals(
+    db,
+    projectId,
+    bible.castMode === 'invented' ? book.data.characters : book.data.principals,
+  )
   refresh(projectId)
   return { ok: true, restored: restored.length }
 }
@@ -188,7 +337,7 @@ export async function createCastPhotoUploadAction(input: {
 
   const member = await getCastMember(db, input.memberId)
   if (!member) return { ok: false, error: 'This cast member no longer exists.' }
-  if (member.photos.length >= MAX_CAST_PHOTOS) {
+  if (afterNewFace(member).kept.length >= MAX_CAST_PHOTOS) {
     return {
       ok: false,
       error: `${member.name} already has ${MAX_CAST_PHOTOS} photos. Remove one to add another.`,
@@ -249,7 +398,8 @@ export async function finaliseCastPhotoAction(input: {
   if (member.photos.some((photo) => photo.contentHash === input.contentHash)) {
     return { ok: true }
   }
-  if (member.photos.length >= MAX_CAST_PHOTOS) {
+  const { kept, replaced } = afterNewFace(member)
+  if (kept.length >= MAX_CAST_PHOTOS) {
     return { ok: false, error: `${member.name} already has ${MAX_CAST_PHOTOS} photos.` }
   }
   if (!storageConfigured()) {
@@ -274,15 +424,17 @@ export async function finaliseCastPhotoAction(input: {
     mimeType: mime.data,
     width: Math.max(1, Math.round(input.width)),
     height: Math.max(1, Math.round(input.height)),
-    view: view.data,
+    view: replaced ? 'front' : view.data,
+    origin: 'uploaded',
     ...(input.sourceUrl ? { sourceUrl: input.sourceUrl } : {}),
   }
   let updated: CastMember
   try {
-    updated = await setCastPhotos(db, member.id, [...member.photos, photo])
+    updated = await setCastPhotos(db, member.id, [...kept, photo])
   } catch (error) {
     return failure(error, 'The photo could not be recorded.')
   }
+  if (replaced) await deleteObject(replaced.r2Key).catch(() => undefined)
   // The first photo writes the identity string; later ones do not overwrite
   // what the producer may have edited.
   const described: ActionResult =
@@ -314,7 +466,8 @@ export async function addCastPhotoFromUrlAction(input: {
   if (!member) return { ok: false, error: 'This cast member no longer exists.' }
   const view = CastPhotoViewSchema.safeParse(input.view)
   if (!view.success) return { ok: false, error: 'That photo could not be recorded.' }
-  if (member.photos.length >= MAX_CAST_PHOTOS) {
+  const { kept, replaced } = afterNewFace(member)
+  if (kept.length >= MAX_CAST_PHOTOS) {
     return {
       ok: false,
       error: `${member.name} already has ${MAX_CAST_PHOTOS} photos. Remove one to add another.`,
@@ -352,15 +505,17 @@ export async function addCastPhotoFromUrlAction(input: {
     mimeType,
     width,
     height,
-    view: view.data,
+    view: replaced ? 'front' : view.data,
+    origin: 'uploaded',
     sourceUrl: resolvedUrl,
   }
   let updated: CastMember
   try {
-    updated = await setCastPhotos(db, member.id, [...member.photos, photo])
+    updated = await setCastPhotos(db, member.id, [...kept, photo])
   } catch (error) {
     return failure(error, 'The photo could not be recorded.')
   }
+  if (replaced) await deleteObject(replaced.r2Key).catch(() => undefined)
   const described: ActionResult =
     updated.identityString.trim() === '' ? await describeAfterUpload(updated) : { ok: true }
   refresh(member.projectId)

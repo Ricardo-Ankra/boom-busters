@@ -3,7 +3,10 @@
 import {
   deleteCastMember,
   FIXTURE_PROJECT_ID,
+  getCastMember,
+  insertCastMember,
   listCastMembers,
+  setCastPhotos,
   listProjectNotices,
   notices,
   requireTestDatabase,
@@ -15,13 +18,19 @@ import { mockDirectorsBook } from '@boom-busters/providers'
 import {
   CAST_IDENTITY_MAX,
   FIRST_CHANNEL_ID,
+  MAX_CAST_PHOTOS,
   noticesFor,
   ValidationError,
 } from '@boom-busters/schemas'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type * as Db from '@boom-busters/db'
+import type * as CastPortraits from '@/lib/cast-portraits'
 import { db } from '@/lib/db'
 import {
   addCastMemberAction,
+  addCharacterAction,
+  chooseCastPortraitAction,
+  generateCastPortraitAction,
   addCastPhotoFromUrlAction,
   createCastPhotoUploadAction,
   describeCastMemberAction,
@@ -55,6 +64,8 @@ vi.mock('@/lib/storage', () => ({
   deleteObject: async (key: string) => {
     storage.deleted.push(key)
   },
+  stillKey: (input: { projectId: string; contentHash: string }) =>
+    `boom-busters/stills/${input.projectId}/${input.contentHash}.png`,
   getObjectBytes: async () => ({ bytes: new Uint8Array([1, 2, 3]), contentType: 'image/jpeg' }),
 }))
 
@@ -66,6 +77,32 @@ vi.mock('@/lib/remote-image', () => remote)
 // The describe call (decision 293). The mock-mode tests never reach it.
 const callLlm = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/llm', () => ({ callLlm }))
+
+// The frozen bible's castMode, set per test; every other read is the real one.
+const frozenCastMode = vi.hoisted(() => ({ value: undefined as 'real' | 'invented' | undefined }))
+vi.mock('@boom-busters/db', async (importOriginal) => {
+  const actual = await importOriginal<typeof Db>()
+  return {
+    ...actual,
+    channelForProject: async (...args: Parameters<typeof actual.channelForProject>) => {
+      const frozen = await actual.channelForProject(...args)
+      return frozenCastMode.value
+        ? { ...frozen, bible: { ...frozen.bible, castMode: frozenCastMode.value } }
+        : frozen
+    },
+  }
+})
+
+// The portrait provider is never paid for here; storing is the real code, so
+// the key rules of candidateBytes are exercised.
+const portraits = vi.hoisted(() => ({ generate: vi.fn() }))
+vi.mock('@/lib/cast-portraits', async (importOriginal) => {
+  const actual = await importOriginal<typeof CastPortraits>()
+  return { ...actual, generatePortraitCandidates: portraits.generate }
+})
+
+const dataUrl = (text: string) => `data:image/png;base64,${Buffer.from(text).toString('base64')}`
+const candidate = { sourceUrl: dataUrl('a-generated-portrait'), width: 1024, height: 1024 }
 
 const describeDb = requireTestDatabase() ? describe : describe.skip
 
@@ -87,6 +124,9 @@ describeDb('cast actions (mock mode)', () => {
         resolvedUrl: 'https://example.com/emad.jpg',
       },
     })
+    frozenCastMode.value = undefined
+    portraits.generate.mockReset()
+    portraits.generate.mockResolvedValue([candidate])
     await seed(db)
     for (const member of await listCastMembers(db, FIXTURE_PROJECT_ID)) {
       await removeCastMemberAction(member.id)
@@ -147,6 +187,250 @@ describeDb('cast actions (mock mode)', () => {
     expect(added.ok).toBe(true)
     return added.id!
   }
+
+  describe('Invented cast portraits', () => {
+    const sam = { name: 'Sam', role: 'the partner', look: 'early thirties, denim jacket' }
+
+    async function maya(kind: 'invented' | 'real' = 'invented') {
+      return insertCastMember(db, {
+        projectId: FIXTURE_PROJECT_ID,
+        name: 'Maya',
+        role: 'the sister',
+        kind,
+        identityString: 'late twenties, green coat',
+      })
+    }
+
+    it('refuses a portrait for a real cast member', async () => {
+      const real = await maya('real')
+      expect(await generateCastPortraitAction(real.id, 'front')).toEqual({
+        ok: false,
+        error: 'Only an invented cast member has a generated portrait.',
+      })
+      expect(portraits.generate).not.toHaveBeenCalled()
+    })
+
+    it('refuses another angle before the front portrait exists', async () => {
+      const member = await maya()
+      expect(await generateCastPortraitAction(member.id, 'three-quarter')).toEqual({
+        ok: false,
+        error: 'Another angle needs the front portrait first.',
+      })
+      expect(portraits.generate).not.toHaveBeenCalled()
+    })
+
+    it('returns candidates for a front portrait', async () => {
+      const member = await maya()
+      expect(await generateCastPortraitAction(member.id, 'front')).toEqual({
+        ok: true,
+        candidates: [candidate],
+      })
+    })
+
+    const heldPhoto = (
+      i: number,
+      view: 'front' | 'profile' | 'three-quarter',
+      origin: 'uploaded' | 'generated',
+    ) => ({
+      r2Key: `k${i}`,
+      contentHash: String(i).repeat(64),
+      mimeType: 'image/png' as const,
+      width: 1,
+      height: 1,
+      view,
+      origin,
+    })
+
+    it('refuses before spending when the member already holds the most photos', async () => {
+      const member = await maya()
+      await setCastPhotos(
+        db,
+        member.id,
+        Array.from({ length: MAX_CAST_PHOTOS }, (_, i) => heldPhoto(i, 'profile', 'uploaded')),
+      )
+      expect(await generateCastPortraitAction(member.id, 'front')).toEqual({
+        ok: false,
+        error: `Maya already has ${MAX_CAST_PHOTOS} photos. Remove one to add another.`,
+      })
+      expect(portraits.generate).not.toHaveBeenCalled()
+    })
+
+    it('generates a new front at the photo limit when it replaces the generated front', async () => {
+      const member = await maya()
+      await setCastPhotos(db, member.id, [
+        heldPhoto(0, 'front', 'generated'),
+        ...Array.from({ length: MAX_CAST_PHOTOS - 1 }, (_, i) =>
+          heldPhoto(i + 1, 'profile', 'uploaded'),
+        ),
+      ])
+      expect((await generateCastPortraitAction(member.id, 'front')).ok).toBe(true)
+      // An angle has no photo to replace, so it is still refused.
+      expect((await generateCastPortraitAction(member.id, 'three-quarter')).ok).toBe(false)
+    })
+
+    it('refuses to generate beside an uploaded front, before spending', async () => {
+      const member = await maya()
+      await setCastPhotos(db, member.id, [heldPhoto(1, 'front', 'uploaded')])
+      expect(await generateCastPortraitAction(member.id, 'front')).toEqual({
+        ok: false,
+        error: 'Remove the uploaded photo to generate one.',
+      })
+      expect(portraits.generate).not.toHaveBeenCalled()
+    })
+
+    it('refuses to generate, before spending, when storage is off', async () => {
+      const member = await maya()
+      storage.configured = false
+      expect((await generateCastPortraitAction(member.id, 'front')).ok).toBe(false)
+      expect(portraits.generate).not.toHaveBeenCalled()
+    })
+
+    it('refuses to keep a candidate for a real member', async () => {
+      const real = await maya('real')
+      expect(
+        await chooseCastPortraitAction({ memberId: real.id, ...candidate, view: 'front' }),
+      ).toEqual({ ok: false, error: 'Only an invented cast member has a generated portrait.' })
+      expect((await getCastMember(db, real.id))!.photos).toHaveLength(0)
+    })
+
+    it('refuses to keep a candidate beside an uploaded front', async () => {
+      const member = await maya()
+      await setCastPhotos(db, member.id, [heldPhoto(1, 'front', 'uploaded')])
+      expect(
+        await chooseCastPortraitAction({ memberId: member.id, ...candidate, view: 'front' }),
+      ).toEqual({ ok: false, error: 'Remove the uploaded photo to keep a generated one.' })
+      expect((await getCastMember(db, member.id))!.photos).toHaveLength(1)
+    })
+
+    it('an upload replaces the generated front and deletes its object', async () => {
+      const member = await maya()
+      await setCastPhotos(db, member.id, [heldPhoto(0, 'front', 'generated')])
+      const done = await finaliseCastPhotoAction({
+        memberId: member.id,
+        mimeType: 'image/jpeg',
+        contentHash: HASH_A,
+        width: 10,
+        height: 10,
+        view: 'three-quarter',
+      })
+      expect(done.ok).toBe(true)
+      const after = (await getCastMember(db, member.id))!
+      expect(after.photos).toHaveLength(1)
+      expect(after.photos[0]).toMatchObject({ origin: 'uploaded', view: 'front' })
+      expect(storage.deleted).toContain('k0')
+    })
+
+    it('an upload at the photo limit succeeds when it replaces the generated front', async () => {
+      const member = await maya()
+      await setCastPhotos(db, member.id, [
+        heldPhoto(0, 'front', 'generated'),
+        ...Array.from({ length: MAX_CAST_PHOTOS - 1 }, (_, i) =>
+          heldPhoto(i + 1, 'profile', 'uploaded'),
+        ),
+      ])
+      const done = await finaliseCastPhotoAction({
+        memberId: member.id,
+        mimeType: 'image/jpeg',
+        contentHash: HASH_B,
+        width: 10,
+        height: 10,
+        view: 'front',
+      })
+      expect(done.ok).toBe(true)
+      expect((await getCastMember(db, member.id))!.photos).toHaveLength(MAX_CAST_PHOTOS)
+    })
+
+    it('stores a chosen portrait and replaces a generated front on request', async () => {
+      const member = await maya()
+      expect(
+        await chooseCastPortraitAction({ memberId: member.id, ...candidate, view: 'front' }),
+      ).toEqual({ ok: true })
+      const first = (await getCastMember(db, member.id))!
+      expect(first.photos).toHaveLength(1)
+      expect(first.photos[0]).toMatchObject({ view: 'front', origin: 'generated' })
+
+      const other = { ...candidate, sourceUrl: dataUrl('second') }
+      await chooseCastPortraitAction({ memberId: member.id, ...other, view: 'front' })
+      const second = (await getCastMember(db, member.id))!
+      expect(second.photos).toHaveLength(1)
+      expect(second.photos[0]!.contentHash).not.toBe(first.photos[0]!.contentHash)
+    })
+
+    it('refuses a candidate key outside the project stills prefix', async () => {
+      const member = await maya()
+      const result = await chooseCastPortraitAction({
+        memberId: member.id,
+        r2Key: 'boom-busters/stills/01HZZZZZZZZZZZZZZZZZZZZZZZ/foreign.png',
+        sourceUrl: 'https://example.com/x.png',
+        width: 10,
+        height: 10,
+        view: 'front',
+      })
+      expect(result.ok).toBe(false)
+      expect((await getCastMember(db, member.id))!.photos).toHaveLength(0)
+    })
+
+    it('adds a character with its portrait', async () => {
+      expect(await addCharacterAction(FIXTURE_PROJECT_ID, sam)).toEqual({ ok: true })
+      const [member] = await listCastMembers(db, FIXTURE_PROJECT_ID)
+      expect(member).toMatchObject({
+        name: 'Sam',
+        kind: 'invented',
+        identityString: 'early thirties, denim jacket',
+      })
+      expect(member!.photos).toHaveLength(1)
+    })
+
+    it('keeps the new character when its portrait fails, and says why', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined)
+      portraits.generate.mockRejectedValueOnce(new Error('refused'))
+      expect(await addCharacterAction(FIXTURE_PROJECT_ID, sam)).toEqual({
+        ok: true,
+        warning: 'refused',
+      })
+      const [member] = await listCastMembers(db, FIXTURE_PROJECT_ID)
+      expect(member).toMatchObject({ name: 'Sam', kind: 'invented' })
+      expect(member!.photos).toHaveLength(0)
+    })
+
+    it('adds a character without buying a portrait when storage is off', async () => {
+      storage.configured = false
+      const result = await addCharacterAction(FIXTURE_PROJECT_ID, sam)
+      expect(result.ok).toBe(true)
+      expect(result.warning).toMatch(/R2/)
+      expect(portraits.generate).not.toHaveBeenCalled()
+    })
+
+    it('restores characters from the book in invented mode', async () => {
+      const book = mockDirectorsBook({
+        caseTitle: 'Stability AI',
+        chapterCount: 1,
+        cast: [],
+        castMode: 'invented',
+      })
+      const character = book.characters[0]!
+      await setProjectDirection(db, FIXTURE_PROJECT_ID, book)
+      const gone = await insertCastMember(db, {
+        projectId: FIXTURE_PROJECT_ID,
+        name: character.name,
+        role: character.role,
+        kind: 'invented',
+      })
+      await removeCastMemberAction(gone.id)
+      frozenCastMode.value = 'invented'
+      try {
+        expect(await restoreCastFromBookAction(FIXTURE_PROJECT_ID)).toEqual({
+          ok: true,
+          restored: 1,
+        })
+      } finally {
+        for (const m of await listCastMembers(db, FIXTURE_PROJECT_ID)) {
+          await deleteCastMember(db, m.id)
+        }
+        await setProjectDirection(db, FIXTURE_PROJECT_ID, null)
+      }
+    })
+  })
 
   it('adds, edits and removes a person; removal deletes the photos and stays removed', async () => {
     const id = await addEmad()

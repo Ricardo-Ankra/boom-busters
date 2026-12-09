@@ -58,6 +58,7 @@ export function sectionIsEmpty(bible: ChannelBible, section: BibleSection): bool
       return noun.singular === '' && noun.plural === ''
     }
     if (key === 'researchProfile') return bible.researchProfile === 'investigation'
+    if (key === 'castMode') return bible.castMode === 'real'
     return valueIsEmpty(value)
   })
 }
@@ -87,7 +88,9 @@ export function sectionProgress(bible: ChannelBible, section: BibleSection): str
   }
   // The default profile is not a thing to fill in: it counts only once it is chosen away from.
   const keys = BIBLE_SECTIONS[section].filter(
-    (key) => key !== 'researchProfile' || bible.researchProfile !== 'investigation',
+    (key) =>
+      (key !== 'researchProfile' || bible.researchProfile !== 'investigation') &&
+      (key !== 'castMode' || bible.castMode !== 'real'),
   )
   const filled = keys.filter((key) => {
     if (key === 'subjectNoun') {
