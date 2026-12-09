@@ -14743,3 +14743,54 @@ Decisions made:
   the text the editor shows below the line.
 - **Calm formats and formats without a fixed opening line are untouched**; their
   briefs and lint are unchanged.
+
+## Invented cast for the Psych channel (decision 521)
+
+2026-12-09, owner: Psych films show per-film invented characters (a first-time
+investor, her partner) instead of real people, and the characters need faces that
+stay the same from shot to shot. Rulings: the invented cast is per film, set by a
+channel's bible; the YouTube altered-content label stays on for invented
+characters, because the portraits are generated.
+
+- [x] Schemas: `castMode` on the channel bible (`real` by default, `invented`),
+      `characters` in the director's book, a cast member `kind` and a photo `origin`.
+- [x] DB: cast member kind, character seeding from the book, and an identity string
+      accepted when a member is inserted.
+- [x] Prompts: an invented People section in the director's book and the shot list
+      rules for invented mode, which never generate a real person's likeness.
+- [x] Visuals: a portrait still kind and portrait storage. The visuals run seeds the
+      book's characters and draws their portraits before the shot list, so the plan
+      treats each portrait like an uploaded cast photo.
+- [x] Cast card: generate, choose and add characters (`Generate portrait`,
+      `Add a character`, a Look for each), the Direction card and the bible
+      settings switch.
+- [x] Publish: invented people are named apart from real likenesses in the
+      altered-content disclosure.
+- [x] Tests: schemas, db, providers, web unit and component suites, and an e2e spec
+      (`cast.spec.ts`) on a channel of its own with `castMode: 'invented'`. R2 is blank
+      in e2e, so it checks the card, the `Generate portrait` button and adding a
+      character, not a stored portrait.
+
+Decisions made (settled in the spec's builder check):
+
+- **Portraits are automatic and come before the shot list.** The producer does not
+  press anything for the first set; Generate again and Choose are for changes.
+- **The book only seeds the cast; the Cast card is the authority.** Editing or
+  removing a character on the card is final, and a redraft of the book does not
+  bring a removed character back unless the producer presses Restore from the book.
+- **A failed portrait never stops the film.** The character stays on the card
+  without a face, Generate portrait is offered, and the shot list plans around it.
+- **No re-buy on a redraft.** A character who already has a portrait keeps it when
+  the book is redrawn.
+- **The cast freezes at project start.** A project reads the cast mode of the bible
+  version it began on, so switching the channel later changes nothing for a film
+  already under way.
+- **Real people are archival-only in invented mode.** A real person named in the
+  story appears only as archival or published material, never as a generated face.
+
+Follow-up for the owner: open the Psych channel's bible, Look section, and switch
+the cast to "Invented characters". Only projects started after that use it; films
+already started keep the real-people cast.
+
+Spec: `docs/superpowers/specs/2026-12-09-invented-cast-design.md`. Plan:
+`docs/superpowers/plans/2026-12-09-invented-cast.md`.
