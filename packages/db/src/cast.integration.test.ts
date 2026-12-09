@@ -37,6 +37,7 @@ function photo(hash: string, view: CastPhoto['view'] = 'front'): CastPhoto {
     width: 800,
     height: 1000,
     view,
+    origin: 'uploaded',
   }
 }
 

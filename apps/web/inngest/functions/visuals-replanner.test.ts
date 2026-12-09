@@ -463,6 +463,7 @@ describeDb('visuals-replanner op repair (decision 271)', () => {
         width: 1000,
         height: 1200,
         view: 'front',
+        origin: 'uploaded',
       },
     ])
     await replaceShotList(db, FIXTURE_PROJECT_ID, [

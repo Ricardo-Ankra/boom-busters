@@ -59,6 +59,7 @@ export const PSYCHOLOGY_TEST_BIBLE: ChannelBible = {
   the film's single such sentence, where a chapter's constraints ask for it.`,
   visualRegister:
     'the quiet science documentary. Warm, patient, photographic realism. The people, in the rooms where it happened: researchers at the bench, volunteers at the table, a lecturer at the lectern, re-created with restraint. Empty rooms, papers and apparatus are punctuation between them, not the film.',
+  castMode: 'real',
   examples: {
     'script-channel-subject': 'how minds work, from landmark experiments to everyday biases',
     'script-elegant-variation':

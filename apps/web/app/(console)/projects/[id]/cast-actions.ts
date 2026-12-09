@@ -275,6 +275,7 @@ export async function finaliseCastPhotoAction(input: {
     width: Math.max(1, Math.round(input.width)),
     height: Math.max(1, Math.round(input.height)),
     view: view.data,
+    origin: 'uploaded',
     ...(input.sourceUrl ? { sourceUrl: input.sourceUrl } : {}),
   }
   let updated: CastMember
@@ -353,6 +354,7 @@ export async function addCastPhotoFromUrlAction(input: {
     width,
     height,
     view: view.data,
+    origin: 'uploaded',
     sourceUrl: resolvedUrl,
   }
   let updated: CastMember

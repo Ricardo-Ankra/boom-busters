@@ -354,6 +354,7 @@ describeDb('visuals-runner (mock mode)', () => {
         width: 1000,
         height: 1200,
         view: 'front',
+        origin: 'uploaded',
       },
     ])
 

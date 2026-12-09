@@ -708,3 +708,32 @@ describe('repairTargets, repairSummary and findingContext', () => {
     })
   })
 })
+
+describe('book characters', () => {
+  const maya = {
+    name: 'Maya',
+    role: 'the viewer',
+    identityString: 'late twenties, grey hoodie',
+    guardrail: 'never mocked',
+  }
+  it('parses a stored book without characters', () => {
+    expect(DirectorsBookSchema.parse(book).characters).toEqual([])
+  })
+  it('refuses a fourth character', () => {
+    const four = Array.from({ length: 4 }, (_, i) => ({ ...maya, name: `C${i}` }))
+    expect(DirectorsBookSchema.safeParse({ ...book, characters: four }).success).toBe(false)
+  })
+  it('renders a Characters block after the principals', () => {
+    const text = renderDirectorsBook(DirectorsBookSchema.parse({ ...book, characters: [maya] }))
+    expect(text).toContain(
+      'Characters:\n- Maya, the viewer. Look: late twenties, grey hoodie. Guardrail: never mocked',
+    )
+    expect(text.indexOf('Principals:')).toBeLessThan(text.indexOf('Characters:'))
+  })
+  it('renders no Characters block for a book without characters', () => {
+    expect(renderDirectorsBook(DirectorsBookSchema.parse(book))).not.toContain('Characters:')
+  })
+  it('does not warn about a cast member the book carries as a character', () => {
+    expect(castWarnings({ principals: [], characters: [{ name: 'Maya' }] }, ['Maya'])).toEqual([])
+  })
+})

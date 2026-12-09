@@ -86,6 +86,7 @@ function member(overrides: Partial<CastMember>): CastMember {
     role: 'Auditor',
     identityString: '',
     guardrail: '',
+    kind: 'real',
     xHandle: 'danaokafor',
     photos: [
       {
@@ -95,6 +96,7 @@ function member(overrides: Partial<CastMember>): CastMember {
         width: 800,
         height: 800,
         view: 'front',
+        origin: 'uploaded',
       },
     ],
     ...overrides,

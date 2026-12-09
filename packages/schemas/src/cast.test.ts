@@ -19,6 +19,7 @@ function photo(view: CastPhoto['view'], hash = `h-${view}`): CastPhoto {
     width: 1200,
     height: 1600,
     view,
+    origin: 'uploaded',
   }
 }
 
@@ -141,5 +142,17 @@ describe('depictedMembers', () => {
     expect(depictedMembers(undefined, [member])).toEqual([])
     expect(depictedMembers([], [member])).toEqual([])
     expect(depictedMembers(['Nobody Known', '  '], [member])).toEqual([])
+  })
+})
+
+describe('cast kind and photo origin', () => {
+  it('defaults kind to real and photo origin to uploaded', () => {
+    const parsed = CastMemberSchema.parse({
+      ...member,
+      kind: undefined,
+      photos: [{ ...photo('front'), origin: undefined }],
+    })
+    expect(parsed.kind).toBe('real')
+    expect(parsed.photos[0]!.origin).toBe('uploaded')
   })
 })

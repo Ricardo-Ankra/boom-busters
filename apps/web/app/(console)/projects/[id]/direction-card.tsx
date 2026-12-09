@@ -113,6 +113,7 @@ export function fromForm(form: DirectionForm): DirectorsBook {
     motifs: unlines(form.motifs),
     anchorObject: form.anchorObject.trim(),
     neverShow: unlines(form.neverShow),
+    characters: [],
     principals: unlines(form.principals).map(parsePrincipal),
     locations: unlines(form.locations).map((line) => {
       const [name, look] = splitFirst(line, ':')

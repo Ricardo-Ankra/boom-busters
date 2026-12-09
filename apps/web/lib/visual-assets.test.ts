@@ -98,6 +98,7 @@ function photo(hash: string, view: 'front' | 'profile' | 'three-quarter' | 'full
     width: 1000,
     height: 1200,
     view,
+    origin: 'uploaded' as const,
   }
 }
 
@@ -162,6 +163,7 @@ describeDb('generateStillCandidates with the cast', () => {
         width: 1000,
         height: 1200,
         view: 'front',
+        origin: 'uploaded',
       },
     ])
 
@@ -516,6 +518,7 @@ describeDb('generateStillCandidates with the cast', () => {
         width: 10,
         height: 10,
         view: 'other',
+        origin: 'uploaded',
       },
     ])
     // Already decorated: the declaration is written once, never stacked.

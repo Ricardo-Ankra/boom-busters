@@ -422,6 +422,7 @@ suite('shot slots', () => {
       anchorObject: 'a bound annual report',
       neverShow: [],
       principals: [],
+      characters: [],
       locations: [],
       chapters: [
         {

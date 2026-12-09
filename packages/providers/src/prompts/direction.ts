@@ -313,6 +313,7 @@ export function mockDirectorsBook(input: {
     ],
     anchorObject: '[mock] a bound annual report',
     neverShow: ['[mock] cash in bags'],
+    characters: [],
     principals: [
       ...castPrincipals,
       {

@@ -24,6 +24,14 @@ export type CastPhotoMime = z.infer<typeof CastPhotoMimeSchema>
 /** Two to four help; more than four is noise the model averages into a stranger. */
 export const MAX_CAST_PHOTOS = 4
 
+/** Where a photo came from: the producer's upload, or a portrait the app generated. */
+export const CAST_PHOTO_ORIGINS = ['uploaded', 'generated'] as const
+
+/** A cast member is a real person shown by likeness, or an invented character. */
+export const CAST_KINDS = ['real', 'invented'] as const
+export const CastKindSchema = z.enum(CAST_KINDS)
+export type CastKind = z.infer<typeof CastKindSchema>
+
 export const CastPhotoSchema = z.object({
   /** boom-busters/cast/<projectId>/<contentHash>.<ext> */
   r2Key: z.string().min(1),
@@ -34,6 +42,7 @@ export const CastPhotoSchema = z.object({
   view: CastPhotoViewSchema,
   /** Where the producer found it. Provenance, not a licence: the photo is conditioning input, never output. */
   sourceUrl: z.string().url().optional(),
+  origin: z.enum(CAST_PHOTO_ORIGINS).default('uploaded'),
 })
 export type CastPhoto = z.infer<typeof CastPhotoSchema>
 
@@ -53,6 +62,7 @@ export const CastMemberSchema = z.object({
   /** Exact full name: the join key `depicts` and the book's principals use. */
   name: z.string().trim().min(1).max(120),
   role: z.string().trim().min(1).max(200),
+  kind: CastKindSchema.default('real'),
   /** Written from the photos by a vision call, then edited by hand. Empty until then. */
   identityString: z.string().max(CAST_IDENTITY_MAX),
   guardrail: z.string().max(CAST_GUARDRAIL_MAX),

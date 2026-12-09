@@ -157,6 +157,7 @@ describeDb('rebriefReferences', () => {
         width: 800,
         height: 1000,
         view: 'front',
+        origin: 'uploaded',
       },
     ])
     const bare = await insertCastMember(db, {

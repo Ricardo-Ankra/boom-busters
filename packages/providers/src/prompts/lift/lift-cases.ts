@@ -214,6 +214,7 @@ const BOOK: DirectorsBook = {
   motifs: ['reflections in dark glass', 'a lanyard on a desk', 'printed pages under lamplight'],
   anchorObject: 'a bound annual report',
   neverShow: ['cash in bags', 'handcuffs'],
+  characters: [],
   principals: [
     {
       name: 'Markus Braun',

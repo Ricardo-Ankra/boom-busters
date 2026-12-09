@@ -51,6 +51,7 @@ const emad: CastMember = {
   role: 'Founder and former CEO, Stability AI',
   identityString: 'Emad Mostaque, founder: oval face, short dark hair, close-cropped beard',
   guardrail: 'never in handcuffs',
+  kind: 'real',
   photos: [
     {
       r2Key: 'boom-busters/cast/p/aaa.jpg',
@@ -59,6 +60,7 @@ const emad: CastMember = {
       width: 1200,
       height: 1600,
       view: 'front',
+      origin: 'uploaded',
     },
   ],
 }

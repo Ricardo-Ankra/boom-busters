@@ -27,6 +27,7 @@ function toMember(row: CastMemberRow): CastMember {
     role: row.role,
     identityString: row.identityString,
     guardrail: row.guardrail,
+    kind: 'real',
     xHandle: row.xHandle,
     photos: row.photos,
   })
