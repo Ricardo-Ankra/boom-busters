@@ -89,6 +89,98 @@ export function fittedSize(
   }
 }
 
+/**
+ * The smallest size that still covers `box` on both edges, keeping the
+ * image's shape; an image already inside the box keeps its own size, because
+ * enlarging adds bytes and no detail.
+ */
+export function coveredSize(
+  width: number,
+  height: number,
+  box: { width: number; height: number },
+): { width: number; height: number } {
+  const scale = Math.max(box.width / width, box.height / height)
+  if (scale >= 1) return { width, height }
+  // Rounding must not take an edge below the box it was scaled to cover.
+  return {
+    width: Math.max(box.width, Math.round(width * scale)),
+    height: Math.max(box.height, Math.round(height * scale)),
+  }
+}
+
+/** Tried in turn until the JPEG fits; the first is the converter's usual quality. */
+export const SHRINK_QUALITIES = [CONVERTED_JPEG_QUALITY, 0.85, 0.75, 0.65] as const
+
+export type ShrunkImage =
+  | {
+      ok: true
+      file: File
+      /** Null when the file was already under the limit and went as it was. */
+      resized: { fromBytes: number; width: number; height: number } | null
+    }
+  | { ok: false; error: string }
+
+function megabytes(bytes: number): string {
+  return `${Number((bytes / (1024 * 1024)).toFixed(1))} MB`
+}
+
+/**
+ * A file over `maxBytes`, made small enough to upload (decision 526): drawn
+ * at the size that covers `cover` and saved as a JPEG, the quality stepping
+ * down until it fits. A file under the limit is returned untouched. This has
+ * to happen here: a request body over Vercel's ~4.5 MB never reaches the
+ * server, so a big file cannot be shrunk there.
+ */
+export async function shrinkToFit<T extends DecodedImage>(
+  file: File,
+  options: { maxBytes: number; cover: { width: number; height: number }; codec?: ImageCodec<T> },
+): Promise<ShrunkImage> {
+  if (file.size <= options.maxBytes) return { ok: true, file, resized: null }
+
+  const limit = megabytes(options.maxBytes)
+  const codec = (options.codec ?? browserCodec) as ImageCodec<T>
+  let decoded: T
+  try {
+    decoded = await codec.decode(file)
+  } catch {
+    return {
+      ok: false,
+      error: `This browser could not make that image smaller. Export it under ${limit} and add that instead.`,
+    }
+  }
+
+  try {
+    const size = coveredSize(decoded.width, decoded.height, options.cover)
+    for (const quality of SHRINK_QUALITIES) {
+      const blob = await codec.encode(decoded, size.width, size.height, 'image/jpeg', quality)
+      if (blob && blob.size <= options.maxBytes) {
+        return {
+          ok: true,
+          file: new File([blob], renamed(file.name, 'image/jpeg'), { type: 'image/jpeg' }),
+          resized: { fromBytes: file.size, width: size.width, height: size.height },
+        }
+      }
+    }
+  } finally {
+    decoded.close()
+  }
+  return {
+    ok: false,
+    error: `Even made smaller, that image is over ${limit}. Export it as a JPEG and add that.`,
+  }
+}
+
+/** The line that says a file was made smaller, and from what. */
+export function shrunkNote(
+  resized: { fromBytes: number; width: number; height: number },
+  file: File,
+): string {
+  return (
+    `Made smaller to fit: ${megabytes(resized.fromBytes)} became ${megabytes(file.size)}, ` +
+    `${resized.width}×${resized.height}, JPEG.`
+  )
+}
+
 export type UploadableImage = { ok: true; file: File } | { ok: false; error: string }
 
 /**

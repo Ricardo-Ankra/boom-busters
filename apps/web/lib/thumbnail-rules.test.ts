@@ -4,6 +4,7 @@ import {
   THUMB_MAX_BYTES,
   thumbnailDimensionError,
   thumbnailHint,
+  thumbnailRule,
 } from './thumbnail-rules'
 
 describe('thumbnailDimensionError', () => {
@@ -47,6 +48,16 @@ describe('thumbnailDimensionError', () => {
   })
 })
 
+describe('the ideal size', () => {
+  it('is the recommended size as numbers', () => {
+    for (const target of ['master', 'short'] as const) {
+      const rule = thumbnailRule(target)
+      expect(`${rule.ideal.width}×${rule.ideal.height}`).toBe(rule.recommended)
+      expect(thumbnailDimensionError(target, rule.ideal)).toBeNull()
+    }
+  })
+})
+
 describe('thumbnailHint', () => {
   it('tells a Short it wants a vertical image, and never quotes 1280×720 at it', () => {
     const hint = thumbnailHint('short')
@@ -63,7 +74,7 @@ describe('thumbnailHint', () => {
     expect(hint).toMatch(/1280×720/)
     expect(hint).toMatch(/need one before upload/i)
     expect(hint).toBe(
-      'Thumbnail: generate a set, or export from Canva. 16:9, 1280×720 ideal, up to 3, PNG or JPEG, 2 MB max for an upload. Masters need one before upload.',
+      'Thumbnail: generate a set, or export from Canva. 16:9, 1280×720 ideal, up to 3, PNG or JPEG; over 2 MB is made smaller. Masters need one before upload.',
     )
   })
 })

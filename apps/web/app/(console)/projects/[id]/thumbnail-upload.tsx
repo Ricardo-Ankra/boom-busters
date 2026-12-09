@@ -2,7 +2,13 @@
 
 import * as React from 'react'
 import { ImagePlus, Loader2 } from 'lucide-react'
-import { THUMB_MAX_BYTES, thumbnailDimensionError, thumbnailHint } from '@/lib/thumbnail-rules'
+import {
+  THUMB_MAX_BYTES,
+  thumbnailDimensionError,
+  thumbnailHint,
+  thumbnailRule,
+} from '@/lib/thumbnail-rules'
+import { shrinkToFit, shrunkNote, type DecodedImage, type ImageCodec } from '@/lib/client-image'
 import type { PublishItemModel } from '@/lib/publish-review'
 import type { useAction } from './project-controls'
 import { uploadThumbnail } from './publish-actions'
@@ -19,7 +25,7 @@ const CANVA_TEMPLATES = 'https://www.canva.com/youtube-thumbnails/templates/'
 export const THUMB_UPLOAD_TYPES: readonly string[] = ['image/png', 'image/jpeg']
 
 /** Why the file cannot be a thumbnail for this kind of video, in words; null when it can. */
-export async function fileRefusal(
+async function fileRefusal(
   file: File,
   targetType: PublishItemModel['targetType'],
 ): Promise<string | null> {
@@ -39,6 +45,44 @@ export async function fileRefusal(
   return null
 }
 
+export type PreparedThumbnail =
+  | {
+      ok: true
+      file: File
+      /** Says the file was made smaller; null when it goes as it was picked. */
+      note: string | null
+    }
+  | { ok: false; error: string }
+
+/**
+ * The file to send, or why there is none (decision 526). A PNG or JPEG over
+ * YouTube's 2 MB is made smaller here first, to the size that covers the
+ * target's ideal, because a body that big cannot reach the server. The codec
+ * is a seam for tests; the browser's own is the default.
+ */
+export async function prepareThumbnailFile<T extends DecodedImage>(
+  file: File,
+  targetType: PublishItemModel['targetType'],
+  codec?: ImageCodec<T>,
+): Promise<PreparedThumbnail> {
+  if (!THUMB_UPLOAD_TYPES.includes(file.type)) {
+    return { ok: false, error: 'Only PNG or JPEG: export one from Canva.' }
+  }
+  const shrunk = await shrinkToFit(file, {
+    maxBytes: THUMB_MAX_BYTES,
+    cover: thumbnailRule(targetType).ideal,
+    ...(codec ? { codec } : {}),
+  })
+  if (!shrunk.ok) return shrunk
+  const refusal = await fileRefusal(shrunk.file, targetType)
+  if (refusal) return { ok: false, error: refusal }
+  return {
+    ok: true,
+    file: shrunk.file,
+    note: shrunk.resized ? shrunkNote(shrunk.resized, shrunk.file) : null,
+  }
+}
+
 /**
  * The file handler: refuses in words, otherwise sends the file to
  * `uploadThumbnail` with the video's target.
@@ -48,29 +92,33 @@ function useThumbnailUpload(
   act: ReturnType<typeof useAction>['act'],
 ) {
   const [error, setError] = React.useState<string | null>(null)
+  const [note, setNote] = React.useState<string | null>(null)
   const [uploading, setUploading] = React.useState(false)
 
   const onFile = async (file: File | undefined) => {
     if (!file) return
     setError(null)
-    const refusal = await fileRefusal(file, item.targetType)
-    if (refusal) {
-      setError(refusal)
-      return
-    }
-    const formData = new FormData()
-    formData.set('targetType', item.targetType)
-    formData.set('targetId', item.targetId)
-    formData.set('file', file)
+    setNote(null)
+    // Busy from the pick: making a big file smaller takes a moment.
     setUploading(true)
     try {
-      await act(() => uploadThumbnail(formData), 'Thumbnail stored', 'upload-thumb')
+      const prepared = await prepareThumbnailFile(file, item.targetType)
+      if (!prepared.ok) {
+        setError(prepared.error)
+        return
+      }
+      const formData = new FormData()
+      formData.set('targetType', item.targetType)
+      formData.set('targetId', item.targetId)
+      formData.set('file', prepared.file)
+      const sent = await act(() => uploadThumbnail(formData), 'Thumbnail stored', 'upload-thumb')
+      if (sent) setNote(prepared.note)
     } finally {
       setUploading(false)
     }
   }
 
-  return { error, uploading, onFile }
+  return { error, note, uploading, onFile }
 }
 
 /**
@@ -89,7 +137,7 @@ export function ThumbnailUploader({
   disabled?: boolean
   children?: React.ReactNode
 }) {
-  const { error, uploading, onFile } = useThumbnailUpload(item, act)
+  const { error, note, uploading, onFile } = useThumbnailUpload(item, act)
 
   return (
     <div className="flex flex-col gap-2">
@@ -141,6 +189,7 @@ export function ThumbnailUploader({
           </a>
         </div>
         {error ? <p className="text-[12px] text-[var(--color-danger)]">{error}</p> : null}
+        {note ? <p className="text-[12px] text-[var(--color-text-secondary)]">{note}</p> : null}
         {children}
       </div>
     </div>

@@ -226,7 +226,7 @@ describe('ShortEditor', () => {
     expect(formData.get('targetId')).toBe(SHORT)
   })
 
-  it('refuses a file that is neither PNG nor JPEG, or is over 2 MB, in words', async () => {
+  it('refuses a file that is neither PNG nor JPEG, or cannot be made under 2 MB, in words', async () => {
     // applyAccept off: a real browser filters on the accept attribute; the
     // handler's own refusal, which shows the reason, is what is under test.
     const user = userEvent.setup({ applyAccept: false })
@@ -239,7 +239,11 @@ describe('ShortEditor', () => {
     const big = new File([new Uint8Array(2 * 1024 * 1024 + 1)], 'big.png', { type: 'image/png' })
     await user.upload(input, big)
     expect(uploadThumbnail).not.toHaveBeenCalled()
-    expect(screen.getByText(/2 MB thumbnail limit/i)).toBeInTheDocument()
+    // A file over 2 MB is made smaller first (decision 526); jsdom cannot
+    // decode an image, so here the shrink is refused in words.
+    expect(
+      await screen.findByText(/could not make that image smaller\. Export it under 2 MB/i),
+    ).toBeInTheDocument()
   })
 
   it('reserves the strip’s space: an empty dropzone says so, and the API note is always there', () => {

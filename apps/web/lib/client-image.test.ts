@@ -3,8 +3,10 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import {
+  coveredSize,
   fittedSize,
   readImageSize,
+  shrinkToFit,
   toUploadableImage,
   toUploadableLogo,
   type ImageCodec,
@@ -132,6 +134,115 @@ describe('toUploadableImage', () => {
     }
     await toUploadableImage(file('office.avif', 'image/avif'), { codec })
     expect(closed).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('coveredSize', () => {
+  it('shrinks to the smallest size that still covers the box, keeping the shape', () => {
+    expect(coveredSize(3840, 2160, { width: 1280, height: 720 })).toEqual({
+      width: 1280,
+      height: 720,
+    })
+    // Wider than 16:9: the height is what reaches the box.
+    expect(coveredSize(4000, 2000, { width: 1280, height: 720 })).toEqual({
+      width: 1440,
+      height: 720,
+    })
+    // Taller than 16:9: the width is.
+    expect(coveredSize(4000, 3000, { width: 1280, height: 720 })).toEqual({
+      width: 1280,
+      height: 960,
+    })
+  })
+
+  it('never enlarges an image that is already inside the box', () => {
+    expect(coveredSize(1000, 600, { width: 1280, height: 720 })).toEqual({
+      width: 1000,
+      height: 600,
+    })
+  })
+})
+
+describe('shrinkToFit', () => {
+  const MB = 1024 * 1024
+  const box = { width: 1280, height: 720 }
+
+  /** A file of `bytes` bytes; its content is never read by the fake codec. */
+  function sized(bytes: number, name = 'big.png', type = 'image/png'): File {
+    return new File([new Uint8Array(bytes)], name, { type })
+  }
+
+  /** Encodes to the given sizes in turn, one per quality tried. */
+  function codecGiving(width: number, height: number, sizes: number[]) {
+    const closed = vi.fn()
+    const encode = vi.fn(
+      async (_image: FakeBitmap, _w: number, _h: number, type: string, _quality?: number) => {
+        const next = sizes.shift() ?? 0
+        return new Blob([new Uint8Array(next)], { type })
+      },
+    )
+    return { codec: { decode: async () => ({ width, height, close: closed }), encode }, closed }
+  }
+
+  it('leaves a file under the limit untouched', async () => {
+    const small = sized(MB)
+    const { codec } = codecGiving(3840, 2160, [])
+    const result = await shrinkToFit(small, { maxBytes: 2 * MB, cover: box, codec })
+    expect(result).toEqual({ ok: true, file: small, resized: null })
+    expect(codec.encode).not.toHaveBeenCalled()
+  })
+
+  it('makes a big file a JPEG at the covered size', async () => {
+    const { codec, closed } = codecGiving(3840, 2160, [400_000])
+    const result = await shrinkToFit(sized(5 * MB, 'cover art.png'), {
+      maxBytes: 2 * MB,
+      cover: box,
+      codec,
+    })
+
+    expect(codec.encode).toHaveBeenCalledWith(expect.anything(), 1280, 720, 'image/jpeg', 0.92)
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.file.type).toBe('image/jpeg')
+    expect(result.file.name).toBe('cover art.jpg')
+    expect(result.file.size).toBe(400_000)
+    expect(result.resized).toEqual({ fromBytes: 5 * MB, width: 1280, height: 720 })
+    expect(closed).toHaveBeenCalledTimes(1)
+  })
+
+  it('steps the quality down until the file fits', async () => {
+    const { codec } = codecGiving(3840, 2160, [3 * MB, 2.5 * MB, MB])
+    const result = await shrinkToFit(sized(9 * MB), { maxBytes: 2 * MB, cover: box, codec })
+
+    expect(codec.encode.mock.calls.map((call) => call[4])).toEqual([0.92, 0.85, 0.75])
+    expect(result.ok && result.file.size).toBe(MB)
+  })
+
+  it('refuses in words when even the lowest quality is over the limit', async () => {
+    const { codec, closed } = codecGiving(3840, 2160, [9 * MB, 9 * MB, 9 * MB, 9 * MB])
+    const result = await shrinkToFit(sized(9 * MB), { maxBytes: 2 * MB, cover: box, codec })
+
+    expect(result).toEqual({
+      ok: false,
+      error: 'Even made smaller, that image is over 2 MB. Export it as a JPEG and add that.',
+    })
+    expect(closed).toHaveBeenCalledTimes(1)
+  })
+
+  it('refuses in words when this browser cannot read the image', async () => {
+    const codec: ImageCodec<FakeBitmap> = {
+      decode: async () => {
+        throw new Error('unsupported')
+      },
+      encode: async () => null,
+    }
+    const result = await shrinkToFit(sized(5 * MB), { maxBytes: 2 * MB, cover: box, codec })
+    expect(result).toEqual({
+      ok: false,
+      error:
+        'This browser could not make that image smaller. Export it under 2 MB and add that ' +
+        'instead.',
+    })
   })
 })
 
