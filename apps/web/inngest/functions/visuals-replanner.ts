@@ -31,6 +31,7 @@ import {
 } from '../lib/direction'
 import { answeredSteps } from '../lib/bridge-jobs'
 import { budgetGateData, markSideJobFailed, type GateContext } from '../lib/gates'
+import { castPortraitSteps } from '../lib/cast-portraits'
 import { designPlannedGraphics } from '../lib/graphic-steps'
 import { releaseFailedVisualsJob } from '../lib/jobs'
 import { loadPlanInputs } from '../lib/plan-inputs'
@@ -153,12 +154,18 @@ export const visualsReplanner = inngest.createFunction(
           )
           return { projectId, op, outcome: 'redraft-stopped' as const }
         }
+        // A redraft can bring new characters; they get their portraits now.
+        await castPortraitSteps(step, projectId)
         return { projectId, op, outcome: 'redrafted' as const }
       }
 
       // -----------------------------------------------------------------------
       // Re-plan every chapter from the stored book
       // -----------------------------------------------------------------------
+
+      // Characters the book gained since its last plan are portrayed before
+      // the cast is read; none due, this is one cheap step.
+      await castPortraitSteps(step, projectId)
 
       const setup = await step.run('load-plan-inputs', () => loadPlanInputs(projectId))
 

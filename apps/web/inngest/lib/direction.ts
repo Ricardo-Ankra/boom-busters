@@ -5,6 +5,7 @@ import {
   listCastMembers,
   retypeShotSlot,
   scriptableClaims,
+  seedCastFromCharacters,
   seedCastFromPrincipals,
   seedSetsFromLocations,
   setProjectDirection,
@@ -205,6 +206,19 @@ export async function loadDirectionInputs(projectId: string): Promise<{
 }
 
 /**
+ * Invented channels cast the book's characters; real ones its principals
+ * (spec section 4). Never both.
+ */
+async function seedCast(
+  projectId: string,
+  castMode: 'real' | 'invented' | undefined,
+  book: DirectorsBook,
+): Promise<void> {
+  if (castMode === 'invented') await seedCastFromCharacters(db, projectId, book.characters)
+  else await seedCastFromPrincipals(db, projectId, book.principals)
+}
+
+/**
  * Draft the book (one call, or the mock) and store it. Replaces whatever was
  * there. Every named principal the book introduces is then added to the cast
  * with its role, identity string and guardrail (decision 253 (j)), so the
@@ -223,6 +237,7 @@ export async function draftDirectorsBook(projectId: string): Promise<DirectorsBo
       caseTitle: inputs.caseTitle,
       chapterCount: inputs.chapters.length,
       cast: inputs.cast,
+      castMode: frozen.bible.castMode,
     })
   } else {
     // At most two calls (decision 292): the parser trims a fixable overrun,
@@ -230,7 +245,8 @@ export async function draftDirectorsBook(projectId: string): Promise<DirectorsBo
     // with its reason; then the stage stops with the reason, never a blind retry.
     const answer = await callForAnswer({
       request: buildDirectorsBookRequest({ ...inputs, bible: frozen }),
-      parse: (text, note) => parseDirectorsBook(text, inputs.chapters.length, note),
+      parse: (text, note) =>
+        parseDirectorsBook(text, inputs.chapters.length, note, frozen.bible.castMode),
       complete: completeForProject(projectId),
     })
     book = answerOrStop(answer, "The director's book could not be drafted")
@@ -241,7 +257,7 @@ export async function draftDirectorsBook(projectId: string): Promise<DirectorsBo
   // retires the last book's notice (decision 293). Written here, inside the
   // step that drafted it, so nothing new crosses a step boundary.
   await recordRepairs({ projectId, subject: 'direction', subjectId: null }, repairs)
-  await seedCastFromPrincipals(db, projectId, book.principals)
+  await seedCast(projectId, frozen.bible.castMode, book)
   // The book's locations are the film's sets, exactly as its principals are
   // the film's cast (decision 264). Seeded once; the producer's removals stick.
   await seedSetsFromLocations(db, projectId, book.locations)
@@ -261,7 +277,8 @@ export async function loadOrDraftDirectorsBook(projectId: string): Promise<Direc
   // film's people and rooms, and a re-run of the stage is the only time the
   // runner reads it again (decision 265). Both seeders skip what is there
   // and what the producer removed, so this is free when nothing changed.
-  await seedCastFromPrincipals(db, projectId, stored.data.principals)
+  const frozen = requireCompleteBible(await channelForProject(db, projectId))
+  await seedCast(projectId, frozen.bible.castMode, stored.data)
   await seedSetsFromLocations(db, projectId, stored.data.locations)
   return stored.data
 }

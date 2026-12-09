@@ -34,6 +34,7 @@ import {
   SubscriptionBridgeUnavailableError,
 } from '@boom-busters/schemas'
 import { InngestTestEngine } from '@inngest/test'
+import type * as Db from '@boom-busters/db'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@/lib/db'
 import { notify } from '@/lib/notify'
@@ -53,6 +54,30 @@ import { visualsRunner } from './visuals-runner'
 const callLlm = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/llm', () => ({ callLlm }))
 vi.mock('@/lib/notify', () => ({ notify: vi.fn() }))
+
+// The frozen bible's castMode, set per test; every other read is the real one.
+const frozenCastMode = vi.hoisted(() => ({ value: undefined as 'real' | 'invented' | undefined }))
+vi.mock('@boom-busters/db', async (importOriginal) => {
+  const actual = await importOriginal<typeof Db>()
+  return {
+    ...actual,
+    channelForProject: async (...args: Parameters<typeof actual.channelForProject>) => {
+      const frozen = await actual.channelForProject(...args)
+      return frozenCastMode.value
+        ? { ...frozen, bible: { ...frozen.bible, castMode: frozenCastMode.value } }
+        : frozen
+    },
+  }
+})
+// The portrait provider and storage, never paid for here.
+const portraitCalls = vi.hoisted(() => ({
+  generate: vi.fn(),
+  store: vi.fn(),
+}))
+vi.mock('@/lib/cast-portraits', () => ({
+  generatePortraitCandidates: portraitCalls.generate,
+  storeCastPortrait: portraitCalls.store,
+}))
 // A plan too big for a step per graphic is impractical to build here, so the
 // fit check can be forced to say no (decision 517). Off, it is the real one.
 const slotSteps = vi.hoisted(() => ({ forceNoFit: false, others: [] as number[] }))
@@ -116,6 +141,7 @@ describeDb('visuals-runner (mock mode)', () => {
 
   afterEach(async () => {
     vi.unstubAllEnvs()
+    frozenCastMode.value = undefined
     slotSteps.forceNoFit = false
     slotSteps.others = []
     // Settings are a global singleton, not scoped to this test's project:
@@ -144,6 +170,63 @@ describeDb('visuals-runner (mock mode)', () => {
     const slots = await listShotSlots(db, FIXTURE_PROJECT_ID)
     expect(slots.length).toBeGreaterThan(0)
     expect(slots.some((slot) => (slot.brief as { shotSize?: string }).shotSize)).toBe(true)
+  })
+
+  describe('invented cast portraits (spec section 4)', () => {
+    async function clearCast(): Promise<void> {
+      for (const member of await listCastMembers(db, FIXTURE_PROJECT_ID)) {
+        await deleteCastMember(db, member.id)
+      }
+    }
+    beforeEach(async () => {
+      portraitCalls.generate.mockReset()
+      portraitCalls.store.mockReset()
+      await clearCast()
+      frozenCastMode.value = 'invented'
+    })
+    afterEach(clearCast)
+
+    const park = () =>
+      new InngestTestEngine({ function: visualsRunner }).executeStep('open-plan-park', {
+        events: [{ name: 'gate/voice.approved', data: { projectId: FIXTURE_PROJECT_ID } }],
+      })
+
+    it('makes each due portrait after the book seeds the cast and before the shot list', async () => {
+      const seen: { cast: string[]; slots: number }[] = []
+      portraitCalls.generate.mockImplementation(async () => {
+        seen.push({
+          cast: (await listCastMembers(db, FIXTURE_PROJECT_ID)).map((m) => m.name),
+          slots: (await listShotSlots(db, FIXTURE_PROJECT_ID)).length,
+        })
+        return [{ sourceUrl: 'u', width: 1, height: 1 }]
+      })
+
+      await park()
+
+      expect(portraitCalls.generate).toHaveBeenCalledWith(
+        expect.objectContaining({ name: '[mock] Maya', kind: 'invented' }),
+        'front',
+      )
+      expect(portraitCalls.store).toHaveBeenCalled()
+      // The cast existed (the book had run) and no slot did (the plan had not).
+      expect(seen[0]).toEqual({ cast: ['[mock] Maya'], slots: 0 })
+    })
+
+    it('finishes the plan when a portrait fails', async () => {
+      portraitCalls.generate.mockRejectedValue(new Error('refused'))
+      vi.spyOn(console, 'error').mockImplementation(() => undefined)
+
+      await park()
+
+      expect((await getProject(db, FIXTURE_PROJECT_ID))?.visualsPhase).toBe('plan')
+      expect((await listShotSlots(db, FIXTURE_PROJECT_ID)).length).toBeGreaterThan(0)
+    })
+
+    it('makes no portrait for a real-cast channel', async () => {
+      frozenCastMode.value = 'real'
+      await park()
+      expect(portraitCalls.generate).not.toHaveBeenCalled()
+    })
   })
 
   it('counts timing notes in the plan summary', async () => {
