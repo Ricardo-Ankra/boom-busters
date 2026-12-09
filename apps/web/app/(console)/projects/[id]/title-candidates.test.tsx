@@ -136,6 +136,7 @@ function item(over: Partial<PublishRecordProp> = {}): PublishItemModel {
     durationMs: 900_000,
     notReadyReason: null,
     syntheticLikenesses: [],
+    inventedPeople: [],
     cohesion: null,
     thumbnailSetCostUsd: null,
     studioUrl: null,

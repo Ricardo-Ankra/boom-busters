@@ -81,6 +81,11 @@ function upcomingDays(
   return days
 }
 
+/** The likenesses that are real people: the label's list less the invented ones. */
+function realLikenesses(item: PublishItemModel): string[] {
+  return item.syntheticLikenesses.filter((name) => !item.inventedPeople.includes(name))
+}
+
 function keyOf(item: PublishItemModel): string {
   return `${item.targetType}:${item.targetId}`
 }
@@ -310,10 +315,19 @@ export function PublishScreen({
                 {item.notReadyReason ? (
                   <p className="text-[12px] text-[var(--color-warning)]">{item.notReadyReason}</p>
                 ) : null}
+                {realLikenesses(item).length > 0 ? (
+                  <p className="text-[12px] text-[var(--color-text-secondary)]">
+                    {`AI likenesses of real people (${realLikenesses(item).join(', ')}).`}
+                  </p>
+                ) : null}
+                {item.inventedPeople.length > 0 ? (
+                  <p className="text-[12px] text-[var(--color-text-secondary)]">
+                    {`AI-generated invented people (${item.inventedPeople.join(', ')}).`}
+                  </p>
+                ) : null}
                 {item.syntheticLikenesses.length > 0 ? (
                   <p className="text-[12px] text-[var(--color-text-secondary)]">
-                    AI likenesses of real people ({item.syntheticLikenesses.join(', ')}): the
-                    altered-content label is set on upload.
+                    The altered-content label is set on upload.
                   </p>
                 ) : null}
                 {item.record?.errorMessage ? (

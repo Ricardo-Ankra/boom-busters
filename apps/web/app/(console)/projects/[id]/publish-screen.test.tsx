@@ -130,6 +130,7 @@ function masterItem(overrides: Partial<PublishItemModel> = {}): PublishItemModel
     durationMs: 900_000,
     notReadyReason: null,
     syntheticLikenesses: [],
+    inventedPeople: [],
     cohesion: null,
     thumbnailSetCostUsd: null,
     studioUrl: null,
@@ -149,6 +150,7 @@ function shortItem(overrides: Partial<PublishItemModel> = {}): PublishItemModel 
     durationMs: null,
     notReadyReason: null,
     syntheticLikenesses: [],
+    inventedPeople: [],
     cohesion: null,
     thumbnailSetCostUsd: null,
     studioUrl: null,
@@ -463,6 +465,29 @@ describe('PublishScreen when the format has Shorts off', () => {
 })
 
 describe('PublishScreen', () => {
+  it('names invented people apart from real ones', () => {
+    renderScreen({
+      items: [masterItem({ syntheticLikenesses: ['Maya'], inventedPeople: ['Maya'] })],
+    })
+    expect(screen.getByText('AI-generated invented people (Maya).')).toBeInTheDocument()
+    expect(screen.queryByText(/AI likenesses of real people/)).toBeNull()
+    expect(screen.getByText('The altered-content label is set on upload.')).toBeInTheDocument()
+  })
+
+  it('lists real likenesses and invented people on their own lines, with the label sentence once', () => {
+    renderScreen({
+      items: [
+        masterItem({
+          syntheticLikenesses: ['Emad Mostaque', 'Maya'],
+          inventedPeople: ['Maya'],
+        }),
+      ],
+    })
+    expect(screen.getByText('AI likenesses of real people (Emad Mostaque).')).toBeInTheDocument()
+    expect(screen.getByText('AI-generated invented people (Maya).')).toBeInTheDocument()
+    expect(screen.getAllByText('The altered-content label is set on upload.')).toHaveLength(1)
+  })
+
   it('shows the private-until-audit checklist, ending in the Studio step', () => {
     renderScreen()
     expect(screen.getByText(/going public is a manual step/i)).toBeInTheDocument()

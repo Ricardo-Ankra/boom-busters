@@ -138,6 +138,7 @@ function item(over: Partial<PublishItemModel> = {}): PublishItemModel {
     durationMs: 900_000,
     notReadyReason: null,
     syntheticLikenesses: [],
+    inventedPeople: [],
     cohesion: null,
     thumbnailSetCostUsd: 0.45,
     studioUrl: null,
