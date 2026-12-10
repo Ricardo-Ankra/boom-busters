@@ -12,6 +12,8 @@ import {
   buildShotListRequest,
   buildShotRepairRequest,
   mockShotList,
+  openingParagraphIndexes,
+  shotListAnswerTokens,
   parseShotList,
   parseShotRepair,
   parseShotRepairAnswers,
@@ -1391,5 +1393,136 @@ describe('the people rules by cast mode', () => {
     expect(rules).toContain('People come in three kinds')
     expect(rules).toContain('Write their identity string from the')
     expect(rules).not.toContain('A real person the claims name: never in a still.')
+  })
+})
+
+describe('the fast opening window', () => {
+  const pace90 = { windowMs: 90_000, shotSeconds: 2.5 }
+  const p = (index: number, seconds: number, text = `Paragraph ${index} text.`): ShotParagraph => ({
+    index,
+    text,
+    seconds,
+  })
+  const openingText =
+    'You lie awake, replaying it, and the cringe comes back because it never left. It is old.'
+  const shotInput = () => ({
+    ...baseRequest(),
+    paragraphs: [p(0, 12, openingText), p(1, 20)],
+  })
+
+  it('marks a paragraph starting inside the window as opening, even if it runs past', () => {
+    expect(openingParagraphIndexes([p(0, 85), p(1, 20), p(2, 10)], 0, pace90)).toEqual(
+      new Set([0, 1]),
+    )
+  })
+
+  it('a paragraph starting exactly at the window end is body', () => {
+    expect(openingParagraphIndexes([p(0, 90), p(1, 10)], 0, pace90)).toEqual(new Set([0]))
+  })
+
+  it('a chapter starting after the window has no opening paragraphs', () => {
+    expect(openingParagraphIndexes([p(0, 30)], 120, pace90).size).toBe(0)
+  })
+
+  it('no pace means no opening paragraphs', () => {
+    expect(openingParagraphIndexes([p(0, 30)], 0, null).size).toBe(0)
+  })
+
+  it('the request marks opening paragraphs and allows phrase slots only there', () => {
+    const request = buildShotListRequest({
+      ...shotInput(),
+      opening: pace90,
+      chapterStartSeconds: 80,
+    })
+    const body = request.messages[1]!.content as string
+    expect(body).toContain('[paragraph 0 — 12s of narration, OPENING: about one shot per 2.5 s]')
+    expect(body).toContain('[paragraph 1 — 20s of narration]')
+    expect(request.system).toContain(
+      'In an OPENING paragraph a slot may start at a phrase boundary inside a sentence',
+    )
+    expect(request.system).toContain('A slot runs 2-15 seconds')
+  })
+
+  it('a chapter with no opening paragraph is asked exactly as today', () => {
+    expect(
+      buildShotListRequest({ ...shotInput(), opening: pace90, chapterStartSeconds: 200 }),
+    ).toEqual(buildShotListRequest(shotInput()))
+  })
+
+  it('no opening pace leaves the request byte for byte as today', () => {
+    expect(buildShotListRequest(shotInput())).toEqual(
+      buildShotListRequest({ ...shotInput(), opening: null }),
+    )
+  })
+
+  it('a body shot length is named on body paragraphs', () => {
+    const body = buildShotListRequest({ ...shotInput(), bodyShotSeconds: 6 }).messages[1]!
+      .content as string
+    expect(body).toContain('[paragraph 1 — 20s of narration, about one shot per 6 s]')
+  })
+
+  it('the mock plans phrase slots in opening paragraphs', () => {
+    const paragraphs = [p(0, 12, openingText), p(1, 20, 'A body sentence here.')]
+    const plain = mockShotList({ paragraphs, claimCount: 0 }).slots.filter(
+      (slot) => slot.paragraphIndex === 0,
+    )
+    const fast = mockShotList({
+      paragraphs,
+      claimCount: 0,
+      opening: pace90,
+      chapterStartSeconds: 0,
+    }).slots.filter((slot) => slot.paragraphIndex === 0)
+    expect(fast.length).toBeGreaterThan(plain.length)
+    expect(fast.map((slot) => slot.brief.coversText)).toEqual([
+      'You lie awake,',
+      'replaying it,',
+      'and the cringe comes back',
+      'because it never left.',
+      'It is old.',
+    ])
+  })
+
+  it('answer tokens grow for an opening chapter', () => {
+    const long = [p(0, 80), p(1, 60)]
+    expect(shotListAnswerTokens(long, pace90, 0)).toBeGreaterThan(shotListAnswerTokens(long))
+    expect(shotListAnswerTokens(long, pace90, 200)).toBe(shotListAnswerTokens(long))
+  })
+})
+
+describe('the protagonist in the shot list', () => {
+  const invented = {
+    ...FIRST_CHANNEL_IN_USE,
+    bible: { ...FIRST_CHANNEL_IN_USE.bible, castMode: 'invented' as const },
+  }
+  const base = {
+    bible: invented,
+    caseTitle: 'Wirecard',
+    chapterTitle: 'The Missing Billions',
+    paragraphs: PARAGRAPHS,
+    claims: CLAIMS,
+  }
+
+  it('shows the protagonist only where the narration means you', () => {
+    const { system } = buildShotListRequest({ ...base, protagonist: 'Mara' })
+    expect(system).toMatch(/only where the sentence addresses or describes the viewer/)
+    expect(system).toContain(
+      'Show Mara only where the sentence addresses or describes the viewer; shots about other people, rooms, apparatus, a metaphor without a person, graphics and archive do not carry them.',
+    )
+  })
+
+  it('leaves the request unchanged without a protagonist', () => {
+    expect(buildShotListRequest(base)).toEqual(
+      buildShotListRequest({ ...base, protagonist: undefined }),
+    )
+    expect(buildShotListRequest(base).system).not.toContain('addresses or describes the viewer')
+  })
+
+  it('is ignored on a real-cast channel', () => {
+    const { system } = buildShotListRequest({
+      ...base,
+      bible: FIRST_CHANNEL_IN_USE,
+      protagonist: 'Mara',
+    })
+    expect(system).not.toContain('addresses or describes the viewer')
   })
 })

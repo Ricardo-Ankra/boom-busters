@@ -498,6 +498,35 @@ export interface FindingContext {
   bannedWords?: readonly string[]
 }
 
+/** Words a painted channel's prompts may not carry, on top of the house list. */
+export const PAINTING_BANNED_WORDS: readonly string[] = [
+  'photograph',
+  'photo',
+  'photographic',
+  'lens',
+  'mm',
+  'bokeh',
+  'depth of field',
+  'film still',
+]
+
+/** A lens figure ("35mm", "85 mm"): how "mm" is matched, never as a bare token. */
+export const LENS_FIGURE_PATTERN = /\b\d+\s?mm\b/i
+
+/**
+ * Whether a prompt carries a banned word. A painting-only word matches whole
+ * words ("summer" and "telephoto" are clean; a plural counts), with "mm" as a
+ * lens figure. A house word keeps its plain substring match, as photograph
+ * channels always had it.
+ */
+export function promptCarriesBannedWord(prompt: string, word: string): boolean {
+  const lower = word.toLowerCase()
+  if (!PAINTING_BANNED_WORDS.includes(lower)) return prompt.toLowerCase().includes(lower)
+  if (lower === 'mm') return LENS_FIGURE_PATTERN.test(prompt)
+  const phrase = lower.split(/\s+/).join('\\s+')
+  return new RegExp(`\\b${phrase}s?\\b`, 'i').test(prompt)
+}
+
 const LIKENESS_TYPES = new Set(['still', 'hero'])
 
 /**
@@ -708,8 +737,10 @@ export function craftFindings(
   // Banned words in a still's prompt, one finding per slot naming each word.
   for (const [index, { brief }] of slots.entries()) {
     if (brief.type !== 'still' && brief.type !== 'hero') continue
-    const prompt = (brief.prompt ?? '').toLowerCase()
-    const words = (context.bannedWords ?? []).filter((word) => prompt.includes(word.toLowerCase()))
+    const prompt = brief.prompt ?? ''
+    const words = (context.bannedWords ?? []).filter((word) =>
+      promptCarriesBannedWord(prompt, word),
+    )
     if (words.length === 0) continue
     findings.push({
       kind: 'banned-word',

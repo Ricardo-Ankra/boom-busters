@@ -206,6 +206,7 @@ export function CastCard({
                 <Avatar member={member} photoUrls={photoUrls} />
                 <span className="text-[13px]">
                   {member.name}
+                  {member.channelCharacterId ? <ChannelTag /> : null}
                   {invented && member.kind !== 'invented' ? (
                     <span className="text-[var(--color-text-muted)]"> · not used in this film</span>
                   ) : member.photos.length === 0 ? (
@@ -708,6 +709,15 @@ function mainPhoto(member: CastMember) {
 
 type PortraitCandidate = { view: 'front' | 'three-quarter'; candidate: SlotCandidate }
 
+/** Marks the member copied from the channel's recurring character. */
+function ChannelTag() {
+  return (
+    <span className="ml-2 inline-block rounded-[4px] bg-[var(--color-surface-2)] px-1.5 py-0.5 text-[10px] font-semibold">
+      Channel
+    </span>
+  )
+}
+
 function InventedRow({
   member,
   notices,
@@ -737,6 +747,9 @@ function InventedRow({
   )
   const full = member.photos.length >= MAX_CAST_PHOTOS
   const mainUrl = main ? photoUrls[main.contentHash] : undefined
+  // The channel's recurring character was drawn in Settings and copied here:
+  // its portrait is redrawn there, never from this card.
+  const isChannel = Boolean(member.channelCharacterId)
 
   const generate = (view: 'front' | 'three-quarter') =>
     act(
@@ -829,7 +842,10 @@ function InventedRow({
         ) : null}
         <div className="min-w-[220px] flex-1 space-y-2">
           <div>
-            <p className="text-[14px] font-medium">{member.name}</p>
+            <p className="text-[14px] font-medium">
+              {member.name}
+              {isChannel ? <ChannelTag /> : null}
+            </p>
             <p className="text-[12px] text-[var(--color-text-muted)]">{member.role}</p>
           </div>
           {editing ? (
@@ -919,13 +935,15 @@ function InventedRow({
       ) : null}
 
       <div className="flex flex-wrap gap-2">
-        <Button
-          variant="outline"
-          disabled={rowBusy || uploadedFront || (full && !generatedFront)}
-          onClick={() => void generate('front')}
-        >
-          {hasFront ? 'Generate again' : 'Generate portrait'}
-        </Button>
+        {isChannel ? null : (
+          <Button
+            variant="outline"
+            disabled={rowBusy || uploadedFront || (full && !generatedFront)}
+            onClick={() => void generate('front')}
+          >
+            {hasFront ? 'Generate again' : 'Generate portrait'}
+          </Button>
+        )}
         <Button
           variant="outline"
           disabled={rowBusy || !hasFront || full || uploadedFront}

@@ -5,6 +5,7 @@ import type {
   CastMember,
   CastPhoto,
   Character,
+  ChannelCharacter,
   Depiction,
   Principal,
 } from '@boom-busters/schemas'
@@ -45,6 +46,7 @@ function toMember(row: CastMemberRow): CastMember {
     guardrail: row.guardrail,
     kind: row.kind,
     xHandle: row.xHandle,
+    channelCharacterId: row.channelCharacterId,
     photos: row.photos,
   })
 }
@@ -336,6 +338,64 @@ export async function seedCastFromCharacters(
     if (row) added.push(toMember(row))
   }
   return added
+}
+
+/**
+ * Whether this project's cast already holds the channel's recurring
+ * character, live or dismissed: by its id, or by its name in any case (the
+ * unique name index would refuse a second one anyway). The caller asks before
+ * it copies any photo, so a retry never copies twice.
+ */
+export async function castHasChannelCharacter(
+  db: Database,
+  projectId: string,
+  character: Pick<ChannelCharacter, 'id' | 'name'>,
+): Promise<boolean> {
+  const rows = await db
+    .select({ name: castMembers.name, channelCharacterId: castMembers.channelCharacterId })
+    .from(castMembers)
+    .where(eq(castMembers.projectId, projectId))
+  const key = character.name.trim().toLowerCase()
+  return rows.some(
+    (row) => row.channelCharacterId === character.id || row.name.trim().toLowerCase() === key,
+  )
+}
+
+/**
+ * Seed the film's cast with the channel's recurring character, photos already
+ * copied to this project's keys by the caller. An invented member linked to
+ * the character (`channelCharacterId`), carrying its own copies of the photos
+ * so redrawing or removing the character in Settings never touches the film.
+ * Skips, returning null, when the character's name or id is already in the
+ * cast, live or dismissed.
+ */
+export async function seedCastFromChannelCharacter(
+  db: Database,
+  projectId: string,
+  character: ChannelCharacter,
+  photos: readonly CastPhoto[],
+): Promise<CastMember | null> {
+  if (await castHasChannelCharacter(db, projectId, character)) return null
+  const name = character.name.trim()
+  if (!name) return null
+  const [row] = await db
+    .insert(castMembers)
+    .values({
+      projectId,
+      name,
+      role: character.role.trim(),
+      identityString: character.identityString.trim(),
+      guardrail: character.guardrail.trim(),
+      kind: 'invented',
+      channelCharacterId: character.id,
+      photos: photos.map((photo) => ({
+        ...photo,
+        origin: 'generated' as const,
+      })) as unknown as Record<string, unknown>[],
+    })
+    .onConflictDoNothing()
+    .returning()
+  return row ? toMember(row) : null
 }
 
 /** The removed members a book still names, each with the principal that names it. */

@@ -39,6 +39,14 @@ export function slugFromName(name: string): string {
 }
 
 /** Whether a channel's films show real named people or invented stand-ins for the viewer. */
+export const MEDIUMS = ['photograph', 'painting'] as const
+export type Medium = (typeof MEDIUMS)[number]
+export const MediumSchema = z.enum(MEDIUMS)
+
+/** The painted look in words that name qualities, never objects. Read only when the medium is painting. */
+export const DEFAULT_PAINTED_STYLE_LINE =
+  'A painted digital illustration with visible soft brushstrokes and a gentle canvas texture, no ink outlines, muted palette, the light carrying the mood.'
+
 export const CAST_MODES = ['real', 'invented'] as const
 export const CastModeSchema = z.enum(CAST_MODES)
 export type CastMode = z.infer<typeof CastModeSchema>
@@ -94,6 +102,8 @@ export const ChannelBibleSchema = z
     hedgingRules: z.string().max(4000).default(''),
     visualRegister: z.string().max(2000).default(''),
     castMode: CastModeSchema.default('real'),
+    medium: MediumSchema.default('photograph'),
+    paintedStyleLine: z.string().max(400).default(DEFAULT_PAINTED_STYLE_LINE),
     examples: z.record(z.string().regex(SLOT_ID_PATTERN), z.string().max(6000)).default({}),
     hooks: z.array(BibleExampleEntrySchema).max(12).default([]),
     openings: z.array(BibleExampleEntrySchema).max(12).default([]),
@@ -169,6 +179,18 @@ export const ChannelBibleReadSchema = z.preprocess(
   }),
 )
 
+/** How a channel's images look: a photograph, or a painting with its style line. */
+export type ImageLook = { medium: 'photograph' } | { medium: 'painting'; styleLine: string }
+
+/** The bible's image look; a painting with an empty line uses the default line. */
+export function imageLookOf(bible: ChannelBible): ImageLook {
+  if (bible.medium !== 'painting') return { medium: 'photograph' }
+  return {
+    medium: 'painting',
+    styleLine: bible.paintedStyleLine.trim() || DEFAULT_PAINTED_STYLE_LINE,
+  }
+}
+
 export const EMPTY_BIBLE: ChannelBible = ChannelBibleSchema.parse({})
 
 export type BibleSection =
@@ -187,7 +209,7 @@ export const BIBLE_SECTIONS: Record<BibleSection, readonly (keyof ChannelBible)[
   ],
   formats: ['formats'],
   voice: ['narrationRegister', 'voiceDos', 'voiceDonts', 'hedgingRules', 'scriptRulesMd'],
-  look: ['visualRegister', 'castMode', 'directionRulesMd'],
+  look: ['visualRegister', 'castMode', 'medium', 'paintedStyleLine', 'directionRulesMd'],
   examples: ['examples'],
   hooks: ['hooks', 'openings', 'titles'],
   search: ['language', 'country', 'channelTags', 'channelHashtag'],
@@ -258,6 +280,8 @@ export const FIRST_CHANNEL_BIBLE: ChannelBible = {
   visualRegister:
     "the Netflix money documentary. Dark, patient, photographic realism. The people, in the rooms where it happened: principals at the table, in the corridor, at the podium, re-created with a reconstruction's restraint. Empty rooms, documents and objects are punctuation between them, not the film.",
   castMode: 'real',
+  medium: 'photograph',
+  paintedStyleLine: DEFAULT_PAINTED_STYLE_LINE,
   titleStyle: 'Sober, specific, curiosity-driven',
   ctaLine: 'The full story is on the channel',
   caseCategories: [

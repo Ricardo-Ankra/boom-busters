@@ -97,6 +97,29 @@ describe('planChapterWith', () => {
     expect(complete).not.toHaveBeenCalled()
   })
 
+  it('marks opening paragraphs from the film clock where the chapter starts', async () => {
+    const second = {
+      ...paragraphs[0]!,
+      chapterId: 'ch2',
+      startMs: 85_000,
+      durationMs: 8000,
+    }
+    const later = { ...second, startMs: 120_000 }
+    const pace = { windowMs: 90_000, shotSeconds: 2.5 }
+    const asked = async (start: typeof second) => {
+      const complete = vi.fn().mockResolvedValue({ text: oneStill })
+      await planChapterWith(complete, {
+        ...input,
+        chapter: { id: 'ch2', title: 'Later', number: 2 },
+        paragraphs: [paragraphs[0]!, start] as never,
+        opening: pace,
+      })
+      return complete.mock.calls[0]![0].messages[1].content as string
+    }
+    expect(await asked(second)).toContain('OPENING: about one shot per 2.5 s')
+    expect(await asked(later)).not.toContain('OPENING')
+  })
+
   it('keeps the plan when the repair call fails', async () => {
     const banned = oneStill.replace('Four directors', 'Four cinematic directors')
     const complete = vi

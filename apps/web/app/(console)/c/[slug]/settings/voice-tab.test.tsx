@@ -79,6 +79,13 @@ vi.mock('./thumbnail-reference-actions', () => ({
   removeThumbnailReference: vi.fn(),
   saveThumbnailStyle: vi.fn(),
 }))
+vi.mock('./channel-character-actions', () => ({
+  saveChannelCharacterAction: vi.fn(),
+  drawCharacterCandidatesAction: vi.fn(),
+  chooseCharacterCandidateAction: vi.fn(),
+  drawThreeQuarterAction: vi.fn(),
+  removeChannelCharacterAction: vi.fn(),
+}))
 vi.mock('./logo-actions', () => ({
   createLogoUploadAction: vi.fn(),
   finaliseLogoAction: vi.fn(),

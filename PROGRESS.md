@@ -15111,3 +15111,124 @@ Decisions made:
   Fetch for good, with no button that clears it. No re-plan takes that long.
 - **A direction redraft does not hold Fetch.** It changes the book, not the
   slots Fetch would buy.
+
+## A painted medium, a recurring channel character and a fast opening (decision 531)
+
+Written as 529; master took 529 (Re-plan shot list in lanes) and 530 (Fetch
+waits for a running re-plan) first, so this is 531. Design:
+`docs/superpowers/specs/2026-12-10-painted-medium-design.md`. Plan:
+`docs/superpowers/plans/2026-12-10-painted-medium.md`.
+
+Human Psychology Explained needs painted stills with one recurring face and a
+quick first 90 seconds. Boom & Busters keeps every prompt byte for byte.
+
+- [x] Task 1: `medium` (photograph or painting), `paintedStyleLine` and the
+      format's `openingWindowSeconds`, `openingShotSeconds`, `bodyShotSeconds`
+      in the schemas, with helpers (`imageLookOf`, `openingPaceOf`,
+      `minShotSecondsAt`). Stored bibles read as photograph, window 0.
+- [x] Task 2: painted image lines for stills, set plates and character sheets;
+      camera words as viewpoint and width, with no millimetre figure; no
+      photography wording in painted reference sentences or set plate briefs.
+- [x] Task 3: painting swaps over the craft rulebook, the book and the shot
+      list (exact text, a missing source throws); painting words stripped from
+      image prompts; banned words chosen by the film's medium; new
+      `*-painting*.json` lift fixtures, existing fixtures untouched.
+- [x] Task 4: no stock on a painted channel: the planner menu, the planned
+      brief, the slot format picker, `retypeSlotAction`, the teaser and the
+      point studio's search and fetch. The point build (the automatic Short)
+      is covered too: its plan offers no stock, a stock source that still
+      arrives becomes a still, and its fetch refuses a stock search.
+- [x] Task 5: opening window in the shot list planner (per paragraph, by the
+      film's cumulative narration time), phrase-level slots inside the window,
+      stretch re-plan and mock answers, token sizing for shorter shots.
+- [x] Task 6: window-aware minimums everywhere they are checked (timing
+      findings, stretch, the min-shot rule, the craft findings); word-floor
+      anchoring.
+- [x] Task 7: `channel_characters` table (migration 0068), db functions,
+      R2 key layout under `boom-busters/channels/<channel>/characters/`.
+- [x] Task 8: Settings: Medium, Painted style line and Opening pace fields,
+      and the Recurring character card (Add, Draw candidates, Use this one,
+      Draw the three-quarter view, Remove); `generateStillsInScope` so a draw
+      runs on the channel's routing with no project.
+- [x] Task 9: the channel character is seeded first into every new invented
+      film's cast with its photos copied, tagged as the channel's; the book
+      is told it is the protagonist; the planner and a single-still rebrief
+      show it only where the narration means "you".
+- [x] Task 10: e2e `painted-channel.spec.ts` and this section. The e2e proves
+      the slot-format picker offers no stock on a painted board; the planner
+      path is covered by unit tests.
+
+Decisions made:
+
+- **Owner calls, 2026-12-10.** Painted stills with camera moves, no character
+  animation. A per-channel medium setting, photograph or painting, that swaps
+  every code-held photography line and the rulebook's photography rules
+  rather than layering free text on top. One recurring character per
+  channel plus extras made per film. The character appears only where the
+  narration means "you". Fast opening, calmer after: 90 / 2.5 / 4 for the
+  psych formats. The embarrassing-moments video is started again as a new
+  project once the channel is set up; the project in flight keeps its bible
+  and no action moves a project to a newer version.
+- **R1: a scope-taking still core.** `generateStillCandidates` needs a
+  project, a channel character has none, and `cost_ledger.project_id` is
+  nullable. The routing and generation core was extracted so the Settings
+  actions generate on the channel's own routing with a null project.
+- **R2: book swaps target text present in both cast modes.** A swap in one
+  mode only would throw for the other, so the tests build the book request
+  in both modes with painting.
+- **R3: photograph prompts are proven by the existing lift fixtures.** They
+  pin byte equality, so no second baseline was added.
+- **R4: candidates are returned, not stored.** Same as the set plate pattern.
+  Use this one re-reads the candidate's bytes from R2 only after checking its
+  key sits under this character's own candidate prefix, then stores it as the
+  front photo. There is no candidates column.
+- **R5: e2e runs without storage.** R2 is blank in the suite on purpose, so
+  choosing a candidate and seeding a film cannot run there. The spec runs on a
+  channel of its own (created and dropped in the spec, the fixture channels
+  untouched) and covers Medium and Cast, the painted line, the pace and its
+  refusal at 181, the character card, and no stock on a painted board. Use
+  this one, the seed and the channel tag are proven by
+  `channel-character-actions.test.ts`, `packages/db/src/cast.integration.test.ts`
+  and `packages/db/src/channel-characters.test.ts`.
+- **Drawing is refused without storage.** Draw candidates answers "Photo
+  uploads need R2 configured" in e2e instead of showing three candidates, so
+  the spec asserts that refusal.
+- **A number out of range says its range in plain words.** The bible form's
+  `plainMessage` turned "Too big: expected number to be <=180" into "Enter a
+  number"; it now says "Enter a number from 0 to 180" (2 to 4, 3 to 15) from
+  the field's own bounds.
+- **Painted channels lose the "stills and stock alternate" craft line.** It
+  becomes "vary shot size, viewpoint and subject", because no stock exists
+  there.
+- **Painting words are stripped from image prompts.** Planner text can carry
+  "35mm" or "photograph"; a word-boundary pass removes them (lens figures as
+  a pattern) for stills and set sheets.
+- **Old parked runs fall back to the photograph list.** A run parked before
+  the deploy plans its findings with the photograph banned words; it costs
+  one missed note.
+- **Stock search is refused on painted projects.** The point studio hides it
+  and its fetch refuses, since the design bars stock from painted films and
+  Shorts carry the channel look.
+- **The type picker hides Stock even on a legacy stock slot.** Painted
+  channels never had stock.
+- **Opening slots are not flagged too short.** The 2 s still floor applies
+  inside the window, in the planner, the timing check and its automatic
+  repair, including the mock path. The word floor falls back to the time
+  floor when the quote is not found past it.
+- **Body pace notes go under Decisions.** `bodyPaceWarnings` appear in the
+  board's decisions, not in the Fix-counted craft warnings.
+- **Mock opening slots in photograph mode stay stock** and keep the 3 s stock
+  minimum; only a psych or painted set carries a window.
+- **A new front picture drops the old three-quarter view,** which was
+  conditioned on the old face; old R2 objects are left.
+- **Redrafting an older film's book on an invented bible seeds the character
+  then.** The book is told the protagonist too, so the two agree.
+- **A rebrief carries the "you only" rule** whenever the cast holds a channel
+  character, because a rebrief is the same decision as the plan.
+- **Open for the owner:** the character is seeded only when a book is drafted,
+  so a hard-deleted member would be seeded again on a redraft. Whether
+  Generate another angle on the channel member in a film should draw into the
+  film's copy only is unconfirmed.
+- **Ships with the deploy.** Migration 0068 runs in the production build. No
+  `deploy:remotion` or broker change: no composition or timeline schema
+  changed.

@@ -9,6 +9,7 @@ import {
   HERO_SLOTS_ENABLED,
   MIN_SHOT_SECONDS,
   minShotSeconds,
+  minShotSecondsAt,
   PlannedBriefSchema,
   REUSABLE_SLOT_TYPES,
   SHOT_SLOT_TYPES,
@@ -243,6 +244,45 @@ describe('resolvePlannedBrief', () => {
       rejectionCriteria: [],
     }
     expect(resolvePlannedBrief(stock, ids)).toEqual(stock)
+  })
+
+  describe('medium', () => {
+    const stockBrief = {
+      type: 'stock' as const,
+      ...common,
+      shotSize: 'wide' as const,
+      query: 'empty office dusk',
+      rejectionCriteria: [],
+    }
+
+    it('re-types a planned stock brief to a still in painting mode', () => {
+      const resolved = resolvePlannedBrief(stockBrief, [], [], { medium: 'painting' })
+      expect(resolved?.type).toBe('still')
+      expect(resolved).toMatchObject({
+        coversText: stockBrief.coversText,
+        description: stockBrief.description,
+        shotSize: 'wide',
+        motion: stockBrief.motion,
+        transition: stockBrief.transition,
+        prompt: stockBrief.description,
+      })
+      expect(resolved).not.toHaveProperty('query')
+    })
+
+    it('keeps stock in photograph mode', () => {
+      expect(resolvePlannedBrief(stockBrief, [], [])?.type).toBe('stock')
+      expect(resolvePlannedBrief(stockBrief, [], [], { medium: 'photograph' })?.type).toBe('stock')
+    })
+
+    it('leaves archival alone in painting mode', () => {
+      const archival = {
+        type: 'archival' as const,
+        ...common,
+        query: 'press conference 1990',
+        mustShow: 'a podium',
+      }
+      expect(resolvePlannedBrief(archival, [], [], { medium: 'painting' })).toEqual(archival)
+    })
   })
 
   it('swaps chart claim numbers for ids, or refuses', () => {
@@ -1222,5 +1262,15 @@ describe('the designer writes the graphic (decision 295)', () => {
 
   it('names the briefs the designer works on', () => {
     expectTypeOf<DesignableBrief>().toEqualTypeOf<GraphicBrief | ChartBrief>()
+  })
+})
+
+describe('minShotSecondsAt', () => {
+  const opening = { windowMs: 90_000, shotSeconds: 2.5 }
+  it('lowers only the still minimum inside the opening window', () => {
+    expect(minShotSecondsAt('still', 1, 10_000, opening)).toBe(2)
+    expect(minShotSecondsAt('still', 1, 90_000, opening)).toBe(3)
+    expect(minShotSecondsAt('chart', 1, 10_000, opening)).toBe(4)
+    expect(minShotSecondsAt('still', 1, 10_000, null)).toBe(3)
   })
 })

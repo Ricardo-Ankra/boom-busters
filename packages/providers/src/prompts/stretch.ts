@@ -1,6 +1,7 @@
 import { splitSentences } from '@boom-busters/schemas'
-import type { BibleInUse, PlannedSlot } from '@boom-busters/schemas'
+import type { BibleInUse, OpeningPace, PlannedSlot } from '@boom-busters/schemas'
 import { MIN_SHOT_RULE, minShotRule } from './min-shot-rule'
+import { splitPhrases } from './phrases'
 import { mockStockBrief, shotListAnswerTokens } from './shotlist'
 import { outputBudget, SHOT_LIST_THINKING_TOKENS } from '../llm/types'
 import type { LLMTaskRequest } from '../llm/types'
@@ -25,6 +26,8 @@ export interface StretchRequestInput {
   bible: BibleInUse
   /** The format's shot hold, a multiplier on the minimums; absent means 1. */
   shotHold?: number
+  /** The format's fast opening; a still inside its window needs only the opening minimum. */
+  openingPace?: OpeningPace | null
 }
 
 /**
@@ -53,7 +56,7 @@ export function buildStretchRequest(
     `Before: ${JSON.stringify(input.before)}\nAfter: ${JSON.stringify(input.after)}`,
     `The first slot's "coversText" must start with "${input.opening}".`,
     'Quote the stretch in narration order, and every sentence is quoted by exactly one slot.',
-    minShotRule(input.shotHold),
+    minShotRule(input.shotHold, input.openingPace ?? null),
   ]
   if (!input.headlineAllowed) lines.push('Do not plan a headline shot.')
   if (input.note) lines.push(`Producer's note: ${input.note}`)
@@ -84,9 +87,31 @@ export function buildStretchRequest(
  * slot quotes its first sentence and the second the rest. Either way no
  * sentence is quoted twice.
  */
-export function mockStretchPlan(input: Pick<StretchRequestInput, 'pieces'>): {
+export function mockStretchPlan(
+  input: Pick<StretchRequestInput, 'pieces'> & {
+    /** Paragraph indexes inside the fast opening: planned a phrase to a slot. */
+    openingParagraphs?: ReadonlySet<number>
+  },
+): {
   slots: PlannedSlot[]
 } {
+  if (input.pieces.some((piece) => input.openingParagraphs?.has(piece.paragraphIndex))) {
+    let unit = 0
+    return {
+      slots: input.pieces.flatMap((piece) => {
+        // Pieces are runs of words joined by a space, so a phrase is quoted exactly.
+        const texts = input.openingParagraphs!.has(piece.paragraphIndex)
+          ? splitSentences(piece.text).flatMap(splitPhrases)
+          : [piece.text]
+        const words = texts.reduce((sum, text) => sum + text.split(/\s+/).length, 0)
+        return texts.map((text) => ({
+          paragraphIndex: piece.paragraphIndex,
+          seconds: (text.split(/\s+/).length / words) * piece.seconds,
+          brief: mockStockBrief(text, unit++),
+        }))
+      }),
+    }
+  }
   const totalSeconds = input.pieces.reduce((sum, piece) => sum + piece.seconds, 0)
   const [firstPiece, secondPiece] = input.pieces
   const only = (text: string, paragraphIndex: number): { slots: PlannedSlot[] } => ({

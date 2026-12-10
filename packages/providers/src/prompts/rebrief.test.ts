@@ -233,3 +233,42 @@ describe('a deliberate decline (decision 293)', () => {
     expect(declining).toThrow(/^This beat has only one honest image\.$/)
   })
 })
+
+describe('a rebriefed still and the channel character', () => {
+  const invented = {
+    ...FIRST_CHANNEL_IN_USE,
+    bible: { ...FIRST_CHANNEL_IN_USE.bible, castMode: 'invented' as const },
+  }
+  const still: ShotBrief = {
+    type: 'still',
+    coversText: 'You open the door.',
+    description: 'A hand on a door.',
+    shotSize: 'medium',
+    motion: { kind: 'static' },
+    transition: 'cut',
+    prompt: 'A hand on a door handle.',
+  }
+  const base = { bible: invented, caseTitle: 'Stanford', brief: still, direction: null }
+  const rule =
+    'Show Mara only where the sentence addresses or describes the viewer; shots about other people, rooms, apparatus, a metaphor without a person, graphics and archive do not carry them.'
+
+  it('carries the you-only rule when a protagonist is given', () => {
+    expect(buildRebriefRequest({ ...base, protagonist: 'Mara' }).system).toContain(rule)
+  })
+
+  it('is byte for byte unchanged without a protagonist', () => {
+    expect(buildRebriefRequest(base)).toEqual(
+      buildRebriefRequest({ ...base, protagonist: undefined }),
+    )
+    expect(buildRebriefRequest(base).system).not.toContain('addresses or describes the viewer')
+  })
+
+  it('does not apply to a stock brief or a real-cast channel', () => {
+    expect(
+      buildRebriefRequest({ ...base, brief: stock, protagonist: 'Mara' }).system,
+    ).not.toContain(rule)
+    expect(
+      buildRebriefRequest({ ...base, bible: FIRST_CHANNEL_IN_USE, protagonist: 'Mara' }).system,
+    ).not.toContain(rule)
+  })
+})

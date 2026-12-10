@@ -25,7 +25,7 @@ import {
   slotNeedsResolution,
 } from '@boom-busters/db'
 import type { Database } from '@boom-busters/db'
-import { BANNED_PROMPT_WORDS } from '@boom-busters/providers'
+import { bannedWordsFor } from '@boom-busters/providers'
 import {
   ArticleMetadataSchema,
   articleSourceLabel,
@@ -42,6 +42,7 @@ import {
   bookPredatesInventedCast,
   castWarnings,
   claimCarriesPost,
+  imageLookOf,
   excerptPlacement,
   normalisePostUrl,
   parsePostUrl,
@@ -51,6 +52,7 @@ import {
   repairSummary,
   ShotBriefSchema,
   SlotCandidateSchema,
+  openingPaceOf,
   SlotJobSchema,
   SlotRefusalSchema,
   SlotDraftStateSchema,
@@ -64,6 +66,7 @@ import type {
   BrandKitTokens,
   CastMember,
   DirectorsBook,
+  Medium,
   ProjectSet,
   RepairSummary,
   ShotBrief,
@@ -80,7 +83,7 @@ import type {
   VisualsJobOp,
 } from '@boom-busters/schemas'
 import { anchoredTimes, timedParagraphs } from '@/inngest/lib/shot-list'
-import { timingFindings } from '@/inngest/lib/timing-findings'
+import { bodyPaceWarnings, timingFindings } from '@/inngest/lib/timing-findings'
 import { stillCatalogue, stillModelOptions } from './model-catalogue'
 import type { StillModelOption } from './model-catalogue'
 import { presignGet, storageConfigured } from './storage'
@@ -514,6 +517,8 @@ export interface VisualsReviewModel {
   supportClaims: PostClaimOption[]
   /** The per-slot Image model choices (decisions 264, 287). */
   stillModelOptions: StillModelOption[]
+  /** The project's frozen medium: a painted film offers no stock footage. */
+  medium: Medium
 }
 
 /**
@@ -549,6 +554,7 @@ export function emptyVisualsModel(): VisualsReviewModel {
     postClaims: [],
     supportClaims: [],
     stillModelOptions: [],
+    medium: 'photograph',
   }
 }
 
@@ -1086,7 +1092,15 @@ export async function visualsReviewModel(
       scene: parsed.success && parsed.data.type === 'still' ? sceneOf(parsed.data.prompt) : null,
       promptSent:
         parsed.success && parsed.data.type === 'still'
-          ? stillPromptFor(parsed.data, cast, sets, settings.modelRouting, storedRoute, catalogue)
+          ? stillPromptFor(
+              parsed.data,
+              cast,
+              sets,
+              settings.modelRouting,
+              storedRoute,
+              catalogue,
+              imageLookOf(bible),
+            )
           : null,
       stillEstimateUsd:
         parsed.success && parsed.data.type === 'still'
@@ -1223,7 +1237,7 @@ export async function visualsReviewModel(
       direction,
       cast: cast.map((member) => ({ name: member.name, photographed: member.photos.length > 0 })),
       sets,
-      bannedWords: BANNED_PROMPT_WORDS,
+      bannedWords: bannedWordsFor(bible.medium),
     }),
   )
   // `slotIndex` counts the briefed slots from zero, which no card shows, so
@@ -1250,6 +1264,7 @@ export async function visualsReviewModel(
     })),
     paragraphs,
     paceFormat.shotHold,
+    openingPaceOf(paceFormat),
   ).map((finding): TimingNoteView => {
     const first = finding.slotIndexes[0]!
     return {
@@ -1315,11 +1330,17 @@ export async function visualsReviewModel(
           (member) => `${member.name} has no portrait yet, so stills of this character will vary.`,
         ),
       ...sharedShotWarnings(reusable),
+      // Shots running well under the body pace; a note, never a blocker.
+      ...bodyPaceWarnings(
+        rows.map((_, at) => times[at]!),
+        { bodyShotSeconds: paceFormat.bodyShotSeconds, opening: openingPaceOf(paceFormat) },
+      ),
     ],
     repair: repairSummary(findingSlots, findings),
     articleClaims,
     postClaims,
     supportClaims,
     stillModelOptions: stillModelOptions(catalogue),
+    medium: bible.medium,
   }
 }

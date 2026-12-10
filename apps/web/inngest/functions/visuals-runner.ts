@@ -24,6 +24,7 @@ import type { NewShotSlot } from '@boom-busters/db'
 import {
   BudgetExceededError,
   ContentPolicyError,
+  openingPaceOf,
   parseEventData,
   serialiseError,
   ShotBriefSchema,
@@ -227,6 +228,9 @@ export const visualsRunner = inngest.createFunction(
           photographed: cast
             .filter((member) => member.photos.length > 0)
             .map((member) => member.name),
+          // The channel's recurring character, if the cast holds one (shown only where
+          // the narration means "you").
+          protagonist: cast.find((member) => member.channelCharacterId)?.name,
           // Every member, photographed or not: the craft findings read them
           // (decisions 271, 277).
           cast: cast.map((member) => ({
@@ -282,6 +286,7 @@ export const visualsRunner = inngest.createFunction(
                   claims: setup.claims,
                   direction: direction.book,
                   photographed: film.photographed,
+                  ...(film.protagonist ? { protagonist: film.protagonist } : {}),
                   sets: film.sets,
                   logos: setup.logos,
                   bridgeJob,
@@ -391,13 +396,14 @@ export const visualsRunner = inngest.createFunction(
         // run's saved setup does not have, and crashed the fetch.
         // The format's shot hold is read here for the same reason: a setup
         // saved before it existed has no such field.
-        const { format: planFormat } = await channelForProject(db, projectId)
+        const { format: planFormat, bible: planBible } = await channelForProject(db, projectId)
         const warnings = planFindings({
           rows: allRows,
           chapters: setup.chapters,
           direction: direction.book,
           cast: film.cast,
           sets: film.sets,
+          medium: planBible.medium,
         }).findings
         // Timing notes (the stretch re-plan design, 3.1): the rows are already
         // anchored by `plannedToRows`, so their times go in as they stand.
@@ -411,6 +417,7 @@ export const visualsRunner = inngest.createFunction(
           })),
           setup.paragraphs,
           planFormat.shotHold,
+          openingPaceOf(planFormat),
         ).length
         return openReviewGate(ctx, {
           stage: 'visuals',

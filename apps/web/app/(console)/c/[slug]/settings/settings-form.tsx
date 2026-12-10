@@ -2,6 +2,7 @@
 
 import {
   type BibleDraft,
+  type ChannelCharacter,
   type GradePreset,
   type Settings,
   type SettingsPatch,
@@ -106,6 +107,8 @@ export function SettingsForm({
   searchSpace,
   searchSpaceCounts,
   measuredPace,
+  character = null,
+  characterPhotoUrls = {},
   musicBeds = [],
 }: {
   initialSettings: Settings
@@ -177,6 +180,10 @@ export function SettingsForm({
   searchSpaceCounts?: Record<string, number>
   /** The pace the channel's voice measured at; null when no take qualifies. */
   measuredPace?: MeasuredPaceView | null
+  /** The channel's recurring character, for the Bible tab's Look section. */
+  character?: ChannelCharacter | null
+  /** A link to look at each of that character's photos, by content hash. */
+  characterPhotoUrls?: Record<string, string | null>
   measureCount?: number
   /** The shared music library, newest first, for the Brand Kit tab's default bed. */
   musicBeds?: readonly MusicBedOption[]
@@ -333,6 +340,8 @@ export function SettingsForm({
               {...(searchSpace ? { searchSpace } : {})}
               {...(searchSpaceCounts ? { searchSpaceCounts } : {})}
               {...(measuredPace !== undefined ? { measuredPace } : {})}
+              character={character}
+              characterPhotoUrls={characterPhotoUrls}
             />
           </Lock>
         </TabsContent>

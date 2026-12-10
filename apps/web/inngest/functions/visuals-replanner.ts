@@ -11,6 +11,7 @@ import type { NewShotSlot } from '@boom-busters/db'
 import {
   BudgetExceededError,
   mayBecomeStill,
+  openingPaceOf,
   parseEventData,
   repairTargets,
   serialiseError,
@@ -225,6 +226,7 @@ export const visualsReplanner = inngest.createFunction(
           direction: setup.direction,
           cast: setup.cast,
           sets: setup.sets,
+          medium: setup.medium,
         }
         const { findings, slots: briefs } = planFindings({ rows: stored, ...context })
         const targets = repairTargets(findings, ['auto', 'manual'])
@@ -238,7 +240,8 @@ export const visualsReplanner = inngest.createFunction(
           if (mine.length === 0) continue
           const fixed = await step.run(`repair-${index}`, async () => {
             // Read here, inside the step, once for the request and its repair.
-            const bible = requireCompleteBible(await channelForProject(db, projectId))
+            const frozen = await channelForProject(db, projectId)
+            const bible = requireCompleteBible(frozen)
             const request = chapterShotListRequest({
               bible,
               caseTitle: setup.caseTitle,
@@ -247,9 +250,12 @@ export const visualsReplanner = inngest.createFunction(
               claims: setup.claims,
               direction: setup.direction,
               photographed: setup.photographed,
+              ...(setup.protagonist ? { protagonist: setup.protagonist } : {}),
               sets: setup.sets,
               logos: setup.logos,
               shotHold: setup.shotHold,
+              opening: openingPaceOf(frozen.format),
+              bodyShotSeconds: frozen.format.bodyShotSeconds,
             })
             if (!request) return { ok: true as const, rewritten: [], kept: [] }
             try {
@@ -378,6 +384,7 @@ export const visualsReplanner = inngest.createFunction(
                   claims: setup.claims,
                   direction: setup.direction,
                   photographed: setup.photographed,
+                  ...(setup.protagonist ? { protagonist: setup.protagonist } : {}),
                   sets: setup.sets,
                   logos: setup.logos,
                   bridgeJob,
@@ -469,6 +476,7 @@ export const visualsReplanner = inngest.createFunction(
           direction: setup.direction,
           cast: setup.cast,
           sets: setup.sets,
+          medium: setup.medium,
         }).findings
         await notify({
           kind: 'heads-up',

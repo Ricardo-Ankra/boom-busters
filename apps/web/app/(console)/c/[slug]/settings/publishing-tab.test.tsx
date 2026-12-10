@@ -20,6 +20,13 @@ vi.mock('./actions', () => ({
   saveSettings: (...args: unknown[]) => saveSettings(...args),
 }))
 
+vi.mock('./channel-character-actions', () => ({
+  saveChannelCharacterAction: vi.fn(),
+  drawCharacterCandidatesAction: vi.fn(),
+  chooseCharacterCandidateAction: vi.fn(),
+  drawThreeQuarterAction: vi.fn(),
+  removeChannelCharacterAction: vi.fn(),
+}))
 vi.mock('./bible-actions', () => ({
   approveBibleSectionAction: vi.fn(),
   copyBibleFromChannelAction: vi.fn(),

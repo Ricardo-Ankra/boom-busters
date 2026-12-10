@@ -30,7 +30,12 @@ import { emptyTalkingPointsModel, talkingPointsModel } from '@/lib/talking-point
 import { emptyPublishModel, publishModel } from '@/lib/publish-review'
 import { materialiseForPreview } from '@/lib/materialise'
 import { mockProvidersEnabled } from '@boom-busters/providers'
-import { countBySeverity, DirectorsBookSchema, noticesFor } from '@boom-busters/schemas'
+import {
+  countBySeverity,
+  DirectorsBookSchema,
+  imageLookOf,
+  noticesFor,
+} from '@boom-busters/schemas'
 import { presignGet, storageConfigured } from '@/lib/storage'
 import { notFound } from 'next/navigation'
 import { ActivityList } from '@/components/activity-list'
@@ -182,7 +187,7 @@ export default async function ProjectPage({
   for (const set of sets) {
     if (set.plates.length > 0) {
       viewEstimates[set.id] = await stillsEstimateUsd(
-        [setPlateBrief(set, 'south')],
+        [setPlateBrief(set, 'south', imageLookOf(channel.bible))],
         project.id,
         undefined,
         'plate',

@@ -67,6 +67,15 @@ export function buildPointPlanRequest(input: {
     .map((w) => `${w.index} ${(w.startMs / 1000).toFixed(1)}s ${w.text}`)
     .join('\n')
   const last = input.words.length - 1
+  // A painted channel has no stock footage (photographs would break the painting): the
+  // plan offers new stills only. The photograph text below is unchanged byte for byte.
+  const painted = input.bible.bible.medium === 'painting'
+  const newPictureKinds = painted ? 'still' : 'stock and still together'
+  const stockLine = painted
+    ? ''
+    : `- {"kind": "stock"} is a search query for stock footage or a photo.
+`
+  const stockSource = painted ? '' : ` | {"kind": "stock", "query": string}`
 
   return {
     task: 'shotlist',
@@ -99,14 +108,13 @@ Reusing the library:
 - The same library picture may appear more than once with a different crop or motion.
 
 New pictures:
-- Ask for a new one only when the library has nothing that fits the moment, and at most ${R.newImagesMax} in all, stock and still together. Prefer the library.
-- {"kind": "stock"} is a search query for stock footage or a photo.
-- {"kind": "still"} is a prompt for a generated image, which is made for a 9:16 vertical frame. Open the prompt with the framing and the main subject ("Vertical 9:16 close-up of ..."): the image model follows the opening words most. Name only what must be in the frame.
+- Ask for a new one only when the library has nothing that fits the moment, and at most ${R.newImagesMax} in all, ${newPictureKinds}. Prefer the library.
+${stockLine}- {"kind": "still"} is a prompt for a generated image, which is made for a 9:16 vertical frame. Open the prompt with the framing and the main subject ("Vertical 9:16 close-up of ..."): the image model follows the opening words most. Name only what must be in the frame.
 
 Limits (the app checks them): startWord is a word number from the list below, 0 to ${last}, and each shot's startWord is greater than the one before.
 
 Return exactly:
-{"shots": [{"startWord": number, "crop": "left" | "centre" | "right", "motion": "static" | "kenburns-in" | "kenburns-out" | "punch", "source": {"kind": "library", "ref": number} | {"kind": "stock", "query": string} | {"kind": "still", "prompt": string}}]}`,
+{"shots": [{"startWord": number, "crop": "left" | "centre" | "right", "motion": "static" | "kenburns-in" | "kenburns-out" | "punch", "source": {"kind": "library", "ref": number}${stockSource} | {"kind": "still", "prompt": string}}]}`,
       input.bible,
     ),
     messages: [

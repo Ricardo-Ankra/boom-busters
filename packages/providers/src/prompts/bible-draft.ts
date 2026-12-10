@@ -44,6 +44,10 @@ const FIELD_NOTES: Record<keyof ChannelBible, string> = {
   visualRegister: 'string: the look of the films, as one paragraph a picture editor could follow',
   castMode:
     '"real" or "invented": "real" when the films are about real named people shown by likeness; "invented" when the films follow fictional stand-ins for the viewer',
+  medium:
+    '"photograph" or "painting": "painting" when the films are painted illustrations rather than photographic stills',
+  paintedStyleLine:
+    'string: up to 400 characters naming the qualities of the painted look (brushwork, texture, palette, light), never objects; read only for "painting"',
   examples: 'object keyed by example id (see the examples listed below)',
   hooks:
     'array of up to 12 entries { text: string, note: string, drawnFrom: [{ videoId, channel, title }] }: opening hook lines for cases this channel could make',

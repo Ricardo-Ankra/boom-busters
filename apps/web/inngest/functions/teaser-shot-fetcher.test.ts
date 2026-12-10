@@ -1,6 +1,9 @@
 // @vitest-environment node
 
 import {
+  createCase,
+  createChannel,
+  createProjectFromCase,
   FIXTURE_PROJECT_ID,
   getShort,
   insertShort,
@@ -13,7 +16,13 @@ import {
   updateShort,
 } from '@boom-busters/db'
 import { mockImageGen } from '@boom-busters/providers'
-import { STILL_GENERATIONS } from '@boom-busters/schemas'
+import {
+  DEFAULT_SETTINGS,
+  defaultFormat,
+  EMPTY_BIBLE,
+  PAINTED_NO_STOCK_REFUSAL,
+  STILL_GENERATIONS,
+} from '@boom-busters/schemas'
 import type { SlotCandidate, TeaserFetchesRecord } from '@boom-busters/schemas'
 import { TEASER_CHAPTER_ID } from '@boom-busters/timeline'
 import { InngestTestEngine } from '@inngest/test'
@@ -91,9 +100,9 @@ function fetchEvent(
   ]
 }
 
-async function insertTeaser(fetches?: TeaserFetchesRecord) {
+async function insertTeaser(fetches?: TeaserFetchesRecord, projectId: string = FIXTURE_PROJECT_ID) {
   const short = await insertShort(db, {
-    projectId: FIXTURE_PROJECT_ID,
+    projectId,
     title: 'Curated by hand',
     segmentRef: { chapterId: TEASER_CHAPTER_ID, fromParagraph: 0, toParagraph: 1 },
     kind: 'teaser',
@@ -146,6 +155,54 @@ describeDb('teaser-shot-fetcher', () => {
     expect(ids).not.toContain('pexels-old') // free results re-earned
     // The mock adapters answered for both providers.
     expect(beat.candidates.filter((candidate) => candidate.provider !== 'fal')).not.toHaveLength(0)
+  })
+
+  it('refuses a stock search on a painted project and fetches nothing', async () => {
+    // Its own channel and project: the shared fixture project is never changed.
+    const channel = await createChannel(db, {
+      name: 'Painted',
+      handle: null,
+      slug: `painted-${Math.random().toString(36).slice(2, 8)}`,
+      settings: DEFAULT_SETTINGS,
+      bible: {
+        ...EMPTY_BIBLE,
+        language: 'en',
+        medium: 'painting',
+        formats: [defaultFormat('Main')],
+      },
+    })
+    const kase = await createCase(db, {
+      title: 'Painted teaser',
+      category: 'collapse',
+      channelId: channel.id,
+    })
+    const project = await createProjectFromCase(db, { caseId: kase.id, title: 'Painted teaser' })
+    const teaser = await insertTeaser(undefined, project.id)
+
+    const { result } = await engine.execute({
+      events: [
+        {
+          name: 'teaser/shots.requested',
+          data: {
+            projectId: project.id,
+            shortId: teaser.id,
+            beatIndex: 0,
+            op: 'stock',
+            query: 'auditors office dusk',
+          },
+        },
+      ],
+    })
+
+    expect(result).toMatchObject({ outcome: 'failed', reason: PAINTED_NO_STOCK_REFUSAL })
+    const stored = (await getShort(db, teaser.id))?.teaserFetches as TeaserFetchesRecord
+    const beat = stored.beats[0]!
+    expect(beat.state).toMatchObject({
+      state: 'failed',
+      what: 'stock',
+      reason: PAINTED_NO_STOCK_REFUSAL,
+    })
+    expect(beat.candidates).toEqual([])
   })
 
   it('a still generation appends and clears the state', async () => {

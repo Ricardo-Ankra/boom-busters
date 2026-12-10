@@ -14,6 +14,8 @@ import {
 import type {
   BibleInUse,
   DirectorsBook,
+  Medium,
+  OpeningPace,
   PlannedBrief,
   PlannedSlot,
   ShotListOutput,
@@ -22,7 +24,15 @@ import { z } from 'zod'
 import { claimList, type ScriptClaim } from './script'
 import { fillSlots, literalBibleText } from './bible'
 import { directionCraft, directionRules } from './direction-craft-text'
+import {
+  forMedium,
+  PEOPLE_RULES_PAINTING_SWAPS,
+  SCENE_ONLY_PAINTING_SWAPS,
+  SET_RULES_PAINTING_SWAPS,
+  SHOTLIST_PAINTING_SWAPS,
+} from './medium-swaps'
 import { minShotRule } from './min-shot-rule'
+import { splitPhrases } from './phrases'
 import { formatIssues, parseJsonCompletion } from './json'
 import { outputBudget, SHOT_LIST_THINKING_TOKENS } from '../llm/types'
 import type { LLMTaskRequest } from '../llm/types'
@@ -98,9 +108,41 @@ export const SHOT_LIST_FLOOR_TOKENS = 8000
 const SECONDS_PER_PLANNED_SLOT = 5
 const TOKENS_PER_SLOT = 400
 
-export function shotListAnswerTokens(paragraphs: readonly ShotParagraph[]): number {
-  const narrationSeconds = paragraphs.reduce((sum, paragraph) => sum + paragraph.seconds, 0)
-  const slots = Math.ceil(narrationSeconds / SECONDS_PER_PLANNED_SLOT)
+/**
+ * The paragraphs that start inside the opening window (by their `index`): a
+ * paragraph starting at 85 s of a 90 s window is opening though it runs past
+ * it; one starting at 90 s is body. `chapterStartSeconds` is the narration of
+ * every earlier chapter.
+ */
+export function openingParagraphIndexes(
+  paragraphs: readonly ShotParagraph[],
+  chapterStartSeconds: number,
+  opening: OpeningPace | null,
+): Set<number> {
+  const indexes = new Set<number>()
+  if (!opening) return indexes
+  let startMs = chapterStartSeconds * 1000
+  for (const paragraph of paragraphs) {
+    if (startMs < opening.windowMs) indexes.add(paragraph.index)
+    startMs += paragraph.seconds * 1000
+  }
+  return indexes
+}
+
+export function shotListAnswerTokens(
+  paragraphs: readonly ShotParagraph[],
+  opening: OpeningPace | null = null,
+  chapterStartSeconds = 0,
+): number {
+  const fast = openingParagraphIndexes(paragraphs, chapterStartSeconds, opening)
+  const seconds = (wanted: boolean): number =>
+    paragraphs
+      .filter((paragraph) => fast.has(paragraph.index) === wanted)
+      .reduce((sum, paragraph) => sum + paragraph.seconds, 0)
+  // Opening narration is planned at the opening's shot length, the rest as before.
+  const slots = opening
+    ? Math.ceil(seconds(false) / SECONDS_PER_PLANNED_SLOT + seconds(true) / opening.shotSeconds)
+    : Math.ceil(seconds(false) / SECONDS_PER_PLANNED_SLOT)
   return Math.max(SHOT_LIST_FLOOR_TOKENS, slots * TOKENS_PER_SLOT)
 }
 
@@ -148,10 +190,19 @@ export function referencesPrefix(
  * channel's own, so the rules are a function of the bible; the result goes
  * into a prompt whose own `fillSlots` leaves the owner's text as typed.
  */
-export function peopleRules(inUse: BibleInUse): string {
-  const template =
-    inUse.bible.castMode === 'invented' ? INVENTED_PEOPLE_RULES_TEMPLATE : PEOPLE_RULES_TEMPLATE
-  return literalBibleText(fillSlots(template, inUse))
+export function peopleRules(inUse: BibleInUse, protagonist?: string): string {
+  const invented = inUse.bible.castMode === 'invented'
+  const template = invented ? INVENTED_PEOPLE_RULES_TEMPLATE : PEOPLE_RULES_TEMPLATE
+  const rules = literalBibleText(
+    fillSlots(
+      forMedium(inUse.bible.medium, template, PEOPLE_RULES_PAINTING_SWAPS, 'people rules'),
+      inUse,
+    ),
+  )
+  // The channel's recurring character: shown for the viewer, nowhere else.
+  const name = protagonist?.trim()
+  if (!invented || !name) return rules
+  return `${rules}  Show ${name} only where the sentence addresses or describes the viewer; shots about other people, rooms, apparatus, a metaphor without a person, graphics and archive do not carry them.\n`
 }
 
 const PEOPLE_RULES_TEMPLATE = `  People come in three kinds and they never mix:
@@ -233,16 +284,32 @@ export const SCENE_ONLY_PROMPT =
   '"prompt" is the scene alone: code adds the framing, the room, the references ' +
   'and the house photograph line; write none of them, and no palette, grade, grain or colour code.'
 
-function slotShapes(hasSets: boolean): string {
+/** `SET_RULES` as a channel's medium reads it: a painted channel has no lens to name. */
+export function setRules(medium: Medium): string {
+  return forMedium(medium, SET_RULES, SET_RULES_PAINTING_SWAPS, 'set rules')
+}
+
+/** `SCENE_ONLY_PROMPT` as a channel's medium reads it. */
+export function sceneOnlyPrompt(medium: Medium): string {
+  return forMedium(medium, SCENE_ONLY_PROMPT, SCENE_ONLY_PAINTING_SWAPS, 'scene prompt')
+}
+
+/** A painted channel's planner is told, in words, that live action is off the menu. */
+const NO_STOCK_RULE =
+  '- Never emit type "stock". This channel is painted; live-action footage would break it.\n'
+
+const STOCK_SHAPE = `- {"type": "stock", "coversText", "description", "shotSize", "motion", "transition",
+   "query", "rejectionCriteria": [string]}
+`
+
+function slotShapes(hasSets: boolean, medium: Medium = 'photograph'): string {
   return `Every slot: {"paragraphIndex": number, "seconds": number, "brief": {...}}
 
 Every brief carries "shotSize": "wide"|"medium"|"close"|"macro"|"aerial"|"graphic"
 (charts and maps are "graphic").
 
 "brief" is one of, by "type":
-- {"type": "stock", "coversText", "description", "shotSize", "motion", "transition",
-   "query", "rejectionCriteria": [string]}
-- {"type": "archival", "coversText", "description", "shotSize", "motion", "transition",
+${medium === 'painting' ? '' : STOCK_SHAPE}- {"type": "archival", "coversText", "description", "shotSize", "motion", "transition",
    "query", "mustShow", "eraRange"? (ONE string like "1995–2008", never an array)}
 - {"type": "still", "coversText", "description", "shotSize", "motion", "transition",
    "prompt", "negativePrompt"?, "depicts"?: [each real person shown by likeness, by
@@ -319,13 +386,35 @@ export function buildShotListRequest(input: {
    * render finds the mark without an upload first.
    */
   logos?: readonly string[]
+  /**
+   * The name of the channel's recurring character, when the film's cast holds
+   * one (invented mode only): shown only where the narration means "you".
+   */
+  protagonist?: string
   /** The format's shot hold, a multiplier on the minimums; absent means 1. */
   shotHold?: number
+  /** The format's fast opening; absent or null means the film is planned at one pace. */
+  opening?: OpeningPace | null
+  /** Narration seconds of every earlier chapter of the film: where this chapter starts on the clock. */
+  chapterStartSeconds?: number
+  /** The format's body shot length; named on body paragraphs when set. */
+  bodyShotSeconds?: number | null
 }): LLMTaskRequest {
+  const fast = openingParagraphIndexes(
+    input.paragraphs,
+    input.chapterStartSeconds ?? 0,
+    input.opening ?? null,
+  )
+  const paceNote = (paragraph: ShotParagraph): string =>
+    fast.has(paragraph.index)
+      ? `, OPENING: about one shot per ${input.opening!.shotSeconds} s`
+      : input.bodyShotSeconds
+        ? `, about one shot per ${input.bodyShotSeconds} s`
+        : ''
   const paragraphList = input.paragraphs
     .map(
       (paragraph) =>
-        `[paragraph ${paragraph.index} — ${Math.round(paragraph.seconds)}s of narration]\n${paragraph.text}`,
+        `[paragraph ${paragraph.index} — ${Math.round(paragraph.seconds)}s of narration${paceNote(paragraph)}]\n${paragraph.text}`,
     )
     .join('\n\n')
 
@@ -350,26 +439,19 @@ export function buildShotListRequest(input: {
       ? `This is chapter ${input.chapterNumber} of the book: follow its entry.\n\n`
       : ''
 
-  return {
-    task: 'shotlist',
-    system: fillSlots(
-      `You are planning the visuals for one chapter of a documentary about
-[[example:direction-premise]]. The narration is already recorded; your slots are what is
-on screen while it plays. The bible below is the house's fixed direction; the
-Director's Book in the first message is this film's.
-
-${directionCraft(input.bible.bible)}${directionRules(input.bible)}
-
-Return JSON: {"slots": [...]}
-
-${slotShapes(sets.length > 0)}
-
-Planning rules:
-${fieldRule(sets.length > 0)}- Cover every paragraph. A slot runs 4-${Math.ceil(15 * (input.shotHold ?? 1))} seconds ("seconds" is always a
+  const medium = input.bible.bible.medium
+  const planningRules = forMedium(
+    medium,
+    `Planning rules:
+${fieldRule(sets.length > 0)}- Cover every paragraph. A slot runs ${fast.size > 0 ? 2 : 4}-${Math.ceil(15 * (input.shotHold ?? 1))} seconds ("seconds" is always a
   positive number); a paragraph's slots should add up to roughly its narration
   length.
-${minShotRule(input.shotHold)}
-- Every sentence is quoted by exactly one slot: never start a slot's "coversText" inside the sentence another slot quotes.
+${minShotRule(input.shotHold, fast.size > 0 ? (input.opening ?? null) : null)}
+- Every sentence is quoted by exactly one slot: never start a slot's "coversText" inside the sentence another slot quotes.${
+      fast.size > 0
+        ? ' In an OPENING paragraph a slot may start at a phrase boundary inside a sentence (after a comma, semicolon, colon or dash, or before and, but, because, so, when); everywhere else a slot starts at a sentence.'
+        : ''
+    }
 - Each brief is a full creative direction, not a keyword: subject, composition,
   era, mood and lighting in "description". "coversText" quotes
   the sentence(s) the slot plays under, EXACTLY as written.
@@ -390,11 +472,11 @@ ${minShotRule(input.shotHold)}
   where to look and what to search for, "mustShow" is the test the upload
   must pass. Plan one only where authenticity is the point; every archival
   slot is manual work for a human.
-- "still" is an AI-GENERATED image. ${SCENE_ONLY_PROMPT} Write it as the
+- "still" is an AI-GENERATED image. ${sceneOnlyPrompt(medium)} Write it as the
   bible's "What a still prompt must contain" says: prose, subject first, the
   detail the sentence names, the light of the moment, then lens and camera height
   (a still that names a set is the exception: its lens and camera height go in "camera" instead).
-${peopleRules(input.bible)}${sets.length > 0 ? SET_RULES : ''}  Never quote the guardrail:
+${peopleRules(input.bible, input.protagonist)}${sets.length > 0 ? setRules(medium) : ''}  Never quote the guardrail:
   it decides what you plan, not what the image model reads, and a model
   reads [[example:shotlist-guardrail-negation]]. Put its concrete
   nouns in "negativePrompt" instead.
@@ -417,7 +499,26 @@ ${peopleRules(input.bible)}${sets.length > 0 ? SET_RULES : ''}  Never quote the 
 - Narration may contain bracketed tags — [pause], [sighs]. They are direction
   for the narrator, not content; never plan a visual around one and never quote
   one in "coversText".
-${HERO_SLOTS_ENABLED ? '' : '- Never emit type "hero". It is disabled.\n'}`,
+${HERO_SLOTS_ENABLED ? '' : '- Never emit type "hero". It is disabled.\n'}${medium === 'painting' ? NO_STOCK_RULE : ''}`,
+    SHOTLIST_PAINTING_SWAPS,
+    'shot list',
+  )
+
+  return {
+    task: 'shotlist',
+    system: fillSlots(
+      `You are planning the visuals for one chapter of a documentary about
+[[example:direction-premise]]. The narration is already recorded; your slots are what is
+on screen while it plays. The bible below is the house's fixed direction; the
+Director's Book in the first message is this film's.
+
+${directionCraft(input.bible.bible)}${directionRules(input.bible)}
+
+Return JSON: {"slots": [...]}
+
+${slotShapes(sets.length > 0, medium)}
+
+${planningRules}`,
       input.bible,
     ),
     messages: [
@@ -428,7 +529,10 @@ ${HERO_SLOTS_ENABLED ? '' : '- Never emit type "hero". It is disabled.\n'}`,
       },
     ],
     cacheablePrefixMessages: 1,
-    maxTokens: outputBudget(shotListAnswerTokens(input.paragraphs), SHOT_LIST_THINKING_TOKENS),
+    maxTokens: outputBudget(
+      shotListAnswerTokens(input.paragraphs, input.opening ?? null, input.chapterStartSeconds ?? 0),
+      SHOT_LIST_THINKING_TOKENS,
+    ),
   }
 }
 
@@ -701,16 +805,37 @@ export function mockShotList(input: {
   logoTitles?: readonly string[]
   /** The format's shot hold, a multiplier on the minimums; absent means 1. */
   shotHold?: number
+  /** The format's fast opening: its paragraphs are planned a phrase to a slot. */
+  opening?: OpeningPace | null
+  /** Narration seconds of every earlier chapter of the film. */
+  chapterStartSeconds?: number
 }): ShotListOutput {
+  const fast = openingParagraphIndexes(
+    input.paragraphs,
+    input.chapterStartSeconds ?? 0,
+    input.opening ?? null,
+  )
   // Each paragraph as whole sentences, with where each one sits in the text
   // (so a quote is cut from the paragraph exactly as written) and its words.
+  // An opening paragraph is cut finer, a phrase to a unit.
   const parts = input.paragraphs.map((paragraph) => {
-    let cursor = 0
-    const sentences = splitSentences(paragraph.text).map((text) => {
-      const start = paragraph.text.indexOf(text, cursor)
-      cursor = start + text.length
-      return { start, end: cursor, words: text.split(/\s+/).filter(Boolean).length }
-    })
+    const locate = (units: readonly string[]) => {
+      let cursor = 0
+      return units.map((text) => {
+        const start = paragraph.text.indexOf(text, cursor)
+        if (start < 0) return null
+        cursor = start + text.length
+        return { start, end: cursor, words: text.split(/\s+/).filter(Boolean).length }
+      })
+    }
+    const whole = splitSentences(paragraph.text)
+    const finer = fast.has(paragraph.index) ? locate(whole.flatMap(splitPhrases)) : []
+    // A phrase is found in the text as written; where whitespace differs, keep whole sentences.
+    const sentences = (finer.length > 0 && !finer.includes(null) ? finer : locate(whole)) as {
+      start: number
+      end: number
+      words: number
+    }[]
     return { sentences, words: sentences.reduce((sum, sentence) => sum + sentence.words, 0) }
   })
   // What a run of sentences is on screen for: mock TTS spaces words evenly
@@ -746,7 +871,22 @@ export function mockShotList(input: {
     return end
   }
 
-  input.paragraphs.forEach((_, at) => {
+  input.paragraphs.forEach((paragraph, at) => {
+    // An opening paragraph is a slot a phrase, each quoting that phrase exactly.
+    // It takes every unit itself, so no chart or map is planned on it.
+    const count = parts[at]!.sentences.length
+    if (fast.has(paragraph.index) && count > 0) {
+      for (let unit = 0; unit < count; unit += 1) {
+        planned.push({
+          at,
+          start: unit,
+          end: unit + 1,
+          build: (coversText) => mockStockBrief(coversText, at + unit),
+        })
+      }
+      nextFree[at] = count
+      return
+    }
     const end = run(at, minShotSeconds('stock', input.shotHold), true)
     if (end !== undefined) nextFree[at] = end
     planned.push({

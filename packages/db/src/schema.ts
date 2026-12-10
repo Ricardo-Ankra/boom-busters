@@ -1283,6 +1283,33 @@ export const shotSlots = pgTable(
 // ---------------------------------------------------------------------------
 
 /**
+ * A channel's one recurring painted character (the psych channel's "you"),
+ * drawn once in Settings and copied into each film's cast. Owned by the
+ * channel, so a film's copy survives the owner redrawing or removing it.
+ */
+export const channelCharacters = pgTable('channel_characters', {
+  id: id(),
+  channelId: text('channel_id')
+    .notNull()
+    .references(() => channels.id, { onDelete: 'restrict' }),
+  name: text('name').notNull(),
+  role: text('role').notNull(),
+  identityString: text('identity_string').notNull().default(''),
+  guardrail: text('guardrail').notNull().default(''),
+  /** `CastPhoto[]`; bytes live in R2 under `boom-busters/channels/<channelId>/characters/`. */
+  photos: jsonb('photos')
+    .notNull()
+    .default(sql`'[]'::jsonb`)
+    .$type<Record<string, unknown>[]>(),
+  /** Set when the owner redraws or removes the character; the row stays for films that copied it. */
+  dismissedAt: timestamp('dismissed_at', { withTimezone: true }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+})
+
+export type ChannelCharacterRow = typeof channelCharacters.$inferSelect
+
+/**
  * The cast (decision 253): the real people a film shows, with the producer's
  * reference photographs, one row per person per project. `photos` is
  * `CastPhoto[]` from schemas; the bytes live in R2 under
@@ -1315,6 +1342,10 @@ export const castMembers = pgTable(
       .notNull()
       .default(sql`'[]'::jsonb`)
       .$type<Record<string, unknown>[]>(),
+    /** The channel character this row was copied from; null for any other member. */
+    channelCharacterId: text('channel_character_id').references(() => channelCharacters.id, {
+      onDelete: 'set null',
+    }),
     /**
      * Set when the producer removes a person the Director's Book named. The
      * row stays so the next draft of the book does not add them back; the

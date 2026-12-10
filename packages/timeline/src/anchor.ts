@@ -118,16 +118,31 @@ function walkSlots(
   const order = slots.map((_, index) => index).sort((a, b) => slots[a]!.startMs - slots[b]!.startMs)
 
   let floorMs = 0
+  // Word floor: once a slot's WHOLE quote matched, the next slot searches past
+  // those words, so a short phrase that repeats (a phrase-level opening shot)
+  // lands on its own occurrence and not inside the previous quote.
+  let wordFloor = 0
   for (const index of order) {
     const slot = slots[index]!
     const span = paragraphAt(paragraphs, slot.startMs)
-    const from = firstWordFrom(words, Math.max(span.startMs, floorMs))
+    const timeFrom = firstWordFrom(words, Math.max(span.startMs, floorMs))
     const until = firstWordFrom(words, span.endMs)
     const tokens = coverTokens(slot.coversText)
-    const at = anchorIndex(spoken, tokens, from, until)
+    // Past the previous quote's words first; where the quote is not there (it
+    // sits inside the previous quote, which the shared-sentence check reads),
+    // the time floor alone decides, as it always has.
+    let from = Math.max(timeFrom, wordFloor)
+    let whole = tokens.length > 0 ? findRun(spoken, tokens, from, until) : -1
+    let at = whole !== -1 ? whole : anchorIndex(spoken, tokens, from, until)
+    if (at === -1 && from > timeFrom) {
+      from = timeFrom
+      whole = tokens.length > 0 ? findRun(spoken, tokens, from, until) : -1
+      at = whole !== -1 ? whole : anchorIndex(spoken, tokens, from, until)
+    }
     const startMs = at === -1 ? Math.max(slot.startMs, floorMs) : words[at]!.startMs
     walked[index] = { startMs, at, tokenCount: tokens.length, until }
     floorMs = startMs
+    wordFloor = whole !== -1 ? whole + tokens.length : 0
   }
   return walked
 }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { DEFAULT_PAINTED_STYLE_LINE } from '@boom-busters/schemas'
 import { PLATE_PHOTOGRAPH_LINE } from './photograph-lines'
 import { buildSetSheetPrompt, describeCamera, framingLead, setPlateBrief } from './set-plates'
 
@@ -280,5 +281,66 @@ describe('buildSetSheetPrompt', () => {
       look: 'A stunning, cinematic boardroom.',
     })
     expect(prompt).not.toMatch(/stunning|cinematic/i)
+  })
+})
+
+describe('painting set sheet', () => {
+  const painting = { medium: 'painting', styleLine: DEFAULT_PAINTED_STYLE_LINE } as const
+  it('says four paintings, no lens, and ends with the plate line', () => {
+    const text = buildSetSheetPrompt({
+      name: 'Bedroom',
+      layout: '',
+      look: 'a small bedroom',
+      imageLook: painting,
+    })
+    expect(text).not.toMatch(/photograph|35mm/i)
+    expect(text).toContain('four paintings')
+    expect(text).toContain('each painted at eye level from the middle of the opposite wall')
+    expect(text.endsWith(`${DEFAULT_PAINTED_STYLE_LINE} Light from the room's own sources.`)).toBe(
+      true,
+    )
+  })
+  it('strips the painting-banned words from the set text, as the photograph list never would', () => {
+    const text = buildSetSheetPrompt({
+      name: 'Bedroom',
+      layout: 'a small bedroom, shot on an 85mm lens, bokeh, a photograph on the wall',
+      look: 'a small bedroom',
+      imageLook: painting,
+    })
+    expect(text).not.toMatch(/photograph|bokeh|\d+\s?mm|lens/i)
+    expect(text).toContain('The room: a small bedroom')
+    const plain = buildSetSheetPrompt({
+      name: 'Bedroom',
+      layout: 'a small bedroom, a photograph on the wall',
+      look: 'a small bedroom',
+    })
+    expect(plain).toContain('a photograph on the wall')
+  })
+  it('photograph look is the same sheet as none', () => {
+    const base = { name: 'Bedroom', layout: '', look: 'a small bedroom' }
+    expect(buildSetSheetPrompt({ ...base, imageLook: { medium: 'photograph' } })).toBe(
+      buildSetSheetPrompt(base),
+    )
+  })
+})
+
+describe('painting set plate brief', () => {
+  const painting = { medium: 'painting', styleLine: DEFAULT_PAINTED_STYLE_LINE } as const
+  const plated = { name: 'R', look: 'L', plates: [{ view: 'north' }] } as unknown as Parameters<
+    typeof setPlateBrief
+  >[0]
+  it('carries no photograph word and no millimetre lens in any view', () => {
+    const empty = { name: 'R', look: 'A stark room.', plates: [] }
+    const prompts = [
+      setPlateBrief(empty, 'north', painting).prompt,
+      ...(['north', 'east', 'south', 'west', 'detail'] as const).map(
+        (view) => setPlateBrief(plated, view, painting).prompt,
+      ),
+    ]
+    for (const prompt of prompts) {
+      expect(prompt).not.toMatch(/photograph/i)
+      expect(prompt).not.toMatch(/\d+\s?mm/)
+    }
+    expect(prompts[0]).toContain('a wide view of the whole room')
   })
 })

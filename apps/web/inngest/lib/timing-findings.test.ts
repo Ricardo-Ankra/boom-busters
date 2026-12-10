@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { TimedParagraph } from './shot-list'
-import { repairStretches, timingFindings } from './timing-findings'
+import { bodyPaceWarnings, repairStretches, timingFindings } from './timing-findings'
 import type { TimingFinding, TimingSlot } from './timing-findings'
 
 const TEXT =
@@ -66,6 +66,26 @@ describe('timingFindings', () => {
     )
     expect(found[1]!.message).toBe(
       'this shot and the next both quote "In 2021, CNBC reported that Holmes…"; one sentence needs one shot',
+    )
+  })
+
+  it('says phrase only for a shot that starts inside the opening window', () => {
+    const inside = timingFindings([A, B], [paragraph], 1, { windowMs: 90_000, shotSeconds: 2.5 })
+    expect(inside.find((f) => f.kind === 'shared-sentence')!.message).toContain(
+      'one phrase needs one shot',
+    )
+    const later = paragraphOf(TEXT, { startMs: 10_000 })
+    const outside = timingFindings(
+      [
+        { ...A, startMs: 10_000 },
+        { ...B, startMs: 12_000 },
+      ],
+      [later],
+      1,
+      { windowMs: 5_000, shotSeconds: 2.5 },
+    )
+    expect(outside.find((f) => f.kind === 'shared-sentence')!.message).toContain(
+      'one sentence needs one shot',
     )
   })
 
@@ -143,5 +163,65 @@ describe('repairStretches', () => {
       [4, 5],
     ])
     expect(repairStretches([finding([3], 'c1'), finding([4], 'c2')])).toEqual([[3], [4]])
+  })
+})
+
+describe('window-aware minimums', () => {
+  const pace90 = { windowMs: 90_000, shotSeconds: 2.5 }
+  const still = (over: Partial<TimingSlot>): TimingSlot => slot({ type: 'still', ...over })
+  const open = paragraphOf('one two three four five six seven eight', { startMs: 0 })
+  const late = paragraphOf('one two three four five six seven eight', { startMs: 120_000 })
+  const filler = (over: Partial<TimingSlot>): TimingSlot => still({ durationMs: 4_000, ...over })
+
+  it('a 2.5 s still inside the opening window is not too short', () => {
+    const slots = [still({ startMs: 0, durationMs: 2_500 }), filler({ startMs: 2_500 })]
+    expect(timingFindings(slots, [open], 1, pace90)).toEqual([])
+  })
+  it('the same still after the window is too short', () => {
+    const slots = [still({ startMs: 120_000, durationMs: 2_500 }), filler({ startMs: 122_500 })]
+    expect(timingFindings(slots, [late], 1, pace90)[0]?.kind).toBe('too-short')
+  })
+  it('a 1.5 s still inside the window is still too short', () => {
+    const slots = [still({ startMs: 0, durationMs: 1_500 }), filler({ startMs: 1_500 })]
+    expect(timingFindings(slots, [open], 1, pace90)[0]?.kind).toBe('too-short')
+  })
+  it('other types keep their minimum inside the window', () => {
+    const slots = [
+      slot({ type: 'chart', startMs: 0, durationMs: 2_500 }),
+      filler({ startMs: 2_500 }),
+    ]
+    expect(timingFindings(slots, [open], 1, pace90)[0]?.kind).toBe('too-short')
+  })
+  it('without an opening pace nothing changes', () => {
+    const slots = [still({ startMs: 0, durationMs: 2_500 }), filler({ startMs: 2_500 })]
+    expect(timingFindings(slots, [open], 1, null)).toEqual(timingFindings(slots, [open]))
+    expect(timingFindings(slots, [open])[0]?.kind).toBe('too-short')
+  })
+})
+
+describe('bodyPaceWarnings', () => {
+  const pace90 = { windowMs: 90_000, shotSeconds: 2.5 }
+  const at = (startMs: number, durationMs: number) => ({ startMs, durationMs })
+  const bodySlots = [at(100_000, 1_800), at(101_800, 1_800), at(103_600, 1_800), at(105_400, 6_000)]
+
+  it('warns once for a run of three body shots under half the body pace', () => {
+    expect(bodyPaceWarnings(bodySlots, { bodyShotSeconds: 4, opening: pace90 })).toHaveLength(1)
+  })
+  it('says nothing without a body pace', () => {
+    expect(bodyPaceWarnings(bodySlots, { bodyShotSeconds: null, opening: pace90 })).toEqual([])
+  })
+  it('ignores the fast opening and runs shorter than three', () => {
+    const opening = [at(0, 1_800), at(1_800, 1_800), at(3_600, 1_800)]
+    expect(bodyPaceWarnings(opening, { bodyShotSeconds: 4, opening: pace90 })).toEqual([])
+    expect(
+      bodyPaceWarnings([at(100_000, 1_800), at(101_800, 1_800)], {
+        bodyShotSeconds: 4,
+        opening: pace90,
+      }),
+    ).toEqual([])
+  })
+  it('counts a separated run separately', () => {
+    const slots = [...bodySlots, at(111_400, 1_800), at(113_200, 1_800), at(115_000, 1_800)]
+    expect(bodyPaceWarnings(slots, { bodyShotSeconds: 4, opening: pace90 })).toHaveLength(2)
   })
 })

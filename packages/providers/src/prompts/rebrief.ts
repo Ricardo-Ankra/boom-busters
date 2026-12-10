@@ -11,7 +11,7 @@ import { directionCraft, directionRules } from './direction-craft-text'
 import { formatIssues, parseJsonCompletion } from './json'
 import { ignoreRepairs } from './repair'
 import type { Note } from './repair'
-import { fieldRule, peopleRules, referencesPrefix, SCENE_ONLY_PROMPT, SET_RULES } from './shotlist'
+import { fieldRule, peopleRules, referencesPrefix, sceneOnlyPrompt, setRules } from './shotlist'
 import { outputBudget } from '../llm/types'
 import type { LLMTaskRequest } from '../llm/types'
 
@@ -53,6 +53,8 @@ export interface RebriefInput {
    */
   photographed?: readonly string[]
   sets?: readonly { name: string; look: string; layout?: string }[]
+  /** The name of the channel's recurring character, if the film's cast holds one (a still only). */
+  protagonist?: string
 }
 
 const TARGET_SHAPE: Record<Exclude<RebriefableBrief['type'], 'still'>, string> = {
@@ -73,7 +75,7 @@ be specific enough that they know a correct result when they see one.`,
  * 276): a redraft may put a photographed person in one of the film's sets
  * exactly as the plan does.
  */
-function stillShape(hasSets: boolean, bible: BibleInUse): string {
+function stillShape(hasSets: boolean, bible: BibleInUse, protagonist?: string): string {
   const setFields = hasSets
     ? `,
    "set"?: the exact name of one set listed in the first message, alone,
@@ -87,13 +89,13 @@ function stillShape(hasSets: boolean, bible: BibleInUse): string {
    "transition", "prompt": string, "negativePrompt"?: string,
    "depicts"?: [each real person shown by likeness, by full name alone]${setFields}}
 
-${SCENE_ONLY_PROMPT}
+${sceneOnlyPrompt(bible.bible.medium)}
 
 Keep ${kept} from the current brief while the new idea still shows those
 people${hasSets ? ' in that room' : ''}. When the producer's steer names a person or a room from
 the lists in the first message, the new brief shows them: ${steered}.
 
-${fieldRule(hasSets)}${peopleRules(bible)}${hasSets ? SET_RULES : ''}`
+${fieldRule(hasSets)}${peopleRules(bible, protagonist)}${hasSets ? setRules(bible.bible.medium) : ''}`
 }
 
 export function buildRebriefRequest(input: RebriefInput): LLMTaskRequest {
@@ -139,7 +141,7 @@ follow it, and keep every craft rule that does not conflict with it.
 ${directionCraft(input.bible.bible)}${directionRules(input.bible)}
 
 The target shape:
-${input.brief.type === 'still' ? stillShape(sets.length > 0, input.bible) : TARGET_SHAPE[input.brief.type]}
+${input.brief.type === 'still' ? stillShape(sets.length > 0, input.bible, input.protagonist) : TARGET_SHAPE[input.brief.type]}
 
 "motion" is {"kind": "static"} or {"kind": "kenburns", "direction": "in"|"out",
 "speed": "slow"|"medium"|"fast"}. Never "pan": the renderer cannot do one.

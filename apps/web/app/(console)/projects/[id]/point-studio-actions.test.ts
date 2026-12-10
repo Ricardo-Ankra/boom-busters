@@ -3,7 +3,11 @@
 import {
   chapters,
   claimPointWork,
+  createCase,
+  createChannel,
+  createProjectFromCase,
   FIXTURE_PROJECT_ID,
+  insertShort,
   getShort,
   insertRender,
   notices,
@@ -20,6 +24,10 @@ import {
 } from '@boom-busters/db'
 import { truncateLedger } from '@boom-busters/cost'
 import {
+  DEFAULT_SETTINGS,
+  defaultFormat,
+  EMPTY_BIBLE,
+  PAINTED_NO_STOCK_REFUSAL,
   PointFetchesRecordSchema,
   PointPlanRecordSchema,
   PointScriptRecordSchema,
@@ -493,6 +501,49 @@ describeDb('point studio actions', () => {
       const pool = PointFetchesRecordSchema.parse((await stored()).pointFetches)
       expect(pool.state).toBeNull()
       expect(pool.candidates.length).toBeGreaterThan(0)
+    })
+
+    it('refuses a stock search on a painted project and fetches nothing', async () => {
+      // A point Short in its own painted project: the shared fixture is never changed.
+      const channel = await createChannel(db, {
+        name: 'Painted points',
+        handle: null,
+        slug: `pp-${Math.random().toString(36).slice(2, 8)}`,
+        settings: DEFAULT_SETTINGS,
+        bible: {
+          ...EMPTY_BIBLE,
+          language: 'en',
+          medium: 'painting',
+          formats: [defaultFormat('Main')],
+        },
+      })
+      const kase = await createCase(db, {
+        title: 'Painted point',
+        category: 'collapse',
+        channelId: channel.id,
+      })
+      const project = await createProjectFromCase(db, { caseId: kase.id, title: 'Painted point' })
+      const source = await stored()
+      const painted = await insertShort(db, {
+        projectId: project.id,
+        title: source.title,
+        segmentRef: source.segmentRef,
+        kind: 'point',
+        pointId: source.pointId!,
+        pointScript: PointScriptRecordSchema.parse(source.pointScript),
+        pointVoice: PointVoiceRecordSchema.parse(source.pointVoice),
+        pointPlan: PointPlanRecordSchema.parse(source.pointPlan),
+        pointFetches: { candidates: [], state: null },
+      })
+
+      expect(await fetchPointShotOptions(painted.id, 0, 'ledger pages')).toEqual({
+        ok: false,
+        error: PAINTED_NO_STOCK_REFUSAL,
+      })
+      const pool = PointFetchesRecordSchema.parse((await getShort(db, painted.id))!.pointFetches)
+      expect(pool.candidates).toEqual([])
+      // The slot was never claimed, so nothing is left fetching.
+      expect(pool.state).toBeNull()
     })
 
     it('a generated still adds to the pool and keeps what was bought', async () => {

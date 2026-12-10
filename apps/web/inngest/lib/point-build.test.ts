@@ -3,6 +3,8 @@
 import { mockPointPlan, mockPointScript } from '@boom-busters/providers'
 import {
   DEFAULT_SETTINGS,
+  FIRST_CHANNEL_IN_USE,
+  PAINTED_NO_STOCK_REFUSAL,
   resolveBrandKit,
   teaserTextHash,
   TimelineSchema,
@@ -16,12 +18,15 @@ import type {
   Timeline,
   TimelineSlot,
 } from '@boom-busters/schemas'
+import type * as Db from '@boom-busters/db'
 import { layoutPointNarration } from '@boom-busters/timeline'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type * as PointAnswers from '@/lib/point-answers'
 import {
   assemblePointShort,
   fetchPendingShots,
   planLibrary,
+  planPointShots,
   pointParagraphAudio,
   pointParagraphIdempotencyKey,
   pointParagraphR2Key,
@@ -33,6 +38,30 @@ import {
  * fetch's fallbacks and the assemble. The paid and stored steps run in the
  * runner's own test, against the database.
  */
+
+const dbMocks = vi.hoisted(() => ({
+  channelForProject: vi.fn(async () => ({ bible: { medium: 'photograph' } })),
+  getLatestScript: vi.fn(),
+}))
+vi.mock('@boom-busters/db', async (importOriginal) => ({
+  ...(await importOriginal<typeof Db>()),
+  channelForProject: dbMocks.channelForProject,
+  getLatestScript: dbMocks.getLatestScript,
+}))
+const answers = vi.hoisted(() => ({ planPointShotsWith: vi.fn() }))
+vi.mock('@/lib/point-answers', async (importOriginal) => ({
+  ...(await importOriginal<typeof PointAnswers>()),
+  planPointShotsWith: answers.planPointShotsWith,
+}))
+
+/** The frozen bible a project reads: photograph unless told otherwise. */
+function frozenBible(medium: 'photograph' | 'painting') {
+  return {
+    ...FIRST_CHANNEL_IN_USE,
+    slug: 'boom-busters',
+    bible: { ...FIRST_CHANNEL_IN_USE.bible, medium },
+  }
+}
 
 const visualAssets = vi.hoisted(() => ({
   generateStillCandidates: vi.fn(),
@@ -335,6 +364,21 @@ describe('fetchPendingShots, live stock path', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.stubEnv('MOCK_PROVIDERS', '')
+    dbMocks.channelForProject.mockResolvedValue(frozenBible('photograph'))
+  })
+
+  it('refuses a stock search on a painted project, with the painted refusal', async () => {
+    dbMocks.channelForProject.mockResolvedValue(frozenBible('painting'))
+
+    const result = await fetchPendingShots('P', stockPlan())
+
+    if (!result.ok || !('plan' in result)) throw new Error('expected a plan')
+    expect(visualAssets.fetchStockCandidates).not.toHaveBeenCalled()
+    expect(result.fetched).toBe(0)
+    expect(result.repairs[0]).toMatchObject({
+      action: 'dropped',
+      reason: expect.stringContaining(PAINTED_NO_STOCK_REFUSAL),
+    })
   })
 
   it('searches, ingests the first result and keeps its bytes as the shot', async () => {
@@ -491,5 +535,56 @@ describe('assemblePointShort', () => {
     expect(() =>
       assemblePointShort({ master: m, script, voice, plan, bridge: BRIDGE, newImageCount: 0 }),
     ).toThrow(/still waits/)
+  })
+})
+
+describe('planPointShots on a painted project', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.stubEnv('MOCK_PROVIDERS', '')
+    dbMocks.getLatestScript.mockResolvedValue(null)
+  })
+
+  function planInput() {
+    const { script, voice } = builtInputs()
+    return { script, voice, master: master(), sourceChapters: [0], note: null }
+  }
+
+  const stockAnswer = {
+    shots: [
+      {
+        startWord: 0,
+        crop: 'centre',
+        motion: 'punch',
+        source: { kind: 'stock', query: 'a crowded trading floor' },
+      },
+    ],
+    repairs: [],
+  }
+
+  it('turns a stock source into a still whose prompt is its query', async () => {
+    dbMocks.channelForProject.mockResolvedValue(frozenBible('painting'))
+    answers.planPointShotsWith.mockResolvedValue(stockAnswer)
+
+    const result = await planPointShots('P', planInput())
+
+    if (!result.ok) throw new Error('expected a plan')
+    expect(result.plan.shots[0]!.pending).toEqual({
+      kind: 'still',
+      prompt: 'a crowded trading floor',
+    })
+  })
+
+  it('keeps a stock source a stock search on a photograph project', async () => {
+    dbMocks.channelForProject.mockResolvedValue(frozenBible('photograph'))
+    answers.planPointShotsWith.mockResolvedValue(stockAnswer)
+
+    const result = await planPointShots('P', planInput())
+
+    if (!result.ok) throw new Error('expected a plan')
+    expect(result.plan.shots[0]!.pending).toEqual({
+      kind: 'stock',
+      query: 'a crowded trading floor',
+    })
   })
 })

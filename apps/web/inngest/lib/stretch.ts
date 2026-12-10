@@ -1,3 +1,4 @@
+import type { OpeningPace } from '@boom-busters/schemas'
 import { anchorWordRanges } from '@boom-busters/timeline'
 import { anchoredTimes, type TimedParagraph } from './shot-list'
 import { timingFindings } from './timing-findings'
@@ -144,6 +145,8 @@ export function stretchAnswerIssue(input: {
   strictTiming: boolean
   /** The format's shot hold, a multiplier on the minimums; absent means 1. */
   shotHold?: number
+  /** The format's fast opening: a still inside its window needs only the opening minimum. */
+  opening?: OpeningPace | null
   /**
    * The chapter's rows outside the stretch, screen order, at their anchored
    * times. Given, the timing check reads the new rows among them: the last
@@ -195,11 +198,19 @@ export function stretchAnswerIssue(input: {
   }
   if (input.strictTiming) {
     const finding = input.context
-      ? chapterTimingFinding(stretch, rows, input.context, paragraphs, input.shotHold)
+      ? chapterTimingFinding(
+          stretch,
+          rows,
+          input.context,
+          paragraphs,
+          input.shotHold,
+          input.opening ?? null,
+        )
       : timingFindings(
           rows.map((row) => ({ chapterId: stretch.chapterId, ...row })),
           paragraphs,
           input.shotHold,
+          input.opening ?? null,
         )[0]
     if (finding) return finding.message
   }
@@ -218,6 +229,7 @@ function chapterTimingFinding(
   context: readonly StretchRow[],
   paragraphs: readonly TimedParagraph[],
   shotHold?: number,
+  opening: OpeningPace | null = null,
 ) {
   // A row before the stretch starts no later than its first word; the row
   // after it starts later (`cutStretch` refuses one on the same word).
@@ -233,7 +245,7 @@ function chapterTimingFinding(
   const times = anchoredTimes(merged, paragraphs)
   const anchored = merged.map((row, at) => ({ ...row, ...times[at]! }))
   const fresh = (at: number) => at >= before.length && at < before.length + rows.length
-  return timingFindings(anchored, paragraphs, shotHold).find((finding) =>
+  return timingFindings(anchored, paragraphs, shotHold, opening).find((finding) =>
     finding.slotIndexes.some(fresh),
   )
 }

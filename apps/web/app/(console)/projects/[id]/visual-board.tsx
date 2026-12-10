@@ -34,6 +34,7 @@ import type {
   CastMode,
   GraphicCodePayload,
   GraphicElement,
+  Medium,
   Notice,
   SetPlateView,
   ShotBrief,
@@ -2280,6 +2281,7 @@ function VisualBoardContent({
                 articleClaims={model.articleClaims}
                 postClaims={model.postClaims}
                 supportClaims={model.supportClaims}
+                medium={model.medium}
                 stillModelOptions={model.stillModelOptions}
                 sources={allSlots}
                 setPhotos={setPhotos}
@@ -2458,6 +2460,7 @@ function SlotCard({
   articleClaims,
   postClaims,
   supportClaims,
+  medium,
   stillModelOptions,
   sources,
   setPhotos,
@@ -2485,6 +2488,7 @@ function SlotCard({
   articleClaims: ArticleClaimOption[]
   postClaims: PostClaimOption[]
   supportClaims: PostClaimOption[]
+  medium: Medium
   stillModelOptions: readonly StillModelOption[]
   sources: SlotView[]
   setPhotos: readonly SetPhotoGroup[]
@@ -2746,6 +2750,7 @@ function SlotCard({
             articleClaims={articleClaims}
             postClaims={postClaims}
             supportClaims={supportClaims}
+            medium={medium}
           />
         ) : null}
 
@@ -3260,6 +3265,7 @@ function TypePicker({
   articleClaims,
   postClaims,
   supportClaims,
+  medium,
 }: {
   slot: SlotView
   projectId: string
@@ -3267,9 +3273,14 @@ function TypePicker({
   articleClaims: ArticleClaimOption[]
   postClaims: PostClaimOption[]
   supportClaims: PostClaimOption[]
+  medium: Medium
 }) {
   const { busy, pressed } = useSlotLock()
-  const types = SHOT_SLOT_TYPES.filter((type) => type !== 'hero' || slot.type === 'hero')
+  // A painted channel has no stock footage: no button offers it.
+  const types = SHOT_SLOT_TYPES.filter(
+    (type) =>
+      (type !== 'hero' || slot.type === 'hero') && !(type === 'stock' && medium === 'painting'),
+  )
   const job = slot.retype
   // Either kind of model job holds every button: a second request racing the
   // first would write over whichever landed last.

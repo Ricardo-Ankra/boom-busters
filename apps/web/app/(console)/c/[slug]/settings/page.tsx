@@ -1,5 +1,6 @@
 import {
   currentBible,
+  getActiveChannelCharacter,
   getBibleDraft,
   getChannelSettings,
   getWorkspace,
@@ -26,6 +27,7 @@ import { mockProvidersEnabled } from '@boom-busters/providers'
 import { hasEnvGroup } from '@boom-busters/schemas'
 import { redirect } from 'next/navigation'
 import { channelFromSlug } from '@/lib/channel-context'
+import { characterPhotoUrls } from '@/lib/channel-character-photos'
 import { db } from '@/lib/db'
 import { loadModelOptions } from '@/lib/model-catalogue'
 import { MANIFEST, isReadMechanismReading } from '@boom-busters/providers'
@@ -90,6 +92,7 @@ export default async function SettingsPage({
     channelExemplars,
     derivationRow,
     runningRow,
+    character,
     musicBeds,
   ] = await Promise.all([
     getChannelSettings(db, channel.id),
@@ -110,6 +113,7 @@ export default async function SettingsPage({
     channelExemplarViews(db, channel.id),
     latestDerivation(db, channel.id),
     runningDerivation(db, channel.id),
+    getActiveChannelCharacter(db, channel.id),
     // The shared library, for the Brand Kit tab's default bed.
     listMusicBeds(db),
   ])
@@ -353,6 +357,8 @@ export default async function SettingsPage({
         searchSpace={searchSpace}
         searchSpaceCounts={searchSpaceCounts}
         measuredPace={pace}
+        character={character}
+        characterPhotoUrls={character ? await characterPhotoUrls(character) : {}}
         musicBeds={musicBeds.map((bed) => ({
           id: bed.id,
           title: bed.title ?? 'Untitled track',

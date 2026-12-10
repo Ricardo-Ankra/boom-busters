@@ -1,5 +1,5 @@
 import {
-  BANNED_PROMPT_WORDS,
+  bannedWordsFor,
   buildShotListRequest,
   buildShotRepairRequest,
   parseShotRepair,
@@ -17,6 +17,7 @@ import type {
   DirectorsBook,
   FindingContext,
   LogoIndex,
+  OpeningPace,
   PlannedSlot,
 } from '@boom-busters/schemas'
 import { promptParagraphs, type TimedParagraph } from '@/inngest/lib/shot-list'
@@ -51,6 +52,8 @@ export interface PlanChapterInput {
   claims: readonly ScriptClaim[]
   direction: DirectorsBook | null
   photographed?: readonly string[]
+  /** The name of the channel's recurring character, if the film's cast holds one. */
+  protagonist?: string
   sets?: readonly { name: string; look: string; layout?: string }[]
   logos?: readonly LogoIndex[]
   /**
@@ -58,6 +61,26 @@ export interface PlanChapterInput {
    * shot type. Read with the bible inside the step; absent means 1.
    */
   shotHold?: number
+  /**
+   * The project format's fast opening and body shot length. Read with the bible
+   * inside the step, never outside it. Absent or null means one pace throughout.
+   */
+  opening?: OpeningPace | null
+  bodyShotSeconds?: number | null
+}
+
+/**
+ * Where a chapter starts on the film's clock, in seconds: the timed narration
+ * of every chapter before it. The paragraphs carry the whole film's clock, so
+ * it is the first paragraph's start; the chapter's own paragraphs are `input`,
+ * so no extra read is made.
+ */
+export function chapterStartSeconds(
+  paragraphs: readonly TimedParagraph[],
+  chapterId: string,
+): number {
+  const first = paragraphs.find((paragraph) => paragraph.chapterId === chapterId)
+  return first ? first.startMs / 1000 : 0
 }
 
 /**
@@ -79,6 +102,7 @@ export function chapterShotListRequest(input: PlanChapterInput): LLMTaskRequest 
     ...(input.photographed && input.photographed.length > 0
       ? { photographed: input.photographed }
       : {}),
+    ...(input.protagonist ? { protagonist: input.protagonist } : {}),
     ...(input.sets && input.sets.length > 0
       ? {
           sets: input.sets.map((set) => ({
@@ -90,6 +114,13 @@ export function chapterShotListRequest(input: PlanChapterInput): LLMTaskRequest 
       : {}),
     logos: input.logos?.map((logo) => logo.title),
     ...(input.shotHold !== undefined ? { shotHold: input.shotHold } : {}),
+    ...(input.opening
+      ? {
+          opening: input.opening,
+          chapterStartSeconds: chapterStartSeconds(input.paragraphs, input.chapter.id),
+        }
+      : {}),
+    ...(input.bodyShotSeconds ? { bodyShotSeconds: input.bodyShotSeconds } : {}),
   })
 }
 
@@ -103,7 +134,7 @@ export function chapterFindingContext(input: PlanChapterInput): FindingContext {
       look: set.look,
       layout: set.layout,
     })),
-    bannedWords: BANNED_PROMPT_WORDS,
+    bannedWords: bannedWordsFor(input.bible.bible.medium),
   })
 }
 

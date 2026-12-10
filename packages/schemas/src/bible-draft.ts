@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { EXAMPLE_SLOTS, EXAMPLE_SLOT_IDS, examplesWritten } from './bible-slots'
 import { CAST_GUARDRAIL_MAX, DEFAULT_GUARDRAIL_SUFFIX } from './cast'
-import { BIBLE_SECTIONS, ChannelBibleSchema } from './channels'
+import { BIBLE_SECTIONS, ChannelBibleSchema, DEFAULT_PAINTED_STYLE_LINE } from './channels'
 import { formatIsDefault } from './formats'
 import type { BibleSection, ChannelBible } from './channels'
 
@@ -45,6 +45,11 @@ function valueIsEmpty(value: unknown): boolean {
   return false
 }
 
+/** The painted line left at its default (or blank) is not a thing to fill in. */
+function isDefaultPaintedLine(line: string): boolean {
+  return line.trim() === '' || line === DEFAULT_PAINTED_STYLE_LINE
+}
+
 /** Every field the section holds is blank (an empty string, list or map, or null). */
 export function sectionIsEmpty(bible: ChannelBible, section: BibleSection): boolean {
   return BIBLE_SECTIONS[section].every((key) => {
@@ -59,6 +64,8 @@ export function sectionIsEmpty(bible: ChannelBible, section: BibleSection): bool
     }
     if (key === 'researchProfile') return bible.researchProfile === 'investigation'
     if (key === 'castMode') return bible.castMode === 'real'
+    if (key === 'medium') return bible.medium === 'photograph'
+    if (key === 'paintedStyleLine') return isDefaultPaintedLine(bible.paintedStyleLine)
     return valueIsEmpty(value)
   })
 }
@@ -90,7 +97,9 @@ export function sectionProgress(bible: ChannelBible, section: BibleSection): str
   const keys = BIBLE_SECTIONS[section].filter(
     (key) =>
       (key !== 'researchProfile' || bible.researchProfile !== 'investigation') &&
-      (key !== 'castMode' || bible.castMode !== 'real'),
+      (key !== 'castMode' || bible.castMode !== 'real') &&
+      (key !== 'medium' || bible.medium !== 'photograph') &&
+      (key !== 'paintedStyleLine' || !isDefaultPaintedLine(bible.paintedStyleLine)),
   )
   const filled = keys.filter((key) => {
     if (key === 'subjectNoun') {

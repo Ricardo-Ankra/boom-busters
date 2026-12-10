@@ -52,6 +52,8 @@ export type CastPhoto = z.infer<typeof CastPhotoSchema>
  */
 export const CAST_IDENTITY_MAX = 600
 export const CAST_GUARDRAIL_MAX = 600
+export const CHANNEL_CHARACTER_NAME_MAX = 120
+export const CHANNEL_CHARACTER_ROLE_MAX = 200
 
 /** The exclusions every channel's default guardrail ends with, after its own first clause. */
 export const DEFAULT_GUARDRAIL_SUFFIX = '; never mocked, caricatured or shown in humiliation'
@@ -73,8 +75,26 @@ export const CastMemberSchema = z.object({
     .nullable()
     .optional(),
   photos: z.array(CastPhotoSchema).max(MAX_CAST_PHOTOS),
+  /** The channel character this member was copied from, if any. It stays after that character is redrawn or removed: it only records where the copy came from. */
+  channelCharacterId: z.string().min(1).nullable().optional(),
 })
 export type CastMember = z.infer<typeof CastMemberSchema>
+
+/**
+ * A channel's one recurring painted character (the psych channel's "you"):
+ * drawn once per channel in Settings and copied into each film's cast. Same
+ * shape as a cast member, owned by the channel rather than a project.
+ */
+export const ChannelCharacterSchema = z.object({
+  id: z.string().min(1),
+  channelId: z.string().min(1),
+  name: z.string().trim().min(1).max(CHANNEL_CHARACTER_NAME_MAX),
+  role: z.string().trim().min(1).max(CHANNEL_CHARACTER_ROLE_MAX),
+  identityString: z.string().max(CAST_IDENTITY_MAX),
+  guardrail: z.string().max(CAST_GUARDRAIL_MAX),
+  photos: z.array(CastPhotoSchema).max(MAX_CAST_PHOTOS),
+})
+export type ChannelCharacter = z.infer<typeof ChannelCharacterSchema>
 
 /** The order references are sent: a front view first, then upload order. */
 export function referencePhotos(member: Pick<CastMember, 'photos'>, limit = 1): CastPhoto[] {

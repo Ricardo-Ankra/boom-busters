@@ -38,6 +38,7 @@ async function repairChapterTiming(
     paragraphs: input.paragraphs,
     claims: input.claims,
     logos: input.logos,
+    medium: input.bible.bible.medium,
   })
   // Synthetic ids: these rows are not stored yet, and a cut needs only to
   // tell them apart.
@@ -51,7 +52,7 @@ async function repairChapterTiming(
     durationMs: row.durationMs ?? 0,
     coversText: slots[conversion.from[at]!]!.brief.coversText ?? null,
   }))
-  const findings = timingFindings(rows, input.paragraphs, input.shotHold)
+  const findings = timingFindings(rows, input.paragraphs, input.shotHold, input.opening ?? null)
   const stretches = repairStretches(findings)
   if (stretches.length === 0) return slots
 

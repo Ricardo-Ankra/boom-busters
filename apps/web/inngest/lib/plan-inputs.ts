@@ -33,10 +33,13 @@ export async function loadPlanInputs(projectId: string) {
   // film's rooms, and the craft notes count how often each is used.
   const sets = await listProjectSets(db, projectId)
   // The logo library (decision 268, Plan B), threaded exactly like `sets`.
-  const { channelId, format } = await channelForProject(db, projectId)
+  const { channelId, format, bible } = await channelForProject(db, projectId)
   const logos = await listLogos(db, channelId)
   return {
     shotHold: format.shotHold,
+    // The painted medium's banned words reach the craft notes through this (a setup
+    // saved before it existed has none, and reads as a photograph).
+    medium: bible.medium,
     caseTitle: project.title,
     direction: book.success ? book.data : null,
     chapters: sources.chapters.map((chapter) => ({ id: chapter.id, title: chapter.title })),
@@ -50,6 +53,9 @@ export async function loadPlanInputs(projectId: string) {
     // prompts name them and carry no physical description, because the
     // photograph is the likeness.
     photographed: cast.filter((member) => member.photos.length > 0).map((member) => member.name),
+    // The channel's recurring character, if the film's cast holds one: the shot list
+    // shows it only where the narration means "you".
+    protagonist: cast.find((member) => member.channelCharacterId)?.name,
     // Every member, photographed or not (decision 271): the Fix button
     // weighs an unphotographed person as a manual finding.
     cast: cast.map((member) => ({

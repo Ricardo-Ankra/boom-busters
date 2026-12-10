@@ -31,6 +31,13 @@ vi.mock('./bible-actions', () => ({
   viewBibleVersionAction: vi.fn(),
   previewStagePromptAction: vi.fn(async () => ({ ok: true, text: '' })),
 }))
+vi.mock('./channel-character-actions', () => ({
+  saveChannelCharacterAction: vi.fn(),
+  drawCharacterCandidatesAction: vi.fn(),
+  chooseCharacterCandidateAction: vi.fn(),
+  drawThreeQuarterAction: vi.fn(),
+  removeChannelCharacterAction: vi.fn(),
+}))
 const refresh = vi.fn()
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), refresh }) }))
 const toast = vi.fn()
@@ -520,6 +527,148 @@ describe('BibleTab', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Done editing Look' }))
 
     expect(editBibleSectionAction.mock.calls[0]![2]).toMatchObject({ castMode: 'invented' })
+  })
+
+  describe('the medium and the painted style', () => {
+    it('offers Photograph and Painting, and shows the painted line only under Painting', async () => {
+      editBibleSectionAction.mockResolvedValue({ ok: true, draft: draftOf() })
+      renderTab(null)
+      await userEvent.click(screen.getByRole('button', { name: 'Edit Look' }))
+
+      const medium = screen.getByLabelText('Medium')
+      expect(within(medium).getByRole('option', { name: 'Photograph' })).toBeInTheDocument()
+      expect(within(medium).getByRole('option', { name: 'Painting' })).toBeInTheDocument()
+      expect(screen.queryByLabelText('Painted style')).toBeNull()
+
+      await userEvent.selectOptions(medium, 'painting')
+      expect(screen.getByLabelText('Painted style')).toBeInTheDocument()
+      await userEvent.selectOptions(medium, 'photograph')
+      expect(screen.queryByLabelText('Painted style')).toBeNull()
+      await userEvent.selectOptions(medium, 'painting')
+      const line = screen.getByLabelText('Painted style')
+      expect((line as HTMLTextAreaElement).value).toMatch(/painted digital illustration/)
+      await userEvent.clear(line)
+      await userEvent.type(line, 'Loose gouache, warm light.')
+      await userEvent.click(screen.getByRole('button', { name: 'Done editing Look' }))
+      expect(editBibleSectionAction.mock.calls[0]![2]).toMatchObject({
+        medium: 'painting',
+        paintedStyleLine: 'Loose gouache, warm light.',
+      })
+    })
+
+    it('shows the painted line in the read view only for a painted channel', () => {
+      const painted = { ...FIRST_CHANNEL_BIBLE, medium: 'painting' as const }
+      const { unmount } = render(
+        <BibleTab
+          channel={CHANNEL}
+          draft={null}
+          versions={[]}
+          currentVersion={{ id: '01J00000000000000000000009', version: 3, bible: painted }}
+          vidiqReady={false}
+          archived={false}
+        />,
+      )
+      expect(screen.getByText('Painted style')).toBeInTheDocument()
+      expect(screen.getByText('Painting')).toBeInTheDocument()
+      unmount()
+      renderTab(null)
+      expect(screen.queryByText('Painted style')).toBeNull()
+    })
+
+    it('puts the Recurring character card below the Look section', () => {
+      renderTab(null)
+      const look = card('Look')
+      const recurring = screen.getByRole('region', { name: 'Recurring character' })
+      expect(
+        look.compareDocumentPosition(recurring) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+      expect(look.contains(recurring)).toBe(false)
+    })
+  })
+
+  describe('the opening pace of a format', () => {
+    it('saves the three pace inputs, with the schema limits on them', async () => {
+      editBibleSectionAction.mockResolvedValue({ ok: true, draft: draftOf() })
+      renderTab(null)
+      await userEvent.click(screen.getByRole('button', { name: 'Edit Formats' }))
+      const format = screen.getByRole('group', { name: 'Documentary' })
+
+      const window = within(format).getByLabelText('Opening window (seconds)')
+      expect(window).toHaveAttribute('max', '180')
+      const shot = within(format).getByLabelText('Opening shot length (seconds)')
+      expect(shot).toHaveAttribute('min', '2')
+      expect(shot).toHaveAttribute('max', '4')
+      const body = within(format).getByLabelText('Body shot length (seconds)')
+      expect(body).toHaveAttribute('min', '3')
+      expect(body).toHaveAttribute('max', '15')
+
+      await userEvent.clear(window)
+      await userEvent.type(window, '90')
+      await userEvent.clear(shot)
+      await userEvent.type(shot, '3')
+      await userEvent.type(body, '8')
+      await userEvent.click(screen.getByRole('button', { name: 'Done editing Formats' }))
+      const patch = editBibleSectionAction.mock.calls[0]![2] as {
+        formats: {
+          openingWindowSeconds: number
+          openingShotSeconds: number
+          bodyShotSeconds: number
+        }[]
+      }
+      expect(patch.formats[0]).toMatchObject({
+        openingWindowSeconds: 90,
+        openingShotSeconds: 3,
+        bodyShotSeconds: 8,
+      })
+    })
+
+    it('sends an empty body shot length as null', async () => {
+      editBibleSectionAction.mockResolvedValue({ ok: true, draft: draftOf() })
+      renderTab(null)
+      await userEvent.click(screen.getByRole('button', { name: 'Edit Formats' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Done editing Formats' }))
+      const patch = editBibleSectionAction.mock.calls[0]![2] as {
+        formats: { bodyShotSeconds: number | null }[]
+      }
+      expect(patch.formats[0]!.bodyShotSeconds).toBeNull()
+    })
+
+    it('rejects an opening window of 181 with the schema error and holds Done', async () => {
+      renderTab(draftOf())
+      await userEvent.click(screen.getByRole('button', { name: 'Edit Formats' }))
+      const format = screen.getByRole('group', { name: 'Documentary' })
+      const window = within(format).getByLabelText('Opening window (seconds)')
+      await userEvent.clear(window)
+      await userEvent.type(window, '181')
+      expect(within(format).getByRole('alert')).toHaveTextContent('Enter a number from 0 to 180')
+      expect(within(format).getByRole('alert')).not.toHaveTextContent(/expected number/)
+      expect(screen.getByRole('button', { name: 'Done editing Formats' })).toBeDisabled()
+
+      await userEvent.clear(window)
+      await userEvent.type(window, '180')
+      expect(within(format).queryByRole('alert')).toBeNull()
+      expect(screen.getByRole('button', { name: 'Done editing Formats' })).toBeEnabled()
+    })
+
+    it('lists the opening pace in the read view only when a window is set', () => {
+      const bible = {
+        ...FIRST_CHANNEL_BIBLE,
+        formats: FIRST_CHANNEL_BIBLE.formats.map((f, i) =>
+          i === 0 ? { ...f, openingWindowSeconds: 90, openingShotSeconds: 2.5 } : f,
+        ),
+      }
+      render(
+        <BibleTab
+          channel={CHANNEL}
+          draft={null}
+          versions={[]}
+          currentVersion={{ id: '01J00000000000000000000009', version: 3, bible }}
+          vidiqReady={false}
+          archived={false}
+        />,
+      )
+      expect(screen.getByText('2.5 s shots for the first 90 s')).toBeInTheDocument()
+    })
   })
 
   it('stays in the editor when the save is refused', async () => {

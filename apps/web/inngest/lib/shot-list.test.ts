@@ -132,6 +132,27 @@ describe('plannedToRows', () => {
     ])
   })
 
+  it('turns a planned stock shot into a still on a painted project, and not on a photographed one', () => {
+    const painted = plannedToRows({
+      chapterId: 'ch-a',
+      planned: [stock(0, 5)],
+      paragraphs,
+      claims: [],
+      medium: 'painting',
+    })
+    expect(painted.rows.map((row) => row.type)).toEqual(['still'])
+    expect(painted.rows[0]?.brief).toMatchObject({ prompt: 'Deserted office at dusk.' })
+
+    const photographed = plannedToRows({
+      chapterId: 'ch-a',
+      planned: [stock(0, 5)],
+      paragraphs,
+      claims: [],
+      medium: 'photograph',
+    })
+    expect(photographed.rows.map((row) => row.type)).toEqual(['stock'])
+  })
+
   it('names the planned slot each row came from, past the sort and the drops', () => {
     // Paragraph 5 does not exist in ch-a, so that slot is dropped.
     const { rows, from } = plannedToRows({

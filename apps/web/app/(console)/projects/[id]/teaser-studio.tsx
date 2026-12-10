@@ -7,6 +7,7 @@ import { ConfirmButton } from '@/components/confirm-button'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import type { Medium } from '@boom-busters/schemas'
 import type { ShortCardModel, TeaserBeatProp } from '@/lib/shorts-review'
 import {
   assembleTeaser,
@@ -115,6 +116,7 @@ export function TeaserStudio({
                 beat={beat}
                 live={live}
                 stillEstimateUsd={short.teaser?.stillEstimateUsd ?? 0}
+                medium={short.teaser?.medium ?? 'photograph'}
                 text={texts[index] ?? ''}
                 onText={(value) =>
                   setTexts((current) => current.map((text, at) => (at === index ? value : text)))
@@ -208,6 +210,7 @@ function BeatWorkbench({
   beat,
   live,
   stillEstimateUsd,
+  medium,
   text,
   onText,
 }: {
@@ -216,6 +219,7 @@ function BeatWorkbench({
   beat: TeaserBeatProp
   live: boolean
   stillEstimateUsd: number
+  medium: Medium
   text: string
   onText: (value: string) => void
 }) {
@@ -346,6 +350,7 @@ function BeatWorkbench({
         beat={beat}
         live={live}
         stillEstimateUsd={stillEstimateUsd}
+        medium={medium}
       />
     </div>
   )
@@ -364,12 +369,14 @@ function NewShots({
   beat,
   live,
   stillEstimateUsd,
+  medium,
 }: {
   shortId: string
   index: number
   beat: TeaserBeatProp
   live: boolean
   stillEstimateUsd: number
+  medium: Medium
 }) {
   const { act, busy: acting, pressed } = useAction()
   const [open, setOpen] = React.useState(false)
@@ -467,31 +474,36 @@ function NewShots({
 
       {open ? (
         <div className="flex flex-col gap-2 rounded-[8px] border border-[var(--color-border)] p-3">
-          <label className="flex flex-col gap-1 text-[12px] text-[var(--color-text-secondary)]">
-            Beat {index + 1} stock search
-            <Input
-              value={query}
-              maxLength={200}
-              onChange={(event) => setQuery(event.target.value)}
-            />
-          </label>
-          <div>
-            <Button
-              variant="outline"
-              busy={pressed === 'fetch-stock'}
-              disabled={busy}
-              onClick={() =>
-                void act(
-                  () => fetchTeaserShotOptions(shortId, index, query),
-                  'Searching. Results land in the strip above',
-                  'fetch-stock',
-                )
-              }
-            >
-              <Search aria-hidden className="h-4 w-4" />
-              {live ? 'Fetch stock options (free)' : 'Fetch stock options (mock)'}
-            </Button>
-          </div>
+          {/* A painted channel has no stock footage: no search is offered. */}
+          {medium === 'painting' ? null : (
+            <>
+              <label className="flex flex-col gap-1 text-[12px] text-[var(--color-text-secondary)]">
+                Beat {index + 1} stock search
+                <Input
+                  value={query}
+                  maxLength={200}
+                  onChange={(event) => setQuery(event.target.value)}
+                />
+              </label>
+              <div>
+                <Button
+                  variant="outline"
+                  busy={pressed === 'fetch-stock'}
+                  disabled={busy}
+                  onClick={() =>
+                    void act(
+                      () => fetchTeaserShotOptions(shortId, index, query),
+                      'Searching. Results land in the strip above',
+                      'fetch-stock',
+                    )
+                  }
+                >
+                  <Search aria-hidden className="h-4 w-4" />
+                  {live ? 'Fetch stock options (free)' : 'Fetch stock options (mock)'}
+                </Button>
+              </div>
+            </>
+          )}
 
           <label className="flex flex-col gap-1 text-[12px] text-[var(--color-text-secondary)]">
             Beat {index + 1} still prompt

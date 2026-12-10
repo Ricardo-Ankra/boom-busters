@@ -1,3 +1,5 @@
+import type { ImageLook } from '@boom-busters/schemas'
+
 /**
  * The fixed words code adds to image prompts (decision 287). They name
  * qualities, never objects: the house line that named "a coffee ring, cable
@@ -19,3 +21,25 @@ export const TEASER_COMPOSITION =
 /** A generated casting portrait of an invented character (invented cast): plain, so it can serve as a reference. */
 export const PORTRAIT_PHOTOGRAPH_LINE =
   'A plain casting photograph: head and shoulders, facing the camera, neutral expression, even soft light, plain neutral background. An ordinary person who resembles no real or public person.'
+
+/** The scene line for a channel's image look; photograph is `PHOTOGRAPH_LINE` verbatim. */
+export function sceneLine(look: ImageLook): string {
+  if (look.medium === 'painting') {
+    return `${look.styleLine} Light from the scene's own sources, people caught mid-moment, never posing.`
+  }
+  return PHOTOGRAPH_LINE
+}
+
+/** The plate and sheet line: rooms without people. */
+export function plateLine(look: ImageLook): string {
+  if (look.medium === 'painting') return `${look.styleLine} Light from the room's own sources.`
+  return PLATE_PHOTOGRAPH_LINE
+}
+
+/** The invented-cast character sheet line. */
+export function portraitLine(look: ImageLook): string {
+  if (look.medium === 'painting') {
+    return `${look.styleLine} A character sheet: head and shoulders, facing the viewer, neutral expression, even flat light, plain neutral background, no patterned light or shadow on the face or clothing. An ordinary person who resembles no real or public person.`
+  }
+  return PORTRAIT_PHOTOGRAPH_LINE
+}

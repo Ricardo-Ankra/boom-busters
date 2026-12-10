@@ -8,6 +8,7 @@
  */
 
 import {
+  channelForProject,
   dismissProjectSet,
   getProject,
   getProjectSet,
@@ -18,6 +19,7 @@ import {
 } from '@boom-busters/db'
 import {
   castPhotoExtension,
+  imageLookOf,
   CastPhotoMimeSchema,
   DirectorsBookSchema,
   MAX_SET_PLATES,
@@ -426,7 +428,8 @@ export async function generateSetPlateAction(
     return { ok: false, error: `A set keeps at most ${MAX_SET_PLATES} plates; remove one first.` }
   }
 
-  const brief = setPlateBrief(set, parsedView.data)
+  const { bible } = await channelForProject(db, set.projectId)
+  const brief = setPlateBrief(set, parsedView.data, imageLookOf(bible))
   try {
     const candidates = await generateStillCandidates(brief, set.projectId, undefined, 'plate')
     return { ok: true, candidates }

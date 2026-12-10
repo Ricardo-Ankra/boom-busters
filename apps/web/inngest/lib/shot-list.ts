@@ -3,6 +3,7 @@ import type { ShotParagraph } from '@boom-busters/providers'
 import { latestTakes, plannedBriefRejection, resolvePlannedBrief } from '@boom-busters/schemas'
 import type {
   LogoIndex,
+  Medium,
   PlannedSlot,
   PlanningClaim,
   VoiceTakeStatus,
@@ -245,6 +246,8 @@ export function plannedToRows(input: {
   startIndex?: number
   /** The logo library (decision 268, Plan B): a graphic's "logo" resolves against these. */
   logos?: readonly LogoIndex[]
+  /** The project's frozen medium: in painting a planned stock shot becomes a still. */
+  medium?: Medium
 }): PlannedConversion {
   const spans = new Map(
     input.paragraphs
@@ -275,7 +278,9 @@ export function plannedToRows(input: {
       continue
     }
 
-    const brief = resolvePlannedBrief(slot.brief, input.claims, input.logos ?? [])
+    const brief = resolvePlannedBrief(slot.brief, input.claims, input.logos ?? [], {
+      ...(input.medium ? { medium: input.medium } : {}),
+    })
     if (!brief) {
       rejected.push({
         paragraphIndex: slot.paragraphIndex,

@@ -1,6 +1,8 @@
 import { describe, expect, it, test } from 'vitest'
 import {
   BIBLE_SECTIONS,
+  DEFAULT_PAINTED_STYLE_LINE,
+  imageLookOf,
   ChannelBibleReadSchema,
   ChannelBibleSchema,
   ChannelSlugSchema,
@@ -232,5 +234,37 @@ describe('cast mode', () => {
   })
   it('puts castMode in the look section', () => {
     expect(BIBLE_SECTIONS.look).toContain('castMode')
+  })
+})
+
+describe('medium', () => {
+  it('reads a stored bible without the new keys as photograph', () => {
+    const bible = ChannelBibleSchema.parse({})
+    expect(bible.medium).toBe('photograph')
+    expect(bible.paintedStyleLine).toBe(DEFAULT_PAINTED_STYLE_LINE)
+    expect(imageLookOf(bible)).toEqual({ medium: 'photograph' })
+  })
+  it('imageLookOf falls back to the default line when painting has an empty line', () => {
+    const bible = ChannelBibleSchema.parse({ medium: 'painting', paintedStyleLine: '  ' })
+    expect(imageLookOf(bible)).toEqual({
+      medium: 'painting',
+      styleLine: DEFAULT_PAINTED_STYLE_LINE,
+    })
+  })
+  it('keeps a channel-written painted line', () => {
+    const bible = ChannelBibleSchema.parse({ medium: 'painting', paintedStyleLine: ' Gouache. ' })
+    expect(imageLookOf(bible)).toEqual({ medium: 'painting', styleLine: 'Gouache.' })
+  })
+  it('rejects a painted line over 400 characters', () => {
+    expect(ChannelBibleSchema.safeParse({ paintedStyleLine: 'x'.repeat(401) }).success).toBe(false)
+  })
+  it('puts both keys in the look section', () => {
+    expect(BIBLE_SECTIONS.look).toEqual([
+      'visualRegister',
+      'castMode',
+      'medium',
+      'paintedStyleLine',
+      'directionRulesMd',
+    ])
   })
 })

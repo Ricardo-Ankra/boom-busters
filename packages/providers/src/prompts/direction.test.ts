@@ -549,3 +549,59 @@ describe('invented cast mode', () => {
     expect(book.characters[1]!.identityString).toBe('tall, green coat')
   })
 })
+
+describe('the channel protagonist in the book', () => {
+  const invented = {
+    ...FIRST_CHANNEL_IN_USE,
+    bible: { ...FIRST_CHANNEL_IN_USE.bible, castMode: 'invented' as const },
+  }
+  const mara = {
+    name: 'Mara',
+    role: 'the viewer, painted',
+    identityString: 'a quiet figure in a grey coat',
+  }
+  const base = { bible: invented, caseTitle: 'Wirecard', chapters: CHAPTERS, claims: CLAIMS }
+
+  it('tells the book the protagonist is already cast and allows at most two extras', () => {
+    const { system } = buildDirectorsBookRequest({ ...base, protagonist: mara })
+    expect(system).toContain(
+      "The protagonist is already cast: Mara, the viewer, painted. Use them for the viewer, the 'you' of the narration. Write zero to two further characters as extras, never a second protagonist.",
+    )
+  })
+
+  it('does not double the full stop when the role already ends in one', () => {
+    const { system } = buildDirectorsBookRequest({
+      ...base,
+      protagonist: { ...mara, role: 'the viewer, painted.' },
+    })
+    expect(system).toContain('Mara, the viewer, painted. Use them for the viewer')
+    expect(system).not.toContain('painted.. ')
+  })
+
+  it('leaves the request byte for byte unchanged without a protagonist', () => {
+    expect(buildDirectorsBookRequest(base)).toEqual(
+      buildDirectorsBookRequest({ ...base, protagonist: undefined }),
+    )
+    expect(buildDirectorsBookRequest(base).system).not.toContain('zero to two')
+  })
+
+  it('does not apply to a real-cast book', () => {
+    const { system } = buildDirectorsBookRequest({
+      ...base,
+      bible: FIRST_CHANNEL_IN_USE,
+      protagonist: mara,
+    })
+    expect(system).not.toContain('zero to two')
+  })
+
+  it('the mock book lists the protagonist first and no invented default', () => {
+    const book = mockDirectorsBook({
+      caseTitle: 'x',
+      chapterCount: 1,
+      castMode: 'invented',
+      protagonist: 'Mara',
+      cast: [{ name: 'Mara', role: 'the viewer', identityString: 'coat', kind: 'invented' }],
+    })
+    expect(book.characters.map((c) => c.name)).toEqual(['Mara'])
+  })
+})

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { DEFAULT_PAINTED_STYLE_LINE } from '@boom-busters/schemas'
 import type { CastMember, ProjectSet } from '@boom-busters/schemas'
 import {
   PHOTOGRAPH_LINE,
@@ -6,9 +7,10 @@ import {
   PORTRAIT_PHOTOGRAPH_LINE,
   TEASER_COMPOSITION,
 } from './photograph-lines'
-import { framingLead } from './set-plates'
+import { describeCamera, framingLead } from './set-plates'
 import {
   assembleStillPrompt,
+  depictedFrom,
   planStillReferences,
   REFERENCE_MARKER,
   referenceSentences,
@@ -275,5 +277,113 @@ describe('portrait stills', () => {
     expect(text.endsWith(PORTRAIT_PHOTOGRAPH_LINE)).toBe(true)
     expect(text).not.toContain(PHOTOGRAPH_LINE)
     expect(text.startsWith('Maya: late twenties')).toBe(true)
+  })
+})
+
+describe('image look by medium', () => {
+  const painting = { medium: 'painting', styleLine: DEFAULT_PAINTED_STYLE_LINE } as const
+  const input = {
+    scene: 'A woman reads a letter at a kitchen table.',
+    layout: '',
+    people: [],
+    set: null,
+  }
+  it("photograph look is today's prompt byte for byte", () => {
+    expect(assembleStillPrompt({ ...input, imageLook: { medium: 'photograph' } })).toBe(
+      assembleStillPrompt(input),
+    )
+  })
+  it('painting still carries the painted line and never says photograph', () => {
+    const prompt = assembleStillPrompt({ ...input, imageLook: painting })
+    expect(prompt).toContain(DEFAULT_PAINTED_STYLE_LINE)
+    expect(prompt.toLowerCase()).not.toMatch(/photograph|\b\d+mm\b/)
+  })
+  it('painting strips photography words the planner or a steer wrote', () => {
+    const prompt = assembleStillPrompt({
+      ...input,
+      scene:
+        'A 35mm lens photograph of her at the window, shallow depth of field, a summary on the comma desk.',
+      imageLook: painting,
+    })
+    const scene = prompt.slice(0, prompt.indexOf(DEFAULT_PAINTED_STYLE_LINE))
+    expect(scene).not.toMatch(/photo|lens|\d+\s?mm|depth of field|bokeh|film still/i)
+    expect(scene).toContain('of her at the window')
+    expect(scene).toContain('summary')
+    expect(scene).toContain('comma')
+  })
+  it('photograph mode keeps its photography words', () => {
+    expect(
+      assembleStillPrompt({ ...input, scene: 'A 35mm lens photograph of her at the window.' }),
+    ).toContain('A 35mm lens photograph of her at the window.')
+  })
+  it('painting portrait asks for flat light and no patterned shadow', () => {
+    expect(assembleStillPrompt({ ...input, kind: 'portrait', imageLook: painting })).toContain(
+      'no patterned light or shadow',
+    )
+  })
+  it('painting plate uses the room line', () => {
+    expect(assembleStillPrompt({ ...input, kind: 'plate', imageLook: painting })).toContain(
+      `${DEFAULT_PAINTED_STYLE_LINE} Light from the room's own sources.`,
+    )
+  })
+  it('painting camera sentence words the lens as a view, no millimetres', () => {
+    const text = describeCamera(
+      { facing: 'north', position: 'the door', lens: '35mm' },
+      '',
+      'wide',
+      painting,
+    )
+    expect(text).not.toMatch(/mm|camera/i)
+    expect(text).toContain('The viewpoint is at the door, facing north, a medium view.')
+  })
+  it('maps the lens to a width word', () => {
+    const at = (lens?: string) =>
+      describeCamera(
+        { facing: 'east', position: 'p', ...(lens ? { lens } : {}) },
+        '',
+        'wide',
+        painting,
+      )
+    expect(at('24mm')).toContain('a wide view.')
+    expect(at('85mm')).toContain('a close view.')
+    expect(at('60mm')).toContain('a medium view.')
+    expect(at()).toContain('facing east, a view.')
+    expect(at('weird')).toContain('facing east, a view.')
+  })
+  it('painting close lead says soft, not out of focus', () => {
+    expect(framingLead(undefined, 'close', painting)).not.toMatch(/focus/)
+  })
+  it('painting prompt with a cast reference and a set plate has no photograph or lens words', () => {
+    const prompt = assembleStillPrompt({
+      ...input,
+      people: [{ name: 'Emad Mostaque', photos: 1 }],
+      set: { name: 'The Boardroom', plates: 2 },
+      camera: { facing: 'north', position: 'the door', lens: '35mm' },
+      imageLook: painting,
+    })
+    expect(prompt).not.toMatch(/photograph/i)
+    expect(prompt).not.toMatch(/\d+\s?mm/)
+    expect(prompt).toContain('1 reference image of Emad Mostaque')
+  })
+})
+
+describe('depictedFrom with the channel character', () => {
+  const extra = (name: string) => ({ name, photos: [photo(name)] }) as unknown as CastMember
+  const mara = {
+    name: 'Mara',
+    photos: [photo('mara')],
+    channelCharacterId: 'chan-1',
+  } as unknown as CastMember
+  const brief = (depicts: string[]) => ({ type: 'still', depicts }) as never
+
+  it('spends the channel character before extras, whatever the cast order', () => {
+    const cast = [extra('Ben'), extra('Cleo'), extra('Dan'), mara]
+    const from = depictedFrom(brief(['Ben', 'Cleo', 'Dan', 'Mara']), cast)
+    expect(from.map((member) => member.name)).toEqual(['Mara', 'Ben', 'Cleo'])
+  })
+
+  it('keeps the cast order when no channel character is depicted', () => {
+    const cast = [extra('Ben'), extra('Cleo')]
+    expect(depictedFrom(brief(['Cleo', 'Ben']), cast).map((m) => m.name)).toEqual(['Ben', 'Cleo'])
   })
 })

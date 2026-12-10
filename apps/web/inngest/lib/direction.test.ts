@@ -1,8 +1,12 @@
 // @vitest-environment node
 
 import {
+  channelCharacters,
+  channelForProject,
   createCase,
   createChannel,
+  createChannelCharacter,
+  dismissChannelCharacter,
   createProjectFromCase,
   createScriptVersion,
   deleteCastMember,
@@ -17,6 +21,7 @@ import {
   saveChapter,
   seed,
   setCastPhotos,
+  setChannelCharacterPhotos,
   setProjectDirection,
   setScriptOutline,
 } from '@boom-busters/db'
@@ -26,12 +31,15 @@ import {
   DirectorsBookSchema,
   EMPTY_BIBLE,
 } from '@boom-busters/schemas'
+import { eq } from 'drizzle-orm'
 import { NonRetriableError } from 'inngest'
 import { MAX_OUTPUT_TOKENS, mockDirectorsBook } from '@boom-busters/providers'
 import type * as Db from '@boom-busters/db'
+import type * as Storage from '@/lib/storage'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FROZEN_BIBLE_INCOMPLETE_MESSAGE } from '@/lib/bible-gate'
 import { db } from '@/lib/db'
+import { portraitsDue } from './cast-portraits'
 import {
   draftDirectorsBook,
   jobLabels,
@@ -57,6 +65,17 @@ vi.mock('@boom-busters/db', async (importOriginal) => {
         ? { ...frozen, bible: { ...frozen.bible, castMode: frozenCastMode.value } }
         : frozen
     },
+  }
+})
+
+// Storage is R2, which tests never reach: a copy is a spy, and the key helper is the real one.
+const storage = vi.hoisted(() => ({ configured: true, copyObject: vi.fn() }))
+vi.mock('@/lib/storage', async (importOriginal) => {
+  const actual = await importOriginal<typeof Storage>()
+  return {
+    ...actual,
+    storageConfigured: () => storage.configured,
+    copyObject: storage.copyObject,
   }
 })
 
@@ -113,6 +132,8 @@ describeDb('direction helpers (mock mode)', () => {
   afterEach(() => {
     vi.unstubAllEnvs()
     frozenCastMode.value = undefined
+    storage.configured = true
+    storage.copyObject.mockReset()
   })
 
   describe('seeding by the frozen bible castMode (invented cast)', () => {
@@ -213,6 +234,139 @@ describeDb('direction helpers (mock mode)', () => {
       expect(book).toEqual(stored)
       expect((await listCastMembers(db, blank.id)).map((m) => m.name)).toEqual(['Emad Mostaque'])
       expect(callLlm).not.toHaveBeenCalled()
+    })
+
+    describe("the channel's recurring character", () => {
+      const front = (hash: string, view: 'front' | 'three-quarter' = 'front') => ({
+        r2Key: `boom-busters/channels/c/characters/k/${hash}.png`,
+        contentHash: hash,
+        mimeType: 'image/png' as const,
+        width: 1024,
+        height: 1024,
+        view,
+        origin: 'generated' as const,
+      })
+
+      async function withCharacter(
+        photos: ReturnType<typeof front>[],
+        run: (character: { id: string; name: string }) => Promise<void>,
+      ): Promise<void> {
+        const { channelId } = await channelForProject(db, FIXTURE_PROJECT_ID)
+        const created = await createChannelCharacter(db, {
+          channelId,
+          name: 'Mara',
+          role: 'the viewer, painted',
+          identityString: 'a quiet figure in a grey coat',
+          guardrail: 'never mocked',
+        })
+        if (photos.length > 0) await setChannelCharacterPhotos(db, created.id, photos)
+        try {
+          await run(created)
+        } finally {
+          await emptyCast()
+          await db.delete(channelCharacters).where(eq(channelCharacters.id, created.id))
+        }
+      }
+
+      it('seeds the character first, with copied photos, and owes it no portrait', async () => {
+        await emptyCast()
+        frozenCastMode.value = 'invented'
+        await withCharacter([front('f1'), front('t1', 'three-quarter')], async (character) => {
+          const book = await draftDirectorsBook(FIXTURE_PROJECT_ID)
+          const [member] = await listCastMembers(db, FIXTURE_PROJECT_ID)
+          expect(member).toMatchObject({
+            name: 'Mara',
+            kind: 'invented',
+            channelCharacterId: character.id,
+          })
+          expect(member!.photos.map((photo) => photo.r2Key)).toEqual([
+            `boom-busters/cast/${FIXTURE_PROJECT_ID}/f1.png`,
+            `boom-busters/cast/${FIXTURE_PROJECT_ID}/t1.png`,
+          ])
+          expect(storage.copyObject).toHaveBeenCalledTimes(2)
+          expect(storage.copyObject).toHaveBeenCalledWith(
+            'boom-busters/channels/c/characters/k/f1.png',
+            `boom-busters/cast/${FIXTURE_PROJECT_ID}/f1.png`,
+          )
+          // The mock book keeps the channel's protagonist, with no invented stand-in beside it.
+          expect(book.characters.map((c) => c.name)).toEqual(['Mara'])
+          expect(await portraitsDue(FIXTURE_PROJECT_ID)).toEqual([])
+        })
+      })
+
+      it('never seeds the character on a real-mode project', async () => {
+        await emptyCast()
+        frozenCastMode.value = 'real'
+        await withCharacter([front('f1')], async () => {
+          await draftDirectorsBook(FIXTURE_PROJECT_ID)
+          const members = await listCastMembers(db, FIXTURE_PROJECT_ID)
+          expect(members.filter((m) => m.channelCharacterId)).toEqual([])
+          expect(storage.copyObject).not.toHaveBeenCalled()
+        })
+      })
+
+      it('a second draft neither duplicates the member nor copies again', async () => {
+        await emptyCast()
+        frozenCastMode.value = 'invented'
+        await withCharacter([front('f1')], async () => {
+          await draftDirectorsBook(FIXTURE_PROJECT_ID)
+          await draftDirectorsBook(FIXTURE_PROJECT_ID)
+          const members = await listCastMembers(db, FIXTURE_PROJECT_ID)
+          expect(members.filter((m) => m.name === 'Mara')).toHaveLength(1)
+          expect(storage.copyObject).toHaveBeenCalledTimes(1)
+        })
+      })
+
+      it("dismissing the channel character leaves the film's copied photos", async () => {
+        await emptyCast()
+        frozenCastMode.value = 'invented'
+        await withCharacter([front('f1')], async (character) => {
+          await draftDirectorsBook(FIXTURE_PROJECT_ID)
+          await dismissChannelCharacter(db, character.id)
+          const [member] = await listCastMembers(db, FIXTURE_PROJECT_ID)
+          expect(member!.name).toBe('Mara')
+          expect(member!.photos.map((photo) => photo.r2Key)).toEqual([
+            `boom-busters/cast/${FIXTURE_PROJECT_ID}/f1.png`,
+          ])
+        })
+      })
+
+      it('skips the character, and still drafts the book, when storage is not configured', async () => {
+        await emptyCast()
+        frozenCastMode.value = 'invented'
+        storage.configured = false
+        await withCharacter([front('f1')], async () => {
+          const book = await draftDirectorsBook(FIXTURE_PROJECT_ID)
+          expect(book.characters.map((c) => c.name)).toEqual(['[mock] Maya'])
+          expect(storage.copyObject).not.toHaveBeenCalled()
+        })
+      })
+
+      it('skips a character with no front photo', async () => {
+        await emptyCast()
+        frozenCastMode.value = 'invented'
+        await withCharacter([front('t1', 'three-quarter')], async () => {
+          await draftDirectorsBook(FIXTURE_PROJECT_ID)
+          const members = await listCastMembers(db, FIXTURE_PROJECT_ID)
+          expect(members.filter((m) => m.channelCharacterId)).toEqual([])
+          expect(storage.copyObject).not.toHaveBeenCalled()
+        })
+      })
+
+      it('tells the live book the protagonist is already cast', async () => {
+        await emptyCast()
+        frozenCastMode.value = 'invented'
+        vi.stubEnv('MOCK_PROVIDERS', '')
+        callLlm.mockReset()
+        await withCharacter([front('f1')], async () => {
+          callLlm.mockResolvedValue({
+            text: JSON.stringify(mockDirectorsBook({ caseTitle: 'T', chapterCount: 1 })),
+          })
+          await draftDirectorsBook(FIXTURE_PROJECT_ID).catch(() => undefined)
+          const request = callLlm.mock.calls[0]?.[0] as { system: string } | undefined
+          expect(request?.system).toContain('The protagonist is already cast: Mara')
+        })
+      })
     })
 
     it('seeds principals as today when the frozen bible is real', async () => {
@@ -769,6 +923,32 @@ describe('planChapterSlots repairs a chapter once, on auto findings only (decisi
     })
     const result = await planChapterSlots(planInput)
     expect(result.rows[0]?.brief).toMatchObject({ prompt: 'A boardroom, 35mm lens.' })
+  })
+})
+
+describe('planFindings and the painted medium', () => {
+  const brief = {
+    type: 'still',
+    coversText: 'x',
+    description: 'x',
+    shotSize: 'wide',
+    motion: { kind: 'static' },
+    transition: 'cut',
+    prompt: 'A painted room, a photograph on the wall.',
+  }
+  const run = (medium?: 'photograph' | 'painting') =>
+    planFindings({
+      rows: [{ brief, chapterId: 'c1' }],
+      chapters: [{ id: 'c1' }],
+      direction: null,
+      sets: [],
+      ...(medium ? { medium } : {}),
+    }).findings.map((finding) => finding.kind)
+
+  it('flags a photography word in a painting, and not in a photograph or an old setup', () => {
+    expect(run('painting')).toContain('banned-word')
+    expect(run('photograph')).not.toContain('banned-word')
+    expect(run()).not.toContain('banned-word')
   })
 })
 

@@ -6,7 +6,7 @@ import {
   upsertAssetByHash,
   visualCredentials,
 } from '@boom-busters/db'
-import { ValidationError } from '@boom-busters/schemas'
+import { imageLookOf, ValidationError } from '@boom-busters/schemas'
 import type { ProjectSet, SetPlateDirection, SlotCandidate } from '@boom-busters/schemas'
 import { imageGenModel, imageGenPrice, mockProvidersEnabled } from '@boom-busters/providers'
 import type { ImageReference } from '@boom-busters/providers'
@@ -77,7 +77,7 @@ async function sheetBytes(url: string): Promise<{ sheet: Buffer; sheetType: stri
 export async function buildSetSheet(
   set: ProjectSet,
 ): Promise<{ candidates: SlotCandidate[]; views: SetPlateDirection[] }> {
-  const { settings } = await channelForProject(db, set.projectId)
+  const { settings, bible } = await channelForProject(db, set.projectId)
   const route = settings.modelRouting.setSheet
   const provider = route.provider
   const catalogue = await stillCatalogue({
@@ -88,7 +88,12 @@ export async function buildSetSheet(
   // buildSetSheetPrompt runs the prompt through stripBannedWords itself now
   // (decision 287 final review), so the harness that calls it directly gets
   // the same text this action sends.
-  const prompt = buildSetSheetPrompt({ name: set.name, layout: set.layout, look: set.look })
+  const prompt = buildSetSheetPrompt({
+    name: set.name,
+    layout: set.layout,
+    look: set.look,
+    imageLook: imageLookOf(bible),
+  })
   const mocked = mockProvidersEnabled()
   // The endpoint that is actually billed: on fal the plate leaves the routed
   // model for its reference endpoint; Gemini takes it inline on the same model.

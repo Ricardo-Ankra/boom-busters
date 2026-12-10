@@ -178,6 +178,7 @@ function teaserCard(overrides: Partial<ShortCardModel> = {}): ShortCardModel {
     teaser: {
       hasScript: true,
       stillEstimateUsd: 0.08,
+      medium: 'photograph',
       beats: [
         {
           text: 'One number was missing, and it was billions.',
@@ -276,6 +277,7 @@ describe('ShortsScreen', () => {
       fetched: [],
       findings: [],
       stillEstimateUsd: 0.08,
+      medium: 'photograph',
       scriptBehind: false,
       planBehind: false,
       pending: null,
@@ -752,7 +754,7 @@ describe('ShortsScreen', () => {
     renderScreen([
       teaserCard({
         id: '01HQ00000000000000000000T1',
-        teaser: { hasScript: false, beats: [], stillEstimateUsd: 0.08 },
+        teaser: { hasScript: false, beats: [], stillEstimateUsd: 0.08, medium: 'photograph' },
       }),
     ])
     await user.click(screen.getByRole('button', { name: 'Open the teaser studio' }))
@@ -761,6 +763,19 @@ describe('ShortsScreen', () => {
     expect(screen.queryByRole('button', { name: 'Save the script' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /assemble & render/i })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /voice the script/i })).toBeInTheDocument()
+  })
+
+  it('a painted project offers no stock search in the teaser strip, only the still', async () => {
+    const user = userEvent.setup()
+    const base = teaserCard({ id: '01HQ00000000000000000000T1' })
+    renderScreen([{ ...base, teaser: { ...base.teaser!, medium: 'painting' } }])
+    await user.click(screen.getByRole('button', { name: 'Open the teaser studio' }))
+
+    const [openTools] = screen.getAllByRole('button', { name: 'Fetch new shots for this beat' })
+    await user.click(openTools!)
+    expect(screen.queryByLabelText('Beat 1 stock search')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Fetch stock options/ })).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Beat 1 still prompt')).toBeInTheDocument()
   })
 
   it('fetching stock options sends the edited query, not the beat text', async () => {

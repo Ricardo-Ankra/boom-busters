@@ -2,6 +2,9 @@
 
 import {
   addNotice,
+  channelCharacters,
+  channelForProject,
+  createChannelCharacter,
   createScriptVersion,
   deleteCastMember,
   deleteProjectSet,
@@ -10,6 +13,7 @@ import {
   insertProjectSet,
   setCastPhotos,
   getShotSlot,
+  listCastMembers,
   listProjectNotices,
   listShotSlots,
   notices,
@@ -17,6 +21,7 @@ import {
   requireTestDatabase,
   saveChapter,
   seed,
+  seedCastFromChannelCharacter,
   setProjectStage,
   setSlotRetype,
   setVisualsPhase,
@@ -32,6 +37,7 @@ import {
 } from '@boom-busters/schemas'
 import type { ChartBrief, GraphicBrief, ShotBrief } from '@boom-busters/schemas'
 import { InngestTestEngine } from '@inngest/test'
+import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@/lib/db'
 import { forgetRunRows } from '../middleware/run-mirror'
@@ -183,6 +189,34 @@ describeDb('rebriefReferences', () => {
       await deleteCastMember(db, emad.id)
       await deleteCastMember(db, bare.id)
       await deleteProjectSet(db, room.id)
+    }
+  })
+})
+
+describeDb('rebriefReferences and the channel character', () => {
+  it('names the member copied from the channel character as the protagonist', async () => {
+    const { channelId } = await channelForProject(db, FIXTURE_PROJECT_ID)
+    const character = await createChannelCharacter(db, {
+      channelId,
+      name: 'Rebrief Mara',
+      role: 'the viewer',
+      identityString: 'a quiet figure',
+      guardrail: 'never mocked',
+    })
+    await insertCastMember(db, {
+      projectId: FIXTURE_PROJECT_ID,
+      name: 'Rebrief Extra',
+      role: 'a passer-by',
+    })
+    try {
+      expect((await rebriefReferences(FIXTURE_PROJECT_ID)).protagonist).toBeUndefined()
+      await seedCastFromChannelCharacter(db, FIXTURE_PROJECT_ID, character, [])
+      expect((await rebriefReferences(FIXTURE_PROJECT_ID)).protagonist).toBe('Rebrief Mara')
+    } finally {
+      for (const member of await listCastMembers(db, FIXTURE_PROJECT_ID)) {
+        if (member.name.startsWith('Rebrief ')) await deleteCastMember(db, member.id)
+      }
+      await db.delete(channelCharacters).where(eq(channelCharacters.id, character.id))
     }
   })
 })

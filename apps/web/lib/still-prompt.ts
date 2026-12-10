@@ -13,14 +13,9 @@
  * a database, storage or env, directly or transitively.
  */
 
-import { stripBannedWords } from '@boom-busters/providers'
+import { stripBannedWordsFor } from '@boom-busters/providers'
 import type { ReferenceLimits } from '@boom-busters/providers'
-import {
-  PHOTOGRAPH_LINE,
-  PLATE_PHOTOGRAPH_LINE,
-  PORTRAIT_PHOTOGRAPH_LINE,
-  TEASER_COMPOSITION,
-} from './photograph-lines'
+import { plateLine, portraitLine, sceneLine, TEASER_COMPOSITION } from './photograph-lines'
 import {
   depictedMembers,
   MAX_CHARACTER_REFERENCES,
@@ -31,6 +26,7 @@ import {
 } from '@boom-busters/schemas'
 import type {
   CastMember,
+  ImageLook,
   CastPhoto,
   ModelRouting,
   ProjectSet,
@@ -82,9 +78,15 @@ export function referenceBudgets(limits: ReferenceLimits): {
  * every such still to the plain route, and the estimate agreed with it.
  */
 export function depictedFrom(brief: StillBrief, cast: readonly CastMember[]): CastMember[] {
-  return depictedMembers(brief.depicts, cast)
-    .filter((member) => member.photos.length > 0)
-    .slice(0, MAX_CHARACTER_REFERENCES)
+  const photographed = depictedMembers(brief.depicts, cast).filter(
+    (member) => member.photos.length > 0,
+  )
+  // The channel's recurring character is spent first: when a still depicts more
+  // people than the reference budget carries, the extras are the ones left out.
+  // Each group keeps the cast's own order.
+  const channel = photographed.filter((member) => member.channelCharacterId)
+  const extras = photographed.filter((member) => !member.channelCharacterId)
+  return [...channel, ...extras].slice(0, MAX_CHARACTER_REFERENCES)
 }
 
 /**
@@ -144,8 +146,9 @@ export function routeForBrief(
 export const REFERENCE_MARKER = 'References attached:'
 
 /** "2 photographs", "1 photograph" — the inventory counts what really travelled. */
-export function photographCount(count: number): string {
-  return count === 1 ? '1 photograph' : `${count} photographs`
+export function photographCount(count: number, painted = false): string {
+  const noun = painted ? 'reference image' : 'photograph'
+  return count === 1 ? `1 ${noun}` : `${count} ${noun}s`
 }
 
 /** "a, b and c" — an English list, so the declaration reads as a sentence. */
@@ -214,11 +217,14 @@ export function referenceSentences(
   people: readonly { name: string; photos: number }[],
   set: { name: string; plates: number } | null,
   hasCamera: boolean,
+  imageLook?: ImageLook,
 ): string[] {
   if (people.length === 0 && set === null) return []
+  const painted = imageLook?.medium === 'painting'
+  const noun = painted ? 'reference images' : 'photographs'
   const inventory = andList([
-    ...people.map((person) => `${photographCount(person.photos)} of ${person.name}`),
-    ...(set ? [`${photographCount(set.plates)} of ${set.name}`] : []),
+    ...people.map((person) => `${photographCount(person.photos, painted)} of ${person.name}`),
+    ...(set ? [`${photographCount(set.plates, painted)} of ${set.name}`] : []),
   ])
   const sentences = [`${REFERENCE_MARKER} ${inventory}.`]
   if (people.length > 0) {
@@ -226,14 +232,14 @@ export function referenceSentences(
     sentences.push(
       // Glasses and hair named (live run 10): "the face" alone let a close
       // shot drop the glasses every photograph showed.
-      `The photographs of ${names} are for likeness only: match ` +
+      `The ${noun} of ${names} are for likeness only: match ` +
         `${people.length === 1 ? 'the face' : 'each face'} exactly, with its hair, facial hair ` +
         `and glasses, while clothing, pose and expression follow the text above.`,
       // Live runs 9 and 11: an extra came out as a second copy of the cast
       // member, the same beard and glasses on a stranger.
       `Everyone else in the frame is a different person, unlike ` +
         `${people.length === 1 ? names : 'any of them'} in face, hair and age.`,
-      `${people.length === 1 ? names : 'Each person'} is photographed in the scene, never ` +
+      `${people.length === 1 ? names : 'Each person'} is ${painted ? 'painted' : 'photographed'} in the scene, never ` +
         `pasted onto it: at true scale, seated in a chair or standing on the floor, lit by ` +
         `the scene's own light, and behind anything standing nearer the camera.`,
     )
@@ -242,8 +248,8 @@ export function referenceSentences(
     // Positive either way (decision 287): "never reproduce or edit the
     // framing" read as an edit instruction, the fault decision 275 found.
     sentences.push(
-      `The photographs of ${set.name} show this room's furniture, materials and light; this ` +
-        `photograph is a new one ${hasCamera ? 'from the camera described above' : 'taken inside it'}.`,
+      `The ${noun} of ${set.name} show this room's furniture, materials and light; this ` +
+        `${painted ? 'painting' : 'photograph'} is a new one ${hasCamera ? (painted ? 'from the viewpoint described above' : 'from the camera described above') : painted ? 'set inside it' : 'taken inside it'}.`,
     )
   }
   return sentences
@@ -295,6 +301,8 @@ export interface StillPromptInput {
   people: readonly { name: string; photos: number }[]
   set: { name: string; plates: number } | null
   kind?: StillKind
+  /** How the channel's images look; absent is a photograph. */
+  imageLook?: ImageLook
 }
 
 /**
@@ -308,20 +316,19 @@ export interface StillPromptInput {
 export function assembleStillPrompt(input: StillPromptInput): string {
   const kind = input.kind ?? 'still'
   const portrait = kind === 'portrait'
+  const look: ImageLook = input.imageLook ?? { medium: 'photograph' }
   const camera =
-    input.camera && !portrait ? describeCamera(input.camera, input.layout, input.shotSize) : null
-  const references = referenceSentences(input.people, input.set, camera !== null)
+    input.camera && !portrait
+      ? describeCamera(input.camera, input.layout, input.shotSize, look)
+      : null
+  const references = referenceSentences(input.people, input.set, camera !== null, look)
   return [
-    kind === 'plate' || portrait ? '' : framingLead(input.camera, input.shotSize),
+    kind === 'plate' || portrait ? '' : framingLead(input.camera, input.shotSize, look),
     camera ?? '',
-    stripBannedWords(sceneOf(input.scene)),
+    stripBannedWordsFor(sceneOf(input.scene), look.medium),
     kind === 'teaser' || kind === 'short' ? TEASER_COMPOSITION : '',
     references.join(' '),
-    portrait
-      ? PORTRAIT_PHOTOGRAPH_LINE
-      : kind === 'plate'
-        ? PLATE_PHOTOGRAPH_LINE
-        : PHOTOGRAPH_LINE,
+    portrait ? portraitLine(look) : kind === 'plate' ? plateLine(look) : sceneLine(look),
   ]
     .filter((part) => part.trim() !== '')
     .join('\n\n')

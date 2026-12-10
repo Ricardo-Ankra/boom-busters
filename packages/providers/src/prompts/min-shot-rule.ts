@@ -1,4 +1,5 @@
-import { MIN_SHOT_SECONDS, minShotSeconds } from '@boom-busters/schemas'
+import { MIN_SHOT_SECONDS, minShotSeconds, OPENING_STILL_MIN_SECONDS } from '@boom-busters/schemas'
+import type { OpeningPace } from '@boom-busters/schemas'
 
 /**
  * The planning-rules line for the per-type minimum on-screen time (the stretch
@@ -8,7 +9,7 @@ import { MIN_SHOT_SECONDS, minShotSeconds } from '@boom-busters/schemas'
  * `stretch.ts` so the chapter's planning rules and the stretch request can
  * both read it without importing each other.
  */
-export function minShotRule(shotHold = 1): string {
+export function minShotRule(shotHold = 1, opening: OpeningPace | null = null): string {
   const byTime = new Map<number, string[]>()
   for (const type of Object.keys(MIN_SHOT_SECONDS) as (keyof typeof MIN_SHOT_SECONDS)[]) {
     const seconds = minShotSeconds(type, shotHold)
@@ -20,7 +21,10 @@ export function minShotRule(shotHold = 1): string {
     const names = types.join(' and ')
     return at === 0 ? `${names} ${seconds} seconds` : `${names} ${seconds}`
   })
-  return `- Once timed, a slot must stay on screen at least: ${parts.join(', ')}.`
+  const inside = opening
+    ? `; inside the opening window a still needs only ${OPENING_STILL_MIN_SECONDS} seconds`
+    : ''
+  return `- Once timed, a slot must stay on screen at least: ${parts.join(', ')}${inside}.`
 }
 
 export const MIN_SHOT_RULE = minShotRule()

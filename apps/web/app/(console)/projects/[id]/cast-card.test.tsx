@@ -373,6 +373,24 @@ describe('CastCard', () => {
       expect(screen.queryByRole('button', { name: 'Generate again' })).toBeNull()
     })
 
+    it('tags the channel character and offers no Generate again for it', () => {
+      const mara: CastMember = {
+        ...maya,
+        id: '01J0000000000000000000000M',
+        name: 'Mara',
+        channelCharacterId: 'chan-1',
+      }
+      renderInvented([mara, { ...maya, name: 'Sam', channelCharacterId: null }])
+      const row = screen.getByRole('region', { name: 'Mara' })
+      expect(within(row).getByText('Channel')).toBeInTheDocument()
+      expect(within(row).queryByRole('button', { name: 'Generate again' })).toBeNull()
+      expect(within(row).queryByRole('button', { name: 'Generate portrait' })).toBeNull()
+      expect(within(row).getByRole('button', { name: 'Remove' })).toBeInTheDocument()
+      const other = screen.getByRole('region', { name: 'Sam' })
+      expect(within(other).queryByText('Channel')).toBeNull()
+      expect(within(other).getByRole('button', { name: 'Generate again' })).toBeInTheDocument()
+    })
+
     it('keeps the real card in real mode', () => {
       render(<CastCard projectId={PROJECT} members={[emad]} photoUrls={{}} />)
       expect(screen.getByText('Cast')).toBeInTheDocument()
