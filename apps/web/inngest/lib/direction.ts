@@ -1,10 +1,13 @@
 import {
+  castHasChannelCharacter,
   channelForProject,
+  getActiveChannelCharacter,
   getLatestScript,
   getProject,
   listCastMembers,
   retypeShotSlot,
   scriptableClaims,
+  seedCastFromChannelCharacter,
   seedCastFromCharacters,
   seedCastFromPrincipals,
   seedSetsFromLocations,
@@ -32,6 +35,7 @@ import type {
 } from '@boom-busters/providers'
 import {
   bookPredatesInventedCast,
+  castPhotoExtension,
   claimCarriesArticle,
   claimCarriesPost,
   craftFindings,
@@ -61,6 +65,7 @@ import { callLlm } from '@/lib/llm'
 import { recordRepairs } from '@/lib/notices'
 import { planChapterWith } from '@/lib/plan-chapter'
 import { chapterStartSeconds } from '@/lib/plan-shared'
+import { castPhotoKey, copyObject, storageConfigured } from '@/lib/storage'
 import type { StepBridgeJob } from './bridge-jobs'
 import { plannedToRows, promptParagraphs, type TimedParagraph } from './shot-list'
 import { toScriptClaim } from '@/lib/script-claim'
@@ -225,6 +230,44 @@ async function seedCast(
 }
 
 /**
+ * Copy the channel's recurring character into a new film's cast, before the
+ * book is drafted, so the book is told the protagonist is already cast.
+ *
+ * Only for an invented-cast film (the caller checks the project's frozen
+ * bible); a real-cast film never gets it. The character is read as it is
+ * now, so a film seeded earlier keeps the copy it has. Nothing happens when
+ * the channel has no character, when it has no front photo, or when R2 is not
+ * configured (a copy needs the bucket, and a missing one must not fail the book).
+ *
+ * Order, so a retry after a partial copy is safe: first ask whether this
+ * cast already holds the character (by id or name, live or dismissed) and stop
+ * if so; only then copy each photo to its content-hash key under the film
+ * (the same bytes land on the same key, so a repeat copy is harmless); only
+ * after every copy succeeds insert the member. A crash between the copies and
+ * the insert leaves stray objects and no member, and the next run redoes both.
+ */
+export async function seedChannelCharacter(projectId: string, channelId: string): Promise<void> {
+  if (!storageConfigured()) {
+    console.log(`[direction] ${projectId}: no storage configured; the channel character is skipped`)
+    return
+  }
+  const character = await getActiveChannelCharacter(db, channelId)
+  if (!character || !character.photos.some((photo) => photo.view === 'front')) return
+  if (await castHasChannelCharacter(db, projectId, character)) return
+  const photos = []
+  for (const photo of character.photos) {
+    const r2Key = castPhotoKey({
+      projectId,
+      contentHash: photo.contentHash,
+      ext: castPhotoExtension(photo.mimeType),
+    })
+    await copyObject(photo.r2Key, r2Key)
+    photos.push({ ...photo, r2Key, origin: 'generated' as const })
+  }
+  await seedCastFromChannelCharacter(db, projectId, character, photos)
+}
+
+/**
  * Draft the book (one call, or the mock) and store it. Replaces whatever was
  * there. Every named principal the book introduces is then added to the cast
  * with its role, identity string and guardrail (decision 253 (j)), so the
@@ -246,21 +289,49 @@ export async function draftDirectorsBook(
   // Read here, inside the step that drafts, never from an earlier step's output.
   // The gate sits before the mock branch.
   const frozen = requireCompleteBible(await channelForProject(db, projectId))
+  // An invented film opens with the channel's recurring character already cast,
+  // so the book is told the protagonist and the cast it reads carries them.
+  let cast = inputs.cast
+  let protagonist: { name: string; role: string; identityString: string } | undefined
+  if (frozen.bible.castMode === 'invented') {
+    await seedChannelCharacter(projectId, frozen.channelId)
+    const members = await listCastMembers(db, projectId)
+    const channelMember = members.find((member) => member.channelCharacterId)
+    if (channelMember) {
+      protagonist = {
+        name: channelMember.name,
+        role: channelMember.role,
+        identityString: channelMember.identityString,
+      }
+      cast = members.map((member) => ({
+        name: member.name,
+        role: member.role,
+        identityString: member.identityString,
+        kind: member.kind,
+      }))
+    }
+  }
   let book: DirectorsBook
   let repairs: Repair[] | undefined
   if (mockProvidersEnabled()) {
     book = mockDirectorsBook({
       caseTitle: inputs.caseTitle,
       chapterCount: inputs.chapters.length,
-      cast: inputs.cast,
+      cast,
       castMode: frozen.bible.castMode,
+      ...(protagonist ? { protagonist: protagonist.name } : {}),
     })
   } else {
     // At most two calls (decision 292): the parser trims a fixable overrun,
     // a cut-off is asked once more at double the budget, a refusal once more
     // with its reason; then the stage stops with the reason, never a blind retry.
     const answer = await callForAnswer({
-      request: buildDirectorsBookRequest({ ...inputs, bible: frozen }),
+      request: buildDirectorsBookRequest({
+        ...inputs,
+        cast,
+        bible: frozen,
+        ...(protagonist ? { protagonist } : {}),
+      }),
       parse: (text, note) =>
         parseDirectorsBook(text, inputs.chapters.length, note, frozen.bible.castMode),
       complete: completeForProject(projectId, {}, bridgeJob),
@@ -346,6 +417,8 @@ export async function planChapterSlots(input: {
   direction: DirectorsBook | null
   /** Cast members with a reference photograph (decision 253, amended). */
   photographed?: readonly string[]
+  /** The name of the channel's recurring character, if the film's cast holds one. */
+  protagonist?: string
   /** The project's sets (decision 264), threaded exactly like `photographed`. */
   sets?: readonly { name: string; look: string; layout?: string }[]
   /**

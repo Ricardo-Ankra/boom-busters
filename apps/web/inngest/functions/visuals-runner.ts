@@ -235,6 +235,9 @@ export const visualsRunner = inngest.createFunction(
           photographed: cast
             .filter((member) => member.photos.length > 0)
             .map((member) => member.name),
+          // The channel's recurring character, if the cast holds one (shown only where
+          // the narration means "you").
+          protagonist: cast.find((member) => member.channelCharacterId)?.name,
           // Every member, photographed or not: the craft findings read them
           // (decisions 271, 277).
           cast: cast.map((member) => ({
@@ -290,6 +293,7 @@ export const visualsRunner = inngest.createFunction(
                   claims: setup.claims,
                   direction: direction.book,
                   photographed: film.photographed,
+                  ...(film.protagonist ? { protagonist: film.protagonist } : {}),
                   sets: film.sets,
                   logos: setup.logos,
                   bridgeJob,

@@ -52,6 +52,8 @@ export interface PlanChapterInput {
   claims: readonly ScriptClaim[]
   direction: DirectorsBook | null
   photographed?: readonly string[]
+  /** The name of the channel's recurring character, if the film's cast holds one. */
+  protagonist?: string
   sets?: readonly { name: string; look: string; layout?: string }[]
   logos?: readonly LogoIndex[]
   /**
@@ -100,6 +102,7 @@ export function chapterShotListRequest(input: PlanChapterInput): LLMTaskRequest 
     ...(input.photographed && input.photographed.length > 0
       ? { photographed: input.photographed }
       : {}),
+    ...(input.protagonist ? { protagonist: input.protagonist } : {}),
     ...(input.sets && input.sets.length > 0
       ? {
           sets: input.sets.map((set) => ({

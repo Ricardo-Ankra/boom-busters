@@ -13,13 +13,17 @@ import {
   listDismissedCastNames,
   restorableCastNames,
   restoreCastFromPrincipals,
+  seedCastFromChannelCharacter,
   seedCastFromCharacters,
   seedCastFromPrincipals,
   setCastPhotos,
   setCastXHandle,
   updateCastMember,
 } from './cast'
+import { createChannelCharacter, dismissChannelCharacter } from './channel-characters'
 import { createDb } from './client'
+import { channelCharacters } from './schema'
+import { eq } from 'drizzle-orm'
 import { createProjectFromCase, deleteProjectsExcept } from './projects'
 import { requireTestDatabase } from './test-database'
 
@@ -59,6 +63,80 @@ suite('cast members', () => {
       category: 'collapse',
     })
     projectId = (await createProjectFromCase(db, { caseId: kase.id, title: 'Stability AI' })).id
+  })
+
+  describe('the channel character', () => {
+    async function withCharacter(
+      run: (character: Awaited<ReturnType<typeof createChannelCharacter>>) => Promise<void>,
+    ): Promise<void> {
+      const channel = await ensureFirstChannel(db)
+      const character = await createChannelCharacter(db, {
+        channelId: channel.id,
+        name: 'Mara',
+        role: 'the viewer, painted',
+        identityString: 'a quiet figure in a grey coat',
+        guardrail: 'never mocked',
+      })
+      try {
+        await run(character)
+      } finally {
+        await db.delete(channelCharacters).where(eq(channelCharacters.id, character.id))
+      }
+    }
+
+    it('seeds an invented member linked to the character, with its copied photos', async () => {
+      await withCharacter(async (character) => {
+        const copied = { ...photo('mara1'), origin: 'uploaded' as const }
+        const member = await seedCastFromChannelCharacter(db, projectId, character, [copied])
+        expect(member).toMatchObject({
+          name: 'Mara',
+          kind: 'invented',
+          channelCharacterId: character.id,
+        })
+        expect(member!.photos.map((p) => [p.r2Key, p.origin])).toEqual([
+          [copied.r2Key, 'generated'],
+        ])
+        // Owed no portrait: the invented-without-photos filter skips it.
+        expect((await listCastMembers(db, projectId)).filter((m) => m.photos.length === 0)).toEqual(
+          [],
+        )
+      })
+    })
+
+    it('a second seed neither duplicates nor replaces the member', async () => {
+      await withCharacter(async (character) => {
+        await seedCastFromChannelCharacter(db, projectId, character, [photo('mara1')])
+        expect(
+          await seedCastFromChannelCharacter(db, projectId, character, [photo('mara2')]),
+        ).toBeNull()
+        const members = await listCastMembers(db, projectId)
+        expect(members).toHaveLength(1)
+        expect(members[0]!.photos.map((p) => p.contentHash)).toEqual(['mara1'])
+      })
+    })
+
+    it('does not seed again over a member with its name, live or dismissed', async () => {
+      await withCharacter(async (character) => {
+        const own = await insertCastMember(db, { projectId, name: 'mara', role: 'someone' })
+        expect(
+          await seedCastFromChannelCharacter(db, projectId, character, [photo('m')]),
+        ).toBeNull()
+        await dismissCastMember(db, own.id)
+        expect(
+          await seedCastFromChannelCharacter(db, projectId, character, [photo('m')]),
+        ).toBeNull()
+      })
+    })
+
+    it('dismissing the channel character leaves the film its copied photos', async () => {
+      await withCharacter(async (character) => {
+        await seedCastFromChannelCharacter(db, projectId, character, [photo('mara1')])
+        await dismissChannelCharacter(db, character.id)
+        const [member] = await listCastMembers(db, projectId)
+        expect(member!.name).toBe('Mara')
+        expect(member!.photos.map((p) => p.r2Key)).toEqual([photo('mara1').r2Key])
+      })
+    })
   })
 
   describe('invented characters', () => {

@@ -218,6 +218,7 @@ export const stretchReplanner = inngest.createFunction(
             claims: setup.claims,
             direction: setup.direction,
             photographed: setup.photographed,
+            ...(setup.protagonist ? { protagonist: setup.protagonist } : {}),
             sets: setup.sets,
             logos: setup.logos,
             shotHold: setup.shotHold,

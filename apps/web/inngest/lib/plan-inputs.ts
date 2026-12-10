@@ -53,6 +53,9 @@ export async function loadPlanInputs(projectId: string) {
     // prompts name them and carry no physical description, because the
     // photograph is the likeness.
     photographed: cast.filter((member) => member.photos.length > 0).map((member) => member.name),
+    // The channel's recurring character, if the film's cast holds one: the shot list
+    // shows it only where the narration means "you".
+    protagonist: cast.find((member) => member.channelCharacterId)?.name,
     // Every member, photographed or not (decision 271): the Fix button
     // weighs an unphotographed person as a manual finding.
     cast: cast.map((member) => ({

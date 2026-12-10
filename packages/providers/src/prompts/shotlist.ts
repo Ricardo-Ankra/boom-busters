@@ -190,15 +190,19 @@ export function referencesPrefix(
  * channel's own, so the rules are a function of the bible; the result goes
  * into a prompt whose own `fillSlots` leaves the owner's text as typed.
  */
-export function peopleRules(inUse: BibleInUse): string {
-  const template =
-    inUse.bible.castMode === 'invented' ? INVENTED_PEOPLE_RULES_TEMPLATE : PEOPLE_RULES_TEMPLATE
-  return literalBibleText(
+export function peopleRules(inUse: BibleInUse, protagonist?: string): string {
+  const invented = inUse.bible.castMode === 'invented'
+  const template = invented ? INVENTED_PEOPLE_RULES_TEMPLATE : PEOPLE_RULES_TEMPLATE
+  const rules = literalBibleText(
     fillSlots(
       forMedium(inUse.bible.medium, template, PEOPLE_RULES_PAINTING_SWAPS, 'people rules'),
       inUse,
     ),
   )
+  // The channel's recurring character: shown for the viewer, nowhere else.
+  const name = protagonist?.trim()
+  if (!invented || !name) return rules
+  return `${rules}  Show ${name} only where the sentence addresses or describes the viewer; shots about other people, rooms, apparatus, a metaphor without a person, graphics and archive do not carry them.\n`
 }
 
 const PEOPLE_RULES_TEMPLATE = `  People come in three kinds and they never mix:
@@ -382,6 +386,11 @@ export function buildShotListRequest(input: {
    * render finds the mark without an upload first.
    */
   logos?: readonly string[]
+  /**
+   * The name of the channel's recurring character, when the film's cast holds
+   * one (invented mode only): shown only where the narration means "you".
+   */
+  protagonist?: string
   /** The format's shot hold, a multiplier on the minimums; absent means 1. */
   shotHold?: number
   /** The format's fast opening; absent or null means the film is planned at one pace. */
@@ -467,7 +476,7 @@ ${minShotRule(input.shotHold, fast.size > 0 ? (input.opening ?? null) : null)}
   bible's "What a still prompt must contain" says: prose, subject first, the
   detail the sentence names, the light of the moment, then lens and camera height
   (a still that names a set is the exception: its lens and camera height go in "camera" instead).
-${peopleRules(input.bible)}${sets.length > 0 ? setRules(medium) : ''}  Never quote the guardrail:
+${peopleRules(input.bible, input.protagonist)}${sets.length > 0 ? setRules(medium) : ''}  Never quote the guardrail:
   it decides what you plan, not what the image model reads, and a model
   reads [[example:shotlist-guardrail-negation]]. Put its concrete
   nouns in "negativePrompt" instead.

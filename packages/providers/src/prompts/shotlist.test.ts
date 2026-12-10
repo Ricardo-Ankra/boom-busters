@@ -1488,3 +1488,41 @@ describe('the fast opening window', () => {
     expect(shotListAnswerTokens(long, pace90, 200)).toBe(shotListAnswerTokens(long))
   })
 })
+
+describe('the protagonist in the shot list', () => {
+  const invented = {
+    ...FIRST_CHANNEL_IN_USE,
+    bible: { ...FIRST_CHANNEL_IN_USE.bible, castMode: 'invented' as const },
+  }
+  const base = {
+    bible: invented,
+    caseTitle: 'Wirecard',
+    chapterTitle: 'The Missing Billions',
+    paragraphs: PARAGRAPHS,
+    claims: CLAIMS,
+  }
+
+  it('shows the protagonist only where the narration means you', () => {
+    const { system } = buildShotListRequest({ ...base, protagonist: 'Mara' })
+    expect(system).toMatch(/only where the sentence addresses or describes the viewer/)
+    expect(system).toContain(
+      'Show Mara only where the sentence addresses or describes the viewer; shots about other people, rooms, apparatus, a metaphor without a person, graphics and archive do not carry them.',
+    )
+  })
+
+  it('leaves the request unchanged without a protagonist', () => {
+    expect(buildShotListRequest(base)).toEqual(
+      buildShotListRequest({ ...base, protagonist: undefined }),
+    )
+    expect(buildShotListRequest(base).system).not.toContain('addresses or describes the viewer')
+  })
+
+  it('is ignored on a real-cast channel', () => {
+    const { system } = buildShotListRequest({
+      ...base,
+      bible: FIRST_CHANNEL_IN_USE,
+      protagonist: 'Mara',
+    })
+    expect(system).not.toContain('addresses or describes the viewer')
+  })
+})

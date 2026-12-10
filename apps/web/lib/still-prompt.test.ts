@@ -10,6 +10,7 @@ import {
 import { describeCamera, framingLead } from './set-plates'
 import {
   assembleStillPrompt,
+  depictedFrom,
   planStillReferences,
   REFERENCE_MARKER,
   referenceSentences,
@@ -363,5 +364,26 @@ describe('image look by medium', () => {
     expect(prompt).not.toMatch(/photograph/i)
     expect(prompt).not.toMatch(/\d+\s?mm/)
     expect(prompt).toContain('1 reference image of Emad Mostaque')
+  })
+})
+
+describe('depictedFrom with the channel character', () => {
+  const extra = (name: string) => ({ name, photos: [photo(name)] }) as unknown as CastMember
+  const mara = {
+    name: 'Mara',
+    photos: [photo('mara')],
+    channelCharacterId: 'chan-1',
+  } as unknown as CastMember
+  const brief = (depicts: string[]) => ({ type: 'still', depicts }) as never
+
+  it('spends the channel character before extras, whatever the cast order', () => {
+    const cast = [extra('Ben'), extra('Cleo'), extra('Dan'), mara]
+    const from = depictedFrom(brief(['Ben', 'Cleo', 'Dan', 'Mara']), cast)
+    expect(from.map((member) => member.name)).toEqual(['Mara', 'Ben', 'Cleo'])
+  })
+
+  it('keeps the cast order when no channel character is depicted', () => {
+    const cast = [extra('Ben'), extra('Cleo')]
+    expect(depictedFrom(brief(['Cleo', 'Ben']), cast).map((m) => m.name)).toEqual(['Ben', 'Cleo'])
   })
 })

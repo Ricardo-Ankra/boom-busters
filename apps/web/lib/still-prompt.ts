@@ -78,9 +78,15 @@ export function referenceBudgets(limits: ReferenceLimits): {
  * every such still to the plain route, and the estimate agreed with it.
  */
 export function depictedFrom(brief: StillBrief, cast: readonly CastMember[]): CastMember[] {
-  return depictedMembers(brief.depicts, cast)
-    .filter((member) => member.photos.length > 0)
-    .slice(0, MAX_CHARACTER_REFERENCES)
+  const photographed = depictedMembers(brief.depicts, cast).filter(
+    (member) => member.photos.length > 0,
+  )
+  // The channel's recurring character is spent first: when a still depicts more
+  // people than the reference budget carries, the extras are the ones left out.
+  // Each group keeps the cast's own order.
+  const channel = photographed.filter((member) => member.channelCharacterId)
+  const extras = photographed.filter((member) => !member.channelCharacterId)
+  return [...channel, ...extras].slice(0, MAX_CHARACTER_REFERENCES)
 }
 
 /**
