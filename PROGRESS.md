@@ -15112,10 +15112,10 @@ Decisions made:
 - **A direction redraft does not hold Fetch.** It changes the book, not the
   slots Fetch would buy.
 
-## A painted medium, a recurring channel character and a fast opening (decision 529)
+## A painted medium, a recurring channel character and a fast opening (decision 531)
 
-Provisional number: origin/master was at 528 when this was written; renumber
-at merge if it has moved. Design:
+Written as 529; master took 529 (Re-plan shot list in lanes) and 530 (Fetch
+waits for a running re-plan) first, so this is 531. Design:
 `docs/superpowers/specs/2026-12-10-painted-medium-design.md`. Plan:
 `docs/superpowers/plans/2026-12-10-painted-medium.md`.
 
