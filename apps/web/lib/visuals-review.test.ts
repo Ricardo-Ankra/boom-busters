@@ -24,6 +24,8 @@ import {
   shotSlots,
   storeTakeAudio,
   truncateRunMirror,
+  ensureRun,
+  setVisualsJob,
 } from '@boom-busters/db'
 import { mockDirectorsBook } from '@boom-busters/providers'
 import { db } from '@/lib/db'
@@ -52,6 +54,7 @@ import {
   visualsJobView,
   visualsReviewModel,
 } from './visuals-review'
+import { REPLAN_LOCK_MAX_MS, slotWritingJob } from './replan-running'
 
 /**
  * What the board shows for a social slot (decision 284, spec 8.4 and 9),
@@ -387,6 +390,35 @@ describe('jobsNeedPolling (decision 286)', () => {
       ),
     ).toBe(false)
   })
+
+  it('keeps polling for a re-plan the run mirror holds alive, however old its stamp (decision 530)', () => {
+    expect(
+      jobsNeedPolling(
+        model({ job: { op: 'shots', startedAt: ago(JOB_STALE_MS * 4), running: true } }),
+      ),
+    ).toBe(true)
+  })
+})
+
+describe('slotWritingJob (decision 530)', () => {
+  const at = (op: string, ageMs: number) => ({
+    op,
+    jobId: newId(),
+    startedAt: new Date(Date.now() - ageMs).toISOString(),
+  })
+
+  it('names a re-plan or a Fix inside the lock limit, however stale for the board', () => {
+    expect(slotWritingJob(at('shots', JOB_STALE_MS * 4))).toBe('shots')
+    expect(slotWritingJob(at('repair', 1000))).toBe('repair')
+  })
+
+  it('ignores a redraft, a fetch, a stamp past the limit and a malformed stamp', () => {
+    expect(slotWritingJob(at('direction', 1000))).toBeNull()
+    expect(slotWritingJob(at('fetch', 1000))).toBeNull()
+    expect(slotWritingJob(at('shots', REPLAN_LOCK_MAX_MS + 1000))).toBeNull()
+    expect(slotWritingJob({ op: 'shots' })).toBeNull()
+    expect(slotWritingJob(null)).toBeNull()
+  })
 })
 
 describe('codeLogoMarks (decision 295)', () => {
@@ -416,6 +448,36 @@ describe('codeLogoMarks (decision 295)', () => {
 })
 
 const describeDb = requireTestDatabase() ? describe : describe.skip
+
+describeDb('a running re-plan on the board model (decision 530)', () => {
+  beforeEach(async () => {
+    await seed(db)
+    await truncateRunMirror(db)
+    await setVisualsPhase(db, FIXTURE_PROJECT_ID, 'plan')
+    await setVisualsJob(db, FIXTURE_PROJECT_ID, {
+      op: 'shots',
+      jobId: newId(),
+      startedAt: new Date(Date.now() - JOB_STALE_MS * 4).toISOString(),
+    })
+  })
+
+  it('marks the job running while the mirror holds a live replanner run', async () => {
+    await ensureRun(db, {
+      inngestRunId: 'run-replan-model',
+      functionName: 'visuals-replanner',
+      projectId: FIXTURE_PROJECT_ID,
+      stage: 'visuals',
+    })
+    const model = await visualsReviewModel(db, FIXTURE_PROJECT_ID, { phase: 'plan' })
+    expect(model.job).toMatchObject({ op: 'shots', running: true })
+  })
+
+  it('leaves a stamp with no live run behind it as it was, for the board to call stale', async () => {
+    const model = await visualsReviewModel(db, FIXTURE_PROJECT_ID, { phase: 'plan' })
+    expect(model.job?.op).toBe('shots')
+    expect(model.job?.running).toBeUndefined()
+  })
+})
 
 describeDb('timing notes on the board model (the stretch re-plan design, 3.1)', () => {
   const FIRST = 'The auditors arrived in June.'
