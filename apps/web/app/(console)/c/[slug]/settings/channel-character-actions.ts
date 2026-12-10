@@ -7,7 +7,12 @@ import {
   setChannelCharacterPhotos,
   updateChannelCharacter,
 } from '@boom-busters/db'
-import { MAX_CAST_PHOTOS, UlidSchema, ValidationError } from '@boom-busters/schemas'
+import {
+  BudgetExceededError,
+  MAX_CAST_PHOTOS,
+  UlidSchema,
+  ValidationError,
+} from '@boom-busters/schemas'
 import type { CastPhoto, ChannelCharacter, SlotCandidate } from '@boom-busters/schemas'
 import { createHash } from 'node:crypto'
 import { revalidatePath } from 'next/cache'
@@ -43,6 +48,11 @@ async function requireOwner(): Promise<void> {
 
 function failure(error: unknown, fallback: string): Failure {
   if (error instanceof ValidationError) return { ok: false, error: error.message }
+  // The spend ceiling (and the subscription bridge's park, a subclass) is a refusal the
+  // owner can act on, not a failure of the drawing.
+  if (error instanceof BudgetExceededError) {
+    return { ok: false, error: `The budget stopped the drawing. ${error.message}` }
+  }
   return { ok: false, error: fallback }
 }
 

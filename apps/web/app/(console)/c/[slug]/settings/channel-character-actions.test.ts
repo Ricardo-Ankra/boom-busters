@@ -12,7 +12,7 @@ import {
   updateWorkspace,
 } from '@boom-busters/db'
 import { mockImageGen } from '@boom-busters/providers'
-import { FIRST_CHANNEL_ID, newId } from '@boom-busters/schemas'
+import { BudgetExceededError, FIRST_CHANNEL_ID, newId } from '@boom-busters/schemas'
 import type { CastPhoto } from '@boom-busters/schemas'
 import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -178,6 +178,37 @@ describeDb('channel character actions (mock mode)', () => {
       expect(rows).toHaveLength(1)
       expect(rows[0]).toMatchObject({ operation: 'image.generate', projectId: null })
       expect(rows[0]!.meta).toMatchObject({ channelId: CHANNEL })
+    })
+
+    it('says the budget stopped the drawing, rather than that it failed', async () => {
+      const character = await makeCharacter()
+      generate.mockRejectedValueOnce(
+        new BudgetExceededError({
+          provider: 'google',
+          operation: 'image.generate',
+          budgetUsd: 10,
+          monthSpendUsd: 9.99,
+          estimateUsd: 0.2,
+        }),
+      )
+      const front = await drawCharacterCandidatesAction(CHANNEL, character.id)
+      expect(front).toMatchObject({ ok: false })
+      expect(!front.ok && front.error).toContain('The budget stopped the drawing.')
+      expect(!front.ok && front.error).not.toContain('could not be drawn')
+
+      generate.mockRejectedValueOnce(
+        new BudgetExceededError({
+          provider: 'google',
+          operation: 'image.generate',
+          budgetUsd: 10,
+          monthSpendUsd: 9.99,
+          estimateUsd: 0.2,
+        }),
+      )
+      const withFront = await createChannelCharacter(db, { channelId: CHANNEL, ...INPUT })
+      await setChannelCharacterPhotos(db, withFront.id, [photo('front', 'a'.repeat(64))])
+      const turned = await drawThreeQuarterAction(CHANNEL, withFront.id)
+      expect(!turned.ok && turned.error).toContain('The budget stopped the drawing.')
     })
 
     it('asks the generator for three images from the written description', async () => {
