@@ -169,7 +169,7 @@ export const shortRenderRunner = inngest.createFunction(
           // A point Short ends on its bridge graphics, never the CTA card.
           ending: short.kind === 'point' ? 'bridge' : short.ending,
           ctaText: bible.ctaLine || DEFAULT_CTA_TEXT,
-          music: pickShortsBed(beds, master.brand.music.shortsStyle),
+          music: pickShortsBed(beds, master.brand.music.shortsStyle, settings.music.defaultBedId),
           // The Short's own setting (decision 326), never the master's.
           captions: short.captions,
           ...(endCard ? { endCard } : {}),

@@ -13,6 +13,7 @@ import {
   listChannels,
   getAsset,
   listLogos,
+  listMusicBeds,
   latestDerivation,
   listMotionReferences,
   runningDerivation,
@@ -89,6 +90,7 @@ export default async function SettingsPage({
     channelExemplars,
     derivationRow,
     runningRow,
+    musicBeds,
   ] = await Promise.all([
     getChannelSettings(db, channel.id),
     getWorkspace(db),
@@ -108,6 +110,8 @@ export default async function SettingsPage({
     channelExemplarViews(db, channel.id),
     latestDerivation(db, channel.id),
     runningDerivation(db, channel.id),
+    // The shared library, for the Brand Kit tab's default bed.
+    listMusicBeds(db),
   ])
 
   // The music library and the price table are the workspace's now; an old
@@ -349,6 +353,11 @@ export default async function SettingsPage({
         searchSpace={searchSpace}
         searchSpaceCounts={searchSpaceCounts}
         measuredPace={pace}
+        musicBeds={musicBeds.map((bed) => ({
+          id: bed.id,
+          title: bed.title ?? 'Untitled track',
+          moodTags: bed.moodTags,
+        }))}
       />
     </div>
   )

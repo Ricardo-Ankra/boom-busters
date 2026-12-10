@@ -549,31 +549,46 @@ export function slotPlan(input: {
 // Music
 // ---------------------------------------------------------------------------
 
+type LibraryBed = { id: string; r2Key: string; durationMs?: number | null }
+
+/** The channel's default bed while it is still in the library, else the newest track. */
+function defaultOrNewest<Bed extends LibraryBed>(
+  beds: readonly Bed[],
+  defaultBedId: string | null,
+): Bed | undefined {
+  return (
+    (defaultBedId === null ? undefined : beds.find((bed) => bed.id === defaultBedId)) ?? beds[0]
+  )
+}
+
 /**
- * The default bed for the first preview: the newest track in the library,
- * or nothing when the library is empty. The M6.8 preview screen's music
- * picker swaps beds and recompiles for free — this is a starting point,
- * not a verdict.
+ * The bed for the first preview: the channel's default bed (its Brand Kit
+ * tab), else the newest track in the library, or nothing when the library is
+ * empty. Beds come newest first. The M6.8 preview screen's music picker swaps
+ * beds and recompiles for free — this is a starting point, not a verdict.
  */
 export function pickMusicBed(
-  beds: readonly { r2Key: string; durationMs?: number | null }[],
+  beds: readonly LibraryBed[],
+  defaultBedId: string | null = null,
 ): { r2Key: string; durationMs?: number | null } | null {
-  const bed = beds[0]
+  const bed = defaultOrNewest(beds, defaultBedId)
   return bed ? { r2Key: bed.r2Key, durationMs: bed.durationMs ?? null } : null
 }
 
 /**
  * The bed for a Short: the newest track whose mood tags mention the Brand
- * Kit's `music.shortsStyle`, else the newest track at all — a Short with the
- * long-form bed still beats a silent one — else nothing.
+ * Kit's `music.shortsStyle`, else the channel's default bed, else the newest
+ * track at all — a Short with the long-form bed still beats a silent one —
+ * else nothing.
  */
 export function pickShortsBed(
-  beds: readonly { r2Key: string; moodTags: string[]; durationMs?: number | null }[],
+  beds: readonly (LibraryBed & { moodTags: string[] })[],
   shortsStyle: string,
+  defaultBedId: string | null = null,
 ): { r2Key: string; durationMs?: number | null } | null {
   const wanted = shortsStyle.trim().toLowerCase()
   const styled = beds.find((bed) => bed.moodTags.some((tag) => tag.trim().toLowerCase() === wanted))
-  const bed = styled ?? beds[0]
+  const bed = styled ?? defaultOrNewest(beds, defaultBedId)
   return bed ? { r2Key: bed.r2Key, durationMs: bed.durationMs ?? null } : null
 }
 

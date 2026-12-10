@@ -146,7 +146,8 @@ export const assemblyRunner = inngest.createFunction(
         // (decision 457). A rename after this step does not reach the running film.
         chapterMarking: await chapterMarkingForProject(db, projectId),
         filmTitle: project.title,
-        music: pickMusicBed(beds),
+        // The channel's default bed, read inside this step like the rest.
+        music: pickMusicBed(beds, settings.music.defaultBedId),
       }
     })
 

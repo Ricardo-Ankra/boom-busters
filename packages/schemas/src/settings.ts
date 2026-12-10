@@ -466,6 +466,17 @@ export const BrandMusicSchema = z.object({
   duckDepthDb: z.number().min(-40).max(0).default(-12),
 })
 
+/**
+ * The channel's own pick from the shared music library: the bed a new film
+ * starts with. Null, or a bed since deleted, falls back to the newest track.
+ * Kept out of the Brand Kit on purpose: the Brand Kit is snapshotted into
+ * every timeline, and the bed a timeline uses is already in `music.r2Key`.
+ */
+export const ChannelMusicSchema = z.object({
+  defaultBedId: z.string().min(1).nullable().default(null),
+})
+export type ChannelMusic = z.infer<typeof ChannelMusicSchema>
+
 /** Stored form: no `voice`, which is projected in from `settings.tts`. */
 export const BrandKitStoredSchema = z.object({
   typography: BrandTypographySchema,
@@ -671,6 +682,8 @@ export const SettingsSchema = z.object({
   motion: MotionIdentitySchema.prefault({}),
   /** Generated thumbnails: a style note and the reference thumbnails; absent on an older row. */
   thumbnails: ThumbnailSettingsSchema.prefault({}),
+  /** The channel's default music bed; absent on an older row, so the newest track. */
+  music: ChannelMusicSchema.prefault({}),
 })
 export type Settings = z.infer<typeof SettingsSchema>
 
@@ -715,6 +728,7 @@ export const SettingsPatchSchema = z
     features: patchSection(FeatureFlagsSchema),
     motion: patchSection(MotionIdentitySchema),
     thumbnails: patchSection(ThumbnailSettingsSchema),
+    music: patchSection(ChannelMusicSchema),
     // Strict: prices and the budget moved to the workspace, so a patch that
     // still carries them must fail loudly rather than be stripped in silence.
   })
@@ -822,6 +836,7 @@ export const DEFAULT_SETTINGS: Settings = {
   features: { heroSlots: false, graphicReview: true },
   motion: DEFAULT_MOTION_IDENTITY,
   thumbnails: { styleNote: '', markPlacement: 'tl', references: [] },
+  music: { defaultBedId: null },
 }
 
 /**
