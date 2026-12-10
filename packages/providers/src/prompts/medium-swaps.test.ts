@@ -1,11 +1,16 @@
 import { FIRST_CHANNEL_BIBLE, FIRST_CHANNEL_IN_USE } from '@boom-busters/schemas'
 import type { BibleInUse, ChannelBible } from '@boom-busters/schemas'
 import { describe, expect, it } from 'vitest'
-import { BANNED_PROMPT_WORDS } from './direction-craft'
+import { BANNED_PROMPT_WORDS, stripBannedWords } from './direction-craft'
 import { buildDirectorsBookRequest } from './direction'
 import { directionCraft } from './direction-craft-text'
 import { LIFT_CASES } from './lift/lift-cases'
-import { applySwaps, bannedWordsFor, PAINTING_BANNED_WORDS } from './medium-swaps'
+import {
+  applySwaps,
+  bannedWordsFor,
+  PAINTING_BANNED_WORDS,
+  stripBannedWordsFor,
+} from './medium-swaps'
 import { buildRebriefRequest } from './rebrief'
 import { buildRedirectRequest } from './redirect'
 import { buildShotListRequest } from './shotlist'
@@ -55,6 +60,25 @@ describe('applySwaps', () => {
 
   it('replaces the first occurrence and keeps a "$&" in the target literal', () => {
     expect(applySwaps('a b', [['a', '$&$&']], 'x')).toBe('$&$& b')
+  })
+})
+
+describe('stripBannedWordsFor', () => {
+  it('strips photography words from a painting prompt on word boundaries', () => {
+    const out = stripBannedWordsFor(
+      'A 35mm lens photograph of her at the window, shallow depth of field, an 85 mm lens, a summary, a comma.',
+      'painting',
+    )
+    expect(out).not.toMatch(/photo|lens|\d+\s?mm|depth of field/i)
+    expect(out).toContain('of her at the window')
+    expect(out).toContain('summary')
+    expect(out).toContain('comma')
+  })
+
+  it('leaves a photograph prompt exactly as stripBannedWords does', () => {
+    const text = 'A cinematic 35mm lens photograph of her at the window.'
+    expect(stripBannedWordsFor(text, 'photograph')).toBe(stripBannedWords(text))
+    expect(stripBannedWordsFor(text, 'photograph')).toContain('35mm lens photograph')
   })
 })
 

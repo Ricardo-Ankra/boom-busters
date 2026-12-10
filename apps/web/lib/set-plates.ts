@@ -1,5 +1,5 @@
 import { layoutView, OPPOSITE_DIRECTION, parseLayout } from '@boom-busters/schemas'
-import { stripBannedWords } from '@boom-busters/providers'
+import { stripBannedWordsFor } from '@boom-busters/providers'
 import { plateLine } from './photograph-lines'
 import type {
   ImageLook,
@@ -98,7 +98,7 @@ export function buildSetSheetPrompt(input: {
   // text, the same class of input every other still prompt runs through the
   // assembler for. Run here, once, so the app (set-sheet.ts) and the live
   // set-to-shot harness never diverge on what actually gets sent.
-  return stripBannedWords(
+  return stripBannedWordsFor(
     [
       `A 2x2 contact sheet of four ${painted ? 'paintings' : 'photographs'} of one room, ${input.name}, separated by thin white borders of equal width, each panel 16:9.`,
       painted
@@ -111,6 +111,7 @@ export function buildSetSheetPrompt(input: {
       ...(room !== '' ? [`The room: ${room}`] : []),
       plateLine(imageLook),
     ].join('\n'),
+    imageLook.medium,
   )
 }
 

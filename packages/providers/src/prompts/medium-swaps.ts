@@ -1,5 +1,5 @@
 import type { Medium } from '@boom-busters/schemas'
-import { BANNED_PROMPT_WORDS } from './direction-craft'
+import { BANNED_PROMPT_WORDS, stripBannedWords } from './direction-craft'
 
 /** An exact-text swap: the photography wording, and what a painted channel reads instead. */
 export type Swap = readonly [from: string, to: string]
@@ -41,6 +41,31 @@ export const PAINTING_BANNED_WORDS: readonly string[] = [
   'depth of field',
   'film still',
 ]
+
+/** Whole-word forms the painted strip removes. "mm" is a pattern below, never a bare token. */
+const PAINTING_STRIP_WORDS: readonly string[] = [
+  ...BANNED_PROMPT_WORDS,
+  'photographs',
+  'photograph',
+  'photos',
+  'photo',
+  'photographic',
+  'lens',
+  'bokeh',
+  'depth of field',
+  'film still',
+]
+
+/**
+ * A prompt with the house banned words removed and, for a painting, the
+ * photography words too: lens figures ("35mm", "85 mm lens") as a pattern so
+ * "mm" never eats part of a word ("comma", "summary"), then the whole words.
+ * A photograph prompt goes through `stripBannedWords` exactly as before.
+ */
+export function stripBannedWordsFor(text: string, medium: Medium): string {
+  if (medium !== 'painting') return stripBannedWords(text)
+  return stripBannedWords(text.replace(/\b\d+\s?mm\b(\s+lens\b)?/gi, ' '), PAINTING_STRIP_WORDS)
+}
 
 /** The banned list for a channel's medium: the house list, and for a painting the painted extension too. */
 export function bannedWordsFor(medium: Medium): readonly string[] {

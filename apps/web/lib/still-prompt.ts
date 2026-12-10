@@ -13,7 +13,7 @@
  * a database, storage or env, directly or transitively.
  */
 
-import { stripBannedWords } from '@boom-busters/providers'
+import { stripBannedWordsFor } from '@boom-busters/providers'
 import type { ReferenceLimits } from '@boom-busters/providers'
 import { plateLine, portraitLine, sceneLine, TEASER_COMPOSITION } from './photograph-lines'
 import {
@@ -319,7 +319,7 @@ export function assembleStillPrompt(input: StillPromptInput): string {
   return [
     kind === 'plate' || portrait ? '' : framingLead(input.camera, input.shotSize, look),
     camera ?? '',
-    stripBannedWords(sceneOf(input.scene)),
+    stripBannedWordsFor(sceneOf(input.scene), look.medium),
     kind === 'teaser' || kind === 'short' ? TEASER_COMPOSITION : '',
     references.join(' '),
     portrait ? portraitLine(look) : kind === 'plate' ? plateLine(look) : sceneLine(look),

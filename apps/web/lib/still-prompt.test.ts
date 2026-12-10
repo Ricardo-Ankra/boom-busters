@@ -297,6 +297,24 @@ describe('image look by medium', () => {
     expect(prompt).toContain(DEFAULT_PAINTED_STYLE_LINE)
     expect(prompt.toLowerCase()).not.toMatch(/photograph|\d+mm/)
   })
+  it('painting strips photography words the planner or a steer wrote', () => {
+    const prompt = assembleStillPrompt({
+      ...input,
+      scene:
+        'A 35mm lens photograph of her at the window, shallow depth of field, a summary on the comma desk.',
+      imageLook: painting,
+    })
+    const scene = prompt.slice(0, prompt.indexOf(DEFAULT_PAINTED_STYLE_LINE))
+    expect(scene).not.toMatch(/photo|lens|\d+\s?mm|depth of field|bokeh|film still/i)
+    expect(scene).toContain('of her at the window')
+    expect(scene).toContain('summary')
+    expect(scene).toContain('comma')
+  })
+  it('photograph mode keeps its photography words', () => {
+    expect(
+      assembleStillPrompt({ ...input, scene: 'A 35mm lens photograph of her at the window.' }),
+    ).toContain('A 35mm lens photograph of her at the window.')
+  })
   it('painting portrait asks for flat light and no patterned shadow', () => {
     expect(assembleStillPrompt({ ...input, kind: 'portrait', imageLook: painting })).toContain(
       'no patterned light or shadow',
