@@ -121,13 +121,16 @@ export function timingFindings(
     const here = ranges[index]
     const there = ranges[index + 1]
     if (next && next.chapterId === slot.chapterId && here && there && here.last >= there.first) {
-      const opening = (next.coversText ?? '').split(/\s+/).filter(Boolean).slice(0, 6).join(' ')
+      const quoted = (next.coversText ?? '').split(/\s+/).filter(Boolean).slice(0, 6).join(' ')
+      // Photograph boards keep the sentence wording; only the opening window's cuts, which
+      // land on phrases, say phrase.
+      const unit = opening && slot.startMs < opening.windowMs ? 'phrase' : 'sentence'
       found.push({
         kind: 'shared-sentence',
         chapterId: slot.chapterId,
         slotIndexes: [index, index + 1],
         stretch: [index, index + 1],
-        message: `this shot and the next both quote "${opening}…"; one phrase needs one shot`,
+        message: `this shot and the next both quote "${quoted}…"; one ${unit} needs one shot`,
       })
     }
   }

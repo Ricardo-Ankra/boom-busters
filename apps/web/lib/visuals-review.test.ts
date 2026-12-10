@@ -492,7 +492,7 @@ describeDb('timing notes on the board model (the stretch re-plan design, 3.1)', 
       // The anchored start (on the words quoted), as the cards show it.
       expect(note.listed).toBe(`${note.message} (ch 1 · 0:03)`)
     }
-    expect(timingNotes[1]!.message).toContain('one phrase needs one shot')
+    expect(timingNotes[1]!.message).toContain('one sentence needs one shot')
   })
 
   it('opens the stretch re-plan only while the project sits at the visuals stage', async () => {

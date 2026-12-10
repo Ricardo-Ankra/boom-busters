@@ -65,7 +65,27 @@ describe('timingFindings', () => {
       'this news headline is on screen for 2.0 s; it needs at least 5 s',
     )
     expect(found[1]!.message).toBe(
-      'this shot and the next both quote "In 2021, CNBC reported that Holmes…"; one phrase needs one shot',
+      'this shot and the next both quote "In 2021, CNBC reported that Holmes…"; one sentence needs one shot',
+    )
+  })
+
+  it('says phrase only for a shot that starts inside the opening window', () => {
+    const inside = timingFindings([A, B], [paragraph], 1, { windowMs: 90_000, shotSeconds: 2.5 })
+    expect(inside.find((f) => f.kind === 'shared-sentence')!.message).toContain(
+      'one phrase needs one shot',
+    )
+    const later = paragraphOf(TEXT, { startMs: 10_000 })
+    const outside = timingFindings(
+      [
+        { ...A, startMs: 10_000 },
+        { ...B, startMs: 12_000 },
+      ],
+      [later],
+      1,
+      { windowMs: 5_000, shotSeconds: 2.5 },
+    )
+    expect(outside.find((f) => f.kind === 'shared-sentence')!.message).toContain(
+      'one sentence needs one shot',
     )
   })
 
