@@ -307,3 +307,24 @@ describe('painting set sheet', () => {
     )
   })
 })
+
+describe('painting set plate brief', () => {
+  const painting = { medium: 'painting', styleLine: DEFAULT_PAINTED_STYLE_LINE } as const
+  const plated = { name: 'R', look: 'L', plates: [{ view: 'north' }] } as unknown as Parameters<
+    typeof setPlateBrief
+  >[0]
+  it('carries no photograph word and no millimetre lens in any view', () => {
+    const empty = { name: 'R', look: 'A stark room.', plates: [] }
+    const prompts = [
+      setPlateBrief(empty, 'north', painting).prompt,
+      ...(['north', 'east', 'south', 'west', 'detail'] as const).map(
+        (view) => setPlateBrief(plated, view, painting).prompt,
+      ),
+    ]
+    for (const prompt of prompts) {
+      expect(prompt).not.toMatch(/photograph/i)
+      expect(prompt).not.toMatch(/\d+\s?mm/)
+    }
+    expect(prompts[0]).toContain('a wide view of the whole room')
+  })
+})

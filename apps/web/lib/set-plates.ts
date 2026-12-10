@@ -39,6 +39,19 @@ const VIEW_FRAMING: Record<SetViewRequest, string> = {
     "a close photograph of one part of the room, its furniture, surfaces and materials at arm's length with a 50mm lens",
 }
 
+/** The same framings for a painting, which has no lens: the width words `describeCamera` uses. */
+const PAINTED_FIRST_PLATE_FRAMING =
+  'a wide view of the whole room, painted from its entrance at eye level'
+
+const PAINTED_VIEW_FRAMING: Record<SetViewRequest, string> = {
+  north: 'a wide view of the whole room facing north',
+  east: 'a wide view of the whole room facing east',
+  south: 'a wide view of the whole room facing south',
+  west: 'a wide view of the whole room facing west',
+  detail:
+    "a close view of one part of the room, its furniture, surfaces and materials at arm's length",
+}
+
 /*
  * Every plate names its own lens (decision 275 final review): the house line
  * carries none. The first plate and a detail say it in the framing above; a
@@ -104,9 +117,17 @@ export function buildSetSheetPrompt(input: {
 export function setPlateBrief(
   set: Pick<ProjectSet, 'name' | 'look' | 'plates'>,
   view: SetViewRequest,
+  imageLook?: ImageLook,
 ): StillBrief {
   const referenced = set.plates.length > 0
-  const framing = referenced ? VIEW_FRAMING[view] : FIRST_PLATE_FRAMING
+  const painted = imageLook?.medium === 'painting'
+  const framing = painted
+    ? referenced
+      ? PAINTED_VIEW_FRAMING[view]
+      : PAINTED_FIRST_PLATE_FRAMING
+    : referenced
+      ? VIEW_FRAMING[view]
+      : FIRST_PLATE_FRAMING
   // A compass view of a plated set is shot from the middle of the opposite
   // wall, so the camera sentence and the plates nearest it travel (Task 10).
   const camera =

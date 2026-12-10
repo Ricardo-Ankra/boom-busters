@@ -334,4 +334,16 @@ describe('image look by medium', () => {
   it('painting close lead says soft, not out of focus', () => {
     expect(framingLead(undefined, 'close', painting)).not.toMatch(/focus/)
   })
+  it('painting prompt with a cast reference and a set plate has no photograph or lens words', () => {
+    const prompt = assembleStillPrompt({
+      ...input,
+      people: [{ name: 'Emad Mostaque', photos: 1 }],
+      set: { name: 'The Boardroom', plates: 2 },
+      camera: { facing: 'north', position: 'the door', lens: '35mm' },
+      imageLook: painting,
+    })
+    expect(prompt).not.toMatch(/photograph/i)
+    expect(prompt).not.toMatch(/\d+\s?mm/)
+    expect(prompt).toContain('1 reference image of Emad Mostaque')
+  })
 })
