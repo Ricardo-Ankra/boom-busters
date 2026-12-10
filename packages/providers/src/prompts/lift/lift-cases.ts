@@ -92,6 +92,12 @@ const liftAware = (
   inputText,
 })
 
+/** The same frozen bible with the painted medium. */
+const painted = (inUse: BibleInUse): BibleInUse => ({
+  ...inUse,
+  bible: { ...inUse.bible, medium: 'painting' },
+})
+
 /**
  * The channel's name is a `channels` row column, not bible text: the first
  * channel's cases pass its own name, the psychology run an imagined one.
@@ -603,6 +609,28 @@ const shotListCases: LiftCase[] = [
         ],
       },
       photographed: ['Maya'],
+    }),
+  ),
+  liftAware('shotlist-painting-sets', (bible) =>
+    buildShotListRequest({
+      bible: painted(bible),
+      caseTitle: 'Wirecard',
+      chapterTitle: 'The glass box',
+      chapterNumber: 2,
+      paragraphs: PARAGRAPHS,
+      claims: CLAIMS,
+      direction: BOOK,
+      photographed: ['Markus Braun'],
+      sets: SETS,
+    }),
+  ),
+  liftAware('shotlist-painting-invented', (bible) =>
+    buildShotListRequest({
+      bible: painted({ ...bible, bible: { ...bible.bible, castMode: 'invented' } }),
+      caseTitle: 'The anchoring study',
+      chapterTitle: 'The wheel',
+      paragraphs: PARAGRAPHS,
+      claims: CLAIMS,
     }),
   ),
   liftAware('shotlist-photographed-only', (bible) =>
@@ -1144,6 +1172,68 @@ const directionCases: LiftCase[] = [
       guidance: 'Markus Braun in the boardroom.',
       direction: BOOK,
       photographed: ['Markus Braun', ' '],
+      sets: SETS,
+    }),
+  ),
+  // A painted channel (the painted medium): the same builders with `medium: 'painting'`.
+  liftAware('direction-book-painting', (bible) =>
+    buildDirectorsBookRequest({
+      bible: painted(bible),
+      caseTitle: 'Wirecard',
+      centralQuestion: 'How did 1.9 billion euros never exist?',
+      chapters: [
+        {
+          title: 'The glass box',
+          paragraphs: ['A company that looked solid.', 'Then it did not.'],
+          question: 'Where was the cash?',
+        },
+      ],
+      claims: CLAIMS,
+      cast: [
+        {
+          name: 'Markus Braun',
+          role: 'chief executive',
+          identityString: 'Markus Braun, late forties, shaved head, rimless glasses',
+          kind: 'real',
+        },
+      ],
+    }),
+  ),
+  liftAware('direction-book-painting-invented', (bible) =>
+    buildDirectorsBookRequest({
+      bible: painted({ ...bible, bible: { ...bible.bible, castMode: 'invented' } }),
+      caseTitle: 'The anchoring study',
+      chapters: [
+        { title: 'The wheel', paragraphs: ['A number is spun, and people guess from it.'] },
+      ],
+      claims: CLAIMS,
+      cast: [
+        {
+          name: 'Maya',
+          role: 'the viewer, the you of the narration',
+          identityString: 'late twenties, medium build, shoulder-length dark hair, grey hoodie',
+          kind: 'invented',
+        },
+      ],
+    }),
+  ),
+  liftAware('redirect-painting-with-direction', (bible) =>
+    buildRedirectRequest({
+      bible: painted(bible),
+      caseTitle: 'Wirecard',
+      brief: STILL,
+      reason: 'google: SAFETY',
+      direction: BOOK,
+    }),
+  ),
+  liftAware('rebrief-still-painting-sets', (bible) =>
+    buildRebriefRequest({
+      bible: painted(bible),
+      caseTitle: 'Wirecard',
+      brief: STILL,
+      guidance: 'Markus Braun in the boardroom.',
+      direction: BOOK,
+      photographed: ['Markus Braun'],
       sets: SETS,
     }),
   ),

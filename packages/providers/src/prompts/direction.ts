@@ -12,6 +12,7 @@ import { z } from 'zod'
 import { fillSlots } from './bible'
 import { directionCraft, directionRules } from './direction-craft-text'
 import { formatIssues, parseJsonCompletion } from './json'
+import { BOOK_PAINTING_SWAPS, forMedium } from './medium-swaps'
 import { capList, ignoreRepairs, trimField } from './repair'
 import type { Note } from './repair'
 import { claimList, type ScriptClaim } from './script'
@@ -165,19 +166,11 @@ export function buildDirectorsBookRequest(input: {
     })
     .join('\n\n---\n\n')
 
-  return {
-    task: 'direction',
-    system: fillSlots(
-      `You are the director of a documentary about [[example:direction-premise]], writing
-the film's visual book before a single shot is planned. The narration is
-recorded. Your book decides what varies for THIS film; the bible below decides
-everything that does not.
-
-${directionCraft(input.bible.bible)}${directionRules(input.bible)}
-
-${bookShape(mode)}
-
-Rules for the book:
+  // The painted medium's wording over the book's own rules, never over the craft
+  // (already swapped) or the channel's rules. Both cast modes carry every source.
+  const bookRules = forMedium(
+    input.bible.bible.medium,
+    `Rules for the book:
 ${mode === 'invented' ? INVENTED_BOOK_RULES : REAL_BOOK_RULES}
 - "neverShow" is for this story's factual honesty: [[example:direction-never-show-examples]]. It is not a list of settings the principals may not appear in.
 - Era locks name objects, not adjectives.
@@ -204,6 +197,23 @@ ${mode === 'invented' ? INVENTED_BOOK_RULES : REAL_BOOK_RULES}
   carries a hex code, grain or grade.
 - One chapter entry per chapter, numbered as given, in order.
 ${mode === 'invented' ? '' : REAL_CAST_RULE}`,
+    BOOK_PAINTING_SWAPS,
+    'director book',
+  )
+
+  return {
+    task: 'direction',
+    system: fillSlots(
+      `You are the director of a documentary about [[example:direction-premise]], writing
+the film's visual book before a single shot is planned. The narration is
+recorded. Your book decides what varies for THIS film; the bible below decides
+everything that does not.
+
+${directionCraft(input.bible.bible)}${directionRules(input.bible)}
+
+${bookShape(mode)}
+
+${bookRules}`,
       input.bible,
     ),
     messages: [

@@ -11,7 +11,7 @@ import { directionCraft, directionRules } from './direction-craft-text'
 import { formatIssues, parseJsonCompletion } from './json'
 import { ignoreRepairs } from './repair'
 import type { Note } from './repair'
-import { fieldRule, peopleRules, referencesPrefix, SCENE_ONLY_PROMPT, SET_RULES } from './shotlist'
+import { fieldRule, peopleRules, referencesPrefix, sceneOnlyPrompt, setRules } from './shotlist'
 import { outputBudget } from '../llm/types'
 import type { LLMTaskRequest } from '../llm/types'
 
@@ -87,13 +87,13 @@ function stillShape(hasSets: boolean, bible: BibleInUse): string {
    "transition", "prompt": string, "negativePrompt"?: string,
    "depicts"?: [each real person shown by likeness, by full name alone]${setFields}}
 
-${SCENE_ONLY_PROMPT}
+${sceneOnlyPrompt(bible.bible.medium)}
 
 Keep ${kept} from the current brief while the new idea still shows those
 people${hasSets ? ' in that room' : ''}. When the producer's steer names a person or a room from
 the lists in the first message, the new brief shows them: ${steered}.
 
-${fieldRule(hasSets)}${peopleRules(bible)}${hasSets ? SET_RULES : ''}`
+${fieldRule(hasSets)}${peopleRules(bible)}${hasSets ? setRules(bible.bible.medium) : ''}`
 }
 
 export function buildRebriefRequest(input: RebriefInput): LLMTaskRequest {

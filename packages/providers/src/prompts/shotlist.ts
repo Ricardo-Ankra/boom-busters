@@ -14,6 +14,7 @@ import {
 import type {
   BibleInUse,
   DirectorsBook,
+  Medium,
   PlannedBrief,
   PlannedSlot,
   ShotListOutput,
@@ -22,6 +23,13 @@ import { z } from 'zod'
 import { claimList, type ScriptClaim } from './script'
 import { fillSlots, literalBibleText } from './bible'
 import { directionCraft, directionRules } from './direction-craft-text'
+import {
+  forMedium,
+  PEOPLE_RULES_PAINTING_SWAPS,
+  SCENE_ONLY_PAINTING_SWAPS,
+  SET_RULES_PAINTING_SWAPS,
+  SHOTLIST_PAINTING_SWAPS,
+} from './medium-swaps'
 import { minShotRule } from './min-shot-rule'
 import { formatIssues, parseJsonCompletion } from './json'
 import { outputBudget, SHOT_LIST_THINKING_TOKENS } from '../llm/types'
@@ -151,7 +159,12 @@ export function referencesPrefix(
 export function peopleRules(inUse: BibleInUse): string {
   const template =
     inUse.bible.castMode === 'invented' ? INVENTED_PEOPLE_RULES_TEMPLATE : PEOPLE_RULES_TEMPLATE
-  return literalBibleText(fillSlots(template, inUse))
+  return literalBibleText(
+    fillSlots(
+      forMedium(inUse.bible.medium, template, PEOPLE_RULES_PAINTING_SWAPS, 'people rules'),
+      inUse,
+    ),
+  )
 }
 
 const PEOPLE_RULES_TEMPLATE = `  People come in three kinds and they never mix:
@@ -233,16 +246,32 @@ export const SCENE_ONLY_PROMPT =
   '"prompt" is the scene alone: code adds the framing, the room, the references ' +
   'and the house photograph line; write none of them, and no palette, grade, grain or colour code.'
 
-function slotShapes(hasSets: boolean): string {
+/** `SET_RULES` as a channel's medium reads it: a painted channel has no lens to name. */
+export function setRules(medium: Medium): string {
+  return forMedium(medium, SET_RULES, SET_RULES_PAINTING_SWAPS, 'set rules')
+}
+
+/** `SCENE_ONLY_PROMPT` as a channel's medium reads it. */
+export function sceneOnlyPrompt(medium: Medium): string {
+  return forMedium(medium, SCENE_ONLY_PROMPT, SCENE_ONLY_PAINTING_SWAPS, 'scene prompt')
+}
+
+/** A painted channel's planner is told, in words, that live action is off the menu. */
+const NO_STOCK_RULE =
+  '- Never emit type "stock". This channel is painted; live-action footage would break it.\n'
+
+const STOCK_SHAPE = `- {"type": "stock", "coversText", "description", "shotSize", "motion", "transition",
+   "query", "rejectionCriteria": [string]}
+`
+
+function slotShapes(hasSets: boolean, medium: Medium = 'photograph'): string {
   return `Every slot: {"paragraphIndex": number, "seconds": number, "brief": {...}}
 
 Every brief carries "shotSize": "wide"|"medium"|"close"|"macro"|"aerial"|"graphic"
 (charts and maps are "graphic").
 
 "brief" is one of, by "type":
-- {"type": "stock", "coversText", "description", "shotSize", "motion", "transition",
-   "query", "rejectionCriteria": [string]}
-- {"type": "archival", "coversText", "description", "shotSize", "motion", "transition",
+${medium === 'painting' ? '' : STOCK_SHAPE}- {"type": "archival", "coversText", "description", "shotSize", "motion", "transition",
    "query", "mustShow", "eraRange"? (ONE string like "1995–2008", never an array)}
 - {"type": "still", "coversText", "description", "shotSize", "motion", "transition",
    "prompt", "negativePrompt"?, "depicts"?: [each real person shown by likeness, by
@@ -350,21 +379,10 @@ export function buildShotListRequest(input: {
       ? `This is chapter ${input.chapterNumber} of the book: follow its entry.\n\n`
       : ''
 
-  return {
-    task: 'shotlist',
-    system: fillSlots(
-      `You are planning the visuals for one chapter of a documentary about
-[[example:direction-premise]]. The narration is already recorded; your slots are what is
-on screen while it plays. The bible below is the house's fixed direction; the
-Director's Book in the first message is this film's.
-
-${directionCraft(input.bible.bible)}${directionRules(input.bible)}
-
-Return JSON: {"slots": [...]}
-
-${slotShapes(sets.length > 0)}
-
-Planning rules:
+  const medium = input.bible.bible.medium
+  const planningRules = forMedium(
+    medium,
+    `Planning rules:
 ${fieldRule(sets.length > 0)}- Cover every paragraph. A slot runs 4-${Math.ceil(15 * (input.shotHold ?? 1))} seconds ("seconds" is always a
   positive number); a paragraph's slots should add up to roughly its narration
   length.
@@ -390,11 +408,11 @@ ${minShotRule(input.shotHold)}
   where to look and what to search for, "mustShow" is the test the upload
   must pass. Plan one only where authenticity is the point; every archival
   slot is manual work for a human.
-- "still" is an AI-GENERATED image. ${SCENE_ONLY_PROMPT} Write it as the
+- "still" is an AI-GENERATED image. ${sceneOnlyPrompt(medium)} Write it as the
   bible's "What a still prompt must contain" says: prose, subject first, the
   detail the sentence names, the light of the moment, then lens and camera height
   (a still that names a set is the exception: its lens and camera height go in "camera" instead).
-${peopleRules(input.bible)}${sets.length > 0 ? SET_RULES : ''}  Never quote the guardrail:
+${peopleRules(input.bible)}${sets.length > 0 ? setRules(medium) : ''}  Never quote the guardrail:
   it decides what you plan, not what the image model reads, and a model
   reads [[example:shotlist-guardrail-negation]]. Put its concrete
   nouns in "negativePrompt" instead.
@@ -417,7 +435,26 @@ ${peopleRules(input.bible)}${sets.length > 0 ? SET_RULES : ''}  Never quote the 
 - Narration may contain bracketed tags — [pause], [sighs]. They are direction
   for the narrator, not content; never plan a visual around one and never quote
   one in "coversText".
-${HERO_SLOTS_ENABLED ? '' : '- Never emit type "hero". It is disabled.\n'}`,
+${HERO_SLOTS_ENABLED ? '' : '- Never emit type "hero". It is disabled.\n'}${medium === 'painting' ? NO_STOCK_RULE : ''}`,
+    SHOTLIST_PAINTING_SWAPS,
+    'shot list',
+  )
+
+  return {
+    task: 'shotlist',
+    system: fillSlots(
+      `You are planning the visuals for one chapter of a documentary about
+[[example:direction-premise]]. The narration is already recorded; your slots are what is
+on screen while it plays. The bible below is the house's fixed direction; the
+Director's Book in the first message is this film's.
+
+${directionCraft(input.bible.bible)}${directionRules(input.bible)}
+
+Return JSON: {"slots": [...]}
+
+${slotShapes(sets.length > 0, medium)}
+
+${planningRules}`,
       input.bible,
     ),
     messages: [

@@ -1,6 +1,12 @@
 import type { BibleInUse, ChannelBible } from '@boom-busters/schemas'
 import { channelRulesBlock, literalBibleText } from './bible'
 import { DIRECTION_CRAFT, DIRECTION_PEOPLE_INVENTED } from './direction-craft'
+import {
+  applySwaps,
+  CRAFT_INVENTED_PEOPLE_PAINTING_SWAPS,
+  CRAFT_PAINTING_SWAPS,
+  CRAFT_REAL_PEOPLE_PAINTING_SWAPS,
+} from './medium-swaps'
 
 /** Where direction-craft.md puts the channel's visual register: one line that stands for its whole bullet. */
 const REGISTER_TOKEN = '- {{visualRegister}}\n'
@@ -38,8 +44,26 @@ export function registerBullet(visualRegister: string): string {
  * is owner-typed, so it goes in protected from that pass.
  */
 export function directionCraft(bible: ChannelBible): string {
-  return peopleSection(DIRECTION_CRAFT, bible).replace(REGISTER_TOKEN, () =>
+  return paintingCraft(peopleSection(DIRECTION_CRAFT, bible), bible).replace(REGISTER_TOKEN, () =>
     literalBibleText(registerBullet(bible.visualRegister)),
+  )
+}
+
+/**
+ * The painted medium's wording over the craft, after the people pass so the
+ * two compose. Runs before the register is put in, which is owner-typed text.
+ * A photograph channel's craft is returned untouched.
+ */
+function paintingCraft(craft: string, bible: ChannelBible): string {
+  if (bible.medium !== 'painting') return craft
+  const people =
+    bible.castMode === 'invented'
+      ? CRAFT_INVENTED_PEOPLE_PAINTING_SWAPS
+      : CRAFT_REAL_PEOPLE_PAINTING_SWAPS
+  return applySwaps(
+    applySwaps(craft, CRAFT_PAINTING_SWAPS, 'direction craft'),
+    people,
+    'direction craft',
   )
 }
 
