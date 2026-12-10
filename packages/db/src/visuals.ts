@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { and, asc, eq, inArray, isNotNull, sql } from 'drizzle-orm'
+import { and, asc, eq, gte, inArray, isNotNull, sql } from 'drizzle-orm'
 import type {
   ShotBrief,
   ShotSlotStatus,
@@ -222,11 +222,16 @@ export async function slotHoldsPlannedBrief(
  * The visuals run calls it when it fails and again as its fetch pass starts,
  * so a sweep that died part-way never leaves a card saying "Being designed"
  * with nothing designing it. Returns how many it marked.
+ *
+ * `createdSince` limits it to slots created at or after that time (decision
+ * 529): a failed re-plan marks only the plan it saved itself, never an older
+ * plan's slot that another job is still designing.
  */
 export async function markUndesignedGraphics(
   db: Database,
   projectId: string,
   issue: string,
+  options: { createdSince?: Date } = {},
 ): Promise<number> {
   const marked = await db
     .update(shotSlots)
@@ -241,6 +246,7 @@ export async function markUndesignedGraphics(
         sql`${shotSlots.brief} -> 'code' IS NULL`,
         sql`${shotSlots.brief} -> 'designIssue' IS NULL`,
         sql`${shotSlots.brief} -> 'scene' IS NULL`,
+        options.createdSince ? gte(shotSlots.createdAt, options.createdSince) : undefined,
       ),
     )
     .returning({ id: shotSlots.id })
