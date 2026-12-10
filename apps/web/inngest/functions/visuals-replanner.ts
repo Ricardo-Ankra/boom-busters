@@ -2,6 +2,7 @@ import {
   channelForProject,
   getProject,
   listShotSlots,
+  markUndesignedGraphics,
   releaseVisualsJob,
   replaceShotList,
   setSlotRetype,
@@ -32,9 +33,12 @@ import {
 import { answeredSteps } from '../lib/bridge-jobs'
 import { budgetGateData, markSideJobFailed, type GateContext } from '../lib/gates'
 import { castPortraitSteps } from '../lib/cast-portraits'
-import { designPlannedGraphics } from '../lib/graphic-steps'
+import { DESIGN_NOT_REACHED_ISSUE } from '../lib/graphic-steps'
+import { sweepPlannedGraphics } from '../lib/graphics-sweep'
 import { releaseFailedVisualsJob } from '../lib/jobs'
+import { runLanes, SHOT_LIST_LANES } from '../lib/lanes'
 import { loadPlanInputs } from '../lib/plan-inputs'
+import { perSlotStepsFit, replanOtherSteps } from '../lib/slot-steps'
 
 /**
  * visuals-replanner (decision 252). The plan screen's two model-backed
@@ -47,6 +51,11 @@ import { loadPlanInputs } from '../lib/plan-inputs'
  *
  * A separate function rather than a wait in the runner, for the reason the
  * slot-retyper is: the main run stays parked throughout.
+ *
+ * Re-plan shot list runs as the visuals run plans (decision 529): every
+ * chapter's shot list in four lanes, the plan saved, then the graphics
+ * designed onto it in four lanes by the shared sweep. A designer that stops
+ * leaves the new plan standing, its undesigned graphics saying why.
  */
 
 const FUNCTION_ID = 'visuals-replanner'
@@ -87,6 +96,18 @@ export const visualsReplanner = inngest.createFunction(
       await releaseFailedVisualsJob(event.data.event.data)
       const projectId = event.data.event.data['projectId']
       if (typeof projectId !== 'string') return
+      // A re-plan whose graphics sweep died part-way (decision 529, as the
+      // visuals run's 510) leaves no card saying "Being designed" with
+      // nothing designing it. Only slots created since the re-plan was sent,
+      // so a run that died before `replace-plan` never marks the old plan
+      // (a slot just retyped to graphic is still being designed there). No
+      // send time, no mark: Fetch visuals marks them as its pass starts.
+      const sentAt = event.data.event.ts
+      if (event.data.event.data['op'] === 'shots' && typeof sentAt === 'number') {
+        await markUndesignedGraphics(db, projectId, DESIGN_NOT_REACHED_ISSUE, {
+          createdSince: new Date(sentAt),
+        }).catch(() => undefined)
+      }
       // Words, not a stage failure: the plan park stays open (decision 234).
       // The Fix button's job names itself, so a failed fix does not read as a
       // failed re-plan.
@@ -323,77 +344,79 @@ export const visualsReplanner = inngest.createFunction(
         return { projectId, op, outcome: 'repaired' as const, rewritten }
       }
 
-      const rows: NewShotSlot[] = []
-      let rejected = 0
-      // Each chapter's plan as bridge jobs collected across steps (decision
-      // 513, as the visuals run's own in 512): a long chapter's answer waits
-      // on the PC through `replan-<n>-collect-<k>` instead of Vercel's 300 s
-      // ending the re-plan in a 504. Still unwritten after every collect, the
-      // re-plan stops and `onFailure` says which chapter.
+      // Four lanes over the chapters, as the visuals run plans them (decisions
+      // 517, 529): each lane plans its own chapters in order. Each chapter's
+      // plan is a bridge job collected across steps (decision 513), so a long
+      // chapter's answer waits on the PC through `replan-<n>-collect-<k>`
+      // instead of Vercel's 300 s ending the re-plan in a 504; still unwritten
+      // after every collect, the re-plan stops and `onFailure` says which
+      // chapter. A budget gate stops only its own lane, and each lane's path
+      // depends on its own step results alone, so a replay agrees.
+      type ShotListResult =
+        | { ok: true; rows: NewShotSlot[]; rejected: number }
+        | { ok: false; gate: Record<string, unknown> }
+        | { skipped: true }
       const answered = answeredSteps((id, fn) => step.run(id, fn) as never, runId)
-      for (const [index, chapter] of setup.chapters.entries()) {
-        const planned = await answered(
-          `replan-${index}`,
-          `Chapter ${index + 1}'s shot list`,
-          async (
-            bridgeJob,
-          ): Promise<
-            | { ok: true; rows: NewShotSlot[]; rejected: number }
-            | { ok: false; gate: Record<string, unknown> }
-          > => {
-            try {
-              const result = await planChapterSlots({
-                projectId,
-                caseTitle: setup.caseTitle,
-                chapter: { id: chapter.id, title: chapter.title, number: index + 1 },
-                paragraphs: setup.paragraphs,
-                claims: setup.claims,
-                direction: setup.direction,
-                photographed: setup.photographed,
-                sets: setup.sets,
-                logos: setup.logos,
-                bridgeJob,
-              })
-              return { ok: true, ...result }
-            } catch (error) {
-              if (error instanceof BudgetExceededError) {
-                return { ok: false, gate: budgetGateData(error) }
+      const listed = await runLanes<
+        { chapter: (typeof setup.chapters)[number]; index: number },
+        ShotListResult
+      >(
+        setup.chapters.map((chapter, index) => ({ chapter, index })),
+        SHOT_LIST_LANES,
+        ({ chapter, index }, _position, stoppedBy) => {
+          if (stoppedBy) return Promise.resolve({ skipped: true as const })
+          return answered(
+            `replan-${index}`,
+            `Chapter ${index + 1}'s shot list`,
+            async (bridgeJob): Promise<ShotListResult> => {
+              try {
+                const result = await planChapterSlots({
+                  projectId,
+                  caseTitle: setup.caseTitle,
+                  chapter: { id: chapter.id, title: chapter.title, number: index + 1 },
+                  paragraphs: setup.paragraphs,
+                  claims: setup.claims,
+                  direction: setup.direction,
+                  photographed: setup.photographed,
+                  sets: setup.sets,
+                  logos: setup.logos,
+                  bridgeJob,
+                })
+                return { ok: true, ...result }
+              } catch (error) {
+                if (error instanceof BudgetExceededError) {
+                  return { ok: false, gate: budgetGateData(error) }
+                }
+                throw error
               }
-              throw error
-            }
-          },
+            },
+          ) as Promise<ShotListResult>
+        },
+        (result) => 'ok' in result && !result.ok,
+      )
+
+      // The lowest chapter's gate names the stop. Nothing is saved yet, so the
+      // old plan stays on the board.
+      const gated = listed.findIndex((result) => 'ok' in result && !result.ok)
+      if (gated >= 0) {
+        const gate = (listed[gated] as { ok: false; gate: Record<string, unknown> }).gate
+        await step.run(`replan-${gated}-over-budget`, () =>
+          markSideJobFailed(ctx, 'The re-plan stopped', gate),
         )
-        if (!planned.ok) {
-          await step.run(`replan-${index}-over-budget`, () =>
-            markSideJobFailed(ctx, 'The re-plan stopped', planned.gate),
-          )
-          return { projectId, op, outcome: 'over-budget' as const }
-        }
-        // Each graphic gets a designer of its own (decision 289), one step each.
-        const designed = await designPlannedGraphics((id, fn) => step.run(id, fn) as never, {
-          prefix: `replan-graphic-${index}`,
-          rows: planned.rows,
-          context: {
-            projectId,
-            caseTitle: setup.caseTitle,
-            claims: setup.claims,
-            logos: setup.logos,
-            paragraphs: setup.paragraphs,
-          },
-          chapterTitle: chapter.title,
-          runId,
-        })
-        if (!designed.ok) {
-          await step.run(`replan-graphic-${index}-over-budget`, () =>
-            markSideJobFailed(ctx, 'The re-plan stopped', designed.gate),
-          )
-          return { projectId, op, outcome: 'over-budget' as const }
-        }
-        rows.push(...designed.rows)
-        rejected += planned.rejected
+        return { projectId, op, outcome: 'over-budget' as const }
       }
 
-      if (rows.length === 0) {
+      // With no gate no lane skipped, so the lists are in chapter order.
+      const plannedByChapter: NewShotSlot[][] = []
+      let rejected = 0
+      for (const planned of listed) {
+        if (!('ok' in planned) || !planned.ok) continue
+        plannedByChapter.push(planned.rows)
+        rejected += planned.rejected
+      }
+      const planned = plannedByChapter.flat()
+
+      if (planned.length === 0) {
         await step.run('replan-empty', () =>
           markSideJobFailed(ctx, 'The re-plan produced no slots', {
             message: 'The shot-list model produced no usable slots; the old plan was kept.',
@@ -402,12 +425,43 @@ export const visualsReplanner = inngest.createFunction(
         return { projectId, op, outcome: 'empty' as const }
       }
 
-      await step.run('replace-plan', async () => {
-        // No route is stored (decision 264): a re-plan replaces the slot rows
-        // and with them every override, and the derived route is re-computed
-        // wherever it is needed rather than frozen onto a row here.
-        await replaceShotList(db, projectId, rows)
+      // Saved BEFORE any graphic is designed, as the visuals run saves its
+      // plan (decisions 510, 529): the shots are the plan, and a designer that
+      // fails, runs out of budget or finds the bridge down must never take
+      // them with it. No route is stored (decision 264): a re-plan replaces
+      // the slot rows and with them every override, and the derived route is
+      // re-computed wherever it is needed rather than frozen onto a row here.
+      await step.run('replace-plan', () => replaceShotList(db, projectId, planned))
 
+      // The graphics sweep the visuals run uses (decision 529): four lanes,
+      // each graphic stored as soon as it is designed, a stop keeping the
+      // stopped lane's briefs with the reason for Redesign to finish. Whether
+      // each graphic gets its own store step is read from the memoised plan
+      // only, so a replay decides the same.
+      const designedSlots = planned.filter(
+        (row) => row.type === 'chart' || row.type === 'graphic',
+      ).length
+      const storeEach = perSlotStepsFit(
+        designedSlots,
+        replanOtherSteps({ chapters: setup.chapters.length, designedSlots, storeEach: true }),
+      )
+      const sweep = await sweepPlannedGraphics((id, fn) => step.run(id, fn) as never, {
+        prefix: 'replan-graphic',
+        plannedByChapter,
+        chapterTitles: setup.chapters.map((chapter) => chapter.title),
+        context: {
+          projectId,
+          caseTitle: setup.caseTitle,
+          claims: setup.claims,
+          logos: setup.logos,
+          paragraphs: setup.paragraphs,
+        },
+        runId,
+        storeEach,
+      })
+      const rows = sweep.rowsByChapter.flat()
+
+      await step.run('replan-notify', async () => {
         // The same findings the plan screen lists (decision 277).
         const warnings = planFindings({
           rows,
@@ -422,6 +476,10 @@ export const visualsReplanner = inngest.createFunction(
           body:
             `${rows.length} slots planned from the saved direction` +
             (rejected > 0 ? `, ${rejected} dropped as malformed` : '') +
+            (sweep.undesigned > 0
+              ? `, ${sweep.undesigned} graphic${sweep.undesigned === 1 ? '' : 's'} not designed` +
+                (sweep.stop ? ' (the designer stopped part-way)' : '')
+              : '') +
             (warnings.length > 0 ? `, ${warnings.length} craft notes` : '') +
             '.',
           href: `/projects/${projectId}`,

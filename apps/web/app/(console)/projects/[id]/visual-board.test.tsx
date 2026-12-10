@@ -4191,7 +4191,7 @@ describe('background jobs on the board (decision 286)', () => {
 
     expect(
       screen.getByText(
-        `Re-planning the shot list, started ${timecode(65_000)} ago. The plan below is replaced when it lands.`,
+        `Re-planning the shot list, started ${timecode(65_000)} ago. The plan below is replaced when it lands, then its graphics are designed.`,
       ),
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Re-plan shot list/ })).toHaveAttribute(

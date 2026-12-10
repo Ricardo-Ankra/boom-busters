@@ -28,7 +28,7 @@ import {
   updateSlotBrief,
 } from '@boom-busters/db'
 import { mockDirectorsBook } from '@boom-busters/providers'
-import { BridgeAnswerPending, newId, noticesFor } from '@boom-busters/schemas'
+import { BridgeAnswerPending, BudgetExceededError, newId, noticesFor } from '@boom-busters/schemas'
 import type { ShotBrief } from '@boom-busters/schemas'
 import type * as Notices from '@/lib/notices'
 import { InngestTestEngine } from '@inngest/test'
@@ -110,6 +110,28 @@ describe('bookKept (decision 293)', () => {
 })
 
 const describeDb = requireTestDatabase() ? describe : describe.skip
+
+/**
+ * A text-only design (decision 295), as the visuals-runner tests use: it shows
+ * no digit, so it passes whatever the fixture's claims say.
+ */
+const TEXT_DESIGN = {
+  source: `function Graphic(props) {
+  const frame = Remotion.useCurrentFrame()
+  const { durationInFrames } = Remotion.useVideoConfig()
+  const opacity = Remotion.interpolate(frame, [0, 12], [0, 1], { easing: motion.ease.enter, extrapolateRight: 'clamp' })
+  const spacing = Remotion.interpolate(frame, [0, durationInFrames], [0, 0.08], { easing: motion.ease.linear })
+  return (
+    <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: props.brand.colors.background }}>
+      <div style={{ opacity, letterSpacing: spacing + 'em', color: props.brand.colors.textPrimary, fontFamily: props.brand.fonts.heading, fontSize: 120 }}>
+        The money is gone
+      </div>
+    </div>
+  )
+}`,
+  title: 'The money is gone',
+  facts: [],
+}
 
 function replanEvent(
   op: 'direction' | 'shots' | 'repair',
@@ -331,6 +353,225 @@ describeDb('visuals-replanner (mock mode)', () => {
       .map(([, options]) => (options as { bridgeJob?: { scope: string } }).bridgeJob?.scope)
     expect(scopes.length).toBeGreaterThanOrEqual(2)
     for (const scope of scopes) expect(scope).toMatch(/^\w+\/replan-0:plan$/)
+  })
+
+  /**
+   * Decision 529: Re-plan shot list plans as the visuals run does. A film of
+   * `chapters` chapters titled `Part-<c>-title`, each of `paragraphs`
+   * paragraphs; `plan` answers a chapter's shot list given its number, and
+   * `design` answers every graphic request given the request as text.
+   */
+  async function replanFilm(input: {
+    chapters: number
+    paragraphs: number
+    plan: (chapter: number) => Promise<{ text: string }>
+    design?: (asked: string) => Promise<{ text: string }>
+  }) {
+    const script = await createScriptVersion(db, FIXTURE_PROJECT_ID)
+    for (let index = 0; index < input.chapters; index += 1) {
+      await saveChapter(db, {
+        scriptId: script.id,
+        index,
+        title: `Part-${index}-title`,
+        contentMd: Array.from(
+          { length: input.paragraphs },
+          (_, n) => `Paragraph ${n} of part ${index}.`,
+        ).join('\n\n'),
+        estRuntimeSec: 30,
+      })
+    }
+    await setProjectDirection(
+      db,
+      FIXTURE_PROJECT_ID,
+      mockDirectorsBook({ caseTitle: 'Wirecard', chapterCount: input.chapters, cast: [] }),
+    )
+    callLlm.mockReset()
+    callLlm.mockImplementation(async (request: { task: string }) => {
+      const asked = JSON.stringify(request)
+      if (request.task === 'graphics') {
+        return input.design ? input.design(asked) : { text: JSON.stringify(TEXT_DESIGN) }
+      }
+      if (request.task !== 'shotlist') return { text: '{}' }
+      const chapter =
+        Array.from({ length: input.chapters }, (_, n) => n).find((n) =>
+          asked.includes(`Part-${n}-title`),
+        ) ?? 0
+      return input.plan(chapter)
+    })
+  }
+  const slotOf = (chapter: number, n: number, type: 'stock' | 'graphic') => ({
+    paragraphIndex: n,
+    seconds: 6,
+    brief:
+      type === 'stock'
+        ? {
+            type: 'stock',
+            coversText: `Paragraph ${n} of part ${chapter}.`,
+            description: `s${chapter}-${n}`,
+            motion: { kind: 'static' },
+            transition: 'cut',
+            query: `part ${chapter}`,
+            rejectionCriteria: [],
+          }
+        : {
+            type: 'graphic',
+            coversText: `Paragraph ${n} of part ${chapter}.`,
+            description: `g${chapter}-${n}`,
+            motion: { kind: 'static' },
+            transition: 'cut',
+            intent: 'The money is simply gone.',
+          },
+  })
+  const planOf = (chapter: number, types: ('stock' | 'graphic')[]) => ({
+    text: JSON.stringify({ slots: types.map((type, n) => slotOf(chapter, n, type)) }),
+  })
+  const descriptions = async () =>
+    (await listShotSlots(db, FIXTURE_PROJECT_ID)).map(
+      (slot) => (slot.brief as { description: string }).description,
+    )
+  const budgetStop = (operation: string) =>
+    new BudgetExceededError({
+      provider: 'anthropic',
+      operation,
+      budgetUsd: 5,
+      monthSpendUsd: 5,
+      estimateUsd: 0.05,
+    })
+  const notified = () =>
+    vi.mocked(notify).mock.calls.map(([n]) => (n as { title: string; body: string }).body)
+  /**
+   * Mocks each named step with a handler that records the id and writes
+   * nothing. With lanes the test engine re-runs step bodies many times, and a
+   * sweep of real store steps runs it out of memory (the visuals-runner tests
+   * do the same).
+   */
+  function recording(ids: string[], ran: string[]) {
+    return ids.map((id) => ({
+      id,
+      handler: () => {
+        ran.push(id)
+        return 0
+      },
+    }))
+  }
+
+  it('re-plans the chapters in lanes and keeps chapter order (decision 529)', async () => {
+    vi.stubEnv('MOCK_PROVIDERS', '')
+    let inFlight = 0
+    let peak = 0
+    // Chapter 0 answers last, so finishing order is the reverse of chapter order.
+    await replanFilm({
+      chapters: 6,
+      paragraphs: 1,
+      plan: async (chapter) => {
+        inFlight += 1
+        peak = Math.max(peak, inFlight)
+        await new Promise((resolve) => setTimeout(resolve, (5 - chapter) * 40))
+        inFlight -= 1
+        return planOf(chapter, ['stock'])
+      },
+    })
+
+    await engine.executeStep('replace-plan', { events: replanEvent('shots') })
+
+    expect(peak).toBeGreaterThan(1)
+    expect(await descriptions()).toEqual(['s0-0', 's1-0', 's2-0', 's3-0', 's4-0', 's5-0'])
+  })
+
+  it("a budget gate in one chapter's shot list keeps the old plan and designs nothing (decision 529)", async () => {
+    vi.stubEnv('MOCK_PROVIDERS', '')
+    await replanFilm({
+      chapters: 6,
+      paragraphs: 1,
+      plan: (chapter) =>
+        chapter === 3
+          ? Promise.reject(budgetStop('llm.shotlist'))
+          : Promise.resolve(planOf(chapter, ['graphic'])),
+    })
+
+    const { result } = await engine.execute({ events: replanEvent('shots') })
+
+    expect(result).toMatchObject({ outcome: 'over-budget' })
+    expect(await descriptions()).toEqual(['old plan'])
+    expect(callLlm.mock.calls.some(([request]) => request.task === 'graphics')).toBe(false)
+  })
+
+  it('saves the new plan before any graphic is designed (decision 529)', async () => {
+    vi.stubEnv('MOCK_PROVIDERS', '')
+    await replanFilm({
+      chapters: 1,
+      paragraphs: 2,
+      plan: (chapter) => Promise.resolve(planOf(chapter, ['graphic', 'stock'])),
+    })
+
+    await engine.executeStep('replace-plan', { events: replanEvent('shots') })
+
+    const slots = await listShotSlots(db, FIXTURE_PROJECT_ID)
+    expect(slots.map((slot) => slot.type)).toEqual(['graphic', 'stock'])
+    expect((slots[0]?.brief as { code?: unknown }).code).toBeUndefined()
+    expect(callLlm.mock.calls.some(([request]) => request.task === 'graphics')).toBe(false)
+  })
+
+  it('designs every graphic across lanes onto the new plan (decision 529)', async () => {
+    vi.stubEnv('MOCK_PROVIDERS', '')
+    await replanFilm({
+      chapters: 2,
+      paragraphs: 3,
+      plan: (chapter) => Promise.resolve(planOf(chapter, ['graphic', 'graphic', 'graphic'])),
+    })
+    vi.mocked(notify).mockClear()
+    const ran: string[] = []
+    const stores = [0, 1].flatMap((c) => [0, 1, 2].map((n) => `replan-graphic-${c}-${n}-store`))
+    const ids = [
+      ...stores,
+      'replan-graphic-stopped-store',
+      'replan-graphic-0-store',
+      'replan-graphic-1-store',
+    ]
+
+    await engine.executeStep('replan-notify', {
+      events: replanEvent('shots'),
+      steps: recording(ids, ran),
+    })
+
+    // Each graphic stored in its own step, and none stopped.
+    expect([...ran].sort()).toEqual([...stores].sort())
+    expect(await descriptions()).toEqual(['g0-0', 'g0-1', 'g0-2', 'g1-0', 'g1-1', 'g1-2'])
+    expect(notified().at(-1)).toContain('6 slots planned from the saved direction')
+    expect(notified().at(-1)).not.toContain('not designed')
+  })
+
+  it('keeps the new plan when the budget stops the designer, each stopped graphic saying why (decision 529)', async () => {
+    vi.stubEnv('MOCK_PROVIDERS', '')
+    // Lane 1 holds the film's graphics 1 and 5: g0-1 and g1-2.
+    await replanFilm({
+      chapters: 2,
+      paragraphs: 3,
+      plan: (chapter) => Promise.resolve(planOf(chapter, ['graphic', 'graphic', 'graphic'])),
+      design: (asked) =>
+        asked.includes('Paragraph 1 of part 0')
+          ? Promise.reject(budgetStop('llm.graphics'))
+          : Promise.resolve({ text: JSON.stringify(TEXT_DESIGN) }),
+    })
+    vi.mocked(notify).mockClear()
+
+    await engine.executeStep('replan-notify', { events: replanEvent('shots') })
+
+    // The re-plan landed: the old plan is gone.
+    const slots = await listShotSlots(db, FIXTURE_PROJECT_ID)
+    const byName = new Map(
+      slots.map((slot) => [(slot.brief as { description: string }).description, slot.brief]),
+    )
+    expect(byName.has('old plan')).toBe(false)
+    for (const name of ['g0-1', 'g1-2']) {
+      expect(byName.get(name)).toMatchObject({
+        designIssue: expect.stringMatching(/^the designer stopped/),
+      })
+    }
+    for (const name of ['g0-0', 'g0-2', 'g1-0', 'g1-1']) {
+      expect((byName.get(name) as { code?: unknown }).code).toBeDefined()
+    }
+    expect(notified().at(-1)).toContain('2 graphics not designed (the designer stopped part-way)')
   })
 
   it('op direction replaces the book and leaves the slots alone', async () => {

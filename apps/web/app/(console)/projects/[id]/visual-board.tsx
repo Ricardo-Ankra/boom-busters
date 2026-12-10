@@ -218,7 +218,10 @@ const PLAN_JOB_PRESS: Record<VisualsJobOp, string> = {
 }
 
 const PLAN_JOB_WORDS: Record<VisualsJobOp, { doing: string; then: string }> = {
-  shots: { doing: 'Re-planning the shot list', then: ' The plan below is replaced when it lands.' },
+  shots: {
+    doing: 'Re-planning the shot list',
+    then: ' The plan below is replaced when it lands, then its graphics are designed.',
+  },
   repair: { doing: 'Fixing the flagged slots', then: ' The flagged cards change when it lands.' },
   direction: {
     doing: 'Redrafting the direction',
