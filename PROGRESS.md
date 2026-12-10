@@ -15005,7 +15005,9 @@ quick first 90 seconds. Boom & Busters keeps every prompt byte for byte.
       `*-painting*.json` lift fixtures, existing fixtures untouched.
 - [x] Task 4: no stock on a painted channel: the planner menu, the planned
       brief, the slot format picker, `retypeSlotAction`, the teaser and the
-      point studio's search and fetch.
+      point studio's search and fetch. The point build (the automatic Short)
+      is covered too: its plan offers no stock, a stock source that still
+      arrives becomes a still, and its fetch refuses a stock search.
 - [x] Task 5: opening window in the shot list planner (per paragraph, by the
       film's cumulative narration time), phrase-level slots inside the window,
       stretch re-plan and mock answers, token sizing for shorter shots.
@@ -15022,7 +15024,9 @@ quick first 90 seconds. Boom & Busters keeps every prompt byte for byte.
       film's cast with its photos copied, tagged as the channel's; the book
       is told it is the protagonist; the planner and a single-still rebrief
       show it only where the narration means "you".
-- [x] Task 10: e2e `painted-channel.spec.ts` and this section.
+- [x] Task 10: e2e `painted-channel.spec.ts` and this section. The e2e proves
+      the slot-format picker offers no stock on a painted board; the planner
+      path is covered by unit tests.
 
 Decisions made:
 
@@ -15059,9 +15063,10 @@ Decisions made:
 - **Drawing is refused without storage.** Draw candidates answers "Photo
   uploads need R2 configured" in e2e instead of showing three candidates, so
   the spec asserts that refusal.
-- **A number out of range keeps the schema's words.** The bible form's
+- **A number out of range says its range in plain words.** The bible form's
   `plainMessage` turned "Too big: expected number to be <=180" into "Enter a
-  number"; it now passes range messages through.
+  number"; it now says "Enter a number from 0 to 180" (2 to 4, 3 to 15) from
+  the field's own bounds.
 - **Painted channels lose the "stills and stock alternate" craft line.** It
   becomes "vary shot size, viewpoint and subject", because no stock exists
   there.

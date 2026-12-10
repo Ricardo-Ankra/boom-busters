@@ -569,6 +569,15 @@ describe('the channel protagonist in the book', () => {
     )
   })
 
+  it('does not double the full stop when the role already ends in one', () => {
+    const { system } = buildDirectorsBookRequest({
+      ...base,
+      protagonist: { ...mara, role: 'the viewer, painted.' },
+    })
+    expect(system).toContain('Mara, the viewer, painted. Use them for the viewer')
+    expect(system).not.toContain('painted.. ')
+  })
+
   it('leaves the request byte for byte unchanged without a protagonist', () => {
     expect(buildDirectorsBookRequest(base)).toEqual(
       buildDirectorsBookRequest({ ...base, protagonist: undefined }),

@@ -1,4 +1,4 @@
-import { MIN_SHOT_SECONDS, minShotSeconds } from '@boom-busters/schemas'
+import { MIN_SHOT_SECONDS, minShotSeconds, OPENING_STILL_MIN_SECONDS } from '@boom-busters/schemas'
 import type { OpeningPace } from '@boom-busters/schemas'
 
 /**
@@ -21,7 +21,9 @@ export function minShotRule(shotHold = 1, opening: OpeningPace | null = null): s
     const names = types.join(' and ')
     return at === 0 ? `${names} ${seconds} seconds` : `${names} ${seconds}`
   })
-  const inside = opening ? '; inside the opening window a still needs only 2 seconds' : ''
+  const inside = opening
+    ? `; inside the opening window a still needs only ${OPENING_STILL_MIN_SECONDS} seconds`
+    : ''
   return `- Once timed, a slot must stay on screen at least: ${parts.join(', ')}${inside}.`
 }
 

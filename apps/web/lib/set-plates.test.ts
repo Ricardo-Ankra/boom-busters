@@ -300,6 +300,22 @@ describe('painting set sheet', () => {
       true,
     )
   })
+  it('strips the painting-banned words from the set text, as the photograph list never would', () => {
+    const text = buildSetSheetPrompt({
+      name: 'Bedroom',
+      layout: 'a small bedroom, shot on an 85mm lens, bokeh, a photograph on the wall',
+      look: 'a small bedroom',
+      imageLook: painting,
+    })
+    expect(text).not.toMatch(/photograph|bokeh|\d+\s?mm|lens/i)
+    expect(text).toContain('The room: a small bedroom')
+    const plain = buildSetSheetPrompt({
+      name: 'Bedroom',
+      layout: 'a small bedroom, a photograph on the wall',
+      look: 'a small bedroom',
+    })
+    expect(plain).toContain('a photograph on the wall')
+  })
   it('photograph look is the same sheet as none', () => {
     const base = { name: 'Bedroom', layout: '', look: 'a small bedroom' }
     expect(buildSetSheetPrompt({ ...base, imageLook: { medium: 'photograph' } })).toBe(

@@ -162,7 +162,7 @@ export function buildDirectorsBookRequest(input: {
   const mode = input.bible.bible.castMode
   const protagonistRule =
     mode === 'invented' && input.protagonist
-      ? `- The protagonist is already cast: ${input.protagonist.name}, ${input.protagonist.role}. Use them for the viewer, the 'you' of the narration. Write zero to two further characters as extras, never a second protagonist.\n`
+      ? `- The protagonist is already cast: ${input.protagonist.name}, ${input.protagonist.role.trim().replace(/\.+$/, '')}. Use them for the viewer, the 'you' of the narration. Write zero to two further characters as extras, never a second protagonist.\n`
       : ''
   const cast = input.cast ?? []
   const castText = castMessage(mode, cast)

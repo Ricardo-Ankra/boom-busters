@@ -188,7 +188,7 @@ export function channelCharacterPhotoKey(input: {
  * Where a drawn but not yet chosen candidate of a channel's recurring
  * character lives. Under the character's own prefix, one level down, so the
  * choose action can prove a client-named key is one this character's draw
- * made, and a Remove can sweep the whole prefix.
+ * made. Remove only dismisses the row; it does not sweep this prefix.
  */
 export function channelCharacterCandidateKey(input: {
   channelId: string
