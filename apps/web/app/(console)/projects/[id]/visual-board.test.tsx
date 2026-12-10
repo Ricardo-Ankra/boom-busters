@@ -521,6 +521,7 @@ function model(slots: SlotView[], overrides: Partial<VisualsReviewModel> = {}): 
     postClaims: POST_CLAIMS,
     supportClaims: SUPPORT_CLAIMS,
     stillModelOptions: STILL_OPTIONS,
+    medium: 'photograph',
     ...overrides,
   }
 }
@@ -3496,6 +3497,36 @@ describe('the post card (decision 284)', () => {
     expect(within(chooser).getByRole('button', { name: 'Show this post' })).toBeInTheDocument()
     const form = within(chooser).getByRole('form', { name: 'Paste a post' })
     expect(within(form).getByText(/Or paste the address of another post/)).toBeInTheDocument()
+  })
+
+  it('offers a stock format button on a photographed project', () => {
+    render(
+      <VisualBoard
+        projectId={PROJECT}
+        channelId={CHANNEL}
+        model={model([stockSlot])}
+        colors={COLORS}
+        brand={BRAND}
+      />,
+    )
+    const formats = within(screen.getByRole('group', { name: 'Slot format' }))
+    expect(formats.getByRole('button', { name: 'stock' })).toBeInTheDocument()
+  })
+
+  it('offers no stock format button on a painted project, and keeps still and real footage', () => {
+    render(
+      <VisualBoard
+        projectId={PROJECT}
+        channelId={CHANNEL}
+        model={model([stockSlot], { medium: 'painting' })}
+        colors={COLORS}
+        brand={BRAND}
+      />,
+    )
+    const formats = within(screen.getByRole('group', { name: 'Slot format' }))
+    expect(formats.queryByRole('button', { name: /^stock$/i })).not.toBeInTheDocument()
+    expect(formats.getByRole('button', { name: 'AI image' })).toBeInTheDocument()
+    expect(formats.getByRole('button', { name: 'real footage' })).toBeInTheDocument()
   })
 
   it('says so when the dossier has no claims to file a post under', async () => {

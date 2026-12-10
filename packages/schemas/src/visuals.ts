@@ -11,6 +11,7 @@ import { UlidSchema } from './ids'
 import { GraphicCodeSchema } from './graphic-code'
 import { logoForEntity, type LogoIndex } from './logos'
 import type { OpeningPace } from './formats'
+import type { Medium } from './channels'
 import { SetPlateDirectionSchema } from './sets'
 import { claimCarriesPost, normalisePostUrl } from './social'
 
@@ -126,6 +127,10 @@ const briefCommon = {
   /** Optional so rows planned before decision 252 keep parsing. */
   shotSize: ShotSizeSchema.optional(),
 }
+
+/** What the board and the teaser say when stock is asked for on a painted channel. */
+export const PAINTED_NO_STOCK_REFUSAL =
+  'This channel is painted, so it uses no stock footage. Choose a still, or upload real footage as archival.'
 
 export const StockBriefSchema = z.object({
   type: z.literal('stock'),
@@ -1087,7 +1092,21 @@ export function resolvePlannedBrief(
   claims: readonly PlanningClaim[],
   /** Unused since decision 289 (the designer matches marks); kept so callers pass the same arguments as to `plannedBriefRejection`. */
   _logos: readonly LogoIndex[] = [],
+  /** The project's frozen medium. In painting a planned stock shot becomes a still (a painted channel has no stock footage). */
+  options: { medium?: Medium } = {},
 ): ShotBrief | null {
+  if (brief.type === 'stock' && options.medium === 'painting') {
+    return {
+      type: 'still',
+      coversText: brief.coversText,
+      description: brief.description,
+      motion: brief.motion,
+      transition: brief.transition,
+      ...(brief.shotSize !== undefined ? { shotSize: brief.shotSize } : {}),
+      prompt: brief.description,
+    }
+  }
+
   if (brief.type === 'chart') {
     const mapped = mapClaimRefs(
       brief.dataRefs,

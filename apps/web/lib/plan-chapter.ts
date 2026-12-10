@@ -38,6 +38,7 @@ async function repairChapterTiming(
     paragraphs: input.paragraphs,
     claims: input.claims,
     logos: input.logos,
+    medium: input.bible.bible.medium,
   })
   // Synthetic ids: these rows are not stored yet, and a cut needs only to
   // tell them apart.

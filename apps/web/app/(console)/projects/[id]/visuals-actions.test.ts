@@ -3,6 +3,9 @@
 import {
   assets,
   claimTake,
+  createCase,
+  createChannel,
+  createProjectFromCase,
   claims,
   createScriptVersion,
   deleteCastMember,
@@ -48,10 +51,14 @@ import {
   SOCIAL_MISSING_PREFIX,
 } from '@boom-busters/compositions/social'
 import {
+  DEFAULT_SETTINGS,
+  defaultFormat,
+  EMPTY_BIBLE,
   fixtureId,
   JOB_STALE_MS,
   newId,
   NOT_A_POST_ERROR,
+  PAINTED_NO_STOCK_REFUSAL,
   FIRST_CHANNEL_ID,
 } from '@boom-busters/schemas'
 import type { ShotBrief, SlotCandidate } from '@boom-busters/schemas'
@@ -1215,6 +1222,80 @@ describe('re-typing to a bare social card', () => {
     expect(
       await retypeSlotAction('01J0000000000000000000000A', '01J000000000000000000000AA', 'social'),
     ).toEqual({ ok: false, error: "Choose which claim's post to show." })
+  })
+})
+
+describeDb('re-typing a slot to stock on a painted project', () => {
+  const still: ShotBrief = {
+    type: 'still',
+    coversText: 'One.',
+    description: 'a painted office',
+    motion: { kind: 'static' },
+    transition: 'cut',
+    prompt: 'a painted office',
+  }
+  const makeProject = async (medium: 'photograph' | 'painting') => {
+    const channel = await createChannel(db, {
+      name: `Medium ${medium}`,
+      handle: null,
+      slug: `m-${medium}-${Math.random().toString(36).slice(2, 8)}`,
+      settings: DEFAULT_SETTINGS,
+      bible: { ...EMPTY_BIBLE, language: 'en', medium, formats: [defaultFormat('Main')] },
+    })
+    const kase = await createCase(db, {
+      title: 'Medium',
+      category: 'collapse',
+      channelId: channel.id,
+    })
+    const project = await createProjectFromCase(db, { caseId: kase.id, title: 'Medium' })
+    const script = await createScriptVersion(db, project.id)
+    const chapter = await saveChapter(db, {
+      scriptId: script.id,
+      index: 0,
+      title: 'One',
+      contentMd: 'One.',
+      estRuntimeSec: 6,
+    })
+    await replaceShotList(db, project.id, [
+      {
+        chapterId: chapter.id,
+        index: 0,
+        type: 'still',
+        brief: still,
+        startMs: 0,
+        durationMs: 6000,
+      },
+    ])
+    const [slot] = await listShotSlots(db, project.id)
+    return { projectId: project.id, slotId: slot!.id }
+  }
+
+  beforeEach(async () => {
+    vi.clearAllMocks()
+    inngest.send.mockResolvedValue(undefined)
+    await seed(db)
+  })
+
+  it('refuses a stock target on a painted project and leaves the slot a still', async () => {
+    const { projectId, slotId } = await makeProject('painting')
+    expect(await retypeSlotAction(projectId, slotId, 'stock')).toEqual({
+      ok: false,
+      error: PAINTED_NO_STOCK_REFUSAL,
+    })
+    expect(PAINTED_NO_STOCK_REFUSAL).toContain('painted')
+    expect((await getShotSlot(db, slotId))?.type).toBe('still')
+  })
+
+  it('still allows archival on a painted project', async () => {
+    const { projectId, slotId } = await makeProject('painting')
+    expect(await retypeSlotAction(projectId, slotId, 'archival')).toEqual({ ok: true })
+    expect((await getShotSlot(db, slotId))?.type).toBe('archival')
+  })
+
+  it('still allows stock on a photographed project', async () => {
+    const { projectId, slotId } = await makeProject('photograph')
+    expect(await retypeSlotAction(projectId, slotId, 'stock')).toEqual({ ok: true })
+    expect((await getShotSlot(db, slotId))?.type).toBe('stock')
   })
 })
 

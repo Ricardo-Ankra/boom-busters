@@ -65,6 +65,7 @@ import type {
   BrandKitTokens,
   CastMember,
   DirectorsBook,
+  Medium,
   ProjectSet,
   RepairSummary,
   ShotBrief,
@@ -508,6 +509,8 @@ export interface VisualsReviewModel {
   supportClaims: PostClaimOption[]
   /** The per-slot Image model choices (decisions 264, 287). */
   stillModelOptions: StillModelOption[]
+  /** The project's frozen medium: a painted film offers no stock footage. */
+  medium: Medium
 }
 
 /**
@@ -543,6 +546,7 @@ export function emptyVisualsModel(): VisualsReviewModel {
     postClaims: [],
     supportClaims: [],
     stillModelOptions: [],
+    medium: 'photograph',
   }
 }
 
@@ -1321,5 +1325,6 @@ export async function visualsReviewModel(
     postClaims,
     supportClaims,
     stillModelOptions: stillModelOptions(catalogue),
+    medium: bible.medium,
   }
 }

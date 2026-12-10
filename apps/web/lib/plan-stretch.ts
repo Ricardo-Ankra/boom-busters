@@ -42,6 +42,7 @@ function convert(input: PlanStretchInput, slots: readonly PlannedSlot[]) {
     paragraphs: input.paragraphs,
     claims: input.claims,
     logos: input.logos,
+    medium: input.bible.bible.medium,
     startIndex: input.startIndex,
   })
 }

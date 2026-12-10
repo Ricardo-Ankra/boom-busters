@@ -55,6 +55,7 @@ import {
   normaliseArticleUrl,
   normalisePostUrl,
   NOT_A_POST_ERROR,
+  PAINTED_NO_STOCK_REFUSAL,
   parsePostUrl,
   phraseIn,
   REUSABLE_SLOT_TYPES,
@@ -552,6 +553,12 @@ export async function retypeSlotAction(
   const linked = await linkedSlotRefusal(slot)
   if (linked) return linked
   if (slot.type === parsedType.data) return { ok: true }
+  // A painted channel has no stock footage. The project's frozen bible decides,
+  // never the channel's current one.
+  if (parsedType.data === 'stock') {
+    const { bible } = await channelForProject(db, projectId)
+    if (bible.medium === 'painting') return { ok: false, error: PAINTED_NO_STOCK_REFUSAL }
+  }
 
   const current = ShotBriefSchema.safeParse(slot.brief)
   if (!current.success) {

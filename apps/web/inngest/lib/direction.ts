@@ -420,6 +420,7 @@ export async function planChapterSlots(input: {
     paragraphs: input.paragraphs,
     claims: input.claims,
     logos: input.logos,
+    medium: bible.bible.medium,
   })
   return { rows: conversion.rows, rejected: dropped + conversion.rejected.length }
 }
@@ -492,7 +493,14 @@ export async function rewriteStoredBriefs(input: {
       kept.push({ id: target.id, reason: planned?.kept ?? 'no answer came back for it' })
       continue
     }
-    const stored = resolvePlannedBrief(withoutBannedWords(planned.brief), input.claims, input.logos)
+    const stored = resolvePlannedBrief(
+      withoutBannedWords(planned.brief),
+      input.claims,
+      input.logos,
+      {
+        medium: input.bible.bible.medium,
+      },
+    )
     if (!stored) {
       kept.push({ id: target.id, reason: 'the answer cited figures the dossier does not hold' })
       continue

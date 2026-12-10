@@ -1,6 +1,7 @@
-import { getShort, updateShort } from '@boom-busters/db'
+import { channelForProject, getShort, updateShort } from '@boom-busters/db'
 import {
   BudgetExceededError,
+  PAINTED_NO_STOCK_REFUSAL,
   parseEventData,
   TeaserFetchesRecordSchema,
   TeaserScriptRecordSchema,
@@ -116,6 +117,12 @@ export const teaserShotFetcher = inngest.createFunction(
     // -------------------------------------------------------------------
     if (data.op === 'stock') {
       const outcome = await step.run('fetch-stock', async () => {
+        // The project's frozen medium, read here inside the step: a run parked
+        // before this field existed replays its old step results.
+        const { bible } = await channelForProject(db, projectId)
+        if (bible.medium === 'painting') {
+          return { ok: false as const, reason: PAINTED_NO_STOCK_REFUSAL }
+        }
         try {
           await requireVisualKeys(new Set(['stock']))
           const found = await fetchStockCandidates({

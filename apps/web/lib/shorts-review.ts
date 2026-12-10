@@ -20,6 +20,7 @@ import {
   TimelineSchema,
 } from '@boom-busters/schemas'
 import type {
+  Medium,
   ShortType,
   SlotCandidate,
   TeaserFetchState,
@@ -121,6 +122,8 @@ export interface TeaserStudioModel {
    * price for the pass, the same number the plan screen quotes.
    */
   stillEstimateUsd: number
+  /** The project's frozen medium: a painted film's teaser offers no stock search. */
+  medium: Medium
 }
 
 /** What a point Short's card says of it (design 6): its type, promise and state. */
@@ -289,9 +292,10 @@ export async function shortsModel(
     },
     source: Timeline | null,
     stillEstimateUsd: number,
+    medium: Medium,
   ): Promise<TeaserStudioModel> => {
     const stored = TeaserScriptRecordSchema.safeParse(row.teaserScript)
-    if (!stored.success) return { hasScript: false, beats: [], stillEstimateUsd }
+    if (!stored.success) return { hasScript: false, beats: [], stillEstimateUsd, medium }
 
     const voice = TeaserVoiceRecordSchema.safeParse(row.teaserVoice)
     const shots = TeaserShotsRecordSchema.safeParse(row.teaserShots)
@@ -361,13 +365,15 @@ export async function shortsModel(
         fetched,
       })
     }
-    return { hasScript: true, beats, stillEstimateUsd }
+    return { hasScript: true, beats, stillEstimateUsd, medium }
   }
 
   // Priced once per read, only when a teaser will show the studio at all.
-  const stillEstimateUsd = rows.some((row) => row.kind === 'teaser')
-    ? await stillSlotEstimateUsd((await channelForProject(db, projectId)).channelId)
-    : 0
+  const teaserChannel = rows.some((row) => row.kind === 'teaser')
+    ? await channelForProject(db, projectId)
+    : null
+  const stillEstimateUsd = teaserChannel ? await stillSlotEstimateUsd(teaserChannel.channelId) : 0
+  const medium: Medium = teaserChannel?.bible.medium ?? 'photograph'
 
   // One query for every card's render (decision 237), not one per card.
   const rendersById = await getRendersByIds(
@@ -436,6 +442,7 @@ export async function shortsModel(
               row,
               sourceParsed?.success ? sourceParsed.data : null,
               stillEstimateUsd,
+              medium,
             )
           : null,
       point:

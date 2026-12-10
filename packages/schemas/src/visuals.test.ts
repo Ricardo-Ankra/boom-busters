@@ -246,6 +246,45 @@ describe('resolvePlannedBrief', () => {
     expect(resolvePlannedBrief(stock, ids)).toEqual(stock)
   })
 
+  describe('medium', () => {
+    const stockBrief = {
+      type: 'stock' as const,
+      ...common,
+      shotSize: 'wide' as const,
+      query: 'empty office dusk',
+      rejectionCriteria: [],
+    }
+
+    it('re-types a planned stock brief to a still in painting mode', () => {
+      const resolved = resolvePlannedBrief(stockBrief, [], [], { medium: 'painting' })
+      expect(resolved?.type).toBe('still')
+      expect(resolved).toMatchObject({
+        coversText: stockBrief.coversText,
+        description: stockBrief.description,
+        shotSize: 'wide',
+        motion: stockBrief.motion,
+        transition: stockBrief.transition,
+        prompt: stockBrief.description,
+      })
+      expect(resolved).not.toHaveProperty('query')
+    })
+
+    it('keeps stock in photograph mode', () => {
+      expect(resolvePlannedBrief(stockBrief, [], [])?.type).toBe('stock')
+      expect(resolvePlannedBrief(stockBrief, [], [], { medium: 'photograph' })?.type).toBe('stock')
+    })
+
+    it('leaves archival alone in painting mode', () => {
+      const archival = {
+        type: 'archival' as const,
+        ...common,
+        query: 'press conference 1990',
+        mustShow: 'a podium',
+      }
+      expect(resolvePlannedBrief(archival, [], [], { medium: 'painting' })).toEqual(archival)
+    })
+  })
+
   it('swaps chart claim numbers for ids, or refuses', () => {
     const chart = {
       type: 'chart' as const,
