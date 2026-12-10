@@ -15078,3 +15078,36 @@ Decisions made:
   lanes finish before the re-plan stops (as the visuals run), and a re-plan in
   flight across the deploy that had already saved and notified replays the
   sweep as no-op stores and sends its notice a second time.
+
+## Fetch visuals waits for a running re-plan (decision 530)
+
+The open item from decision 529. The board trusted a re-plan's job stamp for
+only `JOB_STALE_MS` (10 minutes), but a re-plan designs its graphics onto the
+saved plan for as long as that takes. After the stamp lapsed, Fetch visuals
+unlocked and the card said the re-plan "may have stopped" while it was still
+running.
+
+- [x] `lib/replan-running.ts`: `slotWritingJob` reads a `shots` or `repair`
+      stamp younger than `REPLAN_LOCK_MAX_MS` (6 hours); `runningReplan` adds
+      the run mirror's answer, a live `visuals-replanner` run on the project.
+- [x] `approvePlanAction` refuses while one runs, in words that name the
+      re-plan or the Fix; nothing is stamped or sent.
+- [x] The board model marks the job `running` from the same check. The board
+      then locks the plan and shows the job's own line however old the stamp,
+      and the page keeps polling.
+- [x] Tests: the Fetch refusal for a re-plan and a Fix, a fetch allowed over a
+      stamp with no live run, over a redraft and past the limit; the model's
+      `running` with and without a live run; the stamp rules; polling; the
+      board locked past the stale limit.
+
+Decisions made:
+
+- **The stamp and the mirror together.** The stamp says which job and the
+  mirror says it is alive. A stamp alone is what lapsed before; a mirror row
+  alone cannot tell a re-plan from a redraft. A re-plan that died clears its
+  stamp in `onFailure`; one that died without it leaves a stamp the mirror no
+  longer backs, and Fetch works again at once.
+- **A 6-hour ceiling.** A mirror row left saying running would otherwise lock
+  Fetch for good, with no button that clears it. No re-plan takes that long.
+- **A direction redraft does not hold Fetch.** It changes the book, not the
+  slots Fetch would buy.
