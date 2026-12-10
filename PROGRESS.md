@@ -14953,7 +14953,7 @@ Decisions made:
   0.65 leaves it over 2 MB, the owner is told to export a JPEG and nothing is
   sent.
 
-## Each channel picks its default music bed; Pixabay is a licence (decision 527)
+## Each channel picks its default music bed; Pixabay is a licence (decision 528)
 
 The owner asked for a default music bed per channel and a Pixabay licence. The
 music library stays shared; until now every film started on the newest track,
