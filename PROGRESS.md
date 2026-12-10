@@ -15019,3 +15019,62 @@ Decisions made:
   channel's explicit Shorts choice, so a bed tagged with it still wins; the
   channel default replaces only the old "newest track" fallback.
 - **No migration.** `assets.licence` is text and the settings row is jsonb.
+
+## Re-plan shot list plans as the visuals run does (decision 529)
+
+The owner asked whether Re-plan shot list works like the first plan. It did
+not. The visuals run plans every chapter's shot list in four lanes, saves the
+plan, then designs the graphics in four lanes (decisions 510, 517). The re-plan
+still went one chapter at a time, designing each chapter's graphics before
+planning the next, and saved nothing until the last graphic was designed. It
+was slower, and a designer budget stop threw away every shot list already paid
+for and kept the old plan.
+
+- [x] `sweepPlannedGraphics` (`inngest/lib/graphics-sweep.ts`): the visuals
+      run's graphics sweep moved out whole, step names taken from a prefix. The
+      visuals run passes `graphic`, so every step id it had is unchanged.
+- [x] The re-plan's op `shots`: shot lists in `SHOT_LIST_LANES` lanes under
+      the same `replan-<n>` ids, the lowest gated chapter naming a budget stop
+      with nothing saved; then `replace-plan` saves the plan; then the shared
+      sweep with the `replan-graphic` prefix; then `replan-notify`, which
+      counts the graphics left undesigned as the visuals run's summary does.
+- [x] `replanOtherSteps` in `slot-steps.ts`: the re-plan's own step count, so a
+      very large film stores a chapter at a time instead of passing Inngest's
+      1,000-step limit.
+- [x] `onFailure` for op `shots` marks graphics no run will design
+      (`DESIGN_NOT_REACHED_ISSUE`), as the visuals run's does, but only slots
+      created since the event was sent (`markUndesignedGraphics` takes
+      `createdSince`). A re-plan that dies before `replace-plan` leaves the old
+      plan alone, including a slot just retyped to graphic that the retyper is
+      still designing (found in review).
+- [x] The plan card's line while a re-plan runs says the graphics are
+      designed after the plan lands.
+- [x] Tests: chapters planned in lanes in chapter order, a shot-list budget
+      gate keeping the old plan, the plan saved before any design, every
+      graphic stored in its own step, and a designer budget stop keeping the
+      new plan with each stopped graphic saying why; the re-plan's step count.
+      All five re-plan tests fail on the old replanner.
+
+Decisions made:
+
+- **A designer stop no longer stops the re-plan.** As in the visuals run, the
+  shots are the plan. The re-plan lands, and each graphic the designer did not
+  reach says why and is finished with Redesign. A budget stop in a shot list
+  still stops it and keeps the old plan, since a half-planned film is not a
+  plan.
+- **The stretch re-plan keeps `designPlannedGraphics`.** It plans a few
+  neighbouring shots, so lanes buy it nothing.
+- **Fetch is locked by the job stamp, which lapses.** The re-plan holds its
+  `shots` stamp until `release-job`, but the board trusts a stamp for only
+  `JOB_STALE_MS` (10 minutes), and a long film's sweep runs past that. A Fetch
+  pressed then marks the graphics not yet designed as not reached, and the
+  sweep's guarded stores and `skipDesign` leave them alone, so nothing is
+  overwritten; those graphics need Redesign. Before this change the same press
+  fetched the old plan while the re-plan replaced it, so this is not worse.
+  Refusing Fetch while a re-plan run is live is left open.
+- **The notice says "the designer stopped part-way", not why.** As the
+  visuals run's summary does; each stopped card carries the gate's reason.
+- **Accepted from review:** a budget gate in one shot-list lane lets the other
+  lanes finish before the re-plan stops (as the visuals run), and a re-plan in
+  flight across the deploy that had already saved and notified replays the
+  sweep as no-op stores and sends its notice a second time.
