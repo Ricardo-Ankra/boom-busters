@@ -11,6 +11,7 @@ import { mockPointPlan, mockPointScript, mockProvidersEnabled } from '@boom-bust
 import type { PlanLibraryEntry, Repair } from '@boom-busters/providers'
 import {
   BudgetExceededError,
+  PAINTED_NO_STOCK_REFUSAL,
   PointFetchesRecordSchema,
   PointPlanRecordSchema,
   PointScriptRecordSchema,
@@ -425,6 +426,9 @@ export async function planPointShots(
     }
   }
 
+  // The frozen bible's medium, read in this step: a painted channel has no stock, so a
+  // stock source that still arrives becomes a still, its query the prompt.
+  const painted = frozen.bible.medium === 'painting'
   const unpaced: PointPlanShot[] = planned.map((shot) => ({
     startWord: shot.startWord,
     crop: shot.crop,
@@ -432,7 +436,9 @@ export async function planPointShots(
     slot: shot.source.kind === 'library' ? library.slots[shot.source.ref]! : null,
     pending:
       shot.source.kind === 'stock'
-        ? { kind: 'stock', query: shot.source.query }
+        ? painted
+          ? { kind: 'still', prompt: shot.source.query }
+          : { kind: 'stock', query: shot.source.query }
         : shot.source.kind === 'still'
           ? { kind: 'still', prompt: shot.source.prompt }
           : null,
@@ -481,6 +487,10 @@ export async function fetchPendingShot(
   try {
     let pool: SlotCandidate[]
     if (pending.kind === 'stock') {
+      // The project's frozen medium, read here inside the step: a plan stored before
+      // this rule may still hold a stock search.
+      const { bible } = await channelForProject(db, projectId)
+      if (bible.medium === 'painting') return { ok: false, reason: PAINTED_NO_STOCK_REFUSAL }
       await requireVisualKeys(new Set(['stock']))
       const found = await fetchStockCandidates({
         type: 'stock',

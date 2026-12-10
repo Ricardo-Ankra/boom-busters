@@ -122,6 +122,27 @@ describe('the point plan request', () => {
     expect(text).toContain('folds a picture left under 2.5 seconds')
   })
 
+  it('offers a painted channel no stock footage, and a photograph channel exactly as before', () => {
+    const paintedBible = {
+      ...FIRST_CHANNEL_IN_USE,
+      bible: { ...FIRST_CHANNEL_IN_USE.bible, medium: 'painting' as const },
+    }
+    const painted = buildPointPlanRequest({
+      bible: paintedBible,
+      script,
+      words,
+      library,
+      sourceChapters: [0, 1],
+      note: null,
+    })
+    expect(painted.system).not.toContain('stock')
+    expect(painted.system).toContain('{"kind": "still"}')
+    expect(painted.system).toContain('"kind": "library", "ref": number} | {"kind": "still"')
+    expect(r.system).toContain('{"kind": "stock"} is a search query')
+    expect(r.system).toContain('stock and still together')
+    expect(r.system).toContain('{"kind": "stock", "query": string}')
+  })
+
   it('leaves the note out when there is none', () => {
     const none = buildPointPlanRequest({
       bible: FIRST_CHANNEL_IN_USE,
