@@ -25,7 +25,7 @@ import {
   slotNeedsResolution,
 } from '@boom-busters/db'
 import type { Database } from '@boom-busters/db'
-import { BANNED_PROMPT_WORDS } from '@boom-busters/providers'
+import { bannedWordsFor } from '@boom-busters/providers'
 import {
   ArticleMetadataSchema,
   articleSourceLabel,
@@ -1223,7 +1223,7 @@ export async function visualsReviewModel(
       direction,
       cast: cast.map((member) => ({ name: member.name, photographed: member.photos.length > 0 })),
       sets,
-      bannedWords: BANNED_PROMPT_WORDS,
+      bannedWords: bannedWordsFor(bible.medium),
     }),
   )
   // `slotIndex` counts the briefed slots from zero, which no card shows, so

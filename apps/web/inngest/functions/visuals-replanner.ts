@@ -204,6 +204,7 @@ export const visualsReplanner = inngest.createFunction(
           direction: setup.direction,
           cast: setup.cast,
           sets: setup.sets,
+          medium: setup.medium,
         }
         const { findings, slots: briefs } = planFindings({ rows: stored, ...context })
         const targets = repairTargets(findings, ['auto', 'manual'])
@@ -415,6 +416,7 @@ export const visualsReplanner = inngest.createFunction(
           direction: setup.direction,
           cast: setup.cast,
           sets: setup.sets,
+          medium: setup.medium,
         }).findings
         await notify({
           kind: 'heads-up',

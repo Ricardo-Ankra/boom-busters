@@ -772,6 +772,32 @@ describe('planChapterSlots repairs a chapter once, on auto findings only (decisi
   })
 })
 
+describe('planFindings and the painted medium', () => {
+  const brief = {
+    type: 'still',
+    coversText: 'x',
+    description: 'x',
+    shotSize: 'wide',
+    motion: { kind: 'static' },
+    transition: 'cut',
+    prompt: 'A painted room, a photograph on the wall.',
+  }
+  const run = (medium?: 'photograph' | 'painting') =>
+    planFindings({
+      rows: [{ brief, chapterId: 'c1' }],
+      chapters: [{ id: 'c1' }],
+      direction: null,
+      sets: [],
+      ...(medium ? { medium } : {}),
+    }).findings.map((finding) => finding.kind)
+
+  it('flags a photography word in a painting, and not in a photograph or an old setup', () => {
+    expect(run('painting')).toContain('banned-word')
+    expect(run('photograph')).not.toContain('banned-word')
+    expect(run()).not.toContain('banned-word')
+  })
+})
+
 // Decision 279: a visuals run parked for days replays the setup it saved then.
 // One saved before decision 277 has no cast list, and reading it crashed the
 // fetch the producer asked for.

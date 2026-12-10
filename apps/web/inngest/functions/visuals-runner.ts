@@ -471,13 +471,14 @@ export const visualsRunner = inngest.createFunction(
         // run's saved setup does not have, and crashed the fetch.
         // The format's shot hold is read here for the same reason: a setup
         // saved before it existed has no such field.
-        const { format: planFormat } = await channelForProject(db, projectId)
+        const { format: planFormat, bible: planBible } = await channelForProject(db, projectId)
         const warnings = planFindings({
           rows: allRows,
           chapters: setup.chapters,
           direction: direction.book,
           cast: film.cast,
           sets: film.sets,
+          medium: planBible.medium,
         }).findings
         // Timing notes (the stretch re-plan design, 3.1): the rows are already
         // anchored by `plannedToRows`, so their times go in as they stand.

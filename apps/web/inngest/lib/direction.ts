@@ -13,7 +13,7 @@ import {
 } from '@boom-busters/db'
 import type { NewShotSlot } from '@boom-busters/db'
 import {
-  BANNED_PROMPT_WORDS,
+  bannedWordsFor,
   buildDirectorsBookRequest,
   buildShotRepairRequest,
   mockDirectorsBook,
@@ -46,6 +46,7 @@ import type {
   CraftFinding,
   DirectorsBook,
   LogoIndex,
+  Medium,
   PlannedSlot,
   ShotBrief,
 } from '@boom-busters/schemas'
@@ -81,6 +82,8 @@ export function planFindings(input: {
    */
   cast?: readonly { name: string; photographed: boolean }[]
   sets: readonly { name: string }[]
+  /** The film's medium, for the banned words; absent (a setup saved before it existed) is a photograph. */
+  medium?: Medium | undefined
 }): {
   findings: CraftFinding[]
   slots: { row: number; brief: ShotBrief; chapterId: string }[]
@@ -111,7 +114,7 @@ export function planFindings(input: {
       direction: input.direction,
       cast: input.cast ?? [],
       sets: input.sets,
-      bannedWords: BANNED_PROMPT_WORDS,
+      bannedWords: bannedWordsFor(input.medium ?? 'photograph'),
     }),
   )
   return {

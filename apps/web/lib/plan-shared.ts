@@ -1,5 +1,5 @@
 import {
-  BANNED_PROMPT_WORDS,
+  bannedWordsFor,
   buildShotListRequest,
   buildShotRepairRequest,
   parseShotRepair,
@@ -103,7 +103,7 @@ export function chapterFindingContext(input: PlanChapterInput): FindingContext {
       look: set.look,
       layout: set.layout,
     })),
-    bannedWords: BANNED_PROMPT_WORDS,
+    bannedWords: bannedWordsFor(input.bible.bible.medium),
   })
 }
 
