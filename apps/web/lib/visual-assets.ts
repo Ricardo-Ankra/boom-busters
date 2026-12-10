@@ -543,6 +543,62 @@ export async function generateStillCandidates(
   stored?: StillRoute | null,
   kind: StillKind = 'still',
 ): Promise<SlotCandidate[]> {
+  // Each list is read only when the brief can use it (the rule `setFrom`
+  // states): a 48-still film must not fire 48 cast queries and 48 set
+  // queries for briefs that name neither.
+  const projectCast =
+    brief.depicts && brief.depicts.length > 0 ? await listCastMembers(db, projectId) : []
+  const projectSets = brief.set ? await listProjectSets(db, projectId) : []
+  const { settings, bible } = await channelForProject(db, projectId)
+  return generateStillsInScope(
+    brief,
+    {
+      settings,
+      imageLook: imageLookOf(bible),
+      projectId,
+      channelId: null,
+      cast: projectCast,
+      sets: projectSets,
+      storeKey: (contentHash) => stillKey({ projectId, contentHash }),
+    },
+    { stored, kind },
+  )
+}
+
+/**
+ * Where a still is generated for, and what it is stored as: the settings and
+ * look it is routed and drawn under, the cast and sets its brief may name, and
+ * the key its bytes land on. A film's scope is its project's frozen channel
+ * and bible; the Settings character card builds one from the channel's own
+ * settings and CURRENT bible look, with no project (`projectId` null), so its
+ * spend is recorded against the channel.
+ */
+export interface StillScope {
+  settings: Settings
+  imageLook: ImageLook
+  projectId: string | null
+  /** Recorded on the cost row when there is no project to derive it from. */
+  channelId: string | null
+  cast: readonly CastMember[]
+  sets: readonly ProjectSet[]
+  storeKey: (contentHash: string) => string
+}
+
+/**
+ * The provider-routing and generation core of `generateStillCandidates`,
+ * taking its scope instead of a project.
+ *
+ * `stored` is the route already sitting on the slot, if any (decision 264):
+ * when given it wins outright, over whatever the rule below would derive.
+ * `count` overrides how many images one generation buys.
+ */
+export async function generateStillsInScope(
+  brief: StillBrief,
+  scope: StillScope,
+  options: { stored?: StillRoute | null | undefined; kind?: StillKind; count?: number } = {},
+): Promise<SlotCandidate[]> {
+  const { stored, kind = 'still' } = options
+  const { settings, projectId, channelId } = scope
   const mocked = mockProvidersEnabled()
   const keys = mocked ? {} : await visualCredentials(db, env.SECRETS_ENCRYPTION_KEY)
 
@@ -554,19 +610,13 @@ export async function generateStillCandidates(
    * to one generator and every other still to another. With no split
    * configured both are the same route and this changes nothing.
    */
-  //
-  // Each list is read only when the brief can use it (the rule `setFrom`
-  // states): a 48-still film must not fire 48 cast queries and 48 set
-  // queries for briefs that name neither.
-  const projectCast =
-    brief.depicts && brief.depicts.length > 0 ? await listCastMembers(db, projectId) : []
-  const projectSets = brief.set ? await listProjectSets(db, projectId) : []
+  const projectCast = scope.cast
+  const projectSets = scope.sets
   const members = depictedFrom(brief, projectCast)
   const set = setFrom(brief, projectSets)
   // The camera reaches the prompt whether or not the set has a plate yet: the
   // inventory alone still says what the camera sees (decision 275).
   const namedSet = brief.set ? setForBrief(brief.set, projectSets) : null
-  const { settings, bible } = await channelForProject(db, projectId)
   const routing = settings.modelRouting
   const catalogue = await stillCatalogue(await catalogueInputs(settings), [stored])
   const derived = routeForBrief(brief, projectCast, projectSets, routing)
@@ -619,7 +669,7 @@ export async function generateStillCandidates(
     people: cast.people,
     set: cast.setName === null ? null : { name: cast.setName, plates: cast.setPlates },
     kind,
-    imageLook: imageLookOf(bible),
+    imageLook: scope.imageLook,
   })
 
   /**
@@ -631,7 +681,7 @@ export async function generateStillCandidates(
    * takes its references inline on the same model.
    */
   const billed = live.referenceRoute?.(route.model, cast.referenceUrls.length) ?? null
-  const count = generationsFor(kind)
+  const count = options.count ?? generationsFor(kind)
 
   const result = await withCost(
     db,
@@ -639,6 +689,7 @@ export async function generateStillCandidates(
       provider,
       operation: 'image.generate',
       projectId,
+      ...(channelId ? { channelId } : {}),
       // Priced from the LIVE adapter even in mock mode — same rule as the
       // estimate button, so plan and ledger never quote different numbers.
       estimateUsd: billed
@@ -647,6 +698,7 @@ export async function generateStillCandidates(
       meta: {
         model: billed ? billed.id : route.model,
         prompt: prompt.slice(0, 200),
+        ...(channelId ? { channelId } : {}),
         ...(cast.names.length > 0 ? { references: cast.names } : {}),
         // Recorded whenever the set resolved, even if the model's object
         // cap left no plate actually attached (decision 264): the brief
@@ -709,7 +761,7 @@ export async function generateStillCandidates(
         bytes = Buffer.from(await response.arrayBuffer())
       }
       const contentHash = createHash('sha256').update(bytes).digest('hex')
-      const { key } = await putObject(stillKey({ projectId, contentHash }), bytes, 'image/png')
+      const { key } = await putObject(scope.storeKey(contentHash), bytes, 'image/png')
 
       // A megabyte data: URL must never be written into a jsonb candidate or
       // an asset row — the stored copy in R2 is the source now.
