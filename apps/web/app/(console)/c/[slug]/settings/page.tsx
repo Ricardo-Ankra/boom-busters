@@ -1,5 +1,6 @@
 import {
   currentBible,
+  getActiveChannelCharacter,
   getBibleDraft,
   getChannelSettings,
   getWorkspace,
@@ -25,6 +26,7 @@ import { mockProvidersEnabled } from '@boom-busters/providers'
 import { hasEnvGroup } from '@boom-busters/schemas'
 import { redirect } from 'next/navigation'
 import { channelFromSlug } from '@/lib/channel-context'
+import { characterPhotoUrls } from '@/lib/channel-character-photos'
 import { db } from '@/lib/db'
 import { loadModelOptions } from '@/lib/model-catalogue'
 import { MANIFEST, isReadMechanismReading } from '@boom-busters/providers'
@@ -89,6 +91,7 @@ export default async function SettingsPage({
     channelExemplars,
     derivationRow,
     runningRow,
+    character,
   ] = await Promise.all([
     getChannelSettings(db, channel.id),
     getWorkspace(db),
@@ -108,6 +111,7 @@ export default async function SettingsPage({
     channelExemplarViews(db, channel.id),
     latestDerivation(db, channel.id),
     runningDerivation(db, channel.id),
+    getActiveChannelCharacter(db, channel.id),
   ])
 
   // The music library and the price table are the workspace's now; an old
@@ -349,6 +353,8 @@ export default async function SettingsPage({
         searchSpace={searchSpace}
         searchSpaceCounts={searchSpaceCounts}
         measuredPace={pace}
+        character={character}
+        characterPhotoUrls={character ? await characterPhotoUrls(character) : {}}
       />
     </div>
   )

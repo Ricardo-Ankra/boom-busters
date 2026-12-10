@@ -2,6 +2,7 @@
 
 import {
   type BibleDraft,
+  type ChannelCharacter,
   type GradePreset,
   type Settings,
   type SettingsPatch,
@@ -105,6 +106,8 @@ export function SettingsForm({
   searchSpace,
   searchSpaceCounts,
   measuredPace,
+  character = null,
+  characterPhotoUrls = {},
 }: {
   initialSettings: Settings
   /** This channel's YouTube connection, masked. */
@@ -175,6 +178,10 @@ export function SettingsForm({
   searchSpaceCounts?: Record<string, number>
   /** The pace the channel's voice measured at; null when no take qualifies. */
   measuredPace?: MeasuredPaceView | null
+  /** The channel's recurring character, for the Bible tab's Look section. */
+  character?: ChannelCharacter | null
+  /** A link to look at each of that character's photos, by content hash. */
+  characterPhotoUrls?: Record<string, string | null>
   measureCount?: number
 }) {
   const [settings, setSettings] = React.useState(initialSettings)
@@ -329,6 +336,8 @@ export function SettingsForm({
               {...(searchSpace ? { searchSpace } : {})}
               {...(searchSpaceCounts ? { searchSpaceCounts } : {})}
               {...(measuredPace !== undefined ? { measuredPace } : {})}
+              character={character}
+              characterPhotoUrls={characterPhotoUrls}
             />
           </Lock>
         </TabsContent>

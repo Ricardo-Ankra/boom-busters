@@ -24,6 +24,13 @@ vi.mock('./actions', () => ({
 // unmounted panels never call these, but the modules still load, and their
 // `'use server'` chains reach `next-auth` and R2 in ways this suite has no
 // use for. Stubbed the same way `voice-tab.test.tsx` stubs them.
+vi.mock('./channel-character-actions', () => ({
+  saveChannelCharacterAction: vi.fn(),
+  drawCharacterCandidatesAction: vi.fn(),
+  chooseCharacterCandidateAction: vi.fn(),
+  drawThreeQuarterAction: vi.fn(),
+  removeChannelCharacterAction: vi.fn(),
+}))
 vi.mock('./bible-actions', () => ({
   approveBibleSectionAction: vi.fn(),
   copyBibleFromChannelAction: vi.fn(),

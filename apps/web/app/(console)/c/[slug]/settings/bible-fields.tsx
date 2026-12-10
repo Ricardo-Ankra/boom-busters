@@ -4,6 +4,7 @@ import {
   BIBLE_SECTIONS,
   CAST_MODES,
   ChannelBibleSchema,
+  MEDIUMS,
   READING_TARGETS,
   RESEARCH_PROFILE_KEYS,
   RESEARCH_PROFILE_LABELS,
@@ -50,10 +51,16 @@ type Kind =
   | 'formats'
   | 'profile'
   | 'cast-mode'
+  | 'medium'
 
 const CAST_MODE_LABELS: Record<(typeof CAST_MODES)[number], string> = {
   real: 'Real people',
   invented: 'Invented characters',
+}
+
+const MEDIUM_LABELS: Record<(typeof MEDIUMS)[number], string> = {
+  photograph: 'Photograph',
+  painting: 'Painting',
 }
 
 interface FieldMeta {
@@ -87,6 +94,16 @@ const FIELD_META: Partial<Record<keyof ChannelBible, FieldMeta>> = {
     label: 'Cast',
     hint: 'Real people shown by likeness (documentaries about named people), or invented characters made for each film (channels about ideas).',
     kind: 'cast-mode',
+  },
+  medium: {
+    label: 'Medium',
+    hint: 'Photograph looks for photographs and stock footage. Painting draws every picture in the painted style below and uses no stock.',
+    kind: 'medium',
+  },
+  paintedStyleLine: {
+    label: 'Painted style',
+    hint: 'One sentence on how the painting looks: brushwork, texture, palette, light. Leave it empty to use the standard line.',
+    kind: 'text',
   },
   caseCategories: {
     label: 'Case categories',
@@ -363,6 +380,7 @@ export function SectionView({
   return (
     <div className="flex flex-col gap-3">
       {BIBLE_SECTIONS[section].map((key) => {
+        if (key === 'paintedStyleLine' && bible.medium !== 'painting') return null
         const meta = metaFor(key)
         const value = bible[key]
         if (meta.kind === 'examples') {
@@ -456,6 +474,13 @@ function ValueView({
       <p className="text-[14px]">{CAST_MODE_LABELS[value === 'invented' ? 'invented' : 'real']}</p>
     )
   }
+  if (kind === 'medium') {
+    return (
+      <p className="text-[14px]">
+        {MEDIUM_LABELS[value === 'painting' ? 'painting' : 'photograph']}
+      </p>
+    )
+  }
   if (kind === 'categories') {
     const categories = value as ChannelBible['caseCategories']
     return categories.length === 0 ? (
@@ -504,6 +529,7 @@ export function SectionEditor({
   return (
     <div className="flex flex-col gap-3">
       {BIBLE_SECTIONS[section].map((key) => {
+        if (key === 'paintedStyleLine' && values.medium !== 'painting') return null
         const meta = metaFor(key)
         const value = values[key]
         const fieldId = `${id}-${key}`
@@ -582,6 +608,28 @@ export function SectionEditor({
                 {CAST_MODES.map((option) => (
                   <option key={option} value={option}>
                     {CAST_MODE_LABELS[option]}
+                  </option>
+                ))}
+              </Select>
+              {meta.hint ? <p className={mutedClass}>{meta.hint}</p> : null}
+            </div>
+          )
+        }
+
+        if (meta.kind === 'medium') {
+          return (
+            <div key={key} className="flex flex-col gap-1.5">
+              <Label htmlFor={fieldId}>{meta.label}</Label>
+              <Select
+                id={fieldId}
+                value={value === 'painting' ? 'painting' : 'photograph'}
+                disabled={disabled}
+                className="w-56"
+                onChange={(event) => onChange(key, event.target.value)}
+              >
+                {MEDIUMS.map((option) => (
+                  <option key={option} value={option}>
+                    {MEDIUM_LABELS[option]}
                   </option>
                 ))}
               </Select>
@@ -1052,6 +1100,70 @@ function FormatsEditor({
               </div>
             </div>
 
+            <fieldset className="flex flex-col gap-1.5">
+              <legend className="text-[13px] font-medium text-[var(--color-text-secondary)]">
+                Opening pace
+              </legend>
+              <p className={mutedClass}>
+                A faster cut at the start of the film, where viewers decide whether to stay. Set the
+                window to 0 to turn it off.
+              </p>
+              <div className="flex flex-wrap gap-3">
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor={`${at}-opening-window`}>Opening window (seconds)</Label>
+                  <NumberInput
+                    id={`${at}-opening-window`}
+                    min={0}
+                    max={180}
+                    step={1}
+                    value={shown(format.openingWindowSeconds)}
+                    disabled={disabled}
+                    className="w-28"
+                    onChange={(event) =>
+                      setFormat(index, { openingWindowSeconds: number(event.target.value) })
+                    }
+                  />
+                  <FieldIssues messages={issuesAt(issues, `${path}.openingWindowSeconds`)} />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor={`${at}-opening-shot`}>Opening shot length (seconds)</Label>
+                  <NumberInput
+                    id={`${at}-opening-shot`}
+                    min={2}
+                    max={4}
+                    step={0.5}
+                    value={shown(format.openingShotSeconds)}
+                    disabled={disabled}
+                    className="w-28"
+                    onChange={(event) =>
+                      setFormat(index, { openingShotSeconds: number(event.target.value) })
+                    }
+                  />
+                  <FieldIssues messages={issuesAt(issues, `${path}.openingShotSeconds`)} />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor={`${at}-body-shot`}>Body shot length (seconds)</Label>
+                  <NumberInput
+                    id={`${at}-body-shot`}
+                    min={3}
+                    max={15}
+                    step={0.5}
+                    value={format.bodyShotSeconds === null ? '' : shown(format.bodyShotSeconds)}
+                    placeholder="Automatic"
+                    disabled={disabled}
+                    className="w-28"
+                    onChange={(event) =>
+                      setFormat(index, {
+                        bodyShotSeconds:
+                          event.target.value === '' ? null : number(event.target.value),
+                      })
+                    }
+                  />
+                  <FieldIssues messages={issuesAt(issues, `${path}.bodyShotSeconds`)} />
+                </div>
+              </div>
+            </fieldset>
+
             <div className="flex flex-col gap-1.5">
               <Label htmlFor={`${at}-reading-level`}>Reading level</Label>
               <Select
@@ -1278,6 +1390,16 @@ function FormatsView({
             format.readingLevel === 'off' ? '' : READING_TARGETS[format.readingLevel].label,
           ],
           ['Picture pace', `${format.shotHold}x`],
+          [
+            'Opening pace',
+            format.openingWindowSeconds > 0
+              ? `${format.openingShotSeconds} s shots for the first ${format.openingWindowSeconds} s`
+              : '',
+          ],
+          [
+            'Body shot length',
+            format.bodyShotSeconds === null ? '' : `${format.bodyShotSeconds} s`,
+          ],
           ['Title pattern', format.titleTemplate],
           ['Required in every title', format.titleRequiredSlots.join(', ')],
           ['Intro rule', format.introRule],

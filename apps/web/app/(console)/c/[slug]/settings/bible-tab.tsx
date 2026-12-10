@@ -8,7 +8,12 @@ import {
   jobIsRunning,
   liveFlags,
 } from '@boom-busters/schemas'
-import type { BibleDraft, BibleSection, ChannelBible } from '@boom-busters/schemas'
+import type {
+  BibleDraft,
+  BibleSection,
+  ChannelBible,
+  ChannelCharacter,
+} from '@boom-busters/schemas'
 import { useRouter } from 'next/navigation'
 import * as React from 'react'
 import { Button } from '@/components/ui/button'
@@ -32,6 +37,7 @@ import { BiblePreview } from './bible-preview'
 import { BibleSaveBar } from './bible-save-bar'
 import { BibleSectionCard } from './bible-section-card'
 import { BibleToolbar, type BiblePanel } from './bible-toolbar'
+import { ChannelCharacterCard } from './channel-character-card'
 import { CopyFromChannel, type CopySource } from './copy-from-channel'
 import { DraftWithAi } from './draft-with-ai'
 
@@ -66,6 +72,8 @@ export function BibleTab({
   searchSpace,
   searchSpaceCounts,
   measuredPace,
+  character = null,
+  characterPhotoUrls = {},
 }: {
   channel: { id: string; name: string; handle: string | null }
   /** The working draft, or null when there is none. */
@@ -89,6 +97,10 @@ export function BibleTab({
   searchSpaceCounts?: Record<string, number>
   /** The pace the channel's voice measured at; null when no take qualifies. */
   measuredPace?: MeasuredPaceView | null
+  /** The channel's recurring character, shown below the Look section; null when it has none. */
+  character?: ChannelCharacter | null
+  /** A link to look at each of the character's photos, by content hash. */
+  characterPhotoUrls?: Record<string, string | null>
 }) {
   const router = useRouter()
   const { toast } = useToast()
@@ -356,57 +368,66 @@ export function BibleTab({
       ) : null}
 
       {BIBLE_SECTION_ORDER.map((section) => (
-        <BibleSectionCard
-          key={section}
-          section={section}
-          bible={bible}
-          status={draft?.statuses[section] ?? 'approved'}
-          flags={Object.fromEntries(
-            Object.entries(liveFlags(draft?.tooClose ?? {})).filter(
-              ([path]) => flagSection(path) === section,
-            ),
-          )}
-          errors={Object.entries(draft?.errors ?? {})
-            .filter(([key]) => errorSection(key) === section)
-            .map(([, message]) => message)}
-          disabled={locked}
-          onProblems={setProblems}
-          {...(readings ? { readings } : {})}
-          {...(section === 'formats' && measuredPace !== undefined ? { pace: measuredPace } : {})}
-          {...(section === 'formats' && searchSpace
-            ? {
-                space: {
-                  readings: searchSpace,
-                  counts: searchSpaceCounts ?? {},
-                  ready: vidiqReady,
-                  disabled: locked,
-                  onAnalyse: (formatKey: string) => void analyseSearchSpace(formatKey),
-                },
-              }
-            : {})}
-          {...(section === 'formats' || section === 'identity'
-            ? {
-                measure: {
-                  count: measureCount,
-                  ready: vidiqReady,
-                  onMeasure: () => void measureKeywords(),
-                },
-              }
-            : {})}
-          onEdit={(target, patch) =>
-            act(
-              () => editBibleSectionAction(channel.id, target, patch),
-              'Could not save the section',
-            )
-          }
-          onApprove={(target) =>
-            void act(() => approveBibleSectionAction(channel.id, target), 'Could not approve')
-          }
-          onRedraft={(target, steer) => void redraft([target], steer)}
-          onDraftSlot={(slotId) =>
-            void act(() => draftBibleAction(channel.id, { slotId }), 'Could not start the draft')
-          }
-        />
+        <React.Fragment key={section}>
+          <BibleSectionCard
+            section={section}
+            bible={bible}
+            status={draft?.statuses[section] ?? 'approved'}
+            flags={Object.fromEntries(
+              Object.entries(liveFlags(draft?.tooClose ?? {})).filter(
+                ([path]) => flagSection(path) === section,
+              ),
+            )}
+            errors={Object.entries(draft?.errors ?? {})
+              .filter(([key]) => errorSection(key) === section)
+              .map(([, message]) => message)}
+            disabled={locked}
+            onProblems={setProblems}
+            {...(readings ? { readings } : {})}
+            {...(section === 'formats' && measuredPace !== undefined ? { pace: measuredPace } : {})}
+            {...(section === 'formats' && searchSpace
+              ? {
+                  space: {
+                    readings: searchSpace,
+                    counts: searchSpaceCounts ?? {},
+                    ready: vidiqReady,
+                    disabled: locked,
+                    onAnalyse: (formatKey: string) => void analyseSearchSpace(formatKey),
+                  },
+                }
+              : {})}
+            {...(section === 'formats' || section === 'identity'
+              ? {
+                  measure: {
+                    count: measureCount,
+                    ready: vidiqReady,
+                    onMeasure: () => void measureKeywords(),
+                  },
+                }
+              : {})}
+            onEdit={(target, patch) =>
+              act(
+                () => editBibleSectionAction(channel.id, target, patch),
+                'Could not save the section',
+              )
+            }
+            onApprove={(target) =>
+              void act(() => approveBibleSectionAction(channel.id, target), 'Could not approve')
+            }
+            onRedraft={(target, steer) => void redraft([target], steer)}
+            onDraftSlot={(slotId) =>
+              void act(() => draftBibleAction(channel.id, { slotId }), 'Could not start the draft')
+            }
+          />
+          {section === 'look' ? (
+            <ChannelCharacterCard
+              channelId={channel.id}
+              character={character}
+              photoUrls={characterPhotoUrls}
+              disabled={archived}
+            />
+          ) : null}
+        </React.Fragment>
       ))}
 
       <BiblePreview channelId={channel.id} bible={bible} />
