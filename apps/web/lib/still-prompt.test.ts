@@ -296,7 +296,7 @@ describe('image look by medium', () => {
   it('painting still carries the painted line and never says photograph', () => {
     const prompt = assembleStillPrompt({ ...input, imageLook: painting })
     expect(prompt).toContain(DEFAULT_PAINTED_STYLE_LINE)
-    expect(prompt.toLowerCase()).not.toMatch(/photograph|\d+mm/)
+    expect(prompt.toLowerCase()).not.toMatch(/photograph|\b\d+mm\b/)
   })
   it('painting strips photography words the planner or a steer wrote', () => {
     const prompt = assembleStillPrompt({

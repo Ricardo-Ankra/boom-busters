@@ -255,6 +255,8 @@ export interface FormIssues {
 export const NO_ISSUES: FormIssues = { byPath: {}, messages: [] }
 
 function plainMessage(message: string): string {
+  // A number outside its range keeps the schema's own words ("Too big: expected number to be <=180").
+  if (/^Too (big|small): expected number/.test(message)) return message
   if (message.includes('expected int')) return 'Enter a whole number'
   if (message.includes('expected number')) return 'Enter a number'
   if (message.startsWith('Too small')) return 'This needs a value'

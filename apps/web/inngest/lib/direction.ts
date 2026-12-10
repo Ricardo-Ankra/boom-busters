@@ -248,7 +248,9 @@ async function seedCast(
  */
 export async function seedChannelCharacter(projectId: string, channelId: string): Promise<void> {
   if (!storageConfigured()) {
-    console.log(`[direction] ${projectId}: no storage configured; the channel character is skipped`)
+    console.warn(
+      `[direction] ${projectId}: no storage configured; the channel character is skipped`,
+    )
     return
   }
   const character = await getActiveChannelCharacter(db, channelId)

@@ -35,6 +35,7 @@ import { eq } from 'drizzle-orm'
 import { NonRetriableError } from 'inngest'
 import { MAX_OUTPUT_TOKENS, mockDirectorsBook } from '@boom-busters/providers'
 import type * as Db from '@boom-busters/db'
+import type * as Storage from '@/lib/storage'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FROZEN_BIBLE_INCOMPLETE_MESSAGE } from '@/lib/bible-gate'
 import { db } from '@/lib/db'
@@ -70,7 +71,7 @@ vi.mock('@boom-busters/db', async (importOriginal) => {
 // Storage is R2, which tests never reach: a copy is a spy, and the key helper is the real one.
 const storage = vi.hoisted(() => ({ configured: true, copyObject: vi.fn() }))
 vi.mock('@/lib/storage', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/lib/storage')>()
+  const actual = await importOriginal<typeof Storage>()
   return {
     ...actual,
     storageConfigured: () => storage.configured,

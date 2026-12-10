@@ -203,7 +203,7 @@ describeDb('rebriefReferences and the channel character', () => {
       identityString: 'a quiet figure',
       guardrail: 'never mocked',
     })
-    const plain = await insertCastMember(db, {
+    await insertCastMember(db, {
       projectId: FIXTURE_PROJECT_ID,
       name: 'Rebrief Extra',
       role: 'a passer-by',
