@@ -7,6 +7,8 @@ import { ensureBrowser, renderStill, selectComposition } from '@remotion/rendere
 import pixelmatch from 'pixelmatch'
 import { PNG } from 'pngjs'
 import { beforeAll, describe, expect, it } from 'vitest'
+import { FIXTURE_MASTER_CLOSING_RAISED_TIMELINE } from '../fixtures/timeline'
+import { msToFrames } from '../lib/motion'
 import { webpackOverride } from '../webpack-override'
 
 /**
@@ -181,4 +183,43 @@ describe('composition snapshots', () => {
       ).toBeLessThanOrEqual(snapshot.maxDiffRatio ?? 0.03)
     })
   }
+})
+
+/**
+ * The designer's code stacks its own layers with `zIndex` (the house
+ * exemplars do). Without a stacking boundary at the sandbox, a raised layer
+ * paints over every overlay of the film, so the closing card looked see-through
+ * with the last shot's text on top of it.
+ */
+describe("the designer's raised layers stay inside their slot", () => {
+  async function magentaShare(frame: number): Promise<number> {
+    const composition = await selectComposition({
+      serveUrl,
+      id: 'MasterClosingOverRaisedGraphic',
+    })
+    const output = path.join(outDir, `MasterClosingOverRaisedGraphic-${frame}.png`)
+    await renderStill({ composition, serveUrl, output, frame, scale: 0.25 })
+    const png = PNG.sync.read(readFileSync(output))
+    let magenta = 0
+    for (let i = 0; i < png.data.length; i += 4) {
+      const [r, g, b] = [png.data[i]!, png.data[i + 1]!, png.data[i + 2]!]
+      if (r > 200 && g < 60 && b > 200) magenta += 1
+    }
+    return magenta / (png.width * png.height)
+  }
+
+  const closing = FIXTURE_MASTER_CLOSING_RAISED_TIMELINE.overlays.find(
+    (overlay) => overlay.kind === 'followCard',
+  )!
+  const lastSlot = FIXTURE_MASTER_CLOSING_RAISED_TIMELINE.slots.find(
+    (slot) => slot.payload.kind === 'graphic-code',
+  )!
+
+  it('draws the raised graphic on its own shot', async () => {
+    expect(await magentaShare(msToFrames(lastSlot.startMs + 500, 30))).toBeGreaterThan(0.5)
+  })
+
+  it('shows none of it once the closing card has settled over the hold', async () => {
+    expect(await magentaShare(msToFrames(closing.startMs + 2000, 30))).toBe(0)
+  })
 })

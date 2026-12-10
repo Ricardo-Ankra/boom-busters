@@ -1,5 +1,6 @@
-import { DEFAULT_SETTINGS, resolveBrandKit } from '@boom-busters/schemas'
+import { DEFAULT_SETTINGS, GRAPHIC_CODE_VERSION, resolveBrandKit } from '@boom-busters/schemas'
 import type { Caption, MapLocation, Timeline } from '@boom-busters/schemas'
+import { MOTION_PREAMBLE } from '../lib/motion-tokens'
 import { FIXTURE_AUDIO_SILENCE, FIXTURE_IMAGE_HARBOUR, FIXTURE_IMAGE_SKYLINE } from './media'
 
 /**
@@ -322,6 +323,48 @@ export const FIXTURE_MASTER_CLOSING_TIMELINE: Timeline = (() => {
         props: { channelName: 'Boom & Busters' },
       },
     ],
+  }
+})()
+
+/** The colour the raised fixture graphic paints; it must never show over the closing card. */
+export const RAISED_GRAPHIC_COLOUR = '#ff00ff'
+
+/**
+ * The film's close over a designer's graphic that stacks its own layers with
+ * `zIndex`, as the house exemplars do. Its last shot is a full-frame magenta
+ * layer at `zIndex: 1`; nothing of it may show once the closing card has
+ * settled over the hold.
+ */
+export const FIXTURE_MASTER_CLOSING_RAISED_TIMELINE: Timeline = (() => {
+  const base = FIXTURE_MASTER_CLOSING_TIMELINE
+  const last = base.slots.reduce((latest, slot) =>
+    slot.startMs + slot.durationMs >= latest.startMs + latest.durationMs ? slot : latest,
+  )
+  return {
+    ...base,
+    slots: base.slots.map((slot) =>
+      slot === last
+        ? {
+            ...slot,
+            type: 'graphic',
+            motion: { kind: 'static' },
+            payload: {
+              kind: 'graphic-code',
+              version: GRAPHIC_CODE_VERSION,
+              compiled: `${MOTION_PREAMBLE}\nfunction Graphic() {
+  return React.createElement('div', {
+    style: { position: 'absolute', inset: 0, zIndex: 1, backgroundColor: '${RAISED_GRAPHIC_COLOUR}' },
+  })
+}`,
+              title: 'Raised layers',
+              words: [],
+              durationMs: slot.durationMs,
+              logos: {},
+              claimIds: [],
+            },
+          }
+        : slot,
+    ),
   }
 })()
 
