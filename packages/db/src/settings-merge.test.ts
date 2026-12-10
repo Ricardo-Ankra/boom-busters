@@ -27,6 +27,17 @@ describe('mergeSettings', () => {
     ).toThrow(/still limit/)
   })
 
+  it("sets and clears the channel's default music bed without touching the Brand Kit", () => {
+    const set = mergeSettings(
+      DEFAULT_SETTINGS,
+      SettingsPatchSchema.parse({ music: { defaultBedId: 'b-piano' } }),
+    )
+    expect(set.music.defaultBedId).toBe('b-piano')
+    expect(set.brandKit).toEqual(DEFAULT_SETTINGS.brandKit)
+    expect(mergeSettings(set, { music: { defaultBedId: null } }).music.defaultBedId).toBeNull()
+    expect(mergeSettings(set, { render: { concurrency: 3 } }).music.defaultBedId).toBe('b-piano')
+  })
+
   it('applies a single nested field without disturbing its siblings', () => {
     const next = mergeSettings(DEFAULT_SETTINGS, { render: { concurrency: 4 } })
 

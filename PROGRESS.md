@@ -14952,3 +14952,41 @@ Decisions made:
 - **Refusals stay in words.** If the browser cannot decode the file, or even
   0.65 leaves it over 2 MB, the owner is told to export a JPEG and nothing is
   sent.
+
+## Each channel picks its default music bed; Pixabay is a licence (decision 527)
+
+The owner asked for a default music bed per channel and a Pixabay licence. The
+music library stays shared; until now every film started on the newest track,
+so a piano bed uploaded for the Psych channel would also have opened the next
+Boom & Busters film.
+
+- [x] `music: { defaultBedId }` in the channel's `Settings` (`ChannelMusicSchema`,
+      `prefault({})`, so an older row reads as no default); in the patch schema
+      and `mergeSettings`.
+- [x] `pickMusicBed(beds, defaultBedId)`: the channel's bed while it is still
+      in the library, else the newest. `pickShortsBed` keeps the Shorts style
+      match first, then the channel's bed, then the newest.
+- [x] The assembly and Short render runners pass `settings.music.defaultBedId`,
+      read inside the steps that already read the channel's settings.
+- [x] Brand Kit tab: a Music card with a "Default music bed" select (the
+      newest track, or any bed by title and mood tags), a warning when the
+      chosen bed has left the library, and an "Open the music library" button.
+- [x] `pixabay` in `MUSIC_LICENCES`, labelled "Pixabay"; the library's intro
+      names Pixabay as a free source and says where each channel picks its bed.
+- [x] Tests: both pickers (default, deleted default, empty library, style
+      first), the schema (older row, patch, kept out of the Brand Kit), the
+      merge, and the Music card (pick, back to newest, deleted, empty library).
+
+Decisions made:
+
+- **A settings section of its own, not the Brand Kit.** `resolveBrandKit`
+  copies the Brand Kit into every timeline, and the broker bundles the timeline
+  schema at deploy. The bed a timeline uses is already in `music.r2Key`, so the
+  default never needs to travel with it and no broker redeploy is needed.
+- **By asset id, falling back in silence at run time.** A deleted bed is not an
+  error for a run: the film gets the newest track, as before this change. The
+  Brand Kit tab says so in words so the owner can choose again.
+- **Shorts keep the style match first.** `brandKit.music.shortsStyle` is the
+  channel's explicit Shorts choice, so a bed tagged with it still wins; the
+  channel default replaces only the old "newest track" fallback.
+- **No migration.** `assets.licence` is text and the settings row is jsonb.
