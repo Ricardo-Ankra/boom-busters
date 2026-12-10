@@ -9,6 +9,7 @@ import {
   HERO_SLOTS_ENABLED,
   MIN_SHOT_SECONDS,
   minShotSeconds,
+  minShotSecondsAt,
   PlannedBriefSchema,
   REUSABLE_SLOT_TYPES,
   SHOT_SLOT_TYPES,
@@ -1222,5 +1223,15 @@ describe('the designer writes the graphic (decision 295)', () => {
 
   it('names the briefs the designer works on', () => {
     expectTypeOf<DesignableBrief>().toEqualTypeOf<GraphicBrief | ChartBrief>()
+  })
+})
+
+describe('minShotSecondsAt', () => {
+  const opening = { windowMs: 90_000, shotSeconds: 2.5 }
+  it('lowers only the still minimum inside the opening window', () => {
+    expect(minShotSecondsAt('still', 1, 10_000, opening)).toBe(2)
+    expect(minShotSecondsAt('still', 1, 90_000, opening)).toBe(3)
+    expect(minShotSecondsAt('chart', 1, 10_000, opening)).toBe(4)
+    expect(minShotSecondsAt('still', 1, 10_000, null)).toBe(3)
   })
 })

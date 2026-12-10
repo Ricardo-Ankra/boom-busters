@@ -95,6 +95,14 @@ export const ChannelFormatSchema = z
      * the setting existed reads as "off".
      */
     readingLevel: z.enum(READING_LEVELS).default('off'),
+    /**
+     * Opening pace (painted medium design): inside the first N seconds a still
+     * may hold as little as openingShotSeconds. 0 turns the faster opening off.
+     */
+    openingWindowSeconds: z.number().int().min(0).max(180).default(0),
+    openingShotSeconds: z.number().min(2).max(4).default(2.5),
+    /** The body's shot length in seconds, or null to leave it to the shot hold. */
+    bodyShotSeconds: z.number().min(3).max(15).nullable().default(null),
   })
   .refine((f) => f.titleRequiredSlots.every((slot) => f.titleTemplate.includes(`{${slot}}`)), {
     message: 'Every required title slot must appear in the template as {slot}',
@@ -134,7 +142,24 @@ export function defaultFormat(name = 'Main'): ChannelFormat {
     shorts: true,
     chapterMarking: 'inherit',
     readingLevel: 'off',
+    openingWindowSeconds: 0,
+    openingShotSeconds: 2.5,
+    bodyShotSeconds: null,
   }
+}
+
+/** A faster opening: stills may hold shotSeconds until windowMs of the film has passed. */
+export interface OpeningPace {
+  windowMs: number
+  shotSeconds: number
+}
+
+/** The format's opening pace, or null when the window is 0 (off). */
+export function openingPaceOf(
+  format: Pick<ChannelFormat, 'openingWindowSeconds' | 'openingShotSeconds'>,
+): OpeningPace | null {
+  if (format.openingWindowSeconds <= 0) return null
+  return { windowMs: format.openingWindowSeconds * 1000, shotSeconds: format.openingShotSeconds }
 }
 
 /** The keyed format, else the primary (else the first, for a list that skipped validation). */
@@ -170,7 +195,10 @@ export function formatIsDefault(format: ChannelFormat): boolean {
     format.outroLine === d.outroLine &&
     format.shorts === d.shorts &&
     format.chapterMarking === d.chapterMarking &&
-    format.readingLevel === d.readingLevel
+    format.readingLevel === d.readingLevel &&
+    format.openingWindowSeconds === d.openingWindowSeconds &&
+    format.openingShotSeconds === d.openingShotSeconds &&
+    format.bodyShotSeconds === d.bodyShotSeconds
   )
 }
 

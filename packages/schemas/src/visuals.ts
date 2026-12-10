@@ -10,6 +10,7 @@ import {
 import { UlidSchema } from './ids'
 import { GraphicCodeSchema } from './graphic-code'
 import { logoForEntity, type LogoIndex } from './logos'
+import type { OpeningPace } from './formats'
 import { SetPlateDirectionSchema } from './sets'
 import { claimCarriesPost, normalisePostUrl } from './social'
 
@@ -714,6 +715,24 @@ export const MIN_SHOT_SECONDS: Record<ShotBrief['type'], number> = {
  */
 export function minShotSeconds(type: ShotBrief['type'], shotHold = 1): number {
   return MIN_SHOT_SECONDS[type] * shotHold
+}
+
+/** The least a still may hold inside a format's faster opening, in seconds. */
+export const OPENING_STILL_MIN_SECONDS = 2
+
+/**
+ * The least a shot should stay on screen when it starts at startMs: inside an
+ * opening window only a still drops to the opening minimum, every other type
+ * keeps its table value times the shot hold.
+ */
+export function minShotSecondsAt(
+  type: ShotBrief['type'],
+  shotHold: number,
+  startMs: number,
+  opening: OpeningPace | null,
+): number {
+  if (type === 'still' && opening && startMs < opening.windowMs) return OPENING_STILL_MIN_SECONDS
+  return minShotSeconds(type, shotHold)
 }
 
 /**

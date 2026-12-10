@@ -5,6 +5,7 @@ import {
   defaultFormat,
   formatIsDefault,
   leadKeyword,
+  openingPaceOf,
   resolveChapterMarking,
   resolveFormat,
   type ChannelFormat,
@@ -35,7 +36,29 @@ describe('ChannelFormatSchema', () => {
       shorts: true,
       chapterMarking: 'inherit',
       readingLevel: 'off',
+      openingWindowSeconds: 0,
+      openingShotSeconds: 2.5,
+      bodyShotSeconds: null,
     })
+  })
+
+  test('pace defaults to off and the fields are bounded', () => {
+    const f = defaultFormat()
+    expect(openingPaceOf(f)).toBeNull()
+    expect(f.bodyShotSeconds).toBeNull()
+    expect(openingPaceOf({ ...f, openingWindowSeconds: 90, openingShotSeconds: 2.5 })).toEqual({
+      windowMs: 90_000,
+      shotSeconds: 2.5,
+    })
+    expect(ChannelFormatSchema.safeParse({ ...f, openingWindowSeconds: 181 }).success).toBe(false)
+    expect(ChannelFormatSchema.safeParse({ ...f, openingShotSeconds: 1.5 }).success).toBe(false)
+    expect(ChannelFormatSchema.safeParse({ ...f, bodyShotSeconds: 2 }).success).toBe(false)
+  })
+
+  test('formatIsDefault sees a pace change', () => {
+    expect(formatIsDefault(base({ openingWindowSeconds: 60 }))).toBe(false)
+    expect(formatIsDefault(base({ openingShotSeconds: 3 }))).toBe(false)
+    expect(formatIsDefault(base({ bodyShotSeconds: 6 }))).toBe(false)
   })
 
   test('readingLevel: a stored format without it reads as off; each level is kept', () => {
