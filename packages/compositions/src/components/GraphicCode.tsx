@@ -61,9 +61,12 @@ export function GraphicCode({
     )
   }
 
+  // The designer stacks its own layers with zIndex. Isolated, those layers
+  // order only among themselves; otherwise a raised one paints over every
+  // overlay and the captions, and the closing card looks see-through.
   return (
     <GraphicBackdrop colors={colors}>
-      <AbsoluteFill>{content}</AbsoluteFill>
+      <AbsoluteFill style={{ isolation: 'isolate' }}>{content}</AbsoluteFill>
     </GraphicBackdrop>
   )
 }

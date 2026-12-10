@@ -14952,3 +14952,32 @@ Decisions made:
 - **Refusals stay in words.** If the browser cannot decode the file, or even
   0.65 leaves it over 2 MB, the owner is told to export a JPEG and nothing is
   sent.
+
+## The designer's raised layers stay inside their shot (decision 527)
+
+The owner saw the closing card of the psych film "Why Do We Remember
+Embarrassing Moments for Years?" with the last shot's text showing through it.
+The card was opaque all along: the last shot is the designer's code, which
+stacks its own layers with `zIndex` (as the house exemplars do), and nothing
+around `GraphicCode` made a stacking boundary. A layer at `zIndex: 1` painted
+above every overlay at `z-index: auto`, the closing card included.
+
+- [x] `GraphicCode` mounts the designer's component in an `isolation: isolate`
+      layer, so its `zIndex` values order only among its own layers.
+- [x] Fixture `FIXTURE_MASTER_CLOSING_RAISED_TIMELINE` and composition
+      `MasterClosingOverRaisedGraphic`: the closing fixture with a last shot
+      that is a full-frame magenta layer at `zIndex: 1`.
+- [x] Render test through headless Chrome: the magenta covers the shot
+      (control) and none of it shows once the card has settled. Before the
+      fix the settled card was 100% magenta.
+
+Decisions made:
+
+- **At the sandbox, not at the card.** Raising the closing card would fix one
+  overlay; a raised layer would still cover chapter cards, lower thirds and
+  the captions. The boundary at `GraphicCode` covers every place designer code
+  is mounted (film slots, Shorts, card overlays) and every overlay above it.
+- **No rule against `zIndex` in the designer's prompt.** Stacking within a
+  graphic is legitimate and the exemplars use it; only its reach was wrong.
+- **Ships with `deploy:remotion`.** Rendered films keep the old bundle until
+  the Remotion site is re-uploaded; the psych film needs a re-render after it.
