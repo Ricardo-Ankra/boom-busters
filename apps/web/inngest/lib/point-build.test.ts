@@ -18,8 +18,10 @@ import type {
   Timeline,
   TimelineSlot,
 } from '@boom-busters/schemas'
+import type * as Db from '@boom-busters/db'
 import { layoutPointNarration } from '@boom-busters/timeline'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type * as PointAnswers from '@/lib/point-answers'
 import {
   assemblePointShort,
   fetchPendingShots,
@@ -42,13 +44,13 @@ const dbMocks = vi.hoisted(() => ({
   getLatestScript: vi.fn(),
 }))
 vi.mock('@boom-busters/db', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@boom-busters/db')>()),
+  ...(await importOriginal<typeof Db>()),
   channelForProject: dbMocks.channelForProject,
   getLatestScript: dbMocks.getLatestScript,
 }))
 const answers = vi.hoisted(() => ({ planPointShotsWith: vi.fn() }))
 vi.mock('@/lib/point-answers', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/point-answers')>()),
+  ...(await importOriginal<typeof PointAnswers>()),
   planPointShotsWith: answers.planPointShotsWith,
 }))
 
