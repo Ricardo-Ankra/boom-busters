@@ -138,6 +138,10 @@ export const CRAFT_PAINTING_SWAPS: readonly Swap[] = [
 
 /** Real-cast People section only: the invented one has no identity-string paragraph. */
 export const CRAFT_REAL_PEOPLE_PAINTING_SWAPS: readonly Swap[] = [
+  [
+    'does not need\n  to have been photographed to be shown.',
+    'does not need\n  to have been recorded to be shown.',
+  ],
   ['a photographic description of that person as press', 'a description of that person as press'],
 ]
 
