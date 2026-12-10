@@ -13,6 +13,7 @@ import {
   repairSummary,
   repairTargets,
   setKeyNoun,
+  PAINTING_BANNED_WORDS,
 } from './direction'
 import type { FindingBrief, FindingContext, FindingSlot } from './direction'
 import type { ShotBrief } from './visuals'
@@ -319,6 +320,27 @@ describe('craftFindings: the notes Fix could not act on', () => {
     const found = craftFindings(slots, ctx({ bannedWords: ['cinematic', 'stunning'] }))
     expect(found.map((f) => [f.kind, f.slotIndex])).toEqual([['banned-word', 0]])
     expect(found[0]!.message).toContain('"cinematic" or "stunning"')
+  })
+
+  it('matches the painting words as whole words, and "mm" as a lens figure', () => {
+    const painting = [...PAINTING_BANNED_WORDS]
+    const clean = at({
+      type: 'still',
+      prompt:
+        'Summer light, dimmed, shimmering over a community hall, a telephoto shot, a photocopier, immediately',
+    })
+    expect(craftFindings([clean], ctx({ bannedWords: painting }))).toEqual([])
+    const hit = at({ type: 'still', prompt: 'A 35mm photograph of a hall, shallow depth of field' })
+    const found = craftFindings([hit], ctx({ bannedWords: painting }))
+    expect(found).toHaveLength(1)
+    expect(found[0]!.message).toContain('"photograph"')
+    expect(found[0]!.message).toContain('"mm"')
+    expect(found[0]!.message).toContain('"depth of field"')
+  })
+
+  it('keeps the house list as a plain substring match', () => {
+    const slot = at({ type: 'still', prompt: 'An unprofessional corridor' })
+    expect(craftFindings([slot], ctx({ bannedWords: ['professional'] }))).toHaveLength(1)
   })
 })
 
