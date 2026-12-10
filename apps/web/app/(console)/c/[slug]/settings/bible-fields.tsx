@@ -254,9 +254,17 @@ export interface FormIssues {
 
 export const NO_ISSUES: FormIssues = { byPath: {}, messages: [] }
 
-function plainMessage(message: string): string {
-  // A number outside its range keeps the schema's own words ("Too big: expected number to be <=180").
-  if (/^Too (big|small): expected number/.test(message)) return message
+/** The range the schema holds a number field to, by the field's own name. */
+const NUMBER_RANGES: Record<string, string> = {
+  openingWindowSeconds: 'Enter a number from 0 to 180',
+  openingShotSeconds: 'Enter a number from 2 to 4',
+  bodyShotSeconds: 'Enter a number from 3 to 15',
+}
+
+function plainMessage(issue: { message: string; path: readonly PropertyKey[] }): string {
+  const { message } = issue
+  const range = NUMBER_RANGES[String(issue.path[issue.path.length - 1])]
+  if (range && /^Too (big|small): expected number/.test(message)) return range
   if (message.includes('expected int')) return 'Enter a whole number'
   if (message.includes('expected number')) return 'Enter a number'
   if (message.startsWith('Too small')) return 'This needs a value'
@@ -279,7 +287,7 @@ export function sectionIssues(section: BibleSection, values: FormValues): FormIs
   const issues: FormIssues = { byPath: {}, messages: [] }
   for (const issue of parsed.error.issues) {
     const [head, index, field] = issue.path
-    const message = plainMessage(issue.message)
+    const message = plainMessage(issue)
     let where: string
     if (head === 'formats') {
       where = typeof index === 'number' ? `Format ${formats[index]?.name ?? index + 1}` : 'Formats'

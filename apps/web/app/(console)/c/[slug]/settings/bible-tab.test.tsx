@@ -640,7 +640,8 @@ describe('BibleTab', () => {
       const window = within(format).getByLabelText('Opening window (seconds)')
       await userEvent.clear(window)
       await userEvent.type(window, '181')
-      expect(within(format).getByRole('alert')).toBeInTheDocument()
+      expect(within(format).getByRole('alert')).toHaveTextContent('Enter a number from 0 to 180')
+      expect(within(format).getByRole('alert')).not.toHaveTextContent(/expected number/)
       expect(screen.getByRole('button', { name: 'Done editing Formats' })).toBeDisabled()
 
       await userEvent.clear(window)

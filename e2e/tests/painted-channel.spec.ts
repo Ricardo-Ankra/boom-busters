@@ -146,11 +146,11 @@ test.describe('a painted channel', () => {
     const opening = page.getByLabel('Opening shot length (seconds)')
     const body = page.getByLabel('Body shot length (seconds)')
 
-    // Past the window's ceiling the schema's own words appear beside the field.
+    // Past the window's ceiling a plain range message appears beside the field.
     await expect(async () => {
       await window.fill('181')
       await expect(
-        page.getByRole('alert').filter({ hasText: /expected number to be <=180/ }),
+        page.getByRole('alert').filter({ hasText: /Enter a number from 0 to 180/ }),
       ).toBeVisible({
         timeout: 3_000,
       })
