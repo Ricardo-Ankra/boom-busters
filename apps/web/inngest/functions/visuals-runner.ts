@@ -7,8 +7,6 @@ import {
   listShotSlots,
   listVoiceTakes,
   releaseVisualsJob,
-  fillPlannedDesigns,
-  slotHoldsPlannedBrief,
   markUndesignedGraphics,
   replaceShotList,
   scriptableClaims,
@@ -48,14 +46,9 @@ import {
   openReviewGate,
   type GateContext,
 } from '../lib/gates'
-import {
-  DESIGN_NOT_REACHED_ISSUE,
-  designOneGraphic,
-  markDesignsStopped,
-  plannedGraphics,
-  type PlannedGraphic,
-} from '../lib/graphic-steps'
-import { GRAPHIC_LANES, runLanes, SHOT_LIST_LANES } from '../lib/lanes'
+import { DESIGN_NOT_REACHED_ISSUE } from '../lib/graphic-steps'
+import { sweepPlannedGraphics } from '../lib/graphics-sweep'
+import { runLanes, SHOT_LIST_LANES } from '../lib/lanes'
 import { withinFailureTolerance } from '../lib/narration'
 import { timedParagraphs } from '../lib/shot-list'
 import { perSlotStepsFit, rowAnswers, stepSlots, visualsOtherSteps } from '../lib/slot-steps'
@@ -359,12 +352,10 @@ export const visualsRunner = inngest.createFunction(
       // saved plan (decisions 289, 295, 510)
       // -----------------------------------------------------------------------
 
-      // Four lanes over the whole film (decision 517): the graphics are dealt
-      // round the lanes by position, each lane designs its own in order, and
-      // each graphic stores itself in `<id>-store` as soon as it is designed.
-      // A budget stop or a bridge park stops only the lane that met it; the
-      // other lanes go on, and the stopped lane's later graphics keep their
-      // briefs and carry the reason.
+      // Four lanes over the whole film (decision 517), shared with Re-plan shot
+      // list since decision 529 (`sweepPlannedGraphics`): each graphic stores
+      // itself as soon as it is designed, and a budget stop or a bridge park
+      // stops only the lane that met it.
       // A run whose slots would not fit per-slot with a store step for every
       // graphic keeps the chapter's single store. Read from the memoised plan
       // only, so a replay decides the same.
@@ -372,95 +363,24 @@ export const visualsRunner = inngest.createFunction(
         plannedByChapter.reduce((total, rows) => total + rows.length, 0),
         visualsOtherSteps({ chapters: planChapters, designedSlots: planDesigned, storeEach: true }),
       )
-      type SweepWork = { chapter: number; graphic: PlannedGraphic }
-      type SweepResult =
-        | { kind: 'designed'; row: NewShotSlot; undesigned: number }
-        | { kind: 'stopped'; gate: Record<string, unknown> }
-      const work: SweepWork[] = plannedByChapter.flatMap((rows, chapter) =>
-        plannedGraphics(rows, `graphic-${chapter}`).map((graphic) => ({ chapter, graphic })),
-      )
-      const swept = await runLanes<SweepWork, SweepResult>(
-        work,
-        GRAPHIC_LANES,
-        async ({ chapter, graphic }, _index, stoppedBy) => {
-          if (stoppedBy?.kind === 'stopped') return { kind: 'stopped', gate: stoppedBy.gate }
-          // Step results are plain JSON, so the adapter drops Inngest's Jsonify typing.
-          const outcome = await designOneGraphic((id, fn) => step.run(id, fn) as never, {
-            graphic,
-            context: {
-              projectId,
-              caseTitle: setup.caseTitle,
-              claims: setup.claims,
-              logos: setup.logos,
-              paragraphs: setup.paragraphs,
-            },
-            chapterTitle: setup.chapters[chapter]!.title,
-            runId,
-            // Inside the first design step, so a replay keeps its answer: a run
-            // parked before the lanes existed may have stopped part-way, and its
-            // slots then no longer hold what the plan wrote.
-            skipDesign: async () => !(await slotHoldsPlannedBrief(db, projectId, graphic.row)),
-          })
-          if (!outcome.ok) return { kind: 'stopped', gate: outcome.gate }
-          // Only a slot still holding its plain planned brief is written, so a
-          // run parked on the plan before this step existed changes nothing.
-          if (storeEach) {
-            await step.run(`${graphic.id}-store`, () =>
-              fillPlannedDesigns(db, projectId, [graphic.row], [outcome.row]),
-            )
-          }
-          return { kind: 'designed', row: outcome.row, undesigned: outcome.undesigned }
+      // Step results are plain JSON, so the adapter drops Inngest's Jsonify typing.
+      const sweep = await sweepPlannedGraphics((id, fn) => step.run(id, fn) as never, {
+        prefix: 'graphic',
+        plannedByChapter,
+        chapterTitles: setup.chapters.map((chapter) => chapter.title),
+        context: {
+          projectId,
+          caseTitle: setup.caseTitle,
+          claims: setup.claims,
+          logos: setup.logos,
+          paragraphs: setup.paragraphs,
         },
-        (result) => result.kind === 'stopped',
-      )
-
-      // Each chapter's rows in plan order, with every worked row replaced by
-      // its designed row, or by its stopped row.
-      const rowsByChapter = plannedByChapter.map((rows) => [...rows])
-      const stoppedPlanned: NewShotSlot[] = []
-      const stoppedRows: NewShotSlot[] = []
-      for (const [at, { chapter, graphic }] of work.entries()) {
-        const result = swept[at]!
-        if (result.kind === 'designed') {
-          rowsByChapter[chapter]![graphic.position] = result.row
-          undesignedGraphics += result.undesigned
-          continue
-        }
-        const marked = markDesignsStopped([graphic.row], result.gate)
-        rowsByChapter[chapter]![graphic.position] = marked.rows[0]!
-        undesignedGraphics += marked.undesigned
-        stoppedPlanned.push(graphic.row)
-        stoppedRows.push(marked.rows[0]!)
-      }
-      const allRows: NewShotSlot[] = rowsByChapter.flat()
-
-      // The reason the summary names: the gate of the lowest-numbered lane that stopped.
-      let designStop: Record<string, unknown> | null = null
-      for (let lane = 0; lane < GRAPHIC_LANES && !designStop; lane += 1) {
-        for (let at = lane; at < swept.length; at += GRAPHIC_LANES) {
-          const result = swept[at]!
-          if (result.kind === 'stopped') {
-            designStop = result.gate
-            break
-          }
-        }
-      }
-
-      if (storeEach) {
-        // The stopped rows, once, after every lane has settled.
-        if (stoppedRows.length > 0) {
-          await step.run('graphic-stopped-store', () =>
-            fillPlannedDesigns(db, projectId, stoppedPlanned, stoppedRows),
-          )
-        }
-      } else {
-        // Too many slots for a step each: one store a chapter, designed and stopped alike.
-        for (const [chapter, planned] of plannedByChapter.entries()) {
-          await step.run(`graphic-${chapter}-store`, () =>
-            fillPlannedDesigns(db, projectId, planned, rowsByChapter[chapter]!),
-          )
-        }
-      }
+        runId,
+        storeEach,
+      })
+      undesignedGraphics += sweep.undesigned
+      const designStop = sweep.stop
+      const allRows: NewShotSlot[] = sweep.rowsByChapter.flat()
 
       const stillCount = allRows.filter((row) => row.type === 'still').length
       await step.run('open-plan-park', async () => {

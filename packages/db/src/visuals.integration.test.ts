@@ -305,6 +305,18 @@ suite('shot slots', () => {
       ])
       expect(await markUndesignedGraphics(db, projectId, 'again')).toBe(0)
     })
+
+    it('with createdSince, leaves slots created before it alone (decision 529)', async () => {
+      await replaceShotList(db, projectId, planned())
+      const later = new Date(Date.now() + 60_000)
+      expect(
+        await markUndesignedGraphics(db, projectId, 'the run ended', { createdSince: later }),
+      ).toBe(0)
+      const earlier = new Date(Date.now() - 60_000)
+      expect(
+        await markUndesignedGraphics(db, projectId, 'the run ended', { createdSince: earlier }),
+      ).toBe(2)
+    })
   })
 
   it('replaces the whole board on a re-run, never interleaving plans', async () => {
