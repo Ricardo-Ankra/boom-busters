@@ -437,7 +437,7 @@ export function buildShotListRequest(input: {
 ${fieldRule(sets.length > 0)}- Cover every paragraph. A slot runs ${fast.size > 0 ? 2 : 4}-${Math.ceil(15 * (input.shotHold ?? 1))} seconds ("seconds" is always a
   positive number); a paragraph's slots should add up to roughly its narration
   length.
-${minShotRule(input.shotHold)}
+${minShotRule(input.shotHold, fast.size > 0 ? (input.opening ?? null) : null)}
 - Every sentence is quoted by exactly one slot: never start a slot's "coversText" inside the sentence another slot quotes.${
       fast.size > 0
         ? ' In an OPENING paragraph a slot may start at a phrase boundary inside a sentence (after a comma, semicolon, colon or dash, or before and, but, because, so, when); everywhere else a slot starts at a sentence.'

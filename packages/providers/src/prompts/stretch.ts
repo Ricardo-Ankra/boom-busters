@@ -1,5 +1,5 @@
 import { splitSentences } from '@boom-busters/schemas'
-import type { BibleInUse, PlannedSlot } from '@boom-busters/schemas'
+import type { BibleInUse, OpeningPace, PlannedSlot } from '@boom-busters/schemas'
 import { MIN_SHOT_RULE, minShotRule } from './min-shot-rule'
 import { splitPhrases } from './phrases'
 import { mockStockBrief, shotListAnswerTokens } from './shotlist'
@@ -26,6 +26,8 @@ export interface StretchRequestInput {
   bible: BibleInUse
   /** The format's shot hold, a multiplier on the minimums; absent means 1. */
   shotHold?: number
+  /** The format's fast opening; a still inside its window needs only the opening minimum. */
+  openingPace?: OpeningPace | null
 }
 
 /**
@@ -54,7 +56,7 @@ export function buildStretchRequest(
     `Before: ${JSON.stringify(input.before)}\nAfter: ${JSON.stringify(input.after)}`,
     `The first slot's "coversText" must start with "${input.opening}".`,
     'Quote the stretch in narration order, and every sentence is quoted by exactly one slot.',
-    minShotRule(input.shotHold),
+    minShotRule(input.shotHold, input.openingPace ?? null),
   ]
   if (!input.headlineAllowed) lines.push('Do not plan a headline shot.')
   if (input.note) lines.push(`Producer's note: ${input.note}`)

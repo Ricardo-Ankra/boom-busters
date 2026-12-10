@@ -182,3 +182,31 @@ describe('anchorWordRanges', () => {
     ])
   })
 })
+
+describe('anchorSlots word floor', () => {
+  const repeated = spokenWords('but it was fine, but it was not')
+  const repeatedSpans = [{ startMs: 0, endMs: repeated.length * 500 }]
+
+  it('anchors a short repeated phrase after the previous slot words, not inside them', () => {
+    const anchored = anchorSlots(
+      [
+        { startMs: 0, durationMs: 2000, coversText: 'but it was fine,' },
+        { startMs: 2000, durationMs: 2000, coversText: 'but it was' },
+      ],
+      repeated,
+      repeatedSpans,
+    )
+    expect(anchored[1]!.startMs).toBe(repeated[4]!.startMs)
+  })
+  it('keeps the time floor when the previous quote matched only by its opening', () => {
+    const anchored = anchorSlots(
+      [
+        { startMs: 0, durationMs: 2000, coversText: 'but it was never fine at all' },
+        { startMs: 2000, durationMs: 2000, coversText: 'but it was' },
+      ],
+      repeated,
+      repeatedSpans,
+    )
+    expect(anchored[1]!.startMs).toBe(repeated[0]!.startMs)
+  })
+})

@@ -26,6 +26,7 @@ import type { NewShotSlot } from '@boom-busters/db'
 import {
   BudgetExceededError,
   ContentPolicyError,
+  openingPaceOf,
   parseEventData,
   serialiseError,
   ShotBriefSchema,
@@ -492,6 +493,7 @@ export const visualsRunner = inngest.createFunction(
           })),
           setup.paragraphs,
           planFormat.shotHold,
+          openingPaceOf(planFormat),
         ).length
         return openReviewGate(ctx, {
           stage: 'visuals',

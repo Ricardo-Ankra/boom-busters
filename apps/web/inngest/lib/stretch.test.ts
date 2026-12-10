@@ -177,6 +177,16 @@ describe('stretchAnswerIssue', () => {
     expect(stretchAnswerIssue({ ...base, rows, strictTiming: true })).not.toBeNull()
     expect(stretchAnswerIssue({ ...base, rows, strictTiming: false })).toBeNull()
   })
+
+  it('accepts a 2.5 s still inside the opening window, and refuses it after the window', () => {
+    const rows = [
+      { type: 'still', startMs: 0, durationMs: 2500, coversText: A.coversText },
+      { type: 'still', startMs: 2500, durationMs: 6000, coversText: B.coversText },
+    ]
+    const opening = { windowMs: 90_000, shotSeconds: 2.5 }
+    expect(stretchAnswerIssue({ ...base, rows, opening })).toBeNull()
+    expect(stretchAnswerIssue({ ...base, rows })).not.toBeNull()
+  })
 })
 
 describe('stretchAnswerIssue in chapter context', () => {
@@ -214,6 +224,23 @@ describe('stretchAnswerIssue in chapter context', () => {
     expect(
       stretchAnswerIssue({ ...base, rows: answer, context: [Y, C], strictTiming: false }),
     ).toBeNull()
+  })
+
+  it('in chapter context, a 2.5 s still inside the opening window is accepted', () => {
+    const X2 = { ...row('x2', 0, 0, 2500, 'In 2021 CNBC reported that'), type: 'still' }
+    const Y2 = {
+      ...row('y2', 1, 2500, 6000, 'the company had lied to investors about its blood tests'),
+      type: 'still',
+    }
+    const cut2 = cutStretch({ chapterRows: [X2, Y2, C], selectedIds: [X2.id], paragraphs })
+    if (!cut2.ok) throw new Error('fixture')
+    const rows = [{ type: 'still', startMs: 0, durationMs: 2500, coversText: X2.coversText }]
+    const input = { ...base, stretch: cut2.stretch, planned: 1, rows, context: [Y2, C] }
+    const opening = { windowMs: 90_000, shotSeconds: 2.5 }
+    expect(stretchAnswerIssue({ ...input, opening })).toBeNull()
+    expect(stretchAnswerIssue(input)).toBe(
+      'this AI image is on screen for 2.5 s; it needs at least 3 s',
+    )
   })
 
   it('does not refuse for findings on shots outside the stretch', () => {

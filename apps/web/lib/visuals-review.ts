@@ -52,6 +52,7 @@ import {
   repairSummary,
   ShotBriefSchema,
   SlotCandidateSchema,
+  openingPaceOf,
   SlotJobSchema,
   SlotRefusalSchema,
   SlotDraftStateSchema,
@@ -82,7 +83,7 @@ import type {
   VisualsJobOp,
 } from '@boom-busters/schemas'
 import { anchoredTimes, timedParagraphs } from '@/inngest/lib/shot-list'
-import { timingFindings } from '@/inngest/lib/timing-findings'
+import { bodyPaceWarnings, timingFindings } from '@/inngest/lib/timing-findings'
 import { stillCatalogue, stillModelOptions } from './model-catalogue'
 import type { StillModelOption } from './model-catalogue'
 import { presignGet, storageConfigured } from './storage'
@@ -1254,6 +1255,7 @@ export async function visualsReviewModel(
     })),
     paragraphs,
     paceFormat.shotHold,
+    openingPaceOf(paceFormat),
   ).map((finding): TimingNoteView => {
     const first = finding.slotIndexes[0]!
     return {
@@ -1319,6 +1321,11 @@ export async function visualsReviewModel(
           (member) => `${member.name} has no portrait yet, so stills of this character will vary.`,
         ),
       ...sharedShotWarnings(reusable),
+      // Shots running well under the body pace; a note, never a blocker.
+      ...bodyPaceWarnings(
+        rows.map((_, at) => times[at]!),
+        { bodyShotSeconds: paceFormat.bodyShotSeconds, opening: openingPaceOf(paceFormat) },
+      ),
     ],
     repair: repairSummary(findingSlots, findings),
     articleClaims,

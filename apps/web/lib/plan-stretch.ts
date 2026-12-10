@@ -76,6 +76,7 @@ export async function planStretchWith(
     after: input.after,
     headlineAllowed: input.headlineAllowed,
     ...(input.shotHold !== undefined ? { shotHold: input.shotHold } : {}),
+    ...(input.opening ? { openingPace: input.opening } : {}),
     ...(input.note ? { note: input.note } : {}),
     ...(input.reason ? { reason: input.reason } : {}),
   })
@@ -103,6 +104,7 @@ export async function planStretchWith(
         headlineAllowed: input.headlineAllowed,
         strictTiming,
         ...(input.shotHold !== undefined ? { shotHold: input.shotHold } : {}),
+        ...(input.opening ? { opening: input.opening } : {}),
         ...(input.context ? { context: input.context } : {}),
       })
       if (issue) throw new ValidationError(issue, { field: 'stretch' })

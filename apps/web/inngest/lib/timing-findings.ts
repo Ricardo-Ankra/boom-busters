@@ -1,4 +1,5 @@
-import { MIN_SHOT_SECONDS, minShotSeconds } from '@boom-busters/schemas'
+import { MIN_SHOT_SECONDS, minShotSecondsAt } from '@boom-busters/schemas'
+import type { OpeningPace } from '@boom-busters/schemas'
 import { anchorWordRanges } from '@boom-busters/timeline'
 import type { TimedParagraph } from './shot-list'
 
@@ -57,11 +58,16 @@ function homeParagraph(
   )
 }
 
-/** Slots in screen order (chapter, then index). `shotHold` is the format's multiplier on the minimums. */
+/**
+ * Slots in screen order (chapter, then index). `shotHold` is the format's
+ * multiplier on the minimums; `opening` is the format's fast-opening pace, so a
+ * still that starts inside the window only needs the opening minimum.
+ */
 export function timingFindings(
   slots: readonly TimingSlot[],
   paragraphs: readonly TimedParagraph[],
   shotHold = 1,
+  opening: OpeningPace | null = null,
 ): TimingFinding[] {
   const homes = slots.map((slot) => homeParagraph(slot, paragraphs))
   const sameHome = (a: number, b: number): boolean => {
@@ -86,7 +92,8 @@ export function timingFindings(
   const found: TimingFinding[] = []
   for (const [index, slot] of slots.entries()) {
     const type = slot.type as keyof typeof MIN_SHOT_SECONDS
-    const minimum = type in MIN_SHOT_SECONDS ? minShotSeconds(type, shotHold) : undefined
+    const minimum =
+      type in MIN_SHOT_SECONDS ? minShotSecondsAt(type, shotHold, slot.startMs, opening) : undefined
     if (minimum !== undefined && slot.durationMs < minimum * 1000) {
       const home = homes[index]
       const startingHere = home ? slots.filter((_, other) => homes[other] === home).length : 0
@@ -120,7 +127,7 @@ export function timingFindings(
         chapterId: slot.chapterId,
         slotIndexes: [index, index + 1],
         stretch: [index, index + 1],
-        message: `this shot and the next both quote "${opening}…"; one sentence needs one shot`,
+        message: `this shot and the next both quote "${opening}…"; one phrase needs one shot`,
       })
     }
   }
@@ -146,4 +153,40 @@ export function repairStretches(findings: readonly TimingFinding[]): number[][] 
     }
   }
   return merged.map((entry) => entry.indexes).sort((a, b) => a[0]! - b[0]!)
+}
+
+/**
+ * Warnings for a body that runs far faster than the format's body pace: one per
+ * run of three or more consecutive body shots, each under half of
+ * `bodyShotSeconds`. Slots inside the opening window are the fast opening and
+ * are skipped. Never blocks; shown with the plan screen's other warnings.
+ */
+export function bodyPaceWarnings(
+  slots: readonly { startMs: number; durationMs: number }[],
+  pace: { bodyShotSeconds: number | null; opening: OpeningPace | null },
+): string[] {
+  if (pace.bodyShotSeconds === null) return []
+  const limitMs = (pace.bodyShotSeconds * 1000) / 2
+  const windowMs = pace.opening?.windowMs ?? 0
+  const warnings: string[] = []
+  const say = (startMs: number, count: number): void => {
+    const total = Math.round(startMs / 1000)
+    const at = `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
+    warnings.push(
+      `${count} shots in a row from ${at} are under half the ${pace.bodyShotSeconds} s body pace; the body may feel rushed`,
+    )
+  }
+  let runStart = 0
+  let runCount = 0
+  for (const slot of slots) {
+    if (slot.startMs >= windowMs && slot.durationMs < limitMs) {
+      if (runCount === 0) runStart = slot.startMs
+      runCount += 1
+    } else {
+      if (runCount >= 3) say(runStart, runCount)
+      runCount = 0
+    }
+  }
+  if (runCount >= 3) say(runStart, runCount)
+  return warnings
 }
