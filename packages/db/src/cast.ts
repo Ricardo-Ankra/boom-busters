@@ -45,6 +45,7 @@ function toMember(row: CastMemberRow): CastMember {
     guardrail: row.guardrail,
     kind: row.kind,
     xHandle: row.xHandle,
+    channelCharacterId: row.channelCharacterId,
     photos: row.photos,
   })
 }

@@ -1,6 +1,9 @@
+import { CopyObjectCommand, S3Client } from '@aws-sdk/client-s3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   castPhotoKey,
+  channelCharacterPhotoKey,
+  copyObject,
   getObjectBytes,
   logoKey,
   presignGet,
@@ -126,6 +129,35 @@ describe('cast photos (decision 253)', () => {
     await expect(getObjectBytes('boom-busters/cast/p1/abc.jpg')).rejects.toThrow(
       /Storage is not configured/,
     )
+  })
+})
+
+describe('channel characters', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('keys a character photo under its channel, then the character, by hash', () => {
+    expect(
+      channelCharacterPhotoKey({ channelId: 'ch1', characterId: 'k1', hash: 'abc', ext: 'png' }),
+    ).toBe('boom-busters/channels/ch1/characters/k1/abc.png')
+  })
+
+  it('copies an object inside the bucket', async () => {
+    setEnv(R2)
+    const send = vi.spyOn(S3Client.prototype, 'send').mockResolvedValue({} as never)
+    await copyObject(
+      'boom-busters/channels/ch1/characters/k1/abc.png',
+      'boom-busters/cast/p1/abc.png',
+    )
+    expect(send).toHaveBeenCalledTimes(1)
+    const command = send.mock.calls[0]![0] as CopyObjectCommand
+    expect(command).toBeInstanceOf(CopyObjectCommand)
+    expect(command.input).toMatchObject({
+      Bucket: 'bucket',
+      CopySource: 'bucket/boom-busters/channels/ch1/characters/k1/abc.png',
+      Key: 'boom-busters/cast/p1/abc.png',
+    })
   })
 })
 

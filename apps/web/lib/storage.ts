@@ -1,6 +1,7 @@
 import 'server-only'
 
 import {
+  CopyObjectCommand,
   DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
@@ -170,6 +171,20 @@ export function castPhotoKey(input: {
 }
 
 /**
+ * Where a channel's recurring character's photo lives. Content-hash keyed under
+ * the channel and the character, so a redrawn character never overwrites the
+ * one a film already copied from.
+ */
+export function channelCharacterPhotoKey(input: {
+  channelId: string
+  characterId: string
+  hash: string
+  ext: string
+}): string {
+  return `${R2_PREFIX}/channels/${input.channelId}/characters/${input.characterId}/${input.hash}.${input.ext}`
+}
+
+/**
  * A set's reference plates (decision 264), content-hash keyed under the
  * project: the same plate uploaded twice is one object, and a film's rooms
  * go with the film.
@@ -244,6 +259,18 @@ export async function putObject(
   )
 
   return { key }
+}
+
+/**
+ * Copy one object to another key inside the bucket, without the bytes passing
+ * through the app. A film's cast copy of the channel character uses it, so the
+ * film keeps its own photos when the channel's are redrawn.
+ */
+export async function copyObject(fromKey: string, toKey: string): Promise<void> {
+  const { client, bucket } = r2()
+  await client.send(
+    new CopyObjectCommand({ Bucket: bucket, CopySource: `${bucket}/${fromKey}`, Key: toKey }),
+  )
 }
 
 /** Best-effort removal — a failed delete leaves bytes for lifecycle rules. */
