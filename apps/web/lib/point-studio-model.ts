@@ -20,6 +20,7 @@ import {
 } from '@boom-busters/schemas'
 import type {
   CropFocus,
+  Medium,
   PointFetchesRecord,
   PointPlanRecord,
   PointShotMotion,
@@ -115,6 +116,8 @@ export interface PointStudioModel {
   findings: RuleFinding[]
   /** What one "Generate a still" buys. */
   stillEstimateUsd: number
+  /** The project's frozen medium: a painted film's studio offers no stock search. */
+  medium: Medium
   scriptBehind: boolean
   /** The plan was made for a voice or script this Short no longer has. */
   planBehind: boolean
@@ -324,6 +327,7 @@ export async function pointStudioModel(
     fetched,
     findings: pointFindings(row),
     stillEstimateUsd: await stillSlotEstimateUsd(channel.channelId),
+    medium: channel.bible.medium,
     scriptBehind: sources.scriptVersion > script.scriptVersion,
     planBehind: planIsBehind(plan.success ? plan.data : null, voice.success ? voice.data : null),
     pending: pointWorkPending(state, now),

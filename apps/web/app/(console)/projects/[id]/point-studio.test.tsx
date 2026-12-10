@@ -140,6 +140,7 @@ function studioModel(overrides: Partial<PointStudioModel> = {}): PointStudioMode
       { rule: 'words', message: 'The script is 98 words; the rule book wants 110 to 160' },
     ],
     stillEstimateUsd: 0.08,
+    medium: 'photograph',
     scriptBehind: false,
     planBehind: false,
     pending: null,
@@ -290,6 +291,16 @@ describe('PointStudio', () => {
       'centre',
       'kenburns-in',
     )
+  })
+
+  it('offers no stock search on a painted project, only the still', async () => {
+    const user = userEvent.setup()
+    renderStudio(studioModel({ medium: 'painting' }))
+    await user.click(screen.getByRole('button', { name: 'Swap shot 2' }))
+
+    expect(screen.queryByLabelText('Shot 2 stock search')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Fetch stock options/ })).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Shot 2 still prompt')).toBeInTheDocument()
   })
 
   it('searches stock and generates a still for the open shot, the still behind a confirm', async () => {

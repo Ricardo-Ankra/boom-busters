@@ -277,6 +277,7 @@ describe('ShortsScreen', () => {
       fetched: [],
       findings: [],
       stillEstimateUsd: 0.08,
+      medium: 'photograph',
       scriptBehind: false,
       planBehind: false,
       pending: null,

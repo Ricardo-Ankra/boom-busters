@@ -717,31 +717,36 @@ function ShotRow({
           ) : null}
 
           <div className="flex flex-col gap-2 border-t border-[var(--color-border)] pt-2">
-            <label className="flex flex-col gap-1 text-[12px] text-[var(--color-text-secondary)]">
-              Shot {n} stock search
-              <Input
-                value={query}
-                maxLength={200}
-                onChange={(event) => setQuery(event.target.value)}
-              />
-            </label>
-            <div>
-              <Button
-                variant="outline"
-                busy={pressed === 'fetch-stock'}
-                disabled={busy}
-                onClick={() =>
-                  void act(
-                    () => fetchPointShotOptions(shortId, shot.index, query),
-                    'Searched. The results are in the pool above',
-                    'fetch-stock',
-                  )
-                }
-              >
-                <Search aria-hidden className="h-4 w-4" />
-                {live ? 'Fetch stock options (free)' : 'Fetch stock options (mock)'}
-              </Button>
-            </div>
+            {/* A painted channel has no stock footage: no search is offered. */}
+            {studio.medium === 'painting' ? null : (
+              <>
+                <label className="flex flex-col gap-1 text-[12px] text-[var(--color-text-secondary)]">
+                  Shot {n} stock search
+                  <Input
+                    value={query}
+                    maxLength={200}
+                    onChange={(event) => setQuery(event.target.value)}
+                  />
+                </label>
+                <div>
+                  <Button
+                    variant="outline"
+                    busy={pressed === 'fetch-stock'}
+                    disabled={busy}
+                    onClick={() =>
+                      void act(
+                        () => fetchPointShotOptions(shortId, shot.index, query),
+                        'Searched. The results are in the pool above',
+                        'fetch-stock',
+                      )
+                    }
+                  >
+                    <Search aria-hidden className="h-4 w-4" />
+                    {live ? 'Fetch stock options (free)' : 'Fetch stock options (mock)'}
+                  </Button>
+                </div>
+              </>
+            )}
             <label className="flex flex-col gap-1 text-[12px] text-[var(--color-text-secondary)]">
               Shot {n} still prompt
               <textarea

@@ -28,6 +28,7 @@ import {
 import {
   BudgetExceededError,
   CropFocusSchema,
+  PAINTED_NO_STOCK_REFUSAL,
   PointFetchesRecordSchema,
   PointPlanRecordSchema,
   PointScriptRecordSchema,
@@ -506,6 +507,13 @@ async function fetchIntoPool(
     shotIndex >= plan.data.shots.length
   ) {
     return { ok: false, error: 'Unknown shot.' }
+  }
+
+  // A painted channel has no stock footage. The project's frozen bible decides,
+  // and the refusal comes before the claim so nothing is left fetching.
+  if (op.op === 'stock') {
+    const { bible } = await channelForProject(db, short.projectId)
+    if (bible.medium === 'painting') return { ok: false, error: PAINTED_NO_STOCK_REFUSAL }
   }
 
   const claim = await win(shortId, op.op)
