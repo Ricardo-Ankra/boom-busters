@@ -219,7 +219,10 @@ const PLAN_JOB_PRESS: Record<VisualsJobOp, string> = {
 }
 
 const PLAN_JOB_WORDS: Record<VisualsJobOp, { doing: string; then: string }> = {
-  shots: { doing: 'Re-planning the shot list', then: ' The plan below is replaced when it lands.' },
+  shots: {
+    doing: 'Re-planning the shot list',
+    then: ' The plan below is replaced when it lands, then its graphics are designed.',
+  },
   repair: { doing: 'Fixing the flagged slots', then: ' The flagged cards change when it lands.' },
   direction: {
     doing: 'Redrafting the direction',
@@ -1768,7 +1771,8 @@ function VisualBoardContent({
   const stamped = model.job !== null || model.fetching || allSlots.some((slot) => slot.job !== null)
   const now = useServerNow(model.renderedAt, stamped)
   const boardJob: VisualsJobView | null =
-    model.job && jobIsLive(model.job.startedAt, now) ? model.job : null
+    // A re-plan the run mirror holds alive locks however old its stamp (decision 530).
+    model.job && (model.job.running || jobIsLive(model.job.startedAt, now)) ? model.job : null
   const boardLocked = model.fetching || boardJob !== null
   const boardPress = model.fetching ? 'plan' : boardJob ? PLAN_JOB_PRESS[boardJob.op] : null
   const planPressed = (key: string) => locks.has(key) || boardPress === key

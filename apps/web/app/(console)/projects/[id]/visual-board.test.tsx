@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SOCIAL_TOO_LONG } from '@boom-busters/compositions/social'
 import { FAL_MODELS, GEMINI_IMAGE_MODELS, X_POST_MISSING } from '@boom-busters/providers'
-import { DEFAULT_SETTINGS } from '@boom-busters/schemas'
+import { DEFAULT_SETTINGS, JOB_STALE_MS } from '@boom-busters/schemas'
 import type { Notice, ShotBrief } from '@boom-busters/schemas'
 import type { SlotView, VisualsReviewModel } from '@/lib/visuals-review'
 import { timecode } from '@/lib/visuals-reuse'
@@ -4222,7 +4222,7 @@ describe('background jobs on the board (decision 286)', () => {
 
     expect(
       screen.getByText(
-        `Re-planning the shot list, started ${timecode(65_000)} ago. The plan below is replaced when it lands.`,
+        `Re-planning the shot list, started ${timecode(65_000)} ago. The plan below is replaced when it lands, then its graphics are designed.`,
       ),
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Re-plan shot list/ })).toHaveAttribute(
@@ -4233,6 +4233,32 @@ describe('background jobs on the board (decision 286)', () => {
     for (const fetch of screen.getAllByRole('button', { name: 'Fetch this slot' })) {
       expect(fetch).toBeDisabled()
     }
+  })
+
+  it('keeps the board locked for a re-plan still running past the stale limit (decision 530)', () => {
+    const planned: SlotView = {
+      ...stockSlot,
+      status: 'unresolved',
+      candidates: [],
+      needsFetch: true,
+    }
+    const age = JOB_STALE_MS * 4
+    render(
+      <VisualBoard
+        projectId={PROJECT}
+        channelId={CHANNEL}
+        model={model([planned], {
+          phase: 'plan',
+          job: { op: 'shots', startedAt: ago(age), running: true },
+        })}
+        colors={COLORS}
+        brand={BRAND}
+      />,
+    )
+
+    expect(screen.getByText(/^Re-planning the shot list, started/)).toBeInTheDocument()
+    expect(screen.queryByText(/longer than it should/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Fetch visuals/ })).toBeDisabled()
   })
 
   it('says how many slots are still to land while Fetch visuals runs, and offers no second fetch', () => {

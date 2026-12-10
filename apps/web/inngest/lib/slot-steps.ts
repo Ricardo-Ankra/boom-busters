@@ -63,6 +63,34 @@ export function visualsOtherSteps(input: {
 }
 
 /**
+ * The steps Re-plan shot list (`visuals-replanner.ts`, op `shots`) takes
+ * besides one store step per designed slot, worst case (decision 529). A step added
+ * to that path must change this count. Like the visuals count, a bridge
+ * job's collect steps and the cast portraits come out of `STEP_MARGIN`.
+ *
+ * Fixed, 7: check-phase, portraits-due, load-plan-inputs, replan-empty,
+ * replace-plan, replan-notify, release-job.
+ * Terminal, 1 (it ends the run, counted anyway): replan-<n>-over-budget.
+ * Per designed graphic or chart slot, 2: replan-graphic-<n>-<m> (or
+ * `-chart-<m>`) and its `<id>-review`. By `storeEach`, as the visuals count:
+ * a run that stores each graphic adds replan-graphic-stopped-store and one
+ * replan-<n> a chapter (the `<id>-store` steps are the per-slot ones the
+ * caller passes to `perSlotStepsFit`); a run that would not fit takes
+ * replan-<n> and replan-graphic-<n>-store a chapter.
+ */
+export const REPLAN_FIXED_STEPS = 7 + 1
+
+export function replanOtherSteps(input: {
+  chapters: number
+  designedSlots: number
+  storeEach: boolean
+}): number {
+  return input.storeEach
+    ? REPLAN_FIXED_STEPS + 1 + input.chapters + 2 * input.designedSlots
+    : REPLAN_FIXED_STEPS + 2 * input.chapters + 2 * input.designedSlots
+}
+
+/**
  * The steps the assembly runner (`assembly-runner.ts`) takes besides one per
  * stock slot, worst case. A step added to the runner must change this count.
  *

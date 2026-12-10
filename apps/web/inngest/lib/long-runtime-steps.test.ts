@@ -5,6 +5,7 @@ import {
   assemblyOtherSteps,
   batchParagraphs,
   perSlotStepsFit,
+  replanOtherSteps,
   rowAnswers,
   stepSlots,
   transcribePerParagraphFits,
@@ -54,6 +55,23 @@ describe('the counting helpers', () => {
     expect(of(0, 0, false)).toBe(20)
     expect(of(15, 40, true)).toBe(21 + 15 + 3 * 40)
     expect(of(15, 40, false)).toBe(20 + 2 * 15 + 2 * 40)
+  })
+  it('re-plan (decision 529): its fixed steps, the terminal, the stopped store, one per chapter and two per designed slot', () => {
+    const of = (chapters: number, designedSlots: number, storeEach: boolean) =>
+      replanOtherSteps({ chapters, designedSlots, storeEach })
+    expect(of(0, 0, true)).toBe(9)
+    expect(of(0, 0, false)).toBe(8)
+    expect(of(15, 40, true)).toBe(9 + 15 + 2 * 40)
+    expect(of(15, 40, false)).toBe(8 + 2 * 15 + 2 * 40)
+  })
+  it('re-plan: a 60-minute film of 80 graphics stores each; one of 330 stores a chapter at a time', () => {
+    const fits = (designedSlots: number) =>
+      perSlotStepsFit(
+        designedSlots,
+        replanOtherSteps({ chapters: 15, designedSlots, storeEach: true }),
+      )
+    expect(fits(80)).toBe(true)
+    expect(fits(330)).toBe(false)
   })
   it('assembly: its fixed steps and two a paragraph without stored timings', () => {
     expect(assemblyOtherSteps({ untimedParagraphs: 0 })).toBe(9)

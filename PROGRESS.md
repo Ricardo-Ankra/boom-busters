@@ -14982,6 +14982,136 @@ Decisions made:
 - **Ships with `deploy:remotion`.** Rendered films keep the old bundle until
   the Remotion site is re-uploaded; the psych film needs a re-render after it.
 
+## Each channel picks its default music bed; Pixabay is a licence (decision 528)
+
+The owner asked for a default music bed per channel and a Pixabay licence. The
+music library stays shared; until now every film started on the newest track,
+so a piano bed uploaded for the Psych channel would also have opened the next
+Boom & Busters film.
+
+- [x] `music: { defaultBedId }` in the channel's `Settings` (`ChannelMusicSchema`,
+      `prefault({})`, so an older row reads as no default); in the patch schema
+      and `mergeSettings`.
+- [x] `pickMusicBed(beds, defaultBedId)`: the channel's bed while it is still
+      in the library, else the newest. `pickShortsBed` keeps the Shorts style
+      match first, then the channel's bed, then the newest.
+- [x] The assembly and Short render runners pass `settings.music.defaultBedId`,
+      read inside the steps that already read the channel's settings.
+- [x] Brand Kit tab: a Music card with a "Default music bed" select (the
+      newest track, or any bed by title and mood tags), a warning when the
+      chosen bed has left the library, and an "Open the music library" button.
+- [x] `pixabay` in `MUSIC_LICENCES`, labelled "Pixabay"; the library's intro
+      names Pixabay as a free source and says where each channel picks its bed.
+- [x] Tests: both pickers (default, deleted default, empty library, style
+      first), the schema (older row, patch, kept out of the Brand Kit), the
+      merge, and the Music card (pick, back to newest, deleted, empty library).
+
+Decisions made:
+
+- **A settings section of its own, not the Brand Kit.** `resolveBrandKit`
+  copies the Brand Kit into every timeline, and the broker bundles the timeline
+  schema at deploy. The bed a timeline uses is already in `music.r2Key`, so the
+  default never needs to travel with it and no broker redeploy is needed.
+- **By asset id, falling back in silence at run time.** A deleted bed is not an
+  error for a run: the film gets the newest track, as before this change. The
+  Brand Kit tab says so in words so the owner can choose again.
+- **Shorts keep the style match first.** `brandKit.music.shortsStyle` is the
+  channel's explicit Shorts choice, so a bed tagged with it still wins; the
+  channel default replaces only the old "newest track" fallback.
+- **No migration.** `assets.licence` is text and the settings row is jsonb.
+
+## Re-plan shot list plans as the visuals run does (decision 529)
+
+The owner asked whether Re-plan shot list works like the first plan. It did
+not. The visuals run plans every chapter's shot list in four lanes, saves the
+plan, then designs the graphics in four lanes (decisions 510, 517). The re-plan
+still went one chapter at a time, designing each chapter's graphics before
+planning the next, and saved nothing until the last graphic was designed. It
+was slower, and a designer budget stop threw away every shot list already paid
+for and kept the old plan.
+
+- [x] `sweepPlannedGraphics` (`inngest/lib/graphics-sweep.ts`): the visuals
+      run's graphics sweep moved out whole, step names taken from a prefix. The
+      visuals run passes `graphic`, so every step id it had is unchanged.
+- [x] The re-plan's op `shots`: shot lists in `SHOT_LIST_LANES` lanes under
+      the same `replan-<n>` ids, the lowest gated chapter naming a budget stop
+      with nothing saved; then `replace-plan` saves the plan; then the shared
+      sweep with the `replan-graphic` prefix; then `replan-notify`, which
+      counts the graphics left undesigned as the visuals run's summary does.
+- [x] `replanOtherSteps` in `slot-steps.ts`: the re-plan's own step count, so a
+      very large film stores a chapter at a time instead of passing Inngest's
+      1,000-step limit.
+- [x] `onFailure` for op `shots` marks graphics no run will design
+      (`DESIGN_NOT_REACHED_ISSUE`), as the visuals run's does, but only slots
+      created since the event was sent (`markUndesignedGraphics` takes
+      `createdSince`). A re-plan that dies before `replace-plan` leaves the old
+      plan alone, including a slot just retyped to graphic that the retyper is
+      still designing (found in review).
+- [x] The plan card's line while a re-plan runs says the graphics are
+      designed after the plan lands.
+- [x] Tests: chapters planned in lanes in chapter order, a shot-list budget
+      gate keeping the old plan, the plan saved before any design, every
+      graphic stored in its own step, and a designer budget stop keeping the
+      new plan with each stopped graphic saying why; the re-plan's step count.
+      All five re-plan tests fail on the old replanner.
+
+Decisions made:
+
+- **A designer stop no longer stops the re-plan.** As in the visuals run, the
+  shots are the plan. The re-plan lands, and each graphic the designer did not
+  reach says why and is finished with Redesign. A budget stop in a shot list
+  still stops it and keeps the old plan, since a half-planned film is not a
+  plan.
+- **The stretch re-plan keeps `designPlannedGraphics`.** It plans a few
+  neighbouring shots, so lanes buy it nothing.
+- **Fetch is locked by the job stamp, which lapses.** The re-plan holds its
+  `shots` stamp until `release-job`, but the board trusts a stamp for only
+  `JOB_STALE_MS` (10 minutes), and a long film's sweep runs past that. A Fetch
+  pressed then marks the graphics not yet designed as not reached, and the
+  sweep's guarded stores and `skipDesign` leave them alone, so nothing is
+  overwritten; those graphics need Redesign. Before this change the same press
+  fetched the old plan while the re-plan replaced it, so this is not worse.
+  Refusing Fetch while a re-plan run is live is left open.
+- **The notice says "the designer stopped part-way", not why.** As the
+  visuals run's summary does; each stopped card carries the gate's reason.
+- **Accepted from review:** a budget gate in one shot-list lane lets the other
+  lanes finish before the re-plan stops (as the visuals run), and a re-plan in
+  flight across the deploy that had already saved and notified replays the
+  sweep as no-op stores and sends its notice a second time.
+
+## Fetch visuals waits for a running re-plan (decision 530)
+
+The open item from decision 529. The board trusted a re-plan's job stamp for
+only `JOB_STALE_MS` (10 minutes), but a re-plan designs its graphics onto the
+saved plan for as long as that takes. After the stamp lapsed, Fetch visuals
+unlocked and the card said the re-plan "may have stopped" while it was still
+running.
+
+- [x] `lib/replan-running.ts`: `slotWritingJob` reads a `shots` or `repair`
+      stamp younger than `REPLAN_LOCK_MAX_MS` (6 hours); `runningReplan` adds
+      the run mirror's answer, a live `visuals-replanner` run on the project.
+- [x] `approvePlanAction` refuses while one runs, in words that name the
+      re-plan or the Fix; nothing is stamped or sent.
+- [x] The board model marks the job `running` from the same check. The board
+      then locks the plan and shows the job's own line however old the stamp,
+      and the page keeps polling.
+- [x] Tests: the Fetch refusal for a re-plan and a Fix, a fetch allowed over a
+      stamp with no live run, over a redraft and past the limit; the model's
+      `running` with and without a live run; the stamp rules; polling; the
+      board locked past the stale limit.
+
+Decisions made:
+
+- **The stamp and the mirror together.** The stamp says which job and the
+  mirror says it is alive. A stamp alone is what lapsed before; a mirror row
+  alone cannot tell a re-plan from a redraft. A re-plan that died clears its
+  stamp in `onFailure`; one that died without it leaves a stamp the mirror no
+  longer backs, and Fetch works again at once.
+- **A 6-hour ceiling.** A mirror row left saying running would otherwise lock
+  Fetch for good, with no button that clears it. No re-plan takes that long.
+- **A direction redraft does not hold Fetch.** It changes the book, not the
+  slots Fetch would buy.
+
 ## A painted medium, a recurring channel character and a fast opening (decision 529)
 
 Provisional number: origin/master was at 528 when this was written; renumber

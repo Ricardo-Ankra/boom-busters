@@ -208,9 +208,10 @@ export function MusicTab({ beds }: { beds: MusicBedView[] }) {
         <CardHeader>
           <CardTitle>Add a track</CardTitle>
           <p className="text-[13px] text-[var(--color-text-secondary)]">
-            Download licensed beds yourself — the YouTube Audio Library is the free source — then
-            upload them here. The preview screen&apos;s music picker draws from this library. At
-            least 3 beds before the pipeline can start a project.
+            Download licensed beds yourself (the YouTube Audio Library and Pixabay are free
+            sources), then upload them here. Every channel shares this library: each picks its own
+            default bed on its Brand Kit tab, and the preview screen&apos;s music picker draws from
+            it. At least 3 beds before the pipeline can start a project.
           </p>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">

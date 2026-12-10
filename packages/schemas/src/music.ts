@@ -14,6 +14,7 @@ export const MUSIC_LICENCES = [
   'yt-audio-library',
   'epidemic',
   'artlist',
+  'pixabay',
   'generated',
   'other',
 ] as const
@@ -25,6 +26,7 @@ export const MUSIC_LICENCE_LABELS: Record<MusicLicence, string> = {
   'yt-audio-library': 'YouTube Audio Library',
   epidemic: 'Epidemic Sound',
   artlist: 'Artlist',
+  pixabay: 'Pixabay',
   generated: 'Generated',
   other: 'Other — verify before publishing',
 }

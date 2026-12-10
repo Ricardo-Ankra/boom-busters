@@ -101,6 +101,7 @@ import {
   type ReusableRow,
   type ReuseSource,
 } from './visuals-reuse'
+import { runningReplan } from './replan-running'
 import { isFetching } from './visuals-fetching'
 import { reopenOffered, reopenRefusal } from './visuals-reopen'
 
@@ -150,6 +151,12 @@ export interface SlotJobView {
 export interface VisualsJobView {
   op: VisualsJobOp
   startedAt: string
+  /**
+   * A re-plan or Fix the run mirror still holds alive (decision 530): it
+   * locks the plan however old its stamp, since a re-plan's graphics land
+   * long after the board's staleness window.
+   */
+  running?: boolean
 }
 
 /** A stored slot stamp, or null; one that fails its schema is no job. */
@@ -196,7 +203,7 @@ export function jobsNeedPolling(model: {
   const now = Date.parse(model.renderedAt)
   const live = (startedAt: string) => now - Date.parse(startedAt) < JOB_STALE_MS
   if (model.fetching) return true
-  if (model.job && live(model.job.startedAt)) return true
+  if (model.job && (model.job.running || live(model.job.startedAt))) return true
   return model.chapters.some((chapter) =>
     chapter.slots.some((slot) => slot.job !== null && live(slot.job.startedAt)),
   )
@@ -880,6 +887,8 @@ export async function visualsReviewModel(
   const articleClaims = await articleClaimOptions(db, claims)
   const postClaims = postClaimOptions(claims)
   const supportClaims = supportClaimOptions(claims)
+  const job = visualsJobView(project?.visualsJob)
+  const replanning = job ? (await runningReplan(db, project)) !== null : false
 
   /**
    * The scrubber's clock is the same clock the runner stamped the slots with:
@@ -1276,7 +1285,7 @@ export async function visualsReviewModel(
     segments,
     totalMs: segments.reduce((total, segment) => total + segment.durationMs, 0),
     phase: options.phase ?? null,
-    job: visualsJobView(project?.visualsJob),
+    job: job && replanning ? { ...job, running: true } : job,
     fetching: isFetching(options.phase ?? null, project, options.liveRun ?? false),
     renderedAt: new Date().toISOString(),
     toFetch: toFetch.length,

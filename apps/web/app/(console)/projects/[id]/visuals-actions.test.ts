@@ -64,6 +64,7 @@ import {
 import type { ShotBrief, SlotCandidate } from '@boom-busters/schemas'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@/lib/db'
+import { REPLAN_LOCK_MAX_MS } from '@/lib/replan-running'
 import { headObject } from '@/lib/storage'
 import { visualsReviewModel } from '@/lib/visuals-review'
 import {
@@ -2217,6 +2218,58 @@ describeDb('job stamps (decision 286)', () => {
     await setProjectStage(db, FIXTURE_PROJECT_ID, { stage: 'visuals', stageStatus: 'running' })
     expect(await approvePlanAction(FIXTURE_PROJECT_ID)).toEqual({ ok: true })
     expect(inngest.send.mock.calls[0]?.[0]).toMatchObject({ name: 'visuals/fetch.resume' })
+  })
+
+  /** A plan-level stamp `ageMs` old, and optionally a live replanner run behind it. */
+  async function replanning(op: 'shots' | 'repair' | 'direction', ageMs: number, live: boolean) {
+    await setVisualsJob(db, FIXTURE_PROJECT_ID, {
+      op,
+      jobId: newId(),
+      startedAt: new Date(Date.now() - ageMs).toISOString(),
+    })
+    if (live) {
+      await ensureRun(db, {
+        inngestRunId: `run-replan-${op}`,
+        functionName: 'visuals-replanner',
+        projectId: FIXTURE_PROJECT_ID,
+        stage: 'visuals',
+      })
+    }
+  }
+
+  it('refuses Fetch while a re-plan designs its graphics, long after the stamp went stale (decision 530)', async () => {
+    await replanning('shots', JOB_STALE_MS * 4, true)
+    expect(await approvePlanAction(FIXTURE_PROJECT_ID)).toEqual({
+      ok: false,
+      error:
+        'The re-plan is still running. Fetch visuals when it has landed and its graphics are designed.',
+    })
+    expect(inngest.send).not.toHaveBeenCalled()
+    // The re-plan's own stamp stays: Fetch wrote nothing.
+    expect((await getProject(db, FIXTURE_PROJECT_ID))!.visualsJob).toMatchObject({ op: 'shots' })
+  })
+
+  it('refuses Fetch while the Fix runs (decision 530)', async () => {
+    await replanning('repair', 1000, true)
+    expect(await approvePlanAction(FIXTURE_PROJECT_ID)).toEqual({
+      ok: false,
+      error: 'The fix is still running. Fetch visuals when it has landed.',
+    })
+  })
+
+  it('fetches over a re-plan stamp with no live run behind it, a re-plan that died (decision 530)', async () => {
+    await replanning('shots', 1000, false)
+    expect(await approvePlanAction(FIXTURE_PROJECT_ID)).toEqual({ ok: true })
+  })
+
+  it('does not wait for a direction redraft, which leaves the slots alone (decision 530)', async () => {
+    await replanning('direction', 1000, true)
+    expect(await approvePlanAction(FIXTURE_PROJECT_ID)).toEqual({ ok: true })
+  })
+
+  it('stops believing a re-plan stamp older than the lock limit (decision 530)', async () => {
+    await replanning('shots', REPLAN_LOCK_MAX_MS + 1000, true)
+    expect(await approvePlanAction(FIXTURE_PROJECT_ID)).toEqual({ ok: true })
   })
 })
 

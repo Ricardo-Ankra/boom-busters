@@ -11,6 +11,7 @@ import {
   evenlySpacedWords,
   narrationPlan,
   pickMusicBed,
+  pickShortsBed,
   readingHoldSummary,
   slotPlan,
   timelineKey,
@@ -947,8 +948,15 @@ describe('slotPlan', () => {
 })
 
 describe('pickMusicBed', () => {
+  // Newest first, as listMusicBeds orders them.
+  const library = [
+    { id: 'b-new', r2Key: 'boom-busters/music/new.mp3', moodTags: ['driving'] },
+    { id: 'b-piano', r2Key: 'boom-busters/music/piano.mp3', moodTags: [], durationMs: 154_000 },
+    { id: 'b-old', r2Key: 'old', moodTags: [] },
+  ]
+
   it('takes the newest bed, or nothing from an empty library', () => {
-    expect(pickMusicBed([{ r2Key: 'boom-busters/music/new.mp3' }, { r2Key: 'old' }])).toEqual({
+    expect(pickMusicBed(library)).toEqual({
       r2Key: 'boom-busters/music/new.mp3',
       durationMs: null,
     })
@@ -956,10 +964,52 @@ describe('pickMusicBed', () => {
   })
 
   it("carries the bed's length, which is what lets the renderer overlap the loop", () => {
-    expect(pickMusicBed([{ r2Key: 'boom-busters/music/new.mp3', durationMs: 183_000 }])).toEqual({
+    expect(
+      pickMusicBed([{ id: 'b1', r2Key: 'boom-busters/music/new.mp3', durationMs: 183_000 }]),
+    ).toEqual({
       r2Key: 'boom-busters/music/new.mp3',
       durationMs: 183_000,
     })
+  })
+
+  it("takes the channel's default bed over the newest", () => {
+    expect(pickMusicBed(library, 'b-piano')).toEqual({
+      r2Key: 'boom-busters/music/piano.mp3',
+      durationMs: 154_000,
+    })
+  })
+
+  it('falls back to the newest when the default bed has left the library', () => {
+    expect(pickMusicBed(library, 'b-deleted')).toEqual({
+      r2Key: 'boom-busters/music/new.mp3',
+      durationMs: null,
+    })
+    expect(pickMusicBed([], 'b-piano')).toBeNull()
+  })
+})
+
+describe('pickShortsBed', () => {
+  const library = [
+    { id: 'b-new', r2Key: 'new', moodTags: [] },
+    { id: 'b-drive', r2Key: 'drive', moodTags: ['Driving '] },
+    { id: 'b-piano', r2Key: 'piano', moodTags: ['calm'] },
+  ]
+
+  it("takes the newest bed tagged with the Brand Kit's Shorts style first", () => {
+    expect(pickShortsBed(library, 'driving', 'b-piano')).toEqual({
+      r2Key: 'drive',
+      durationMs: null,
+    })
+  })
+
+  it("takes the channel's default bed when no bed carries the style", () => {
+    expect(pickShortsBed(library, 'tense', 'b-piano')).toEqual({ r2Key: 'piano', durationMs: null })
+  })
+
+  it('falls back to the newest bed, or nothing from an empty library', () => {
+    expect(pickShortsBed(library, 'tense')).toEqual({ r2Key: 'new', durationMs: null })
+    expect(pickShortsBed(library, 'tense', 'b-deleted')).toEqual({ r2Key: 'new', durationMs: null })
+    expect(pickShortsBed([], 'driving', 'b-piano')).toBeNull()
   })
 })
 

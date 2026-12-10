@@ -48,6 +48,7 @@ import { CHANNEL_ARCHIVED_MESSAGE } from '@/lib/channel-archived'
 import { saveSettings } from './actions'
 import { updateChannelAction } from './channel-actions'
 import { ChannelTab, type ChannelPatch, type ChannelView } from './channel-tab'
+import { MusicBedCard, type MusicBedOption } from './music-bed-card'
 import { ScheduleSlotsCard } from './schedule-slots-card'
 import { TypographyCard, type TypeRoleKey } from './typography-card'
 
@@ -108,6 +109,7 @@ export function SettingsForm({
   measuredPace,
   character = null,
   characterPhotoUrls = {},
+  musicBeds = [],
 }: {
   initialSettings: Settings
   /** This channel's YouTube connection, masked. */
@@ -183,6 +185,8 @@ export function SettingsForm({
   /** A link to look at each of that character's photos, by content hash. */
   characterPhotoUrls?: Record<string, string | null>
   measureCount?: number
+  /** The shared music library, newest first, for the Brand Kit tab's default bed. */
+  musicBeds?: readonly MusicBedOption[]
 }) {
   const [settings, setSettings] = React.useState(initialSettings)
   const [saving, setSaving] = React.useState(false)
@@ -352,7 +356,13 @@ export function SettingsForm({
         <TabsContent value="brand-kit">
           <Lock archived={channel.archived}>
             {' '}
-            <BrandKitTab settings={settings} saving={saving} commit={commit} reel={specimenReel} />
+            <BrandKitTab
+              settings={settings}
+              saving={saving}
+              commit={commit}
+              reel={specimenReel}
+              musicBeds={musicBeds}
+            />
           </Lock>
         </TabsContent>
 
@@ -515,7 +525,13 @@ interface TabProps {
   commit: (patch: SettingsPatch, optimistic: Settings) => Promise<void>
 }
 
-function BrandKitTab({ settings, saving, commit, reel }: TabProps & { reel: ReelPiece[] }) {
+function BrandKitTab({
+  settings,
+  saving,
+  commit,
+  reel,
+  musicBeds,
+}: TabProps & { reel: ReelPiece[]; musicBeds: readonly MusicBedOption[] }) {
   const { colors } = settings.brandKit
 
   const setColor = (key: BaseColourKey, value: string) => {
@@ -658,6 +674,8 @@ function BrandKitTab({ settings, saving, commit, reel }: TabProps & { reel: Reel
           </div>
         </CardContent>
       </Card>
+
+      <MusicBedCard settings={settings} saving={saving} commit={commit} beds={musicBeds} />
 
       <Card>
         <CardHeader>

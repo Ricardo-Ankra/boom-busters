@@ -24,6 +24,7 @@ import {
   monthKey,
   resolveBrandKit,
 } from './settings'
+import { MUSIC_LICENCE_LABELS, MusicLicenceSchema } from './music'
 
 describe('gradePreset (decision 287)', () => {
   it('is absent from an old timeline brand, which means ungraded', () => {
@@ -552,5 +553,34 @@ describe('thumbnail settings', () => {
     expect(
       SettingsSchema.safeParse({ ...DEFAULT_SETTINGS, thumbnails: { references: three } }).success,
     ).toBe(true)
+  })
+})
+
+describe("the channel's default music bed", () => {
+  it('reads a row stored before it as no default, so the newest track', () => {
+    const { music: _m, ...older } = DEFAULT_SETTINGS
+    expect(SettingsSchema.parse(older).music).toEqual({ defaultBedId: null })
+  })
+
+  it('takes a bed id or null in a patch, and nothing else', () => {
+    expect(SettingsPatchSchema.parse({ music: { defaultBedId: 'b1' } })).toEqual({
+      music: { defaultBedId: 'b1' },
+    })
+    expect(SettingsPatchSchema.parse({ music: { defaultBedId: null } })).toEqual({
+      music: { defaultBedId: null },
+    })
+    expect(SettingsPatchSchema.safeParse({ music: { defaultBedId: '' } }).success).toBe(false)
+  })
+
+  it('stays out of the Brand Kit a timeline snapshots', () => {
+    const settings = { ...DEFAULT_SETTINGS, music: { defaultBedId: 'b1' } }
+    expect(JSON.stringify(resolveBrandKit(settings))).not.toContain('defaultBedId')
+  })
+})
+
+describe('music licences', () => {
+  it('takes Pixabay, labelled as such', () => {
+    expect(MusicLicenceSchema.parse('pixabay')).toBe('pixabay')
+    expect(MUSIC_LICENCE_LABELS.pixabay).toBe('Pixabay')
   })
 })

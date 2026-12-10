@@ -96,6 +96,7 @@ import { articleForClaim, articleFromRow, refetchArticle } from '@/lib/article-s
 import { db } from '@/lib/db'
 import { stillCatalogue } from '@/lib/model-catalogue'
 import { fetchRemoteImage } from '@/lib/remote-image'
+import { REPLAN_RUNNING, runningReplan } from '@/lib/replan-running'
 import { refetchPost } from '@/lib/social-source'
 import {
   deleteObject,
@@ -416,6 +417,10 @@ export async function approvePlanAction(projectId: string): Promise<ActionResult
   // A stretch re-plan writes into the list this would approve (the stretch
   // re-plan design, 3.3), so Fetch waits for it.
   if (await hasLiveStretch(projectId)) return { ok: false, error: STRETCH_RUNNING }
+  // So does Re-plan shot list, whose graphics land on the saved plan long
+  // after the board's 10-minute stamp lapses, and Fix (decision 530).
+  const replan = await runningReplan(db, project)
+  if (replan) return { ok: false, error: REPLAN_RUNNING[replan] }
 
   const job: VisualsJob = { op: 'fetch', jobId: newId(), startedAt: new Date().toISOString() }
   await setVisualsJob(db, projectId, job)

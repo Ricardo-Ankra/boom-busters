@@ -2,6 +2,7 @@ import { buildModelOptions } from '@boom-busters/providers'
 import { DEFAULT_SETTINGS, EMPTY_MODEL_PRICES } from '@boom-busters/schemas'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import type * as React from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { FIXTURE_CHANNEL_VIEW } from './channel-view-fixture'
 import { SettingsForm } from './settings-form'
@@ -122,7 +123,11 @@ beforeEach(() => {
   saveSettings.mockResolvedValue({ ok: true })
 })
 
-async function openBrandKitTab(): Promise<void> {
+async function openBrandKitTab(
+  props: Partial<
+    Pick<React.ComponentProps<typeof SettingsForm>, 'initialSettings' | 'musicBeds'>
+  > = {},
+): Promise<void> {
   render(
     <SettingsForm
       channelId="01J00000000000000000000001"
@@ -130,10 +135,68 @@ async function openBrandKitTab(): Promise<void> {
       channel={FIXTURE_CHANNEL_VIEW}
       initialSettings={structuredClone(DEFAULT_SETTINGS)}
       modelOptions={modelOptions()}
+      {...props}
     />,
   )
   await userEvent.click(screen.getByRole('tab', { name: 'Brand Kit' }))
 }
+
+describe('the Music card: the channel’s default bed', () => {
+  const BEDS = [
+    { id: 'b-new', title: 'Driving pulse', moodTags: ['driving'] },
+    { id: 'b-piano', title: 'Ambient Piano Documentary', moodTags: ['calm', 'piano'] },
+  ]
+
+  it('starts on the newest track, lists the library, and saves a pick on its own', async () => {
+    const user = userEvent.setup()
+    await openBrandKitTab({ musicBeds: BEDS })
+
+    const select = screen.getByLabelText('Default music bed') as HTMLSelectElement
+    expect(select.value).toBe('')
+    expect([...select.options].map((option) => option.textContent)).toEqual([
+      'The newest track in the library',
+      'Driving pulse (driving)',
+      'Ambient Piano Documentary (calm, piano)',
+    ])
+
+    await user.selectOptions(select, 'b-piano')
+    expect(saveSettings).toHaveBeenCalledWith('01J00000000000000000000001', {
+      music: { defaultBedId: 'b-piano' },
+    })
+    expect(select.value).toBe('b-piano')
+  })
+
+  it('saves null when the owner goes back to the newest track', async () => {
+    const user = userEvent.setup()
+    const settings = structuredClone(DEFAULT_SETTINGS)
+    settings.music.defaultBedId = 'b-piano'
+    await openBrandKitTab({ initialSettings: settings, musicBeds: BEDS })
+
+    await user.selectOptions(screen.getByLabelText('Default music bed'), '')
+    expect(saveSettings).toHaveBeenCalledWith('01J00000000000000000000001', {
+      music: { defaultBedId: null },
+    })
+  })
+
+  it('says so when the chosen bed has left the library', async () => {
+    const settings = structuredClone(DEFAULT_SETTINGS)
+    settings.music.defaultBedId = 'b-deleted'
+    await openBrandKitTab({ initialSettings: settings, musicBeds: BEDS })
+
+    expect((screen.getByLabelText('Default music bed') as HTMLSelectElement).value).toBe('')
+    expect(screen.getByText(/no longer in the music library/)).toBeInTheDocument()
+  })
+
+  it('points an empty library at the workspace music library', async () => {
+    await openBrandKitTab({ musicBeds: [] })
+
+    expect(screen.getByLabelText('Default music bed')).toBeDisabled()
+    expect(screen.getByRole('link', { name: 'Open the music library' })).toHaveAttribute(
+      'href',
+      '/settings?tab=music',
+    )
+  })
+})
 
 describe('the Photographic look card (decision 287)', () => {
   it('offers grain and grade on the Brand Kit tab, and saves a choice', async () => {
