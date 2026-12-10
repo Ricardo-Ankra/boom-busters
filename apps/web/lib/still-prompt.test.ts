@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { DEFAULT_PAINTED_STYLE_LINE } from '@boom-busters/schemas'
 import type { CastMember, ProjectSet } from '@boom-busters/schemas'
 import {
   PHOTOGRAPH_LINE,
@@ -6,7 +7,7 @@ import {
   PORTRAIT_PHOTOGRAPH_LINE,
   TEASER_COMPOSITION,
 } from './photograph-lines'
-import { framingLead } from './set-plates'
+import { describeCamera, framingLead } from './set-plates'
 import {
   assembleStillPrompt,
   planStillReferences,
@@ -275,5 +276,62 @@ describe('portrait stills', () => {
     expect(text.endsWith(PORTRAIT_PHOTOGRAPH_LINE)).toBe(true)
     expect(text).not.toContain(PHOTOGRAPH_LINE)
     expect(text.startsWith('Maya: late twenties')).toBe(true)
+  })
+})
+
+describe('image look by medium', () => {
+  const painting = { medium: 'painting', styleLine: DEFAULT_PAINTED_STYLE_LINE } as const
+  const input = {
+    scene: 'A woman reads a letter at a kitchen table.',
+    layout: '',
+    people: [],
+    set: null,
+  }
+  it("photograph look is today's prompt byte for byte", () => {
+    expect(assembleStillPrompt({ ...input, imageLook: { medium: 'photograph' } })).toBe(
+      assembleStillPrompt(input),
+    )
+  })
+  it('painting still carries the painted line and never says photograph', () => {
+    const prompt = assembleStillPrompt({ ...input, imageLook: painting })
+    expect(prompt).toContain(DEFAULT_PAINTED_STYLE_LINE)
+    expect(prompt.toLowerCase()).not.toMatch(/photograph|\d+mm/)
+  })
+  it('painting portrait asks for flat light and no patterned shadow', () => {
+    expect(assembleStillPrompt({ ...input, kind: 'portrait', imageLook: painting })).toContain(
+      'no patterned light or shadow',
+    )
+  })
+  it('painting plate uses the room line', () => {
+    expect(assembleStillPrompt({ ...input, kind: 'plate', imageLook: painting })).toContain(
+      `${DEFAULT_PAINTED_STYLE_LINE} Light from the room's own sources.`,
+    )
+  })
+  it('painting camera sentence words the lens as a view, no millimetres', () => {
+    const text = describeCamera(
+      { facing: 'north', position: 'the door', lens: '35mm' },
+      '',
+      'wide',
+      painting,
+    )
+    expect(text).not.toMatch(/mm|camera/i)
+    expect(text).toContain('The viewpoint is at the door, facing north, a medium view.')
+  })
+  it('maps the lens to a width word', () => {
+    const at = (lens?: string) =>
+      describeCamera(
+        { facing: 'east', position: 'p', ...(lens ? { lens } : {}) },
+        '',
+        'wide',
+        painting,
+      )
+    expect(at('24mm')).toContain('a wide view.')
+    expect(at('85mm')).toContain('a close view.')
+    expect(at('60mm')).toContain('a medium view.')
+    expect(at()).toContain('facing east, a view.')
+    expect(at('weird')).toContain('facing east, a view.')
+  })
+  it('painting close lead says soft, not out of focus', () => {
+    expect(framingLead(undefined, 'close', painting)).not.toMatch(/focus/)
   })
 })

@@ -42,6 +42,7 @@ import {
   bookPredatesInventedCast,
   castWarnings,
   claimCarriesPost,
+  imageLookOf,
   excerptPlacement,
   normalisePostUrl,
   parsePostUrl,
@@ -1077,7 +1078,15 @@ export async function visualsReviewModel(
       scene: parsed.success && parsed.data.type === 'still' ? sceneOf(parsed.data.prompt) : null,
       promptSent:
         parsed.success && parsed.data.type === 'still'
-          ? stillPromptFor(parsed.data, cast, sets, settings.modelRouting, storedRoute, catalogue)
+          ? stillPromptFor(
+              parsed.data,
+              cast,
+              sets,
+              settings.modelRouting,
+              storedRoute,
+              catalogue,
+              imageLookOf(bible),
+            )
           : null,
       stillEstimateUsd:
         parsed.success && parsed.data.type === 'still'

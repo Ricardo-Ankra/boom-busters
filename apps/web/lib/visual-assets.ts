@@ -15,6 +15,7 @@ import {
 } from '@boom-busters/db'
 import {
   applyScores,
+  imageLookOf,
   articleIsRenderable,
   resolveBrandKit,
   PLATE_GENERATIONS,
@@ -25,6 +26,7 @@ import {
 import { SOCIAL_FRAMES, socialSlotIssues } from '@boom-busters/compositions/social'
 import type {
   CastMember,
+  ImageLook,
   ModelRouting,
   ProjectSet,
   SetPlateDirection,
@@ -191,6 +193,7 @@ export function stillPromptFor(
   routing: ModelRouting,
   stored: StillRoute | null,
   catalogue: Record<StillProvider, ImageGenProvider>,
+  imageLook?: ImageLook,
 ): string {
   const derived = routeForBrief(brief, cast, sets, routing)
   const route = stored && adapterOffers(stored, catalogue) ? stored : derived
@@ -213,6 +216,7 @@ export function stillPromptFor(
     layout: setForBrief(brief.set, sets)?.layout ?? '',
     people: plan.people,
     set: plan.setName === null ? null : { name: plan.setName, plates: plan.plates.length },
+    ...(imageLook ? { imageLook } : {}),
   })
 }
 
@@ -562,7 +566,7 @@ export async function generateStillCandidates(
   // The camera reaches the prompt whether or not the set has a plate yet: the
   // inventory alone still says what the camera sees (decision 275).
   const namedSet = brief.set ? setForBrief(brief.set, projectSets) : null
-  const { settings } = await channelForProject(db, projectId)
+  const { settings, bible } = await channelForProject(db, projectId)
   const routing = settings.modelRouting
   const catalogue = await stillCatalogue(await catalogueInputs(settings), [stored])
   const derived = routeForBrief(brief, projectCast, projectSets, routing)
@@ -615,6 +619,7 @@ export async function generateStillCandidates(
     people: cast.people,
     set: cast.setName === null ? null : { name: cast.setName, plates: cast.setPlates },
     kind,
+    imageLook: imageLookOf(bible),
   })
 
   /**

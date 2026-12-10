@@ -15,12 +15,7 @@
 
 import { stripBannedWords } from '@boom-busters/providers'
 import type { ReferenceLimits } from '@boom-busters/providers'
-import {
-  PHOTOGRAPH_LINE,
-  PLATE_PHOTOGRAPH_LINE,
-  PORTRAIT_PHOTOGRAPH_LINE,
-  TEASER_COMPOSITION,
-} from './photograph-lines'
+import { plateLine, portraitLine, sceneLine, TEASER_COMPOSITION } from './photograph-lines'
 import {
   depictedMembers,
   MAX_CHARACTER_REFERENCES,
@@ -31,6 +26,7 @@ import {
 } from '@boom-busters/schemas'
 import type {
   CastMember,
+  ImageLook,
   CastPhoto,
   ModelRouting,
   ProjectSet,
@@ -295,6 +291,8 @@ export interface StillPromptInput {
   people: readonly { name: string; photos: number }[]
   set: { name: string; plates: number } | null
   kind?: StillKind
+  /** How the channel's images look; absent is a photograph. */
+  imageLook?: ImageLook
 }
 
 /**
@@ -308,20 +306,19 @@ export interface StillPromptInput {
 export function assembleStillPrompt(input: StillPromptInput): string {
   const kind = input.kind ?? 'still'
   const portrait = kind === 'portrait'
+  const look: ImageLook = input.imageLook ?? { medium: 'photograph' }
   const camera =
-    input.camera && !portrait ? describeCamera(input.camera, input.layout, input.shotSize) : null
+    input.camera && !portrait
+      ? describeCamera(input.camera, input.layout, input.shotSize, look)
+      : null
   const references = referenceSentences(input.people, input.set, camera !== null)
   return [
-    kind === 'plate' || portrait ? '' : framingLead(input.camera, input.shotSize),
+    kind === 'plate' || portrait ? '' : framingLead(input.camera, input.shotSize, look),
     camera ?? '',
     stripBannedWords(sceneOf(input.scene)),
     kind === 'teaser' || kind === 'short' ? TEASER_COMPOSITION : '',
     references.join(' '),
-    portrait
-      ? PORTRAIT_PHOTOGRAPH_LINE
-      : kind === 'plate'
-        ? PLATE_PHOTOGRAPH_LINE
-        : PHOTOGRAPH_LINE,
+    portrait ? portraitLine(look) : kind === 'plate' ? plateLine(look) : sceneLine(look),
   ]
     .filter((part) => part.trim() !== '')
     .join('\n\n')

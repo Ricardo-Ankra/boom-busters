@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { DEFAULT_PAINTED_STYLE_LINE } from '@boom-busters/schemas'
 import { PLATE_PHOTOGRAPH_LINE } from './photograph-lines'
 import { buildSetSheetPrompt, describeCamera, framingLead, setPlateBrief } from './set-plates'
 
@@ -280,5 +281,29 @@ describe('buildSetSheetPrompt', () => {
       look: 'A stunning, cinematic boardroom.',
     })
     expect(prompt).not.toMatch(/stunning|cinematic/i)
+  })
+})
+
+describe('painting set sheet', () => {
+  const painting = { medium: 'painting', styleLine: DEFAULT_PAINTED_STYLE_LINE } as const
+  it('says four paintings, no lens, and ends with the plate line', () => {
+    const text = buildSetSheetPrompt({
+      name: 'Bedroom',
+      layout: '',
+      look: 'a small bedroom',
+      imageLook: painting,
+    })
+    expect(text).not.toMatch(/photograph|35mm/i)
+    expect(text).toContain('four paintings')
+    expect(text).toContain('each painted at eye level from the middle of the opposite wall')
+    expect(text.endsWith(`${DEFAULT_PAINTED_STYLE_LINE} Light from the room's own sources.`)).toBe(
+      true,
+    )
+  })
+  it('photograph look is the same sheet as none', () => {
+    const base = { name: 'Bedroom', layout: '', look: 'a small bedroom' }
+    expect(buildSetSheetPrompt({ ...base, imageLook: { medium: 'photograph' } })).toBe(
+      buildSetSheetPrompt(base),
+    )
   })
 })
