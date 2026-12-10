@@ -90,14 +90,18 @@ const FUNCTION_ID = 'slot-rebriefer'
 export async function rebriefReferences(projectId: string): Promise<{
   photographed: string[]
   sets: { name: string; look: string; layout: string }[]
+  /** The channel's recurring character, if the film's cast holds one. */
+  protagonist?: string
 }> {
   const [cast, sets] = await Promise.all([
     listCastMembers(db, projectId),
     listProjectSets(db, projectId),
   ])
+  const protagonist = cast.find((member) => member.channelCharacterId)?.name
   return {
     photographed: cast.filter((member) => member.photos.length > 0).map((member) => member.name),
     sets: sets.map(({ name, look, layout }) => ({ name, look, layout })),
+    ...(protagonist ? { protagonist } : {}),
   }
 }
 
