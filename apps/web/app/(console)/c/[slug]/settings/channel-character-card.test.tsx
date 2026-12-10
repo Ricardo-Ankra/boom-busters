@@ -56,13 +56,20 @@ const candidate = (n: number) => ({
   summary: `Candidate ${n}`,
 })
 
-function renderCard(over: { character?: ChannelCharacter | null; disabled?: boolean } = {}) {
+function renderCard(
+  over: {
+    character?: ChannelCharacter | null
+    disabled?: boolean
+    castMode?: 'real' | 'invented'
+  } = {},
+) {
   return render(
     <ChannelCharacterCard
       channelId={CHANNEL_ID}
       character={over.character === undefined ? character() : over.character}
       photoUrls={{}}
       disabled={over.disabled ?? false}
+      castMode={over.castMode ?? 'invented'}
     />,
   )
 }
@@ -80,6 +87,13 @@ describe('ChannelCharacterCard', () => {
         'Shown wherever the narration means you. Drawn once for the channel; every new film gets a copy.',
       ),
     ).toBeTruthy()
+  })
+
+  it('on a real-cast channel shows one plain line and no controls', () => {
+    renderCard({ castMode: 'real' })
+    expect(screen.getByText('Used only when Cast is Invented characters.')).toBeTruthy()
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(screen.queryByText(/every new film gets a copy/)).toBeNull()
   })
 
   it('offers Edit, Draw candidates, Draw the three-quarter view and Remove as buttons', () => {

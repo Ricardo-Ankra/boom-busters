@@ -425,6 +425,7 @@ export function BibleTab({
               character={character}
               photoUrls={characterPhotoUrls}
               disabled={archived}
+              castMode={bible.castMode}
             />
           ) : null}
         </React.Fragment>

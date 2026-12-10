@@ -6,7 +6,7 @@ import {
   CHANNEL_CHARACTER_NAME_MAX,
   CHANNEL_CHARACTER_ROLE_MAX,
 } from '@boom-busters/schemas'
-import type { CastPhoto, ChannelCharacter, SlotCandidate } from '@boom-busters/schemas'
+import type { CastMode, CastPhoto, ChannelCharacter, SlotCandidate } from '@boom-busters/schemas'
 import * as React from 'react'
 import { candidateThumb } from '@/components/candidate-media'
 import { ConfirmButton } from '@/components/confirm-button'
@@ -59,8 +59,11 @@ export function ChannelCharacterCard({
   character: initial,
   photoUrls: initialUrls,
   disabled,
+  castMode,
 }: {
   channelId: string
+  /** The channel's Cast setting as shown now; the character is only used for Invented characters. */
+  castMode: CastMode
   character: ChannelCharacter | null
   /** A link to look at each photo, by content hash; null when storage cannot serve one. */
   photoUrls: PhotoUrls
@@ -171,6 +174,23 @@ export function ChannelCharacterCard({
     onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
       setForm((current) => ({ ...current, [key]: event.target.value })),
   })
+
+  // A real-cast channel never copies the character into a film, so the card offers nothing to draw.
+  if (castMode === 'real') {
+    return (
+      <section
+        aria-labelledby={`${idPrefix}-title`}
+        className="flex flex-col gap-1 rounded-[8px] border border-[var(--color-border)] p-4"
+      >
+        <h3 id={`${idPrefix}-title`} className="text-[15px] font-medium">
+          Recurring character
+        </h3>
+        <p className="text-[13px] text-[var(--color-text-secondary)]">
+          Used only when Cast is Invented characters.
+        </p>
+      </section>
+    )
+  }
 
   return (
     <section
