@@ -1,5 +1,13 @@
 import { and, desc, eq, isNull } from 'drizzle-orm'
-import { ChannelCharacterSchema, MAX_CAST_PHOTOS, ValidationError } from '@boom-busters/schemas'
+import {
+  CAST_GUARDRAIL_MAX,
+  CAST_IDENTITY_MAX,
+  CHANNEL_CHARACTER_NAME_MAX,
+  CHANNEL_CHARACTER_ROLE_MAX,
+  ChannelCharacterSchema,
+  MAX_CAST_PHOTOS,
+  ValidationError,
+} from '@boom-busters/schemas'
 import type { CastPhoto, ChannelCharacter } from '@boom-busters/schemas'
 import type { Database } from './client'
 import { channelCharacters } from './schema'
@@ -11,6 +19,39 @@ import type { ChannelCharacterRow } from './schema'
  * deleting it, so a film that already copied it keeps a readable origin. Every
  * reader here skips dismissed rows.
  */
+
+const CharacterTextSchema = ChannelCharacterSchema.pick({
+  name: true,
+  role: true,
+  identityString: true,
+  guardrail: true,
+})
+type CharacterText = Pick<ChannelCharacter, 'name' | 'role' | 'identityString' | 'guardrail'>
+
+/** What the owner reads when a field is out of bounds: its label and the schema's own limit. */
+const FIELD_LIMITS: Record<keyof CharacterText, [label: string, max: number]> = {
+  name: ['name', CHANNEL_CHARACTER_NAME_MAX],
+  role: ['role', CHANNEL_CHARACTER_ROLE_MAX],
+  identityString: ['look', CAST_IDENTITY_MAX],
+  guardrail: ['guardrail', CAST_GUARDRAIL_MAX],
+}
+
+/**
+ * Check the text fields a write carries against the schema every read applies,
+ * so a row that cannot be read back is never written. Values arrive trimmed.
+ */
+function assertValidText(values: Partial<CharacterText>): void {
+  const result = CharacterTextSchema.partial().safeParse(values)
+  if (result.success) return
+  const issue = result.error.issues[0]!
+  const field = String(issue.path[0]) as keyof CharacterText
+  const [label, max] = FIELD_LIMITS[field] ?? [String(field), 0]
+  const message =
+    issue.code === 'too_big'
+      ? `A character's ${label} can be at most ${max} characters.`
+      : `A character needs a ${label}.`
+  throw new ValidationError(message, { field })
+}
 
 function toCharacter(row: ChannelCharacterRow): ChannelCharacter {
   return ChannelCharacterSchema.parse({
@@ -24,7 +65,11 @@ function toCharacter(row: ChannelCharacterRow): ChannelCharacter {
   })
 }
 
-/** The newest character the channel has not dismissed, or null. */
+/**
+ * The newest character the channel has not dismissed, or null. A row that
+ * fails the schema (written before writes were checked) is logged and treated
+ * as no character, so a bad row can never take down Settings or a book draft.
+ */
 export async function getActiveChannelCharacter(
   db: Database,
   channelId: string,
@@ -36,7 +81,16 @@ export async function getActiveChannelCharacter(
     // The id breaks a timestamp tie: `newId` mints in creation order.
     .orderBy(desc(channelCharacters.createdAt), desc(channelCharacters.id))
     .limit(1)
-  return row ? toCharacter(row) : null
+  if (!row) return null
+  try {
+    return toCharacter(row)
+  } catch (error) {
+    console.error(
+      `[channel-characters] row ${row.id} of channel ${channelId} fails the schema and is ignored`,
+      error,
+    )
+    return null
+  }
 }
 
 export async function createChannelCharacter(
@@ -51,16 +105,17 @@ export async function createChannelCharacter(
 ): Promise<ChannelCharacter> {
   const name = input.name.trim()
   const role = input.role.trim()
-  if (!name) throw new ValidationError('A character needs a name.', { field: 'name' })
-  if (!role) throw new ValidationError('A character needs a role.', { field: 'role' })
+  const identityString = input.identityString.trim()
+  const guardrail = input.guardrail.trim()
+  assertValidText({ name, role, identityString, guardrail })
   const [row] = await db
     .insert(channelCharacters)
     .values({
       channelId: input.channelId,
       name,
       role,
-      identityString: input.identityString.trim(),
-      guardrail: input.guardrail.trim(),
+      identityString,
+      guardrail,
     })
     .returning()
   return toCharacter(row!)
@@ -72,14 +127,11 @@ export async function updateChannelCharacter(
   patch: Partial<Pick<ChannelCharacter, 'name' | 'role' | 'identityString' | 'guardrail'>>,
 ): Promise<ChannelCharacter> {
   const values: Partial<typeof channelCharacters.$inferInsert> = {}
-  if (patch.name !== undefined) {
-    const name = patch.name.trim()
-    if (!name) throw new ValidationError('A character needs a name.', { field: 'name' })
-    values.name = name
-  }
+  if (patch.name !== undefined) values.name = patch.name.trim()
   if (patch.role !== undefined) values.role = patch.role.trim()
   if (patch.identityString !== undefined) values.identityString = patch.identityString.trim()
   if (patch.guardrail !== undefined) values.guardrail = patch.guardrail.trim()
+  assertValidText(values)
   const [row] = await db
     .update(channelCharacters)
     .set({ ...values, updatedAt: new Date() })

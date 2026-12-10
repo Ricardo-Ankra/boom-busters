@@ -1,6 +1,11 @@
 'use client'
 
-import { CAST_GUARDRAIL_MAX, CAST_IDENTITY_MAX } from '@boom-busters/schemas'
+import {
+  CAST_GUARDRAIL_MAX,
+  CAST_IDENTITY_MAX,
+  CHANNEL_CHARACTER_NAME_MAX,
+  CHANNEL_CHARACTER_ROLE_MAX,
+} from '@boom-busters/schemas'
 import type { CastPhoto, ChannelCharacter, SlotCandidate } from '@boom-busters/schemas'
 import * as React from 'react'
 import { candidateThumb } from '@/components/candidate-media'
@@ -200,11 +205,11 @@ export function ChannelCharacterCard({
             <legend className="sr-only">Character details</legend>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor={`${idPrefix}-name`}>Name</Label>
-              <Input {...field('name')} className="w-64" />
+              <Input {...field('name')} maxLength={CHANNEL_CHARACTER_NAME_MAX} className="w-64" />
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor={`${idPrefix}-role`}>Role</Label>
-              <Input {...field('role')} className="w-80" />
+              <Input {...field('role')} maxLength={CHANNEL_CHARACTER_ROLE_MAX} className="w-80" />
               <p className={mutedClass}>For example: You, the viewer.</p>
             </div>
             <div className="flex flex-col gap-1.5">

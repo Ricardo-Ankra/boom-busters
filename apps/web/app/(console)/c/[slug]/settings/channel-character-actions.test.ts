@@ -139,6 +139,17 @@ describeDb('channel character actions (mock mode)', () => {
       })
     })
 
+    it('says in plain words when a field is too long or the role is empty', async () => {
+      expect(
+        await saveChannelCharacterAction(CHANNEL, { ...INPUT, role: 'r'.repeat(201) }),
+      ).toEqual({ ok: false, error: "A character's role can be at most 200 characters." })
+      expect(await saveChannelCharacterAction(CHANNEL, { ...INPUT, role: '  ' })).toEqual({
+        ok: false,
+        error: 'A character needs a role.',
+      })
+      expect(await getActiveChannelCharacter(db, CHANNEL)).toBeNull()
+    })
+
     it('refuses every action for a character the channel does not hold', async () => {
       const mine = await makeCharacter()
       const stranger = newId<string>()

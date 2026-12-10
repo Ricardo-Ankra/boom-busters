@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS } from '@boom-busters/schemas'
+import { DEFAULT_SETTINGS, ValidationError } from '@boom-busters/schemas'
 import type { CastPhoto } from '@boom-busters/schemas'
 import { eq } from 'drizzle-orm'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -114,6 +114,49 @@ suite('channel characters', () => {
 
       await dismissChannelCharacter(db, second.id)
       expect(await getActiveChannelCharacter(db, channelId)).toBeNull()
+    })
+  })
+
+  it('refuses a name or role over the limit, and an empty role, at create and update', async () => {
+    await withChannel(async (channelId) => {
+      await expect(
+        createChannelCharacter(db, { ...input(channelId), name: 'n'.repeat(121) }),
+      ).rejects.toBeInstanceOf(ValidationError)
+      await expect(
+        createChannelCharacter(db, { ...input(channelId), role: 'r'.repeat(201) }),
+      ).rejects.toBeInstanceOf(ValidationError)
+      await expect(
+        createChannelCharacter(db, { ...input(channelId), identityString: 'i'.repeat(601) }),
+      ).rejects.toBeInstanceOf(ValidationError)
+      await expect(
+        createChannelCharacter(db, { ...input(channelId), guardrail: 'g'.repeat(601) }),
+      ).rejects.toBeInstanceOf(ValidationError)
+      expect(await getActiveChannelCharacter(db, channelId)).toBeNull()
+
+      const created = await createChannelCharacter(db, input(channelId))
+      await expect(updateChannelCharacter(db, created.id, { role: '   ' })).rejects.toBeInstanceOf(
+        ValidationError,
+      )
+      await expect(
+        updateChannelCharacter(db, created.id, { role: 'r'.repeat(201) }),
+      ).rejects.toBeInstanceOf(ValidationError)
+      await expect(
+        updateChannelCharacter(db, created.id, { name: 'n'.repeat(121) }),
+      ).rejects.toBeInstanceOf(ValidationError)
+      expect(await getActiveChannelCharacter(db, channelId)).toEqual(created)
+    })
+  })
+
+  it('treats a row that fails the schema as no active character, never a throw', async () => {
+    await withChannel(async (channelId) => {
+      await db.insert(channelCharacters).values({
+        channelId,
+        name: 'You',
+        role: 'r'.repeat(300),
+        identityString: '',
+        guardrail: '',
+      })
+      await expect(getActiveChannelCharacter(db, channelId)).resolves.toBeNull()
     })
   })
 

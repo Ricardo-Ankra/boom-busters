@@ -52,6 +52,8 @@ export type CastPhoto = z.infer<typeof CastPhotoSchema>
  */
 export const CAST_IDENTITY_MAX = 600
 export const CAST_GUARDRAIL_MAX = 600
+export const CHANNEL_CHARACTER_NAME_MAX = 120
+export const CHANNEL_CHARACTER_ROLE_MAX = 200
 
 /** The exclusions every channel's default guardrail ends with, after its own first clause. */
 export const DEFAULT_GUARDRAIL_SUFFIX = '; never mocked, caricatured or shown in humiliation'
@@ -73,7 +75,7 @@ export const CastMemberSchema = z.object({
     .nullable()
     .optional(),
   photos: z.array(CastPhotoSchema).max(MAX_CAST_PHOTOS),
-  /** The channel character this member was copied from, if any. Null once that character is redrawn or removed. */
+  /** The channel character this member was copied from, if any. It stays after that character is redrawn or removed: it only records where the copy came from. */
   channelCharacterId: z.string().min(1).nullable().optional(),
 })
 export type CastMember = z.infer<typeof CastMemberSchema>
@@ -86,8 +88,8 @@ export type CastMember = z.infer<typeof CastMemberSchema>
 export const ChannelCharacterSchema = z.object({
   id: z.string().min(1),
   channelId: z.string().min(1),
-  name: z.string().trim().min(1).max(120),
-  role: z.string().trim().min(1).max(200),
+  name: z.string().trim().min(1).max(CHANNEL_CHARACTER_NAME_MAX),
+  role: z.string().trim().min(1).max(CHANNEL_CHARACTER_ROLE_MAX),
   identityString: z.string().max(CAST_IDENTITY_MAX),
   guardrail: z.string().max(CAST_GUARDRAIL_MAX),
   photos: z.array(CastPhotoSchema).max(MAX_CAST_PHOTOS),

@@ -139,6 +139,15 @@ describe('ChannelCharacterCard', () => {
     expect(screen.queryAllByRole('button', { name: /Use candidate/ })).toHaveLength(0)
   })
 
+  it('limits the text fields to what the schema accepts, so a save cannot be unreadable', async () => {
+    renderCard()
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    expect(screen.getByLabelText('Name').getAttribute('maxlength')).toBe('120')
+    expect(screen.getByLabelText('Role').getAttribute('maxlength')).toBe('200')
+    expect(screen.getByLabelText('Look').getAttribute('maxlength')).toBe('600')
+    expect(screen.getByLabelText('Never show').getAttribute('maxlength')).toBe('600')
+  })
+
   it('tells the owner why a draw failed', async () => {
     drawCharacterCandidatesAction.mockResolvedValue({ ok: false, error: 'No key stored.' })
     renderCard()
