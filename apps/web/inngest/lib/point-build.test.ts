@@ -373,7 +373,10 @@ describe('fetchPendingShots, live stock path', () => {
     if (!result.ok || !('plan' in result)) throw new Error('expected a plan')
     expect(visualAssets.fetchStockCandidates).not.toHaveBeenCalled()
     expect(result.fetched).toBe(0)
-    expect(result.repairs[0]!.reason).toContain(PAINTED_NO_STOCK_REFUSAL)
+    expect(result.repairs[0]).toMatchObject({
+      action: 'dropped',
+      reason: expect.stringContaining(PAINTED_NO_STOCK_REFUSAL),
+    })
   })
 
   it('searches, ingests the first result and keeps its bytes as the shot', async () => {
