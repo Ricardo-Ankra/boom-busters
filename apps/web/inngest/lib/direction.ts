@@ -38,6 +38,7 @@ import {
   DirectorsBookSchema,
   findingContext,
   keepGraphicDesign,
+  openingPaceOf,
   resolvePlannedBrief,
   ShotBriefSchema,
 } from '@boom-busters/schemas'
@@ -59,6 +60,7 @@ import { db } from '@/lib/db'
 import { callLlm } from '@/lib/llm'
 import { recordRepairs } from '@/lib/notices'
 import { planChapterWith } from '@/lib/plan-chapter'
+import { chapterStartSeconds } from '@/lib/plan-shared'
 import type { StepBridgeJob } from './bridge-jobs'
 import { plannedToRows, promptParagraphs, type TimedParagraph } from './shot-list'
 import { toScriptClaim } from '@/lib/script-claim'
@@ -364,6 +366,10 @@ export async function planChapterSlots(input: {
   const frozen = await channelForProject(db, input.projectId)
   const bible = requireCompleteBible(frozen)
   const shotHold = frozen.format.shotHold
+  // The fast opening comes from the same frozen format; where this chapter starts is
+  // the film's clock at its first paragraph, read from the timed paragraphs it was handed.
+  const opening = openingPaceOf(frozen.format)
+  const bodyShotSeconds = frozen.format.bodyShotSeconds
   const paragraphs = promptParagraphs(input.paragraphs, input.chapter.id)
   if (paragraphs.length === 0) return { rows: [], rejected: 0 }
 
@@ -379,6 +385,8 @@ export async function planChapterSlots(input: {
       claimTexts: input.claims.map((claim) => claim.text),
       logoTitles: input.logos?.map((logo) => logo.title),
       shotHold,
+      opening,
+      chapterStartSeconds: chapterStartSeconds(input.paragraphs, input.chapter.id),
       newsClaimRefs: input.claims
         .map((claim, at) => (claimCarriesArticle(claim) ? at + 1 : 0))
         .filter((ref) => ref > 0),
@@ -407,7 +415,7 @@ export async function planChapterSlots(input: {
               }
             : {}),
         }),
-      { ...input, bible, shotHold },
+      { ...input, bible, shotHold, opening, bodyShotSeconds },
     )
     if (!planned) return { rows: [], rejected: 0 }
     dropped = planned.malformed

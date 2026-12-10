@@ -15,6 +15,7 @@ import type {
   BibleInUse,
   DirectorsBook,
   Medium,
+  OpeningPace,
   PlannedBrief,
   PlannedSlot,
   ShotListOutput,
@@ -31,6 +32,7 @@ import {
   SHOTLIST_PAINTING_SWAPS,
 } from './medium-swaps'
 import { minShotRule } from './min-shot-rule'
+import { splitPhrases } from './phrases'
 import { formatIssues, parseJsonCompletion } from './json'
 import { outputBudget, SHOT_LIST_THINKING_TOKENS } from '../llm/types'
 import type { LLMTaskRequest } from '../llm/types'
@@ -106,9 +108,41 @@ export const SHOT_LIST_FLOOR_TOKENS = 8000
 const SECONDS_PER_PLANNED_SLOT = 5
 const TOKENS_PER_SLOT = 400
 
-export function shotListAnswerTokens(paragraphs: readonly ShotParagraph[]): number {
-  const narrationSeconds = paragraphs.reduce((sum, paragraph) => sum + paragraph.seconds, 0)
-  const slots = Math.ceil(narrationSeconds / SECONDS_PER_PLANNED_SLOT)
+/**
+ * The paragraphs that start inside the opening window (by their `index`): a
+ * paragraph starting at 85 s of a 90 s window is opening though it runs past
+ * it; one starting at 90 s is body. `chapterStartSeconds` is the narration of
+ * every earlier chapter.
+ */
+export function openingParagraphIndexes(
+  paragraphs: readonly ShotParagraph[],
+  chapterStartSeconds: number,
+  opening: OpeningPace | null,
+): Set<number> {
+  const indexes = new Set<number>()
+  if (!opening) return indexes
+  let startMs = chapterStartSeconds * 1000
+  for (const paragraph of paragraphs) {
+    if (startMs < opening.windowMs) indexes.add(paragraph.index)
+    startMs += paragraph.seconds * 1000
+  }
+  return indexes
+}
+
+export function shotListAnswerTokens(
+  paragraphs: readonly ShotParagraph[],
+  opening: OpeningPace | null = null,
+  chapterStartSeconds = 0,
+): number {
+  const fast = openingParagraphIndexes(paragraphs, chapterStartSeconds, opening)
+  const seconds = (wanted: boolean): number =>
+    paragraphs
+      .filter((paragraph) => fast.has(paragraph.index) === wanted)
+      .reduce((sum, paragraph) => sum + paragraph.seconds, 0)
+  // Opening narration is planned at the opening's shot length, the rest as before.
+  const slots = opening
+    ? Math.ceil(seconds(false) / SECONDS_PER_PLANNED_SLOT + seconds(true) / opening.shotSeconds)
+    : Math.ceil(seconds(false) / SECONDS_PER_PLANNED_SLOT)
   return Math.max(SHOT_LIST_FLOOR_TOKENS, slots * TOKENS_PER_SLOT)
 }
 
@@ -350,11 +384,28 @@ export function buildShotListRequest(input: {
   logos?: readonly string[]
   /** The format's shot hold, a multiplier on the minimums; absent means 1. */
   shotHold?: number
+  /** The format's fast opening; absent or null means the film is planned at one pace. */
+  opening?: OpeningPace | null
+  /** Narration seconds of every earlier chapter of the film: where this chapter starts on the clock. */
+  chapterStartSeconds?: number
+  /** The format's body shot length; named on body paragraphs when set. */
+  bodyShotSeconds?: number | null
 }): LLMTaskRequest {
+  const fast = openingParagraphIndexes(
+    input.paragraphs,
+    input.chapterStartSeconds ?? 0,
+    input.opening ?? null,
+  )
+  const paceNote = (paragraph: ShotParagraph): string =>
+    fast.has(paragraph.index)
+      ? `, OPENING: about one shot per ${input.opening!.shotSeconds} s`
+      : input.bodyShotSeconds
+        ? `, about one shot per ${input.bodyShotSeconds} s`
+        : ''
   const paragraphList = input.paragraphs
     .map(
       (paragraph) =>
-        `[paragraph ${paragraph.index} — ${Math.round(paragraph.seconds)}s of narration]\n${paragraph.text}`,
+        `[paragraph ${paragraph.index} — ${Math.round(paragraph.seconds)}s of narration${paceNote(paragraph)}]\n${paragraph.text}`,
     )
     .join('\n\n')
 
@@ -383,11 +434,15 @@ export function buildShotListRequest(input: {
   const planningRules = forMedium(
     medium,
     `Planning rules:
-${fieldRule(sets.length > 0)}- Cover every paragraph. A slot runs 4-${Math.ceil(15 * (input.shotHold ?? 1))} seconds ("seconds" is always a
+${fieldRule(sets.length > 0)}- Cover every paragraph. A slot runs ${fast.size > 0 ? 2 : 4}-${Math.ceil(15 * (input.shotHold ?? 1))} seconds ("seconds" is always a
   positive number); a paragraph's slots should add up to roughly its narration
   length.
 ${minShotRule(input.shotHold)}
-- Every sentence is quoted by exactly one slot: never start a slot's "coversText" inside the sentence another slot quotes.
+- Every sentence is quoted by exactly one slot: never start a slot's "coversText" inside the sentence another slot quotes.${
+      fast.size > 0
+        ? ' In an OPENING paragraph a slot may start at a phrase boundary inside a sentence (after a comma, semicolon, colon or dash, or before and, but, because, so, when); everywhere else a slot starts at a sentence.'
+        : ''
+    }
 - Each brief is a full creative direction, not a keyword: subject, composition,
   era, mood and lighting in "description". "coversText" quotes
   the sentence(s) the slot plays under, EXACTLY as written.
@@ -465,7 +520,10 @@ ${planningRules}`,
       },
     ],
     cacheablePrefixMessages: 1,
-    maxTokens: outputBudget(shotListAnswerTokens(input.paragraphs), SHOT_LIST_THINKING_TOKENS),
+    maxTokens: outputBudget(
+      shotListAnswerTokens(input.paragraphs, input.opening ?? null, input.chapterStartSeconds ?? 0),
+      SHOT_LIST_THINKING_TOKENS,
+    ),
   }
 }
 
@@ -738,16 +796,37 @@ export function mockShotList(input: {
   logoTitles?: readonly string[]
   /** The format's shot hold, a multiplier on the minimums; absent means 1. */
   shotHold?: number
+  /** The format's fast opening: its paragraphs are planned a phrase to a slot. */
+  opening?: OpeningPace | null
+  /** Narration seconds of every earlier chapter of the film. */
+  chapterStartSeconds?: number
 }): ShotListOutput {
+  const fast = openingParagraphIndexes(
+    input.paragraphs,
+    input.chapterStartSeconds ?? 0,
+    input.opening ?? null,
+  )
   // Each paragraph as whole sentences, with where each one sits in the text
   // (so a quote is cut from the paragraph exactly as written) and its words.
+  // An opening paragraph is cut finer, a phrase to a unit.
   const parts = input.paragraphs.map((paragraph) => {
-    let cursor = 0
-    const sentences = splitSentences(paragraph.text).map((text) => {
-      const start = paragraph.text.indexOf(text, cursor)
-      cursor = start + text.length
-      return { start, end: cursor, words: text.split(/\s+/).filter(Boolean).length }
-    })
+    const locate = (units: readonly string[]) => {
+      let cursor = 0
+      return units.map((text) => {
+        const start = paragraph.text.indexOf(text, cursor)
+        if (start < 0) return null
+        cursor = start + text.length
+        return { start, end: cursor, words: text.split(/\s+/).filter(Boolean).length }
+      })
+    }
+    const whole = splitSentences(paragraph.text)
+    const finer = fast.has(paragraph.index) ? locate(whole.flatMap(splitPhrases)) : []
+    // A phrase is found in the text as written; where whitespace differs, keep whole sentences.
+    const sentences = (finer.length > 0 && !finer.includes(null) ? finer : locate(whole)) as {
+      start: number
+      end: number
+      words: number
+    }[]
     return { sentences, words: sentences.reduce((sum, sentence) => sum + sentence.words, 0) }
   })
   // What a run of sentences is on screen for: mock TTS spaces words evenly
@@ -783,7 +862,22 @@ export function mockShotList(input: {
     return end
   }
 
-  input.paragraphs.forEach((_, at) => {
+  input.paragraphs.forEach((paragraph, at) => {
+    // An opening paragraph is a slot a phrase, each quoting that phrase exactly.
+    // It takes every unit itself, so no chart or map is planned on it.
+    const count = parts[at]!.sentences.length
+    if (fast.has(paragraph.index) && count > 0) {
+      for (let unit = 0; unit < count; unit += 1) {
+        planned.push({
+          at,
+          start: unit,
+          end: unit + 1,
+          build: (coversText) => mockStockBrief(coversText, at + unit),
+        })
+      }
+      nextFree[at] = count
+      return
+    }
     const end = run(at, minShotSeconds('stock', input.shotHold), true)
     if (end !== undefined) nextFree[at] = end
     planned.push({

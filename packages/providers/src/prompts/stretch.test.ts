@@ -133,4 +133,22 @@ describe('mockStretchPlan', () => {
     expect(slots).toHaveLength(1)
     expect(slots[0]).toMatchObject({ paragraphIndex: 4, seconds: 5 })
   })
+
+  it('plans a slot a phrase in an opening paragraph and keeps the rest whole', () => {
+    const { slots } = mockStretchPlan({
+      pieces: [
+        { paragraphIndex: 0, text: 'You lie awake, replaying it, and it stays.', seconds: 6 },
+        { paragraphIndex: 1, text: 'A body sentence, kept whole.', seconds: 4 },
+      ],
+      openingParagraphs: new Set([0]),
+    })
+    expect(slots.map((slot) => slot.brief.coversText)).toEqual([
+      'You lie awake,',
+      'replaying it,',
+      'and it stays.',
+      'A body sentence, kept whole.',
+    ])
+    expect(slots.map((slot) => slot.paragraphIndex)).toEqual([0, 0, 0, 1])
+    expect(slots.reduce((sum, slot) => sum + slot.seconds, 0)).toBeCloseTo(10, 5)
+  })
 })

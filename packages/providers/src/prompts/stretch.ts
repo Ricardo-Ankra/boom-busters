@@ -1,6 +1,7 @@
 import { splitSentences } from '@boom-busters/schemas'
 import type { BibleInUse, PlannedSlot } from '@boom-busters/schemas'
 import { MIN_SHOT_RULE, minShotRule } from './min-shot-rule'
+import { splitPhrases } from './phrases'
 import { mockStockBrief, shotListAnswerTokens } from './shotlist'
 import { outputBudget, SHOT_LIST_THINKING_TOKENS } from '../llm/types'
 import type { LLMTaskRequest } from '../llm/types'
@@ -84,9 +85,31 @@ export function buildStretchRequest(
  * slot quotes its first sentence and the second the rest. Either way no
  * sentence is quoted twice.
  */
-export function mockStretchPlan(input: Pick<StretchRequestInput, 'pieces'>): {
+export function mockStretchPlan(
+  input: Pick<StretchRequestInput, 'pieces'> & {
+    /** Paragraph indexes inside the fast opening: planned a phrase to a slot. */
+    openingParagraphs?: ReadonlySet<number>
+  },
+): {
   slots: PlannedSlot[]
 } {
+  if (input.pieces.some((piece) => input.openingParagraphs?.has(piece.paragraphIndex))) {
+    let unit = 0
+    return {
+      slots: input.pieces.flatMap((piece) => {
+        // Pieces are runs of words joined by a space, so a phrase is quoted exactly.
+        const texts = input.openingParagraphs!.has(piece.paragraphIndex)
+          ? splitSentences(piece.text).flatMap(splitPhrases)
+          : [piece.text]
+        const words = texts.reduce((sum, text) => sum + text.split(/\s+/).length, 0)
+        return texts.map((text) => ({
+          paragraphIndex: piece.paragraphIndex,
+          seconds: (text.split(/\s+/).length / words) * piece.seconds,
+          brief: mockStockBrief(text, unit++),
+        }))
+      }),
+    }
+  }
   const totalSeconds = input.pieces.reduce((sum, piece) => sum + piece.seconds, 0)
   const [firstPiece, secondPiece] = input.pieces
   const only = (text: string, paragraphIndex: number): { slots: PlannedSlot[] } => ({

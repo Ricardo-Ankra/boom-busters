@@ -7,14 +7,25 @@ import {
   replaceStretch,
   setSlotJob,
 } from '@boom-busters/db'
-import { mockProvidersEnabled, mockStretchPlan } from '@boom-busters/providers'
-import { BudgetExceededError, newId, parseEventData, serialiseError } from '@boom-busters/schemas'
+import {
+  mockProvidersEnabled,
+  mockStretchPlan,
+  openingParagraphIndexes,
+} from '@boom-busters/providers'
+import {
+  BudgetExceededError,
+  newId,
+  openingPaceOf,
+  parseEventData,
+  serialiseError,
+} from '@boom-busters/schemas'
 import type { SlotJob } from '@boom-busters/schemas'
 import { NonRetriableError } from 'inngest'
 import { db } from '@/lib/db'
 import { callLlm } from '@/lib/llm'
 import { notify } from '@/lib/notify'
 import type { CompleteFn } from '@/lib/plan-shared'
+import { chapterStartSeconds } from '@/lib/plan-shared'
 import { planStretchWith } from '@/lib/plan-stretch'
 import { isFetching } from '@/lib/visuals-fetching'
 import { inngest } from '../client'
@@ -160,7 +171,12 @@ export const stretchReplanner = inngest.createFunction(
 
       const planned = await step.run('plan', async () => {
         // Read here, inside the step, once for every request it builds.
-        const bible = requireCompleteBible(await channelForProject(db, projectId))
+        const frozen = await channelForProject(db, projectId)
+        const bible = requireCompleteBible(frozen)
+        // The fast opening, from the same frozen format; the chapter starts where
+        // the film's clock stands at its first paragraph.
+        const opening = openingPaceOf(frozen.format)
+        const startSeconds = chapterStartSeconds(setup.paragraphs, chapterId)
         // Mock mode answers with the mock stretch plan, through the same
         // parse and checks a model's answer goes through; the brief repair
         // gets an empty answer and keeps the slots.
@@ -170,7 +186,22 @@ export const stretchReplanner = inngest.createFunction(
                 text:
                   purpose === 'repair'
                     ? '{"briefs": []}'
-                    : JSON.stringify(mockStretchPlan({ pieces: cut.stretch.pieces })),
+                    : JSON.stringify(
+                        mockStretchPlan({
+                          pieces: cut.stretch.pieces,
+                          openingParagraphs: openingParagraphIndexes(
+                            setup.paragraphs
+                              .filter((paragraph) => paragraph.chapterId === chapterId)
+                              .map((paragraph) => ({
+                                index: paragraph.index,
+                                text: paragraph.text,
+                                seconds: paragraph.durationMs / 1000,
+                              })),
+                            startSeconds,
+                            opening,
+                          ),
+                        }),
+                      ),
               })
           : (request, purpose) =>
               callLlm(request, {
@@ -190,6 +221,8 @@ export const stretchReplanner = inngest.createFunction(
             sets: setup.sets,
             logos: setup.logos,
             shotHold: setup.shotHold,
+            opening,
+            bodyShotSeconds: frozen.format.bodyShotSeconds,
             stretch: cut.stretch,
             before: cut.before,
             after: cut.after,
