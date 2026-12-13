@@ -138,9 +138,15 @@ export function voiceTakeKey(input: {
   chapterId: string
   paragraphIndex: number
   takeId: string
+  /**
+   * The speed this copy is stretched to. Absent or 1 names the plain key, which
+   * always holds the vendor's own audio (the source a speed change starts from).
+   */
+  speed?: number
 }): string {
   const paragraph = String(input.paragraphIndex).padStart(3, '0')
-  return `${R2_PREFIX}/voice/${input.projectId}/${input.chapterId}/${paragraph}-${input.takeId}.wav`
+  const suffix = input.speed !== undefined && input.speed !== 1 ? `@${input.speed.toFixed(2)}` : ''
+  return `${R2_PREFIX}/voice/${input.projectId}/${input.chapterId}/${paragraph}-${input.takeId}${suffix}.wav`
 }
 
 /** Where an audition sample lives — kept for later comparison (spec §10.1). */

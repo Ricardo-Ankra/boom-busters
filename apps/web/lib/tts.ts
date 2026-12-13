@@ -52,6 +52,9 @@ export interface SynthesisInput {
 export interface Narration {
   /** A complete WAV file: header plus the vendor's PCM. */
   wav: Buffer
+  /** The vendor's raw PCM (s16le mono), the input a speed change stretches. */
+  pcm: Buffer
+  sampleRate: number
   durationMs: number
   costUsd: number
   waveform: number[]
@@ -153,6 +156,8 @@ export async function synthesise(input: SynthesisInput, settings: Settings): Pro
 
   return {
     wav: encodeWav(result.audioBuffer, { sampleRate: result.sampleRate }),
+    pcm: result.audioBuffer,
+    sampleRate: result.sampleRate,
     durationMs: result.durationMs,
     costUsd: result.estimatedCostUsd,
     // Parsed at the one write site, so the bound `WaveformSchema` documents —

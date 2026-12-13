@@ -1,0 +1,225 @@
+import 'server-only'
+
+import {
+  isMockKey,
+  mockVoiceTakeKey,
+  storeDerivedTakeAudio,
+  storeTakeAudio,
+} from '@boom-busters/db'
+import type { Database, VoiceTakeRow } from '@boom-busters/db'
+import {
+  encodeWav,
+  ffmpegStretchPcm,
+  mockNarrationPcm,
+  mockProvidersEnabled,
+  mockStretchPcm,
+  mockTakeSeed,
+  NARRATION_SAMPLE_RATE,
+  scaleTimings,
+  waveformPeaks,
+} from '@boom-busters/providers'
+import type { PcmStretcher } from '@boom-busters/providers'
+import { ValidationError, WaveformSchema } from '@boom-busters/schemas'
+import type { WordTiming } from '@boom-busters/schemas'
+import type { Narration } from '@/lib/tts'
+import { getObjectBytes, putObject, takeStorage, voiceTakeKey } from '@/lib/storage'
+
+/**
+ * Narration speed: where a take's two copies are made.
+ *
+ * Every take keeps the vendor's own audio (the source) and a copy time-stretched
+ * to the project's speed. A speed change re-derives the copy from the source, so
+ * it never calls the vendor and never touches `costUsd`. `storeNarrationTake` and
+ * `rederiveTake` are the only writers of those copies.
+ */
+
+/** The project's own speed, else its format's, else the vendor's pace. */
+export function resolveVoiceSpeed(
+  project: { voiceSpeed: number | null },
+  format: { voiceSpeed?: number },
+): number {
+  return project.voiceSpeed ?? format.voiceSpeed ?? 1
+}
+
+export function pcmStretcher(): PcmStretcher {
+  return mockProvidersEnabled() ? mockStretchPcm : ffmpegStretchPcm
+}
+
+/** A WAV header from `encodeWav` is 44 bytes. */
+const WAV_HEADER_BYTES = 44
+
+function durationOf(pcm: Buffer, sampleRate: number): number {
+  return Math.round((pcm.length / 2 / sampleRate) * 1000)
+}
+
+function waveformOf(pcm: Buffer) {
+  return WaveformSchema.parse(waveformPeaks(pcm))
+}
+
+interface Derived {
+  r2Key: string
+  durationMs: number
+  waveform: number[]
+  timings: WordTiming[] | null
+}
+
+/**
+ * Stretches `pcm` (the source) to `speed` and stores the copy. At speed 1 there
+ * is no copy: the row points back at the source.
+ */
+async function deriveCopy(input: {
+  take: VoiceTakeRow
+  pcm: Buffer
+  sampleRate: number
+  speed: number
+  sourceKey: string
+  sourceDurationMs: number
+  sourceTimings: WordTiming[] | null
+  /** True when the mock made the audio and nothing is written to R2. */
+  mockStorage: boolean
+}): Promise<Derived> {
+  const { take, pcm, sampleRate, speed } = input
+
+  if (speed === 1) {
+    return {
+      r2Key: input.sourceKey,
+      durationMs: input.sourceDurationMs,
+      waveform: waveformOf(pcm),
+      timings: input.sourceTimings,
+    }
+  }
+
+  const stretched = await pcmStretcher()(pcm, sampleRate, speed)
+
+  const durationMs = input.mockStorage
+    ? Math.round(input.sourceDurationMs / speed)
+    : durationOf(stretched, sampleRate)
+  const timings = input.sourceTimings ? scaleTimings(input.sourceTimings, speed, durationMs) : null
+
+  const r2Key = input.mockStorage
+    ? mockVoiceTakeKey(take.id)
+    : (
+        await putObject(
+          voiceTakeKey({
+            projectId: take.projectId,
+            chapterId: take.chapterId,
+            paragraphIndex: take.paragraphIndex,
+            takeId: take.id,
+            speed,
+          }),
+          encodeWav(stretched, { sampleRate }),
+          'audio/wav',
+        )
+      ).key
+
+  return { r2Key, durationMs, waveform: waveformOf(stretched), timings }
+}
+
+/**
+ * The only place a synthesised take is stored: the source WAV at the plain key,
+ * and, when the project's speed is not 1, a stretched copy at the `@speed` key.
+ */
+export async function storeNarrationTake(
+  db: Database,
+  input: { take: VoiceTakeRow; narration: Narration; speed: number },
+): Promise<VoiceTakeRow> {
+  const { take, narration, speed } = input
+  const mockStorage = takeStorage() !== 'r2'
+  const sourceTimings = narration.wordTimings ?? null
+
+  const sourceKey = mockStorage
+    ? mockVoiceTakeKey(take.id)
+    : (
+        await putObject(
+          voiceTakeKey({
+            projectId: take.projectId,
+            chapterId: take.chapterId,
+            paragraphIndex: take.paragraphIndex,
+            takeId: take.id,
+          }),
+          narration.wav,
+          'audio/wav',
+        )
+      ).key
+
+  const copy = await deriveCopy({
+    take,
+    pcm: narration.pcm,
+    sampleRate: narration.sampleRate,
+    speed,
+    sourceKey,
+    sourceDurationMs: narration.durationMs,
+    sourceTimings,
+    mockStorage,
+  })
+
+  return storeTakeAudio(db, take.id, {
+    r2Key: copy.r2Key,
+    durationMs: copy.durationMs,
+    costUsd: narration.costUsd,
+    // At speed 1 the vendor's waveform is the stretched one; `deriveCopy` made
+    // the same peaks from the same PCM, so keep the vendor's own figure there.
+    waveform: speed === 1 ? narration.waveform : copy.waveform,
+    timings: copy.timings,
+    speed,
+    source: { r2Key: sourceKey, durationMs: narration.durationMs, timings: sourceTimings },
+  })
+}
+
+/**
+ * Re-stretches an existing take to `speed` from its source. No vendor call, and
+ * `costUsd`, status and the source columns are left alone.
+ *
+ * `mock` carries what regenerates a `mock://` take's audio (its text and pace);
+ * it is null for real takes, whose source is read back from R2.
+ */
+export async function rederiveTake(
+  db: Database,
+  take: VoiceTakeRow,
+  speed: number,
+  mock: { text: string; wordsPerMinute: number } | null,
+): Promise<VoiceTakeRow> {
+  const sourceKey = take.sourceR2Key
+  if (!sourceKey || take.sourceDurationMs === null) {
+    throw new ValidationError(
+      `Take ${take.id} has no source audio to re-derive from, so its speed cannot change.`,
+      { field: 'sourceR2Key' },
+    )
+  }
+
+  const mockStorage = isMockKey(sourceKey)
+  let pcm: Buffer
+  let sampleRate = NARRATION_SAMPLE_RATE
+  if (mockStorage) {
+    if (!mock) {
+      throw new ValidationError(
+        `Take ${take.id} is a mock take and needs its text to be regenerated.`,
+        { field: 'mock' },
+      )
+    }
+    pcm = mockNarrationPcm(
+      mock.text,
+      mockTakeSeed(take.voiceId, `${take.idempotencyKey}#${take.takeNumber}`),
+      mock.wordsPerMinute,
+    )
+  } else {
+    const { bytes } = await getObjectBytes(sourceKey)
+    const wav = Buffer.from(bytes)
+    // The sample rate is the vendor's, and the header is where it was recorded.
+    sampleRate = wav.readUInt32LE(24)
+    pcm = wav.subarray(WAV_HEADER_BYTES)
+  }
+
+  const copy = await deriveCopy({
+    take,
+    pcm,
+    sampleRate,
+    speed,
+    sourceKey,
+    sourceDurationMs: take.sourceDurationMs,
+    sourceTimings: take.sourceTimings ?? null,
+    mockStorage,
+  })
+
+  return storeDerivedTakeAudio(db, take.id, { ...copy, speed })
+}
