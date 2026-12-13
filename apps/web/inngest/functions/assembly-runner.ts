@@ -31,7 +31,11 @@ import {
 } from '@boom-busters/schemas'
 import type { ArticleMetadata, SocialPostRecord, WordTiming } from '@boom-busters/schemas'
 import { SOCIAL_FRAMES } from '@boom-busters/compositions/social'
-import { assemblyCaptionStyle, compileTimelineWithReport } from '@boom-busters/timeline'
+import {
+  assemblyCaptionStyle,
+  compileTimelineWithReport,
+  PARAGRAPH_GAP_MS,
+} from '@boom-busters/timeline'
 import { NonRetriableError } from 'inngest'
 import { articleForClaim } from '@/lib/article-source'
 import { db } from '@/lib/db'
@@ -132,7 +136,7 @@ export const assemblyRunner = inngest.createFunction(
         if (asset) assets.push([id, asset])
       }
 
-      const { settings, name, handle } = await channelForProject(db, projectId)
+      const { settings, name, handle, format } = await channelForProject(db, projectId)
       const beds = await listMusicBeds(db)
       const brand = resolveBrandKit(settings, { name, handle })
 
@@ -146,6 +150,8 @@ export const assemblyRunner = inngest.createFunction(
         // (decision 457). A rename after this step does not reach the running film.
         chapterMarking: await chapterMarkingForProject(db, projectId),
         filmTitle: project.title,
+        // The format's pause between paragraphs, read inside this step.
+        paragraphPauseMs: format.paragraphPauseMs,
         // The channel's default bed, read inside this step like the rest.
         music: pickMusicBed(beds, settings.music.defaultBedId),
       }
@@ -476,6 +482,8 @@ export const assemblyRunner = inngest.createFunction(
           // without these; the channel default keeps its cards.
           chapterMarking: setup.chapterMarking ?? 'cards',
           filmTitle: setup.filmTitle ?? '',
+          // A setup replayed from before the format's pause has none: 700.
+          paragraphPauseMs: setup.paragraphPauseMs ?? PARAGRAPH_GAP_MS,
           cardCode: {
             ...(cards.chapter ? { chapter: cards.chapter } : {}),
             ...(cards.title ? { title: cards.title } : {}),

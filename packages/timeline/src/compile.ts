@@ -4,6 +4,7 @@ import {
   CARD_OVERLAP_MS,
   cardDurationMs,
   cardWords,
+  DEFAULT_PARAGRAPH_PAUSE_MS,
   SHORT_RULES,
   TIMELINE_VERSION,
   TimelineSchema,
@@ -131,6 +132,11 @@ export interface CompileInput {
   captions: { words: Caption[]; style: 'karaoke' | 'none' }
   /** How a later chapter's start is marked (decision 457). */
   chapterMarking: ChapterMarking
+  /**
+   * The format's pause between paragraphs of one chapter. Absent means
+   * `PARAGRAPH_GAP_MS`, which a replayed old setup relies on.
+   */
+  paragraphPauseMs?: number
   /** The film's title; `title` marking shows it once, at the second chapter. */
   filmTitle: string
   /**
@@ -230,7 +236,7 @@ export const CHAPTER_OVERLAP_MS = CARD_OVERLAP_MS
  * all of it (the seam-closing pass stretches it to the next slot's start),
  * so the pause is felt on screen as a held image, not as black or a jump.
  */
-export const PARAGRAPH_GAP_MS = 700
+export const PARAGRAPH_GAP_MS = DEFAULT_PARAGRAPH_PAUSE_MS
 
 /**
  * A shot's floor once its end is its successor's start. Two slots quoting the
@@ -268,6 +274,7 @@ export function compileTimelineWithReport(input: CompileInput): {
   // records how far that old clock has shifted; every other track is moved
   // by the same piecewise-constant function. One clock, stretched in one
   // place.
+  const pauseMs = input.paragraphPauseMs ?? PARAGRAPH_GAP_MS
   const narration: NarrationSegment[] = []
   const breakpoints: { oldStartMs: number; shiftMs: number }[] = []
   const overlays: Overlay[] = []
@@ -350,7 +357,7 @@ export function compileTimelineWithReport(input: CompileInput): {
         }
       }
     } else {
-      shift += PARAGRAPH_GAP_MS
+      shift += pauseMs
     }
     breakpoints.push({ oldStartMs: oldClock, shiftMs: shift })
     oldClock += paragraph.durationMs
@@ -392,7 +399,7 @@ export function compileTimelineWithReport(input: CompileInput): {
     spans,
     shiftAt,
     chapterBreaks,
-    withinChapterCapMs: DEFAULT_RISE_THRESHOLD_MS - PARAGRAPH_GAP_MS - 1,
+    withinChapterCapMs: DEFAULT_RISE_THRESHOLD_MS - pauseMs - 1,
   })
   for (const pause of pauses) {
     const existing = breakpoints.findIndex((breakpoint) => breakpoint.oldStartMs === pause.cutMs)

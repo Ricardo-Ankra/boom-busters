@@ -402,6 +402,15 @@ describe('compileTimeline', () => {
     expect(without.overlays[0]).not.toHaveProperty('code')
   })
 
+  it('puts the format’s pause between paragraphs of one chapter, 700 by default', () => {
+    const gap = (input: CompileInput) => {
+      const [first, second] = compileTimeline(input).narration
+      return second!.startMs - (first!.startMs + first!.durationMs)
+    }
+    expect(gap({ ...goldenInput(), paragraphPauseMs: 652 })).toBe(652)
+    expect(gap(goldenInput())).toBe(700)
+  })
+
   it('breathes between paragraphs and pauses before a chapter card', () => {
     const timeline = compileTimeline(goldenInput())
     const [first, second, third] = timeline.narration
@@ -1041,6 +1050,29 @@ describe('the reading pause', () => {
       (point) => point.gainDb === bed && point.tMs > firstEnd && point.tMs < second!.startMs,
     )
     expect(risen).toEqual([])
+  })
+
+  it('caps the pause below the ducking rise by the format’s own gap', () => {
+    const input = { ...goldenInput(), paragraphPauseMs: 652 }
+    const still = input.slots[1]!
+    input.captions.words = input.captions.words.map((w) =>
+      w.text === 'money.' ? { ...w, startMs: 7900, endMs: 7950 } : w,
+    )
+    input.slots = [
+      {
+        ...still,
+        type: 'graphic',
+        startMs: 0,
+        durationMs: 8000,
+        coversText: 'By June, the auditors could not find the money.',
+        graphicCode: GRAPHIC,
+        holdMs: 2300,
+      },
+      { ...still, startMs: 8000, durationMs: 6000 },
+    ]
+    const { readingHold } = compileTimelineWithReport(input)
+    expect(readingHold.addedMs).toBe(DEFAULT_RISE_THRESHOLD_MS - 652 - 1)
+    expect(readingHold.addedMs).toBe(1347)
   })
 
   it('a mid-paragraph pause keeps the full cap', () => {
