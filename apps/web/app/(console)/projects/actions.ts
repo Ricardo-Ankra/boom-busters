@@ -44,6 +44,7 @@ import { channelWriteRefusal } from '@/lib/channel-lookup'
 import { db } from '@/lib/db'
 import { settleRenderLedger } from '@/inngest/lib/render-ledger'
 import { RECHECK_RUNNING } from '@/lib/script-review-messages'
+import { RESPED_SINCE_PLAN } from '@/lib/resped-since-plan'
 import { hasLiveStretch, STRETCH_RUNNING } from '@/lib/stretch-jobs'
 import { dossierChangesRefusal } from '@/lib/run-state'
 
@@ -405,6 +406,12 @@ export async function approveGate(
   // re-plan design, 3.3): the write must not land on an approved list.
   if (parsedStage.data === 'visuals' && (await hasLiveStretch(projectId))) {
     return { ok: false, error: STRETCH_RUNNING }
+  }
+
+  // A re-speed moved the narration's timings under this plan; the board cannot
+  // be approved until a re-plan times it against the new audio.
+  if (parsedStage.data === 'visuals' && project.voiceRespedAt) {
+    return { ok: false, error: RESPED_SINCE_PLAN }
   }
 
   // Script Studio's recheck rewrites chapters under the owner's feet (spec

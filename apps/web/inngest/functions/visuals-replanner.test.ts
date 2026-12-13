@@ -20,6 +20,8 @@ import {
   setCastPhotos,
   setProjectDirection,
   setProjectStage,
+  clearVoiceResped,
+  setProjectVoiceSpeed,
   setVisualsJob,
   setVisualsPhase,
   shotSlots,
@@ -494,6 +496,55 @@ describeDb('visuals-replanner (mock mode)', () => {
     expect(result).toMatchObject({ outcome: 'over-budget' })
     expect(await descriptions()).toEqual(['old plan'])
     expect(callLlm.mock.calls.some(([request]) => request.task === 'graphics')).toBe(false)
+  })
+
+  describe('the re-sped flag (voice speed)', () => {
+    const resped = async () => (await getProject(db, FIXTURE_PROJECT_ID))?.voiceRespedAt ?? null
+
+    beforeEach(async () => {
+      await setProjectVoiceSpeed(db, FIXTURE_PROJECT_ID, 1.1, { resped: true })
+    })
+    afterEach(async () => {
+      await clearVoiceResped(db, FIXTURE_PROJECT_ID)
+    })
+
+    it('clears the flag in its own step after the new plan is saved', async () => {
+      await engine.executeStep('replace-plan', { events: replanEvent('shots') })
+      expect(await resped()).not.toBeNull()
+
+      await new InngestTestEngine({ function: visualsReplanner }).executeStep('clear-resped', {
+        events: replanEvent('shots'),
+      })
+      expect(await resped()).toBeNull()
+    })
+
+    it('clears the flag on a whole re-plan', async () => {
+      const { result } = await engine.execute({ events: replanEvent('shots') })
+      expect(result).toMatchObject({ outcome: 'replanned' })
+      expect(await resped()).toBeNull()
+    })
+
+    it('keeps the flag when the re-plan stops before replace-plan', async () => {
+      vi.stubEnv('MOCK_PROVIDERS', '')
+      await replanFilm({
+        chapters: 2,
+        paragraphs: 1,
+        plan: (chapter) =>
+          chapter === 1
+            ? Promise.reject(budgetStop('llm.shotlist'))
+            : Promise.resolve(planOf(chapter, ['stock'])),
+      })
+
+      const { result } = await engine.execute({ events: replanEvent('shots') })
+
+      expect(result).toMatchObject({ outcome: 'over-budget' })
+      expect(await resped()).not.toBeNull()
+    })
+
+    it('leaves the flag alone for a direction redraft', async () => {
+      await engine.execute({ events: replanEvent('direction') })
+      expect(await resped()).not.toBeNull()
+    })
   })
 
   it('saves the new plan before any graphic is designed (decision 529)', async () => {

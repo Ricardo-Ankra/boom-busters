@@ -515,6 +515,7 @@ function model(slots: SlotView[], overrides: Partial<VisualsReviewModel> = {}): 
     timingNotes: [],
     stretchOpen: true,
     reopen: { offered: false, blocked: null },
+    respedSincePlan: false,
     decisions: [],
     repair: { slots: 0, becomeStills: 0, chapters: 0 },
     articleClaims: ARTICLE_CLAIMS,
@@ -3835,6 +3836,41 @@ describe('button state on the board (decision 240)', () => {
     await waitFor(() =>
       expect(screen.getByRole('button', { name: /Re-plan shot list/ })).toBeEnabled(),
     )
+  })
+
+  describe('the re-sped notice', () => {
+    const NOTICE =
+      'The narration was re-sped after this shot list was planned, so its timings are out of date. Re-plan the shot list before fetching visuals or approving the board.'
+
+    it('shows above Re-plan shot list while the flag is set', () => {
+      render(
+        <VisualBoard
+          projectId={PROJECT}
+          channelId={CHANNEL}
+          model={model([stockSlot], { phase: 'plan', respedSincePlan: true })}
+          colors={COLORS}
+          brand={BRAND}
+        />,
+      )
+
+      const notice = screen.getByText(NOTICE)
+      const replan = screen.getByRole('button', { name: /Re-plan shot list/ })
+      expect(notice.compareDocumentPosition(replan) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
+
+    it('is absent once a re-plan has cleared the flag', () => {
+      render(
+        <VisualBoard
+          projectId={PROJECT}
+          channelId={CHANNEL}
+          model={model([stockSlot], { phase: 'plan', respedSincePlan: false })}
+          colors={COLORS}
+          brand={BRAND}
+        />,
+      )
+
+      expect(screen.queryByText(NOTICE)).toBeNull()
+    })
   })
 
   it('makes every filmstrip thumb a button inside its list item', () => {

@@ -1966,6 +1966,14 @@ function VisualBoardContent({
                   </ul>
                 </div>
               ) : null}
+              {/* A re-speed moved the narration's timings under this plan; the
+                  Re-plan shot list button below is the way out. */}
+              {model.respedSincePlan ? (
+                <p className="text-[12px] text-[var(--color-warning)]" role="status">
+                  The narration was re-sped after this shot list was planned, so its timings are out
+                  of date. Re-plan the shot list before fetching visuals or approving the board.
+                </p>
+              ) : null}
               <div className="flex flex-wrap items-center gap-2">
                 {/* One lock over the three (decision 240): a fetch sent while a
                     re-plan is being sent would buy slots the re-plan is

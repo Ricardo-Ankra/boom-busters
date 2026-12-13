@@ -1,5 +1,6 @@
 import {
   channelForProject,
+  clearVoiceResped,
   copyReusedShots,
   getProject,
   latestScriptParagraphSources,
@@ -351,6 +352,10 @@ export const visualsRunner = inngest.createFunction(
         await replaceShotList(db, projectId, plannedByChapter.flat())
         await setVisualsPhase(db, projectId, 'plan')
       })
+
+      // The plan was just timed against the narration as it stands, so a
+      // re-speed before it no longer leaves its timings stale.
+      await step.run('clear-resped', () => clearVoiceResped(db, projectId))
 
       // -----------------------------------------------------------------------
       // The graphics sweep: each planned graphic and chart designed onto the

@@ -31,6 +31,8 @@ import {
   setSlotJob,
   setSlotResolution,
   setProjectStage,
+  clearVoiceResped,
+  setProjectVoiceSpeed,
   setVisualsJob,
   setSetPlates,
   setSlotRoute,
@@ -2270,6 +2272,20 @@ describeDb('job stamps (decision 286)', () => {
   it('stops believing a re-plan stamp older than the lock limit (decision 530)', async () => {
     await replanning('shots', REPLAN_LOCK_MAX_MS + 1000, true)
     expect(await approvePlanAction(FIXTURE_PROJECT_ID)).toEqual({ ok: true })
+  })
+
+  it('refuses Fetch after a re-speed until the shot list is re-planned', async () => {
+    await setProjectVoiceSpeed(db, FIXTURE_PROJECT_ID, 1.1, { resped: true })
+    try {
+      expect(await approvePlanAction(FIXTURE_PROJECT_ID)).toEqual({
+        ok: false,
+        error:
+          'The narration was re-sped after this shot list was planned. Re-plan the shot list first.',
+      })
+      expect(inngest.send).not.toHaveBeenCalled()
+    } finally {
+      await clearVoiceResped(db, FIXTURE_PROJECT_ID)
+    }
   })
 })
 

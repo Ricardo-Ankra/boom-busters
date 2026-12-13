@@ -25,6 +25,7 @@ import {
   scripts,
   seed,
   setProjectStage,
+  setProjectVoiceSpeed,
   setReviewStarted,
   setRunStatus,
   setScriptStatus,
@@ -324,6 +325,16 @@ describeDb('approving the visuals gate while a stretch re-plan runs', () => {
     expect(await approveGate(projectId, 'visuals')).toEqual({
       ok: false,
       error: 'Wait for the stretch re-plan to finish.',
+    })
+    expect(inngest.send).not.toHaveBeenCalled()
+  })
+
+  it('refuses after a re-speed until the shot list is re-planned', async () => {
+    await setProjectVoiceSpeed(db, projectId, 1.1, { resped: true })
+    expect(await approveGate(projectId, 'visuals')).toEqual({
+      ok: false,
+      error:
+        'The narration was re-sped after this shot list was planned. Re-plan the shot list first.',
     })
     expect(inngest.send).not.toHaveBeenCalled()
   })

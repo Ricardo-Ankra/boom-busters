@@ -97,6 +97,7 @@ import { db } from '@/lib/db'
 import { stillCatalogue } from '@/lib/model-catalogue'
 import { fetchRemoteImage } from '@/lib/remote-image'
 import { REPLAN_RUNNING, runningReplan } from '@/lib/replan-running'
+import { RESPED_SINCE_PLAN } from '@/lib/resped-since-plan'
 import { refetchPost } from '@/lib/social-source'
 import {
   deleteObject,
@@ -421,6 +422,9 @@ export async function approvePlanAction(projectId: string): Promise<ActionResult
   // after the board's 10-minute stamp lapses, and Fix (decision 530).
   const replan = await runningReplan(db, project)
   if (replan) return { ok: false, error: REPLAN_RUNNING[replan] }
+  // A re-speed moved the narration's timings under this plan; only a re-plan
+  // times it against the new audio.
+  if (project.voiceRespedAt) return { ok: false, error: RESPED_SINCE_PLAN }
 
   const job: VisualsJob = { op: 'fetch', jobId: newId(), startedAt: new Date().toISOString() }
   await setVisualsJob(db, projectId, job)

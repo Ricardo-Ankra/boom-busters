@@ -25,6 +25,8 @@ import {
   storeTakeAudio,
   truncateRunMirror,
   ensureRun,
+  clearVoiceResped,
+  setProjectVoiceSpeed,
   setVisualsJob,
 } from '@boom-busters/db'
 import { mockDirectorsBook } from '@boom-busters/providers'
@@ -476,6 +478,27 @@ describeDb('a running re-plan on the board model (decision 530)', () => {
     const model = await visualsReviewModel(db, FIXTURE_PROJECT_ID, { phase: 'plan' })
     expect(model.job?.op).toBe('shots')
     expect(model.job?.running).toBeUndefined()
+  })
+})
+
+describeDb('respedSincePlan on the board model (voice speed)', () => {
+  beforeEach(async () => {
+    await seed(db)
+  })
+
+  it('is false until the narration is re-sped, then true until a re-plan clears it', async () => {
+    await clearVoiceResped(db, FIXTURE_PROJECT_ID)
+    expect(
+      (await visualsReviewModel(db, FIXTURE_PROJECT_ID, { phase: 'plan' })).respedSincePlan,
+    ).toBe(false)
+    try {
+      await setProjectVoiceSpeed(db, FIXTURE_PROJECT_ID, 1.1, { resped: true })
+      expect(
+        (await visualsReviewModel(db, FIXTURE_PROJECT_ID, { phase: 'plan' })).respedSincePlan,
+      ).toBe(true)
+    } finally {
+      await clearVoiceResped(db, FIXTURE_PROJECT_ID)
+    }
   })
 })
 
