@@ -45,7 +45,14 @@ import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type * as BrokerModule from '@/lib/broker'
 import { db } from '@/lib/db'
-import { approveGate, renameProjectAction, requestChanges, stopProject } from './actions'
+import { narratedProject } from '@/test/narrated-project'
+import {
+  approveGate,
+  renameProjectAction,
+  requestChanges,
+  restartStage,
+  stopProject,
+} from './actions'
 
 /**
  * The dossier's change request and approval against the test database, with
@@ -336,6 +343,82 @@ describeDb('approving the visuals gate while a stretch re-plan runs', () => {
       error:
         'The narration was re-sped after this shot list was planned. Re-plan the shot list first.',
     })
+    expect(inngest.send).not.toHaveBeenCalled()
+  })
+})
+
+describeDb('the voice and visuals gates and the narration speed', () => {
+  const RUNNING = 'The narration is being re-sped. Wait for it to finish.'
+  const MIXED =
+    'Some narration takes are at a different speed from the rest. ' +
+    'Press Re-speed narration to bring them all to 1.15x.'
+  let projectId = ''
+
+  async function at(stage: 'voice' | 'visuals', takeSpeeds: number[], respeeding: boolean) {
+    projectId = (await narratedProject(db, { formatSpeed: 1.15, projectSpeed: 1.15, takeSpeeds }))
+      .projectId
+    await setProjectStage(db, projectId, { stage, stageStatus: 'awaiting_review' })
+    const runId = await ensureRun(db, {
+      inngestRunId: `${stage}-${projectId}`,
+      functionName: `${stage}-runner`,
+      projectId,
+      stage,
+    })
+    await setRunStatus(db, runId, 'awaiting_gate')
+    if (respeeding) {
+      await ensureRun(db, {
+        inngestRunId: `respeed-${projectId}`,
+        functionName: 'voice-respeeder',
+        projectId,
+        stage: 'voice',
+      })
+    }
+  }
+
+  beforeEach(async () => {
+    inngest.send.mockReset()
+    inngest.send.mockResolvedValue(undefined)
+    await seed(db)
+    await truncateRunMirror(db)
+  })
+
+  afterEach(async () => {
+    await deleteProject(db, projectId)
+    await setProjectStage(db, FIXTURE_PROJECT_ID, { stage: 'dossier', stageStatus: 'queued' })
+  })
+
+  it('refuses the voice gate while a re-speed runs', async () => {
+    await at('voice', [1.15, 1.15], true)
+    expect(await approveGate(projectId, 'voice')).toEqual({ ok: false, error: RUNNING })
+    expect(inngest.send).not.toHaveBeenCalled()
+  })
+
+  it('refuses the visuals gate while a re-speed runs', async () => {
+    await at('visuals', [1.15, 1.15], true)
+    expect(await approveGate(projectId, 'visuals')).toEqual({ ok: false, error: RUNNING })
+    expect(inngest.send).not.toHaveBeenCalled()
+  })
+
+  it('refuses the voice gate with one take at 1.00 and the rest at 1.15', async () => {
+    await at('voice', [1, 1.15, 1.15], false)
+    expect(await approveGate(projectId, 'voice')).toEqual({ ok: false, error: MIXED })
+    expect(inngest.send).not.toHaveBeenCalled()
+  })
+
+  it('refuses the visuals gate with one take at 1.00 and the rest at 1.15', async () => {
+    await at('visuals', [1, 1.15, 1.15], false)
+    expect(await approveGate(projectId, 'visuals')).toEqual({ ok: false, error: MIXED })
+    expect(inngest.send).not.toHaveBeenCalled()
+  })
+
+  it('approves the voice gate when every take is at the narration speed', async () => {
+    await at('voice', [1.15, 1.15], false)
+    expect(await approveGate(projectId, 'voice')).toEqual({ ok: true })
+  })
+
+  it('refuses a re-run of the voice stage while a re-speed runs', async () => {
+    await at('voice', [1.15, 1.15], true)
+    expect(await restartStage(projectId, 'voice')).toEqual({ ok: false, error: RUNNING })
     expect(inngest.send).not.toHaveBeenCalled()
   })
 })

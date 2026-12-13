@@ -770,15 +770,20 @@ function RespeedLine({
   const { toast } = useToast()
   const router = useRouter()
 
-  if (speed.narration === null || speed.narration === speed.format) return null
+  // Offered when the format moved on, or when some take is not at the speed the
+  // rest are (a re-speed that stopped part way).
+  const narration = speed.narration
+  const behind = narration !== null && narration !== speed.format
+  if (!behind && !speed.mixed) return null
 
   const working = busy || speed.respeeding
 
   return (
     <div className="flex flex-wrap items-center gap-3">
       <p className="text-[13px] text-[var(--color-text-secondary)]">
-        This narration is at {formatSpeed(speed.narration)}. The format now says{' '}
-        {formatSpeed(speed.format)}.
+        {behind
+          ? `This narration is at ${formatSpeed(narration)}. The format now says ${formatSpeed(speed.format)}.`
+          : 'Some narration takes are at a different speed from the rest.'}
       </p>
       <Button
         variant="outline"

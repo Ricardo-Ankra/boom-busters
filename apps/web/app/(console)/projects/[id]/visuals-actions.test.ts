@@ -2274,6 +2274,19 @@ describeDb('job stamps (decision 286)', () => {
     expect(await approvePlanAction(FIXTURE_PROJECT_ID)).toEqual({ ok: true })
   })
 
+  it('refuses Fetch and Re-plan while a re-speed is rewriting the takes', async () => {
+    await ensureRun(db, {
+      inngestRunId: `respeed-${FIXTURE_PROJECT_ID}`,
+      functionName: 'voice-respeeder',
+      projectId: FIXTURE_PROJECT_ID,
+      stage: 'voice',
+    })
+    const refused = { ok: false, error: 'The narration is being re-sped. Wait for it to finish.' }
+    expect(await approvePlanAction(FIXTURE_PROJECT_ID)).toEqual(refused)
+    expect(await replanShotsAction(FIXTURE_PROJECT_ID)).toEqual(refused)
+    expect(inngest.send).not.toHaveBeenCalled()
+  })
+
   it('refuses Fetch after a re-speed until the shot list is re-planned', async () => {
     await setProjectVoiceSpeed(db, FIXTURE_PROJECT_ID, 1.1, { resped: true })
     try {

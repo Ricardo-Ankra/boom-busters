@@ -7,7 +7,9 @@ import {
 } from '@boom-busters/db'
 import type { Database, VoiceTakeRow } from '@boom-busters/db'
 import { narrationUnits } from '@boom-busters/providers'
+import { mixedSpeedsRefusal, RESPEED_RUNNING } from '@/lib/resped-since-plan'
 import { voiceKeyFacts } from '@/lib/voice-identity'
+import { takesOffSpeed } from '@/lib/voice-speed-state'
 import {
   takeIdempotencyKey,
   voiceApprovalBlockedReason,
@@ -103,10 +105,12 @@ export interface VoiceReviewModel {
   staleParagraphs: number
   /**
    * The speed the narration is at (`null` until one is recorded), the speed the
-   * format now says, and whether a re-speed is running. The screen offers
-   * "Re-speed narration" only when the first two differ.
+   * format now says, and whether a re-speed is running. `mixed` is true when a
+   * current take is not at the narration's speed (a re-speed that stopped part
+   * way). The screen offers "Re-speed narration" when the first two differ or
+   * when `mixed`.
    */
-  speed: { narration: number | null; format: number; respeeding: boolean }
+  speed: { narration: number | null; format: number; respeeding: boolean; mixed: boolean }
 }
 
 /**
@@ -123,7 +127,7 @@ export function emptyVoiceModel(): VoiceReviewModel {
     blockedReason: undefined,
     orphanedTakes: 0,
     staleParagraphs: 0,
-    speed: { narration: null, format: 1, respeeding: false },
+    speed: { narration: null, format: 1, respeeding: false, mixed: false },
   }
 }
 
@@ -202,6 +206,20 @@ export async function voiceReviewModel(db: Database, projectId: string): Promise
     chapter.paragraphs.map((paragraph) => paragraph.current).filter((take) => take !== undefined),
   )
 
+  // A take whose audio is at another speed than the narration's: the timings
+  // everything downstream reads would be a mix. Only takes holding audio count.
+  const narrationSpeed = project?.voiceSpeed ?? format.voiceSpeed ?? 1
+  const mixed =
+    takesOffSpeed(
+      chapters.flatMap((chapter) =>
+        chapter.paragraphs.flatMap((paragraph) => {
+          const row = takesFor(takes, chapter.chapterId, paragraph.paragraphIndex)[0]
+          return row && row.r2Key !== null ? [row] : []
+        }),
+      ),
+      narrationSpeed,
+    ) > 0
+
   const staleParagraphs = chapters.reduce(
     (total, chapter) => total + chapter.paragraphs.filter((paragraph) => paragraph.stale).length,
     0,
@@ -217,13 +235,15 @@ export async function voiceReviewModel(db: Database, projectId: string): Promise
    * "generated", the gate opened, and the change never reached your ears.
    */
   const blockedReason =
+    (respeeding ? RESPEED_RUNNING : undefined) ??
     voiceApprovalBlockedReason(live, expectedParagraphs) ??
     (staleParagraphs > 0
       ? `${staleParagraphs} paragraph${staleParagraphs === 1 ? ' has' : 's have'} changed since ` +
         'being read — the words, the voice, its stability or a pronunciation moved on, so the ' +
         'audio is of the old version. Press Regenerate on each changed row' +
         (staleParagraphs > 1 ? ', or regenerate them all from the button above the list.' : '.')
-      : undefined)
+      : undefined) ??
+    (mixed ? mixedSpeedsRefusal(format.voiceSpeed ?? 1) : undefined)
 
   return {
     chapters,
@@ -237,6 +257,7 @@ export async function voiceReviewModel(db: Database, projectId: string): Promise
       narration: project?.voiceSpeed ?? null,
       format: format.voiceSpeed ?? 1,
       respeeding,
+      mixed,
     },
   }
 }

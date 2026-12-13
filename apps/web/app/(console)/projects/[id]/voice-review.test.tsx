@@ -125,7 +125,7 @@ function model(patch: Partial<VoiceReviewModel> = {}): VoiceReviewModel {
       (total, chapter) => total + chapter.paragraphs.filter((paragraph) => paragraph.stale).length,
       0,
     ),
-    speed: { narration: 1.15, format: 1.15, respeeding: false },
+    speed: { narration: 1.15, format: 1.15, respeeding: false, mixed: false },
     ...patch,
   }
 }
@@ -139,13 +139,13 @@ describe('VoiceReview re-speed', () => {
   })
 
   it('shows nothing before a narration speed is recorded', () => {
-    const speed = { narration: null, format: 1.15, respeeding: false }
+    const speed = { narration: null, format: 1.15, respeeding: false, mixed: false }
     render(<VoiceReview projectId={projectId} model={model({ speed })} />)
     expect(screen.queryByRole('button', { name: /Re-speed narration/ })).not.toBeInTheDocument()
   })
 
   it('says both speeds and offers the button on a mismatch, which calls the action', async () => {
-    const speed = { narration: 1, format: 1.15, respeeding: false }
+    const speed = { narration: 1, format: 1.15, respeeding: false, mixed: false }
     render(<VoiceReview projectId={projectId} model={model({ speed })} />)
 
     expect(
@@ -157,15 +157,25 @@ describe('VoiceReview re-speed', () => {
     expect(refresh).toHaveBeenCalled()
   })
 
+  it('offers the button for mixed takes even when the speeds agree', async () => {
+    const speed = { narration: 1.15, format: 1.15, respeeding: false, mixed: true }
+    render(<VoiceReview projectId={projectId} model={model({ speed })} />)
+    expect(
+      screen.getByText('Some narration takes are at a different speed from the rest.'),
+    ).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Re-speed narration to 1.15x' }))
+    expect(respeedNarrationAction).toHaveBeenCalledWith(projectId)
+  })
+
   it('disables the button while a re-speed runs', () => {
-    const speed = { narration: 1, format: 1.15, respeeding: true }
+    const speed = { narration: 1, format: 1.15, respeeding: true, mixed: false }
     render(<VoiceReview projectId={projectId} model={model({ speed })} />)
     expect(screen.getByRole('button', { name: 'Re-speeding...' })).toBeDisabled()
   })
 
   it('toasts the refusal and does not refresh', async () => {
     respeedNarrationAction.mockResolvedValue({ ok: false, error: 'A stage is running.' })
-    const speed = { narration: 1, format: 1.15, respeeding: false }
+    const speed = { narration: 1, format: 1.15, respeeding: false, mixed: false }
     render(<VoiceReview projectId={projectId} model={model({ speed })} />)
 
     await userEvent.click(screen.getByRole('button', { name: 'Re-speed narration to 1.15x' }))

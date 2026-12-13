@@ -1,18 +1,16 @@
 import {
   channelForProject,
-  currentVoiceTakes,
   getVoiceTake,
   isMockKey,
-  latestScriptParagraphSources,
   listShotSlots,
   setProjectVoiceSpeed,
 } from '@boom-busters/db'
-import { narrationUnits } from '@boom-busters/providers'
 import { parseEventData } from '@boom-busters/schemas'
 import { NonRetriableError } from 'inngest'
 import { db } from '@/lib/db'
 import { takeUnit } from '@/lib/take-unit'
 import { rederiveTake } from '@/lib/voice-speed'
+import { liveCurrentVoiceTakes } from '@/lib/voice-speed-state'
 import { inngest } from '../client'
 import { events } from '../events'
 
@@ -54,21 +52,9 @@ export const voiceRespeeder = inngest.createFunction(
       const { format } = await channelForProject(db, projectId)
       const speed = format.voiceSpeed ?? 1
 
-      // `currentVoiceTakes` is not scoped to the live script, so takes left by a
-      // replaced script are dropped here: only a paragraph the script still has
-      // is narrated, so only its take is worth re-deriving.
-      const sources = await latestScriptParagraphSources(db, projectId)
-      const live = new Set<string>()
-      for (const chapter of sources.chapters) {
-        const units = narrationUnits({
-          chapters: [{ id: chapter.id, title: chapter.title, contentMd: chapter.contentMd }],
-        })
-        for (const unit of units) live.add(`${chapter.id}:${unit.unitIndex}`)
-      }
-
       const byChapter = new Map<string, string[]>()
-      for (const take of await currentVoiceTakes(db, projectId)) {
-        if (!live.has(`${take.chapterId}:${take.paragraphIndex}`)) continue
+      // Only the paragraphs the live script still has (`liveCurrentVoiceTakes`).
+      for (const take of await liveCurrentVoiceTakes(db, projectId)) {
         if (take.speed === speed) continue
         byChapter.set(take.chapterId, [...(byChapter.get(take.chapterId) ?? []), take.id])
       }

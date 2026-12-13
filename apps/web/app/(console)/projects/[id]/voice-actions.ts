@@ -28,6 +28,7 @@ import { REPLAN_RUNNING, runningReplan } from '@/lib/replan-running'
 import { resolveVoiceSpeed } from '@/lib/voice-speed'
 import { voiceKeyFacts } from '@/lib/voice-identity'
 import { voiceReviewModel } from '@/lib/voice-review'
+import { liveCurrentVoiceTakes, takesOffSpeed } from '@/lib/voice-speed-state'
 import type { ActionResult } from '../actions'
 
 /**
@@ -353,7 +354,11 @@ export async function respeedNarrationAction(projectId: string): Promise<ActionR
 
   const { format } = await channelForProject(db, projectId)
   const target = format.voiceSpeed ?? 1
-  if (resolveVoiceSpeed(project, format) === target) {
+  // Also offered when a take is off the narration's speed (a re-speed that
+  // stopped part way), even if the recorded speed already equals the format's.
+  const recorded = resolveVoiceSpeed(project, format)
+  const mixed = takesOffSpeed(await liveCurrentVoiceTakes(db, projectId), recorded) > 0
+  if (recorded === target && !mixed) {
     return { ok: false, error: `The narration is already at ${formatSpeed(target)}.` }
   }
 

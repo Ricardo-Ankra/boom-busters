@@ -45,6 +45,8 @@ async function project(input: {
   projectSpeed: number | null
   formatSpeed: number
   takes?: boolean
+  /** The speed the take is stored at; the project's speed when left out. */
+  takeSpeed?: number
 }) {
   const channel = await createChannel(db, {
     name: 'Respeed actions',
@@ -83,7 +85,7 @@ async function project(input: {
       durationMs: 3000,
       costUsd: 0,
       waveform: [0.5],
-      speed: input.projectSpeed ?? 1,
+      speed: input.takeSpeed ?? input.projectSpeed ?? 1,
       source: { r2Key: key, durationMs: 3000, timings: null },
     })
     takeId = claimed.take.id
@@ -203,6 +205,19 @@ describeDb('respeedNarrationAction', () => {
       expect(await refusal(projectId)).toEqual({
         ok: false,
         error: 'The narration is already at 1.15x.',
+      })
+    } finally {
+      await deleteProject(db, projectId)
+    }
+  })
+
+  it('queues the re-speed for a take off the narration speed, though the speeds agree', async () => {
+    const { projectId } = await project({ projectSpeed: 1.15, formatSpeed: 1.15, takeSpeed: 1 })
+    try {
+      expect(await respeedNarrationAction(projectId)).toEqual({ ok: true })
+      expect(inngest.send.mock.calls[0]?.[0]).toMatchObject({
+        name: 'voice/respeed.requested',
+        data: { projectId },
       })
     } finally {
       await deleteProject(db, projectId)
