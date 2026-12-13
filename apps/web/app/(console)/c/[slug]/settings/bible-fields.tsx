@@ -1145,7 +1145,7 @@ function FormatsEditor({
                   id={`${at}-pause`}
                   min={PARAGRAPH_PAUSE_MIN_MS}
                   max={PARAGRAPH_PAUSE_MAX_MS}
-                  step={10}
+                  step={1}
                   value={shown(format.paragraphPauseMs)}
                   disabled={disabled}
                   className="w-28"
