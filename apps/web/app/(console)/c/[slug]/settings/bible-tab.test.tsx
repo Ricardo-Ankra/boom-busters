@@ -1688,14 +1688,15 @@ describe('BibleTab, voice speed and pause', () => {
     expect(format.queryByRole('button', { name: /^Use / })).toBeNull()
   })
 
-  it('leaves out the adjusted figure at 1.00x but still offers Use for a mismatch', async () => {
+  it('leaves out the adjusted figure, the mismatch sentence and the Use button at 1.00x', async () => {
     renderAt({ voiceSpeed: 1 }, { wordsPerMinute: 138, takes: 40 })
     const format = await edit()
     expect(
       format.getByText("Your voice's natural pace: 138 words a minute, from 40 takes."),
     ).toBeInTheDocument()
     expect(format.queryByText(/At 1\./)).toBeNull()
-    expect(format.getByRole('button', { name: 'Use 138' })).toBeInTheDocument()
+    expect(format.queryByRole('button', { name: /^Use / })).toBeNull()
+    expect(format.queryByText(/Scripts are sized at/)).toBeNull()
   })
 
   it('lists the speed and pause, and the natural pace line, in the read view', () => {

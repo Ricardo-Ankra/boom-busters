@@ -1449,7 +1449,8 @@ function NaturalPace({
   const spoken = spokenPace(pace.wordsPerMinute, speed)
   const takes = `${pace.takes} ${pace.takes === 1 ? 'take' : 'takes'}`
   const adjusted = speed === 1 ? '' : ` At ${formatSpeed(speed)}: ${spoken}.`
-  const off = Math.abs(scriptPace - spoken) > 3
+  // At 1.00x the voice reads as measured, so there is nothing to compare or to set.
+  const off = speed !== 1 && Math.abs(scriptPace - spoken) > 3
   return (
     <div className="flex flex-col gap-1.5">
       <p className="text-[13px]">
