@@ -24,6 +24,7 @@ const rereadParagraph = vi.fn()
 const retakeVoiceTake = vi.fn()
 const clearVoiceFlag = vi.fn()
 const regenerateChangedParagraphs = vi.fn()
+const respeedNarrationAction = vi.fn()
 const refresh = vi.fn()
 
 vi.mock('./voice-actions', () => ({
@@ -32,6 +33,7 @@ vi.mock('./voice-actions', () => ({
   retakeVoiceTake: (...args: unknown[]) => retakeVoiceTake(...args),
   clearVoiceFlag: (...args: unknown[]) => clearVoiceFlag(...args),
   regenerateChangedParagraphs: (...args: unknown[]) => regenerateChangedParagraphs(...args),
+  respeedNarrationAction: (...args: unknown[]) => respeedNarrationAction(...args),
 }))
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }))
@@ -46,6 +48,7 @@ beforeEach(() => {
   retakeVoiceTake.mockResolvedValue({ ok: true })
   clearVoiceFlag.mockResolvedValue({ ok: true })
   regenerateChangedParagraphs.mockResolvedValue({ ok: true })
+  respeedNarrationAction.mockResolvedValue({ ok: true })
   vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
   vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined)
   Element.prototype.scrollIntoView = vi.fn()
@@ -122,9 +125,57 @@ function model(patch: Partial<VoiceReviewModel> = {}): VoiceReviewModel {
       (total, chapter) => total + chapter.paragraphs.filter((paragraph) => paragraph.stale).length,
       0,
     ),
+    speed: { narration: 1.15, format: 1.15, respeeding: false },
     ...patch,
   }
 }
+
+describe('VoiceReview re-speed', () => {
+  const projectId = '01HQ0000000000000000000009'
+
+  it('shows nothing when the narration is at the format speed', () => {
+    render(<VoiceReview projectId={projectId} model={model()} />)
+    expect(screen.queryByRole('button', { name: /Re-speed narration/ })).not.toBeInTheDocument()
+  })
+
+  it('shows nothing before a narration speed is recorded', () => {
+    const speed = { narration: null, format: 1.15, respeeding: false }
+    render(<VoiceReview projectId={projectId} model={model({ speed })} />)
+    expect(screen.queryByRole('button', { name: /Re-speed narration/ })).not.toBeInTheDocument()
+  })
+
+  it('says both speeds and offers the button on a mismatch, which calls the action', async () => {
+    const speed = { narration: 1, format: 1.15, respeeding: false }
+    render(<VoiceReview projectId={projectId} model={model({ speed })} />)
+
+    expect(
+      screen.getByText('This narration is at 1.00x. The format now says 1.15x.'),
+    ).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Re-speed narration to 1.15x' }))
+
+    expect(respeedNarrationAction).toHaveBeenCalledWith(projectId)
+    expect(refresh).toHaveBeenCalled()
+  })
+
+  it('disables the button while a re-speed runs', () => {
+    const speed = { narration: 1, format: 1.15, respeeding: true }
+    render(<VoiceReview projectId={projectId} model={model({ speed })} />)
+    expect(screen.getByRole('button', { name: 'Re-speeding...' })).toBeDisabled()
+  })
+
+  it('toasts the refusal and does not refresh', async () => {
+    respeedNarrationAction.mockResolvedValue({ ok: false, error: 'A stage is running.' })
+    const speed = { narration: 1, format: 1.15, respeeding: false }
+    render(<VoiceReview projectId={projectId} model={model({ speed })} />)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Re-speed narration to 1.15x' }))
+
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({ description: 'A stage is running.', variant: 'error' }),
+    )
+    expect(refresh).not.toHaveBeenCalled()
+  })
+})
 
 describe('VoiceReview', () => {
   it('shows every paragraph with its duration and take number', () => {

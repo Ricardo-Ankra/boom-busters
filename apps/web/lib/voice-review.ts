@@ -1,4 +1,10 @@
-import { channelForProject, latestScriptParagraphSources, listVoiceTakes } from '@boom-busters/db'
+import {
+  channelForProject,
+  getProject,
+  hasLiveRun,
+  latestScriptParagraphSources,
+  listVoiceTakes,
+} from '@boom-busters/db'
 import type { Database, VoiceTakeRow } from '@boom-busters/db'
 import { narrationUnits } from '@boom-busters/providers'
 import { voiceKeyFacts } from '@/lib/voice-identity'
@@ -95,6 +101,12 @@ export interface VoiceReviewModel {
   orphanedTakes: number
   /** How many rows are `stale` — audio of an older text, voice, stability or pronunciation. */
   staleParagraphs: number
+  /**
+   * The speed the narration is at (`null` until one is recorded), the speed the
+   * format now says, and whether a re-speed is running. The screen offers
+   * "Re-speed narration" only when the first two differ.
+   */
+  speed: { narration: number | null; format: number; respeeding: boolean }
 }
 
 /**
@@ -111,6 +123,7 @@ export function emptyVoiceModel(): VoiceReviewModel {
     blockedReason: undefined,
     orphanedTakes: 0,
     staleParagraphs: 0,
+    speed: { narration: null, format: 1, respeeding: false },
   }
 }
 
@@ -126,10 +139,12 @@ function takesFor(
 }
 
 export async function voiceReviewModel(db: Database, projectId: string): Promise<VoiceReviewModel> {
-  const [sources, takes, { settings }] = await Promise.all([
+  const [sources, takes, { settings, format }, project, respeeding] = await Promise.all([
     latestScriptParagraphSources(db, projectId),
     listVoiceTakes(db, projectId),
     channelForProject(db, projectId),
+    getProject(db, projectId),
+    hasLiveRun(db, projectId, { functionName: 'voice-respeeder' }),
   ])
 
   let expectedParagraphs = 0
@@ -218,6 +233,11 @@ export async function voiceReviewModel(db: Database, projectId: string): Promise
     blockedReason,
     orphanedTakes: takes.length - live.length,
     staleParagraphs,
+    speed: {
+      narration: project?.voiceSpeed ?? null,
+      format: format.voiceSpeed ?? 1,
+      respeeding,
+    },
   }
 }
 

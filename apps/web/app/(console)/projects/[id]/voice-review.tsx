@@ -22,13 +22,14 @@ import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { useToast } from '@/components/ui/toast'
-import { EXPRESSION_TAGS, PAUSE_TAGS } from '@boom-busters/schemas'
+import { EXPRESSION_TAGS, formatSpeed, PAUSE_TAGS } from '@boom-busters/schemas'
 import { cn } from '@/lib/cn'
 import type { ChapterGroup, ParagraphRow, TakeView, VoiceReviewModel } from '@/lib/voice-review'
 import {
   clearVoiceFlag,
   flagVoiceTake,
   regenerateChangedParagraphs,
+  respeedNarrationAction,
   rereadParagraph,
   retakeVoiceTake,
 } from './voice-actions'
@@ -753,6 +754,61 @@ function RegenerateAllButton({ projectId, count }: { projectId: string; count: n
   )
 }
 
+/**
+ * Shown when the narration is at a different speed from its format's (after the
+ * project moved onto a newer bible). Re-deriving from the stored originals costs
+ * nothing, and the button says what it will do.
+ */
+function RespeedLine({
+  projectId,
+  speed,
+}: {
+  projectId: string
+  speed: VoiceReviewModel['speed']
+}) {
+  const [busy, setBusy] = React.useState(false)
+  const { toast } = useToast()
+  const router = useRouter()
+
+  if (speed.narration === null || speed.narration === speed.format) return null
+
+  const working = busy || speed.respeeding
+
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <p className="text-[13px] text-[var(--color-text-secondary)]">
+        This narration is at {formatSpeed(speed.narration)}. The format now says{' '}
+        {formatSpeed(speed.format)}.
+      </p>
+      <Button
+        variant="outline"
+        disabled={working}
+        onClick={async () => {
+          setBusy(true)
+          const result = await respeedNarrationAction(projectId)
+          setBusy(false)
+          if (!result.ok) {
+            toast({ title: 'Not re-sped', description: result.error, variant: 'error' })
+            return
+          }
+          toast({
+            title: 'Re-speeding the narration',
+            description: 'Each take is re-made from its stored original. Nothing is bought.',
+          })
+          router.refresh()
+        }}
+      >
+        {working ? (
+          <Loader2 className="size-4 animate-spin" aria-hidden />
+        ) : (
+          <Timer className="size-4" aria-hidden />
+        )}
+        {working ? 'Re-speeding...' : `Re-speed narration to ${formatSpeed(speed.format)}`}
+      </Button>
+    </div>
+  )
+}
+
 export function VoiceReview({ projectId, model }: { projectId: string; model: VoiceReviewModel }) {
   const audio = React.useRef<HTMLAudioElement>(null)
   const [playingTakeId, setPlayingTakeId] = React.useState<string | null>(null)
@@ -870,6 +926,8 @@ export function VoiceReview({ projectId, model }: { projectId: string; model: Vo
         </div>
 
         <CoverageBar model={model} />
+
+        <RespeedLine projectId={projectId} speed={model.speed} />
 
         {model.staleParagraphs > 1 ? (
           <div>
