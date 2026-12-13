@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { describe, expect, test } from 'vitest'
-import { ffmpegBinaryDir, ffmpegStretchPcm, wavData } from './ffmpeg-stretch'
+import { afterEach, describe, expect, test, vi } from 'vitest'
+import { ffmpegBinaryDir, ffmpegStretchPcm, ffmpegStretcher, wavData } from './ffmpeg-stretch'
 
 // 24 kHz mono s16le tone of the given length.
 function sinePcm(ms: number): Buffer {
@@ -31,6 +31,28 @@ describe('ffmpegStretchPcm (runs the real binary: win32 locally, linux in CI)', 
 
   test('rejects with ffmpeg stderr on a bad speed', async () => {
     await expect(ffmpegStretchPcm(sinePcm(100), 24_000, 0)).rejects.toThrow(/atempo/i)
+  })
+})
+
+describe('the stretch time limit', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  test('a stretch still running after 60 s is killed and rejects', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const stretching = ffmpegStretchPcm(sinePcm(1000), 24_000, 1.15)
+    const rejected = expect(stretching).rejects.toThrow(
+      'ffmpeg did not finish stretching the audio within 60 s.',
+    )
+    // The real child cannot have finished: no real time has passed.
+    vi.advanceTimersByTime(60_000)
+    await rejected
+  })
+
+  test('the limit is a parameter, and a stretch that finishes in time is unaffected', async () => {
+    const out = await ffmpegStretcher(30_000)(sinePcm(1000), 24_000, 1.15)
+    expect(Math.abs(out.length / 2 / 24 - 1000 / 1.15)).toBeLessThan(25) // ms
   })
 })
 

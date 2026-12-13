@@ -31,55 +31,73 @@ export function wavData(wav: Buffer): Buffer {
   throw new Error('ffmpeg output had no WAV data chunk.')
 }
 
-/** Time-stretches s16le mono PCM with ffmpeg's atempo (pitch kept). */
-export const ffmpegStretchPcm: PcmStretcher = async (pcm, sampleRate, speed) => {
-  if (speed === 1) return pcm
-  const dir = ffmpegBinaryDir()
-  const bin = join(dir, process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg')
-  const args = [
-    '-hide_banner',
-    '-loglevel',
-    'error',
-    '-f',
-    's16le',
-    '-ar',
-    String(sampleRate),
-    '-ac',
-    '1',
-    '-i',
-    'pipe:0',
-    '-filter:a',
-    `atempo=${speed}`,
-    '-f',
-    'wav',
-    '-ar',
-    String(sampleRate),
-    '-ac',
-    '1',
-    'pipe:1',
-  ]
-  return new Promise<Buffer>((resolve, reject) => {
-    const child = spawn(bin, args, { cwd: dir, env: { ...process.env, LD_LIBRARY_PATH: dir } })
-    const out: Buffer[] = []
-    const err: Buffer[] = []
-    child.stdout.on('data', (c: Buffer) => out.push(c))
-    child.stderr.on('data', (c: Buffer) => err.push(c))
-    child.on('error', reject)
-    child.on('close', (code) => {
-      if (code === 0) {
-        try {
-          resolve(wavData(Buffer.concat(out)))
-        } catch (e) {
-          reject(e)
-        }
-      } else {
+/** How long one stretch may take before the child is killed. A narration paragraph takes well under a second. */
+export const FFMPEG_TIMEOUT_MS = 60_000
+
+/** Time-stretches s16le mono PCM with ffmpeg's atempo (pitch kept); a stretch that outlives `timeoutMs` is killed. */
+export function ffmpegStretcher(timeoutMs: number = FFMPEG_TIMEOUT_MS): PcmStretcher {
+  return async (pcm, sampleRate, speed) => {
+    if (speed === 1) return pcm
+    const dir = ffmpegBinaryDir()
+    const bin = join(dir, process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg')
+    const args = [
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-f',
+      's16le',
+      '-ar',
+      String(sampleRate),
+      '-ac',
+      '1',
+      '-i',
+      'pipe:0',
+      '-filter:a',
+      `atempo=${speed}`,
+      '-f',
+      'wav',
+      '-ar',
+      String(sampleRate),
+      '-ac',
+      '1',
+      'pipe:1',
+    ]
+    return new Promise<Buffer>((resolve, reject) => {
+      const child = spawn(bin, args, { cwd: dir, env: { ...process.env, LD_LIBRARY_PATH: dir } })
+      const out: Buffer[] = []
+      const err: Buffer[] = []
+      const timer = setTimeout(() => {
+        child.kill('SIGKILL')
         reject(
-          new Error(`ffmpeg exited with ${code}: ${Buffer.concat(err).toString('utf8').trim()}`),
+          new Error(`ffmpeg did not finish stretching the audio within ${timeoutMs / 1000} s.`),
         )
-      }
+      }, timeoutMs)
+      child.stdout.on('data', (c: Buffer) => out.push(c))
+      child.stderr.on('data', (c: Buffer) => err.push(c))
+      child.on('error', (error) => {
+        clearTimeout(timer)
+        reject(error)
+      })
+      child.on('close', (code) => {
+        clearTimeout(timer)
+        if (code === 0) {
+          try {
+            resolve(wavData(Buffer.concat(out)))
+          } catch (e) {
+            reject(e)
+          }
+        } else {
+          reject(
+            new Error(`ffmpeg exited with ${code}: ${Buffer.concat(err).toString('utf8').trim()}`),
+          )
+        }
+      })
+      // ffmpeg may exit before reading all input (bad filter); the exit code carries the failure.
+      child.stdin.on('error', () => {})
+      child.stdin.end(pcm)
     })
-    // ffmpeg may exit before reading all input (bad filter); the exit code carries the failure.
-    child.stdin.on('error', () => {})
-    child.stdin.end(pcm)
-  })
+  }
 }
+
+/** The stretcher the app uses: ffmpeg with the default 60 s limit. */
+export const ffmpegStretchPcm: PcmStretcher = ffmpegStretcher()
