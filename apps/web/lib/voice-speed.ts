@@ -9,7 +9,6 @@ import {
 import type { Database, VoiceTakeRow } from '@boom-busters/db'
 import {
   encodeWav,
-  ffmpegStretchPcm,
   mockNarrationPcm,
   mockProvidersEnabled,
   mockStretchPcm,
@@ -18,6 +17,7 @@ import {
   scaleTimings,
   waveformPeaks,
 } from '@boom-busters/providers'
+import { ffmpegStretchPcm } from '@boom-busters/providers/ffmpeg'
 import type { PcmStretcher } from '@boom-busters/providers'
 import { ValidationError, WaveformSchema } from '@boom-busters/schemas'
 import type { WordTiming } from '@boom-busters/schemas'

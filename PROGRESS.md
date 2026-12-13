@@ -15232,3 +15232,64 @@ Decisions made:
 - **Ships with the deploy.** Migration 0068 runs in the production build. No
   `deploy:remotion` or broker change: no composition or timeline schema
   changed.
+
+## Voice speed and paragraph pause (decision 532)
+
+Design: `docs/superpowers/specs/2026-12-13-voice-speed-design.md`. Plan:
+`docs/superpowers/plans/2026-12-13-voice-speed.md`.
+
+The owner listened to the narration at several speeds and chose a faster read
+with a tighter gap between paragraphs. Speed and pause are now per format, and
+a project made at an older speed can be re-speeded without buying a take.
+
+- [x] Task 1: `voiceSpeed` (1, 1.05, 1.1, 1.15, 1.2, 1.25) and
+      `paragraphPauseMs` (650 to 1500) on the format; a stored bible without
+      them reads 1.00x and 700 ms.
+- [x] Task 2: the stretch helpers: `ffmpegStretchPcm`, `mockStretchPcm`,
+      `scaleTimings`.
+- [x] Task 3: take sources, take speed and the project's voice speed in the
+      database (migration 0069).
+- [x] Task 4: one write site for a take and the re-derive from its stored
+      original.
+- [x] Task 5: the voice stage, the retaker and the mock audio route narrate at
+      the project's speed; an existing take at another speed is re-derived.
+- [x] Task 6: the format's pause in the timeline compile.
+- [x] Task 7: Re-speed narration, with its refusals while a retake, the voice
+      stage or a re-plan runs.
+- [x] Task 8: the plan waits for a re-plan after a re-speed.
+- [x] Task 9: Settings: speed, pause and the natural pace line.
+- [x] Task 10: ffmpeg shipped to the Inngest route, `GET /api/voice-speed/check`,
+      the e2e spec and this record.
+
+### Decisions made
+
+- **The owner's listening ruling.** Boom & Busters runs at 1.15x with a 652 ms
+  pause. The speed and the pause are set per format in the Bible tab, so another
+  channel or format keeps its own. Re-speeding is allowed, and it asks for a
+  re-plan of the shot list because every paragraph's length moved.
+- **atempo through Remotion's ffmpeg.** The stretch uses `atempo` (pitch kept)
+  with the ffmpeg binary that `@remotion/compositor-<platform>` already
+  packages, so no new binary is added. Each paragraph is stretched alone and
+  the pause is never stretched.
+- **The mock stretch never spawns.** Mock-provider mode uses `mockStretchPcm`,
+  so unit tests and e2e start no process and need no binary.
+- **Shorts stay at 1.00x.** The point build, the point studio and the teaser
+  are out of scope and unchanged.
+- **Shipping the binary.** Both compositor packages are in
+  `serverExternalPackages`, so the `createRequire` lookup stays a run-time
+  require that the file trace follows. The Linux package's whole folder is
+  added to `outputFileTracingIncludes` for `/api/inngest` and
+  `/api/voice-speed/check`, because the trace follows `index.js` but not the
+  binary beside it.
+- **ffmpeg is its own import path.** `@boom-busters/providers/ffmpeg` holds
+  `ffmpegStretchPcm`, and the package index no longer exports it. The index is
+  imported by client components, and `node:child_process` in a client bundle
+  stopped the production build.
+- **The production check.** `GET /api/voice-speed/check` (owner session, else 401) stretches one second of silence at 1.15x with the real binary and
+  answers `{ ok: true, inMs: 1000, outMs }` with `outMs` near 870, or a 500
+  with the error message.
+- **Open for the owner, after the deploy:** open `/api/voice-speed/check` on
+  production and see `ok: true`, then set Boom & Busters to 1.15x, 652 ms and
+  the suggested pace in Settings. Migration 0069 runs in the production build.
+  No `deploy:remotion` or broker change: no composition or timeline schema
+  changed.

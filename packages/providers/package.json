@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./ffmpeg": "./src/tts/ffmpeg-stretch.ts",
     "./llm": "./src/llm/index.ts",
     "./prompts": "./src/prompts/index.ts",
     "./preview": "./src/prompts/preview.ts",
