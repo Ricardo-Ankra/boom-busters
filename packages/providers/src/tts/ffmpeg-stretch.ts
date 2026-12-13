@@ -22,7 +22,7 @@ export function ffmpegBinaryDir(): string {
  * Remotion's ffmpeg build has no raw s16le muxer, so the filter writes WAV to the pipe. Its sizes
  * are unknown on a pipe, so find the `data` chunk and take everything after its header.
  */
-function wavData(wav: Buffer): Buffer {
+export function wavData(wav: Buffer): Buffer {
   let at = 12
   while (at + 8 <= wav.length) {
     if (wav.toString('ascii', at, at + 4) === 'data') return wav.subarray(at + 8)
@@ -66,8 +66,13 @@ export const ffmpegStretchPcm: PcmStretcher = async (pcm, sampleRate, speed) => 
     child.stderr.on('data', (c: Buffer) => err.push(c))
     child.on('error', reject)
     child.on('close', (code) => {
-      if (code === 0) resolve(wavData(Buffer.concat(out)))
-      else {
+      if (code === 0) {
+        try {
+          resolve(wavData(Buffer.concat(out)))
+        } catch (e) {
+          reject(e)
+        }
+      } else {
         reject(
           new Error(`ffmpeg exited with ${code}: ${Buffer.concat(err).toString('utf8').trim()}`),
         )

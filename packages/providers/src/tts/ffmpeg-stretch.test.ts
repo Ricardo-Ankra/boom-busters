@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
-import { ffmpegBinaryDir, ffmpegStretchPcm } from './ffmpeg-stretch'
+import { ffmpegBinaryDir, ffmpegStretchPcm, wavData } from './ffmpeg-stretch'
 
 // 24 kHz mono s16le tone of the given length.
 function sinePcm(ms: number): Buffer {
@@ -31,5 +31,23 @@ describe('ffmpegStretchPcm (runs the real binary: win32 locally, linux in CI)', 
 
   test('rejects with ffmpeg stderr on a bad speed', async () => {
     await expect(ffmpegStretchPcm(sinePcm(100), 24_000, 0)).rejects.toThrow(/atempo/i)
+  })
+})
+
+describe('wavData', () => {
+  test('returns the bytes after the data chunk header', () => {
+    const wav = Buffer.concat([
+      Buffer.from('RIFF\xff\xff\xff\xffWAVE', 'latin1'),
+      Buffer.from('fmt ', 'ascii'),
+      Buffer.from([4, 0, 0, 0, 1, 2, 3, 4]),
+      Buffer.from('data\xff\xff\xff\xff', 'latin1'),
+      Buffer.from([9, 8, 7]),
+    ])
+    expect([...wavData(wav)]).toEqual([9, 8, 7])
+  })
+
+  test('throws on empty or chunkless output', () => {
+    expect(() => wavData(Buffer.alloc(0))).toThrow(/data chunk/)
+    expect(() => wavData(Buffer.from('RIFF\x00\x00\x00\x00WAVE', 'latin1'))).toThrow(/data chunk/)
   })
 })
