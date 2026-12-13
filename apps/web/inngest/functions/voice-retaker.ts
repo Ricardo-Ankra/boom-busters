@@ -1,11 +1,10 @@
 import {
   claimTake,
-  mockVoiceTakeKey,
   channelForProject,
+  getProject,
   getVoiceTake,
   latestScriptParagraphSources,
   setTakeStatus,
-  storeTakeAudio,
 } from '@boom-busters/db'
 import {
   BudgetExceededError,
@@ -15,10 +14,11 @@ import {
 } from '@boom-busters/schemas'
 import { NonRetriableError } from 'inngest'
 import { db } from '@/lib/db'
-import { putObject, takeStorage, voiceTakeKey } from '@/lib/storage'
+import { takeStorage } from '@/lib/storage'
 import { takeUnit } from '@/lib/take-unit'
 import { synthesise } from '@/lib/tts'
 import { voiceKeyFacts } from '@/lib/voice-identity'
+import { rederiveTake, resolveVoiceSpeed, storeNarrationTake } from '@/lib/voice-speed'
 import { inngest } from '../client'
 import { events } from '../events'
 import { budgetGateData, markRetakeFailed, type GateContext } from '../lib/gates'
@@ -95,6 +95,10 @@ export const voiceRetaker = inngest.createFunction(
       const text = unit.text
 
       const { settings, format } = await channelForProject(db, projectId)
+      // Read here, inside the step: a parked run replays old step results.
+      const project = await getProject(db, projectId)
+      if (!project) throw new NonRetriableError(`Project ${projectId} no longer exists`)
+      const speed = resolveVoiceSpeed(project, format)
 
       // Before the claim, so a retake with nowhere to go does not burn a take
       // number. See `takeStorage`.
@@ -144,7 +148,14 @@ export const voiceRetaker = inngest.createFunction(
 
       if (claimed.kind === 'existing') {
         // This retake has already been made — a replayed event, or a step
-        // retried after the audio landed. Nothing to buy.
+        // retried after the audio landed. Nothing to buy; only the speed may
+        // have moved since, which is a re-stretch of what is stored.
+        if (claimed.take.speed !== speed) {
+          await rederiveTake(db, claimed.take, speed, {
+            text,
+            wordsPerMinute: format.wordsPerMinute,
+          })
+        }
         return { takeNumber: claimed.take.takeNumber, reused: true }
       }
 
@@ -159,35 +170,7 @@ export const voiceRetaker = inngest.createFunction(
           settings,
         )
 
-        const key =
-          takeStorage() === 'r2'
-            ? (
-                await putObject(
-                  voiceTakeKey({
-                    projectId,
-                    chapterId: take.chapterId,
-                    paragraphIndex: take.paragraphIndex,
-                    takeId: claimed.take.id,
-                  }),
-                  narration.wav,
-                  'audio/wav',
-                )
-              ).key
-            : mockVoiceTakeKey(claimed.take.id)
-
-        await storeTakeAudio(db, claimed.take.id, {
-          r2Key: key,
-          durationMs: narration.durationMs,
-          costUsd: narration.costUsd,
-          timings: narration.wordTimings ?? null,
-          waveform: narration.waveform,
-          speed: 1,
-          source: {
-            r2Key: key,
-            durationMs: narration.durationMs,
-            timings: narration.wordTimings ?? null,
-          },
-        })
+        await storeNarrationTake(db, { take: claimed.take, narration, speed })
 
         /**
          * The take that was flagged stays flagged in its own right — it is

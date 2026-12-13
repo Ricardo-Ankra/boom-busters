@@ -86,6 +86,10 @@ export interface ProjectSummary {
   searchBrief: SearchBrief | null
   /** The newest gate.opened run event's message for this project (the runner's gate line); null when none. */
   gateSummary: string | null
+  /** The project's narration speed; null until the first voice run settles it. */
+  voiceSpeed: number | null
+  /** When the takes were last time-stretched to a new speed without a re-read; null when not pending. */
+  voiceRespedAt: Date | null
 }
 
 const summaryColumns = {
@@ -112,6 +116,8 @@ const summaryColumns = {
   direction: projects.direction,
   visualsJob: projects.visualsJob,
   searchBrief: projects.searchBrief,
+  voiceSpeed: projects.voiceSpeed,
+  voiceRespedAt: projects.voiceRespedAt,
   createdAt: projects.createdAt,
   updatedAt: projects.updatedAt,
   dossierVersion: dossiers.version,
