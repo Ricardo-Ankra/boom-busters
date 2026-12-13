@@ -8,6 +8,8 @@ import {
   openingPaceOf,
   resolveChapterMarking,
   resolveFormat,
+  spokenPace,
+  formatSpeed,
   type ChannelFormat,
 } from './formats'
 
@@ -26,6 +28,8 @@ describe('ChannelFormatSchema', () => {
       intent: 'tension',
       runtime: { default: 15, min: 3, max: 30 },
       wordsPerMinute: 150,
+      voiceSpeed: 1,
+      paragraphPauseMs: 700,
       shotHold: 1,
       titleTemplate: '',
       titleRequiredSlots: [],
@@ -216,4 +220,37 @@ test('resolveChapterMarking: the format wins unless it inherits', () => {
   expect(resolveChapterMarking({ chapterMarking: 'none' }, { chapterMarking: 'title' })).toBe(
     'title',
   )
+})
+
+const parsePatch = (patch: Record<string, unknown>) =>
+  ChannelFormatSchema.safeParse({ ...defaultFormat(), ...patch })
+
+test('a stored format without the fields reads speed 1 and pause 700', () => {
+  const { voiceSpeed: _s, paragraphPauseMs: _p, ...legacy } = defaultFormat()
+  const parsed = ChannelFormatSchema.parse(legacy)
+  expect(parsed.voiceSpeed).toBe(1)
+  expect(parsed.paragraphPauseMs).toBe(700)
+})
+
+test('voice speed takes only the listed steps', () => {
+  for (const ok of [1, 1.05, 1.1, 1.15, 1.2, 1.25])
+    expect(parsePatch({ voiceSpeed: ok }).success).toBe(true)
+  for (const bad of [0.95, 1.12, 1.3]) expect(parsePatch({ voiceSpeed: bad }).success).toBe(false)
+})
+
+test('pause is a whole number from 650 to 1500', () => {
+  for (const ok of [650, 652, 1500]) expect(parsePatch({ paragraphPauseMs: ok }).success).toBe(true)
+  for (const bad of [649, 1501, 700.5])
+    expect(parsePatch({ paragraphPauseMs: bad }).success).toBe(false)
+})
+
+test('formatIsDefault is false once speed or pause moves', () => {
+  expect(formatIsDefault(base({ voiceSpeed: 1.15 }))).toBe(false)
+  expect(formatIsDefault(base({ paragraphPauseMs: 652 }))).toBe(false)
+})
+
+test('spokenPace and formatSpeed', () => {
+  expect(spokenPace(138, 1.15)).toBe(159)
+  expect(formatSpeed(1.15)).toBe('1.15x')
+  expect(formatSpeed(1)).toBe('1.00x')
 })

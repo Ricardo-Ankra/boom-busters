@@ -77,6 +77,11 @@ export const ScriptReviewRequestedSchema = z.object({
   scriptId: UlidSchema,
 })
 
+/** Re-render a project's narration at the format's current speed and pause. */
+export const VoiceRespeedRequestedSchema = z.object({
+  projectId: UlidSchema,
+})
+
 export const VoiceRetakeRequestedSchema = z.object({
   ...projectRef,
   takeId: UlidSchema,
@@ -511,6 +516,7 @@ export const EVENT_SCHEMAS = {
 
   'script/review.requested': ScriptReviewRequestedSchema,
   'voice/retake.requested': VoiceRetakeRequestedSchema,
+  'voice/respeed.requested': VoiceRespeedRequestedSchema,
   'visuals/refetch.requested': VisualsRefetchRequestedSchema,
   'visuals/plan.approved': VisualsPlanApprovedSchema,
   'visuals/fetch.resume': VisualsFetchResumedSchema,
