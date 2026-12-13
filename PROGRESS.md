@@ -15293,3 +15293,7 @@ a project made at an older speed can be re-speeded without buying a take.
   the suggested pace in Settings. Migration 0069 runs in the production build.
   No `deploy:remotion` or broker change: no composition or timeline schema
   changed.
+- **The preview and publish gates do not read the re-sped flag, on purpose.** A
+  render made before a re-speed keeps its old audio keys, so it stays
+  internally consistent. A re-sped film goes back through the visuals board to
+  be rebuilt.
