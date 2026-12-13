@@ -51,6 +51,7 @@ import { relations, sql } from 'drizzle-orm'
 import {
   boolean,
   check,
+  doublePrecision,
   index,
   integer,
   jsonb,
@@ -625,6 +626,14 @@ export const projects = pgTable(
     inngestRunId: text('inngest_run_id'),
     cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
     /**
+     * The narration speed the project's stored voice takes are at; null until
+     * the first voice run. Set from the format's `voiceSpeed` when the takes
+     * are made or re-derived.
+     */
+    voiceSpeed: doublePrecision('voice_speed'),
+    /** When the takes were last time-stretched to a new speed without a re-read; null otherwise. */
+    voiceRespedAt: timestamp('voice_resped_at', { withTimezone: true }),
+    /**
      * Which checkpoint of the visuals stage the project sits at
      * (staged-visuals design, 2026-08-26): `plan` between shot-list
      * generation and the fetch, `board` once assets exist. Explicit state,
@@ -1003,6 +1012,12 @@ export const voiceTakes = pgTable(
      * a vendor without alignment — and assembly falls back to transcription.
      */
     timings: jsonb('timings').$type<WordTiming[] | null>(),
+    /** The speed `r2Key` is stored at: 1 is the vendor's own audio. */
+    speed: doublePrecision('speed').notNull().default(1),
+    /** The vendor's original audio, kept so a speed change never re-buys a take. */
+    sourceR2Key: text('source_r2_key'),
+    sourceDurationMs: integer('source_duration_ms'),
+    sourceTimings: jsonb('source_timings').$type<WordTiming[]>(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

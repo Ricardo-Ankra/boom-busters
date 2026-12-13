@@ -521,6 +521,16 @@ describeDb('timing notes on the board model (the stretch re-plan design, 3.1)', 
       costUsd: 0,
       waveform: [],
       timings: words.map((word, at) => ({ text: word, startMs: at * 700, endMs: at * 700 + 600 })),
+      speed: 1,
+      source: {
+        r2Key: `voice/${claimed.take.id}.mp3`,
+        durationMs: words.length * 700 + 300,
+        timings: words.map((word, at) => ({
+          text: word,
+          startMs: at * 700,
+          endMs: at * 700 + 600,
+        })),
+      },
     })
     // Two shots quote the second sentence, and the first is on screen for 2 s.
     await replaceShotList(db, FIXTURE_PROJECT_ID, [

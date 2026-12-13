@@ -2315,6 +2315,12 @@ describeDb('re-planning a stretch of shots (the stretch re-plan design, 3.3)', (
         costUsd: 0,
         waveform: [],
         timings: timings(text),
+        speed: 1,
+        source: {
+          r2Key: `voice/${claimed.take.id}.mp3`,
+          durationMs: takeMs(text),
+          timings: timings(text),
+        },
       })
     }
     const p1Start = takeMs(P0)

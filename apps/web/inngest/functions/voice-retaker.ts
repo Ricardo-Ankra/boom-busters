@@ -181,6 +181,12 @@ export const voiceRetaker = inngest.createFunction(
           costUsd: narration.costUsd,
           timings: narration.wordTimings ?? null,
           waveform: narration.waveform,
+          speed: 1,
+          source: {
+            r2Key: key,
+            durationMs: narration.durationMs,
+            timings: narration.wordTimings ?? null,
+          },
         })
 
         /**

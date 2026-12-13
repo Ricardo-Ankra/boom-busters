@@ -308,6 +308,34 @@ export async function setProjectDirection(
 }
 
 /**
+ * Record the speed the project's voice takes are at. `voiceRespedAt` is stamped
+ * only when the takes were time-stretched to it without a re-read.
+ */
+export async function setProjectVoiceSpeed(
+  db: Database,
+  projectId: string,
+  speed: number,
+  opts: { resped: boolean },
+): Promise<void> {
+  await db
+    .update(projects)
+    .set({
+      voiceSpeed: speed,
+      ...(opts.resped ? { voiceRespedAt: sql`now()` } : {}),
+      updatedAt: new Date(),
+    })
+    .where(eq(projects.id, projectId))
+}
+
+/** Forget that the takes were re-speeded, once the owner has seen it. */
+export async function clearVoiceResped(db: Database, projectId: string): Promise<void> {
+  await db
+    .update(projects)
+    .set({ voiceRespedAt: null, updatedAt: new Date() })
+    .where(eq(projects.id, projectId))
+}
+
+/**
  * Stamp or clear the project's plan-level visuals job (decision 286). Written
  * by the action before it sends the event. `updatedAt` moves, so the page's
  * pulse sees the stamp come and go.

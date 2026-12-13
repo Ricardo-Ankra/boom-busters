@@ -538,6 +538,12 @@ export default async function globalSetup(): Promise<void> {
           durationMs: 6_000 + paragraphIndex * 1_500,
           costUsd: 0.0009,
           waveform: Array.from({ length: 32 }, (_, i) => (i * 7 + paragraphIndex * 11) % 100),
+          speed: 1,
+          source: {
+            r2Key: mockVoiceTakeKey(claimed.take.id),
+            durationMs: 6_000 + paragraphIndex * 1_500,
+            timings: null,
+          },
         })
 
         // A paragraph that was flagged and retaken, so the A/B toggle has
@@ -559,6 +565,8 @@ export default async function globalSetup(): Promise<void> {
             durationMs: 6_400,
             costUsd: 0.0009,
             waveform: Array.from({ length: 32 }, (_, i) => (i * 3 + 20) % 100),
+            speed: 1,
+            source: { r2Key: mockVoiceTakeKey(retake.take.id), durationMs: 6_400, timings: null },
           })
         }
 
@@ -688,6 +696,8 @@ export default async function globalSetup(): Promise<void> {
           durationMs: 6_000,
           costUsd: 0.0009,
           waveform: Array.from({ length: 32 }, (_, i) => (i * 5) % 100),
+          speed: 1,
+          source: { r2Key: mockVoiceTakeKey(claimed.take.id), durationMs: 6_000, timings: null },
         })
       }
 
@@ -1022,6 +1032,16 @@ export default async function globalSetup(): Promise<void> {
             startMs: i * 500,
             endMs: (i + 1) * 500,
           })),
+          speed: 1,
+          source: {
+            r2Key: mockVoiceTakeKey(claimed.take.id),
+            durationMs: words.length * 500,
+            timings: words.map((word, i) => ({
+              text: word,
+              startMs: i * 500,
+              endMs: (i + 1) * 500,
+            })),
+          },
         })
       }
 
@@ -1539,6 +1559,12 @@ export default async function globalSetup(): Promise<void> {
           durationMs,
           costUsd: 0.0009,
           waveform: Array.from({ length: 32 }, (_, i) => (i * 5 + chapterIndex * 13) % 100),
+          speed: 1,
+          source: {
+            r2Key: mockVoiceTakeKey(claimed.take.id),
+            durationMs,
+            timings: null,
+          },
         })
         paragraphs.push({
           chapterId: chapter.id,
@@ -1775,6 +1801,12 @@ export default async function globalSetup(): Promise<void> {
           durationMs,
           costUsd: 0.0009,
           waveform: Array.from({ length: 32 }, (_, i) => (i * 9 + chapterIndex * 7) % 100),
+          speed: 1,
+          source: {
+            r2Key: mockVoiceTakeKey(claimed.take.id),
+            durationMs,
+            timings: null,
+          },
         })
         paragraphs.push({
           chapterId: chapter.id,
@@ -1955,6 +1987,12 @@ export default async function globalSetup(): Promise<void> {
           durationMs,
           costUsd: 0.0009,
           waveform: Array.from({ length: 32 }, (_, i) => (i * 9 + chapterIndex * 7) % 100),
+          speed: 1,
+          source: {
+            r2Key: mockVoiceTakeKey(claimed.take.id),
+            durationMs,
+            timings: null,
+          },
         })
         playbookParagraphs.push({
           chapterId: chapter.id,

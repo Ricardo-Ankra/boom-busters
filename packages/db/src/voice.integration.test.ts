@@ -2,20 +2,29 @@ import { takeIdempotencyKey } from '@boom-busters/schemas'
 import { ensureFirstChannel } from './channels'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import { createCase, truncateCases } from './cases'
+import { eq } from 'drizzle-orm'
 import { createDb } from './client'
-import { createProjectFromCase, getProject } from './projects'
+import { projects } from './schema'
+import {
+  clearVoiceResped,
+  createProjectFromCase,
+  getProject,
+  setProjectVoiceSpeed,
+} from './projects'
 import { createScriptVersion, saveChapter } from './scripts'
 import { requireTestDatabase } from './test-database'
 import {
   approveCurrentTakes,
   AUDITION_CACHE_LIMIT,
   claimTake,
+  currentVoiceTakes,
   findAudition,
   flagTake,
   latestScriptParagraphSources,
   listAuditions,
   listVoiceTakes,
   saveAudition,
+  storeDerivedTakeAudio,
   storeTakeAudio,
   unflagTake,
 } from './voice'
@@ -80,6 +89,8 @@ suite('voice takes', () => {
     durationMs: 4200,
     costUsd: 0.0021,
     waveform: [0, 50, 100],
+    speed: 1,
+    source: { r2Key: 'boom-busters/voice/x.wav', durationMs: 4200, timings: null },
   }
 
   it('claims a pending row before anything is bought', async () => {
@@ -89,6 +100,99 @@ suite('voice takes', () => {
     expect(result.take.status).toBe('pending')
     expect(result.take.r2Key).toBeNull()
     expect(result.take.takeNumber).toBe(1)
+  })
+
+  describe('take sources and speeds', () => {
+    const timings = [
+      { text: 'One', startMs: 0, endMs: 400 },
+      { text: 'paragraph', startMs: 400, endMs: 1000 },
+    ]
+
+    it('storeTakeAudio writes the speed and the vendor source', async () => {
+      const claimed = await claim()
+      const stored = await storeTakeAudio(db, claimed.take.id, {
+        r2Key: 'voice/derived.wav',
+        durationMs: 3600,
+        costUsd: 0.002,
+        waveform: [1, 2],
+        timings,
+        speed: 1.15,
+        source: { r2Key: 'voice/source.wav', durationMs: 4200, timings: null },
+      })
+      expect(stored.speed).toBe(1.15)
+      expect(stored.r2Key).toBe('voice/derived.wav')
+      expect(stored.sourceR2Key).toBe('voice/source.wav')
+      expect(stored.sourceDurationMs).toBe(4200)
+      expect(stored.sourceTimings).toBeNull()
+    })
+
+    it('storeDerivedTakeAudio swaps the stored version and keeps cost, status and source', async () => {
+      const claimed = await claim()
+      const original = await storeTakeAudio(db, claimed.take.id, {
+        ...audio,
+        timings,
+        source: { r2Key: 'voice/source.wav', durationMs: 4200, timings },
+      })
+      const derived = await storeDerivedTakeAudio(db, claimed.take.id, {
+        r2Key: 'voice/derived.wav',
+        durationMs: 3000,
+        waveform: [9, 9, 9],
+        timings: [{ text: 'One', startMs: 0, endMs: 300 }],
+        speed: 1.4,
+      })
+      expect(derived.r2Key).toBe('voice/derived.wav')
+      expect(derived.durationMs).toBe(3000)
+      expect(derived.waveform).toEqual([9, 9, 9])
+      expect(derived.timings).toEqual([{ text: 'One', startMs: 0, endMs: 300 }])
+      expect(derived.speed).toBe(1.4)
+      expect(derived.costUsd).toBe(original.costUsd)
+      expect(derived.status).toBe(original.status)
+      expect(derived.sourceR2Key).toBe('voice/source.wav')
+      expect(derived.sourceDurationMs).toBe(4200)
+      expect(derived.sourceTimings).toEqual(timings)
+    })
+
+    async function projectRow() {
+      const [row] = await db.select().from(projects).where(eq(projects.id, projectId))
+      return row
+    }
+
+    it('currentVoiceTakes returns the highest take of each paragraph that holds audio', async () => {
+      const first = await claim(0, 'One paragraph.')
+      await storeTakeAudio(db, first.take.id, audio)
+      const retake = await claim(0, 'One paragraph.', 2)
+      await storeTakeAudio(db, retake.take.id, { ...audio, r2Key: 'voice/retake.wav' })
+      const second = await claim(1, 'And a second.')
+      await storeTakeAudio(db, second.take.id, audio)
+
+      const current = await currentVoiceTakes(db, projectId)
+      expect(current.map((row) => [row.paragraphIndex, row.takeNumber]).sort()).toEqual([
+        [0, 2],
+        [1, 1],
+      ])
+
+      // A retake claimed but not yet filled is the paragraph's current take, and holds no audio.
+      await claim(1, 'And a second.', 2)
+      const pending = await currentVoiceTakes(db, projectId)
+      expect(pending.map((row) => row.paragraphIndex)).toEqual([0])
+    })
+
+    it('setProjectVoiceSpeed stamps voiceRespedAt only when resped, and clearVoiceResped nulls it', async () => {
+      await setProjectVoiceSpeed(db, projectId, 1.1, { resped: false })
+      let project = await projectRow()
+      expect(project?.voiceSpeed).toBe(1.1)
+      expect(project?.voiceRespedAt).toBeNull()
+
+      await setProjectVoiceSpeed(db, projectId, 1.2, { resped: true })
+      project = await projectRow()
+      expect(project?.voiceSpeed).toBe(1.2)
+      expect(project?.voiceRespedAt).toBeInstanceOf(Date)
+
+      await clearVoiceResped(db, projectId)
+      project = await projectRow()
+      expect(project?.voiceSpeed).toBe(1.2)
+      expect(project?.voiceRespedAt).toBeNull()
+    })
   })
 
   /**

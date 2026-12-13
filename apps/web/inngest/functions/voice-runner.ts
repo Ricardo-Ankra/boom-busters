@@ -225,6 +225,12 @@ export const voiceRunner = inngest.createFunction(
                 costUsd: narration.costUsd,
                 waveform: narration.waveform,
                 timings: narration.wordTimings ?? null,
+                speed: 1,
+                source: {
+                  r2Key: key,
+                  durationMs: narration.durationMs,
+                  timings: narration.wordTimings ?? null,
+                },
               })
 
               return { ok: true, reused: false }

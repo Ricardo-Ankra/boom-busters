@@ -215,6 +215,10 @@ export async function storeTakeAudio(
     waveform: number[]
     /** Word timings captured at synthesis; null when the vendor gave none. */
     timings?: WordTiming[] | null
+    /** The speed `r2Key` is stored at; 1 is the vendor's own audio. */
+    speed: number
+    /** The vendor's original audio, kept so a speed change never re-buys the take. */
+    source: { r2Key: string; durationMs: number; timings: WordTiming[] | null }
   },
 ): Promise<VoiceTakeRow> {
   const [row] = await db
@@ -225,6 +229,10 @@ export async function storeTakeAudio(
       costUsd: audio.costUsd.toFixed(6),
       waveform: audio.waveform,
       timings: audio.timings ?? null,
+      speed: audio.speed,
+      sourceR2Key: audio.source.r2Key,
+      sourceDurationMs: audio.source.durationMs,
+      sourceTimings: audio.source.timings,
       status: 'generated',
       updatedAt: sql`now()`,
     })
@@ -233,6 +241,49 @@ export async function storeTakeAudio(
 
   if (!row) throw new Error(`Voice take ${id} no longer exists`)
   return row
+}
+
+/**
+ * Swap a take's stored audio for a version derived from its source at a new
+ * speed. The cost, the status and the source columns stay as they were: the
+ * take was bought once and is not re-bought.
+ */
+export async function storeDerivedTakeAudio(
+  db: Database,
+  id: string,
+  derived: {
+    r2Key: string
+    durationMs: number
+    waveform: number[]
+    timings: WordTiming[] | null
+    speed: number
+  },
+): Promise<VoiceTakeRow> {
+  const [row] = await db
+    .update(voiceTakes)
+    .set({
+      r2Key: derived.r2Key,
+      durationMs: derived.durationMs,
+      waveform: derived.waveform,
+      timings: derived.timings,
+      speed: derived.speed,
+      updatedAt: sql`now()`,
+    })
+    .where(eq(voiceTakes.id, id))
+    .returning()
+
+  if (!row) throw new Error(`Voice take ${id} no longer exists`)
+  return row
+}
+
+/** The current take of each paragraph (highest take number) that holds audio. */
+export async function currentVoiceTakes(db: Database, projectId: string): Promise<VoiceTakeRow[]> {
+  const rows = await db
+    .selectDistinctOn([voiceTakes.chapterId, voiceTakes.paragraphIndex])
+    .from(voiceTakes)
+    .where(eq(voiceTakes.projectId, projectId))
+    .orderBy(voiceTakes.chapterId, voiceTakes.paragraphIndex, desc(voiceTakes.takeNumber))
+  return rows.filter((row) => row.r2Key !== null)
 }
 
 /**
