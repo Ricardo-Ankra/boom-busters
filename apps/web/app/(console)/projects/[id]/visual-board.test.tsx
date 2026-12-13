@@ -516,6 +516,7 @@ function model(slots: SlotView[], overrides: Partial<VisualsReviewModel> = {}): 
     stretchOpen: true,
     reopen: { offered: false, blocked: null },
     respedSincePlan: false,
+    liveRun: false,
     decisions: [],
     repair: { slots: 0, becomeStills: 0, chapters: 0 },
     articleClaims: ARTICLE_CLAIMS,
@@ -3858,12 +3859,12 @@ describe('button state on the board (decision 240)', () => {
       expect(notice.compareDocumentPosition(replan) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     })
 
-    it('tells a fetched board to press Stop, then Run the visuals stage again', () => {
+    it('tells a fetched board with a live run to press Stop, then Run the visuals stage again', () => {
       render(
         <VisualBoard
           projectId={PROJECT}
           channelId={CHANNEL}
-          model={model([stockSlot], { phase: 'board', respedSincePlan: true })}
+          model={model([stockSlot], { phase: 'board', respedSincePlan: true, liveRun: true })}
           colors={COLORS}
           brand={BRAND}
         />,
@@ -3875,6 +3876,25 @@ describe('button state on the board (decision 240)', () => {
         ),
       ).toBeInTheDocument()
       expect(screen.queryByText(NOTICE)).toBeNull()
+    })
+
+    it('does not name Stop on a stranded board, where the header has no Stop', () => {
+      render(
+        <VisualBoard
+          projectId={PROJECT}
+          channelId={CHANNEL}
+          model={model([stockSlot], { phase: 'board', respedSincePlan: true, liveRun: false })}
+          colors={COLORS}
+          brand={BRAND}
+        />,
+      )
+
+      expect(
+        screen.getByText(
+          'The narration was re-sped after this shot list was planned, so its timings are out of date. Press Run the visuals stage again: it plans the shot list again and buys its shots again.',
+        ),
+      ).toBeInTheDocument()
+      expect(screen.queryByText(/Press Stop/)).toBeNull()
     })
 
     it('shows nothing on a fetched board once the flag is clear', () => {

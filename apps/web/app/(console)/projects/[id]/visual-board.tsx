@@ -1869,13 +1869,14 @@ function VisualBoardContent({
 
   return (
     <div className="flex flex-col gap-4">
-      {/* A fetched board has no Re-plan button, and Stop then the stage's
-          re-run is the way to a whole re-plan from here. */}
+      {/* A fetched board has no Re-plan button, and the stage's re-run is the way
+          to a whole re-plan from here. Stop is named only while a run is live,
+          which is when the header shows it. */}
       {model.phase === 'board' && model.respedSincePlan ? (
         <p className="text-[12px] text-[var(--color-warning)]" role="status">
           The narration was re-sped after this shot list was planned, so its timings are out of
-          date. Press Stop, then Run the visuals stage again: it plans the shot list again and buys
-          its shots again.
+          date. Press {model.liveRun ? 'Stop, then ' : ''}Run the visuals stage again: it plans the
+          shot list again and buys its shots again.
         </p>
       ) : null}
       {/* ------------------------------------------------------------------ */}

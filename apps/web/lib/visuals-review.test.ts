@@ -500,6 +500,15 @@ describeDb('respedSincePlan on the board model (voice speed)', () => {
       await clearVoiceResped(db, FIXTURE_PROJECT_ID)
     }
   })
+
+  it('carries whether a run is live, so the notice only names Stop when the header has one', async () => {
+    expect(
+      (await visualsReviewModel(db, FIXTURE_PROJECT_ID, { phase: 'board', liveRun: true })).liveRun,
+    ).toBe(true)
+    expect((await visualsReviewModel(db, FIXTURE_PROJECT_ID, { phase: 'board' })).liveRun).toBe(
+      false,
+    )
+  })
 })
 
 describeDb('timing notes on the board model (the stretch re-plan design, 3.1)', () => {
