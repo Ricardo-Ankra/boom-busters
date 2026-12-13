@@ -35,6 +35,7 @@ import {
   VisualsReplanRequestedSchema,
   VisualsRetypeRequestedSchema,
   VisualsStretchRequestedSchema,
+  VoiceRespeedRequestedSchema,
   VoiceRetakeRequestedSchema,
   EVENT_SCHEMAS,
 } from '@boom-busters/schemas'
@@ -97,6 +98,9 @@ export const events = {
 
   voiceRetakeRequested: eventType('voice/retake.requested', {
     schema: VoiceRetakeRequestedSchema,
+  }),
+  voiceRespeedRequested: eventType('voice/respeed.requested', {
+    schema: VoiceRespeedRequestedSchema,
   }),
   visualsRefetchRequested: eventType('visuals/refetch.requested', {
     schema: VisualsRefetchRequestedSchema,

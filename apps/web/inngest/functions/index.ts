@@ -33,6 +33,7 @@ import { slotRetyper } from './slot-retyper'
 import { stretchReplanner } from './stretch-replanner'
 import { visualsReplanner } from './visuals-replanner'
 import { visualsRunner } from './visuals-runner'
+import { voiceRespeeder } from './voice-respeeder'
 import { voiceRetaker } from './voice-retaker'
 import { voiceRunner } from './voice-runner'
 
@@ -79,6 +80,7 @@ export const functions = [
   scriptReview,
   scriptReviewCancelled,
   voiceRunner,
+  voiceRespeeder,
   voiceRetaker,
   visualsRunner,
   slotRefetcher,
@@ -143,5 +145,6 @@ export {
   visualsReplanner,
   visualsRunner,
   voiceRunner,
+  voiceRespeeder,
   voiceRetaker,
 }
