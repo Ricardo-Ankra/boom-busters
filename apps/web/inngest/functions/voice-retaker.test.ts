@@ -46,6 +46,18 @@ vi.mock('@/lib/tts', async (importOriginal) => {
   return { ...actual, synthesise: vi.fn(actual.synthesise) }
 })
 
+// The mock stretcher, which a test can make fail the way a missing ffmpeg would.
+const stretch = vi.hoisted(() => ({ fails: false }))
+vi.mock('@boom-busters/providers', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>()
+  const real = actual.mockStretchPcm as (...args: unknown[]) => Promise<Buffer>
+  return {
+    ...actual,
+    mockStretchPcm: (...args: unknown[]) =>
+      stretch.fails ? Promise.reject(new Error('ffmpeg is not here')) : real(...args),
+  }
+})
+
 const describeDb = requireTestDatabase() ? describe : describe.skip
 
 const TEXT = 'The first paragraph is here.'
@@ -104,6 +116,7 @@ describeDb('voice-retaker narration speed', () => {
   beforeEach(async () => {
     vi.stubEnv('MOCK_PROVIDERS', '1')
     vi.mocked(synthesise).mockClear()
+    stretch.fails = false
     await seed(db)
     await truncateRunMirror(db)
     forgetRunRows()
@@ -128,6 +141,41 @@ describeDb('voice-retaker narration speed', () => {
       const retake = takes.find((t) => t.takeNumber === take.takeNumber + 1)
       expect(retake?.speed).toBe(1.15)
       expect(retake?.durationMs).toBe(Math.round(retake!.sourceDurationMs! / 1.15))
+    } finally {
+      await deleteProject(db, projectId)
+    }
+  })
+
+  it('keeps a bought retake when the stretch fails, and the next run stretches it without buying again', async () => {
+    const { projectId, take } = await projectWithTake(1.15)
+    const event = {
+      name: 'voice/retake.requested' as const,
+      data: { projectId, takeId: take.id, note: 'Too flat' },
+    }
+    try {
+      stretch.fails = true
+      await new InngestTestEngine({ function: voiceRetaker }).execute({ events: [event] })
+
+      expect(vi.mocked(synthesise)).toHaveBeenCalledTimes(1)
+      const bought = await vi.mocked(synthesise).mock.results[0]!.value
+      const stored = (await listVoiceTakes(db, projectId)).find(
+        (t) => t.takeNumber === take.takeNumber + 1,
+      )
+      expect(stored?.r2Key).not.toBeNull()
+      expect(stored?.speed).toBe(1)
+      expect(stored?.status).toBe('generated')
+      expect(Number(stored?.costUsd)).toBe(Number(bought.costUsd.toFixed(4)))
+
+      stretch.fails = false
+      // A fresh engine: one engine replays the first execute's step results.
+      await new InngestTestEngine({ function: voiceRetaker }).execute({ events: [event] })
+
+      expect(vi.mocked(synthesise)).toHaveBeenCalledTimes(1)
+      const after = (await listVoiceTakes(db, projectId)).find(
+        (t) => t.takeNumber === take.takeNumber + 1,
+      )
+      expect(after?.speed).toBe(1.15)
+      expect(after?.costUsd).toBe(stored?.costUsd)
     } finally {
       await deleteProject(db, projectId)
     }

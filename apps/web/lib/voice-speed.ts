@@ -118,6 +118,12 @@ async function deriveCopy(input: {
 /**
  * The only place a synthesised take is stored: the source WAV at the plain key,
  * and, when the project's speed is not 1, a stretched copy at the `@speed` key.
+ *
+ * The row is written at speed 1 first, with the vendor's audio and its cost, and
+ * only then stretched. A stretch that fails (ffmpeg missing, a bad buffer) must
+ * never leave a bought take without its audio: the next run finds it stored and
+ * re-derives it with no vendor call. The error still propagates, so the paragraph
+ * is reported failed, and the take at the wrong speed is refused by the gates.
  */
 export async function storeNarrationTake(
   db: Database,
@@ -141,29 +147,31 @@ export async function storeNarrationTake(
           'audio/wav',
         )
       ).key
+  const sourceDurationMs = narration.durationMs
 
+  const stored = await storeTakeAudio(db, take.id, {
+    r2Key: sourceKey,
+    durationMs: sourceDurationMs,
+    costUsd: narration.costUsd,
+    waveform: narration.waveform,
+    timings: sourceTimings,
+    speed: 1,
+    source: { r2Key: sourceKey, durationMs: sourceDurationMs, timings: sourceTimings },
+  })
+  if (speed === 1) return stored
+
+  // The audio is still in hand, so there is nothing to read back from R2.
   const copy = await deriveCopy({
     take,
     pcm: narration.pcm,
     sampleRate: narration.sampleRate,
     speed,
     sourceKey,
-    sourceDurationMs: narration.durationMs,
+    sourceDurationMs,
     sourceTimings,
     mockStorage,
   })
-
-  return storeTakeAudio(db, take.id, {
-    r2Key: copy.r2Key,
-    durationMs: copy.durationMs,
-    costUsd: narration.costUsd,
-    // At speed 1 the vendor's waveform is the stretched one; `deriveCopy` made
-    // the same peaks from the same PCM, so keep the vendor's own figure there.
-    waveform: speed === 1 ? narration.waveform : copy.waveform,
-    timings: copy.timings,
-    speed,
-    source: { r2Key: sourceKey, durationMs: narration.durationMs, timings: sourceTimings },
-  })
+  return storeDerivedTakeAudio(db, take.id, { ...copy, speed })
 }
 
 /**

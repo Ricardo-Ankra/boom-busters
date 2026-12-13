@@ -7,7 +7,23 @@ const store = vi.hoisted(() => ({
   objects: new Map<string, Uint8Array>(),
   puts: [] as string[],
   mode: 'r2' as 'r2' | 'regenerated',
+  stretchFails: false,
+  /** The row the last write left, which a derive then updates. */
+  row: null as unknown,
+  writes: [] as string[],
 }))
+
+vi.mock('@boom-busters/providers', async () => {
+  const actual = await vi.importActual<Record<string, unknown>>('@boom-busters/providers')
+  const stretch = actual.mockStretchPcm as (...args: unknown[]) => Promise<Buffer>
+  return {
+    ...actual,
+    mockStretchPcm: (...args: unknown[]) => {
+      if (store.stretchFails) return Promise.reject(new Error('ffmpeg is not here'))
+      return stretch(...args)
+    },
+  }
+})
 
 vi.mock('@/lib/storage', async () => {
   const actual = await vi.importActual<Record<string, unknown>>('@/lib/storage')
@@ -31,27 +47,40 @@ vi.mock('@boom-busters/db', async () => {
   const actual = await vi.importActual<Record<string, unknown>>('@boom-busters/db')
   return {
     ...actual,
-    storeTakeAudio: vi.fn(async (_db: unknown, _id: string, audio: Record<string, unknown>) => ({
-      ...audioRow(),
-      r2Key: audio.r2Key,
-      durationMs: audio.durationMs,
-      costUsd: (audio.costUsd as number).toFixed(6),
-      waveform: audio.waveform,
-      timings: audio.timings ?? null,
-      speed: audio.speed,
-      sourceR2Key: (audio.source as { r2Key: string }).r2Key,
-      sourceDurationMs: (audio.source as { durationMs: number }).durationMs,
-      sourceTimings: (audio.source as { timings: unknown }).timings,
-      status: 'generated',
-    })),
-    storeDerivedTakeAudio: vi.fn(async (_db: unknown, _id: string, d: Record<string, unknown>) => ({
-      ...currentRow,
-      r2Key: d.r2Key,
-      durationMs: d.durationMs,
-      waveform: d.waveform,
-      timings: d.timings,
-      speed: d.speed,
-    })),
+    storeTakeAudio: vi.fn(async (_db: unknown, _id: string, audio: Record<string, unknown>) => {
+      store.writes.push('storeTakeAudio')
+      return (store.row = {
+        ...audioRow(),
+        r2Key: audio.r2Key,
+        durationMs: audio.durationMs,
+        costUsd: (audio.costUsd as number).toFixed(6),
+        waveform: audio.waveform,
+        timings: audio.timings ?? null,
+        speed: audio.speed,
+        sourceR2Key: (audio.source as { r2Key: string }).r2Key,
+        sourceDurationMs: (audio.source as { durationMs: number }).durationMs,
+        sourceTimings: (audio.source as { timings: unknown }).timings,
+        status: 'generated',
+      })
+    }),
+    storeDerivedTakeAudio: vi.fn(async (_db: unknown, _id: string, d: Record<string, unknown>) => {
+      store.writes.push('storeDerivedTakeAudio')
+      return (store.row = {
+        ...((store.row ?? currentRow) as object),
+        r2Key: d.r2Key,
+        durationMs: d.durationMs,
+        waveform: d.waveform,
+        timings: d.timings,
+        speed: d.speed,
+        ...(d.source
+          ? {
+              sourceR2Key: (d.source as { r2Key: string }).r2Key,
+              sourceDurationMs: (d.source as { durationMs: number }).durationMs,
+              sourceTimings: (d.source as { timings: unknown }).timings,
+            }
+          : {}),
+      })
+    }),
   }
 })
 
@@ -99,6 +128,9 @@ beforeEach(() => {
   store.objects.clear()
   store.puts.length = 0
   store.mode = 'r2'
+  store.stretchFails = false
+  store.row = null
+  store.writes.length = 0
   process.env.MOCK_PROVIDERS = '1'
   currentRow = audioRow()
 })
@@ -164,6 +196,34 @@ describe('storeNarrationTake', () => {
     expect(row.r2Key).toBe('mock://voice/take-1.wav')
     expect(row.sourceR2Key).toBe('mock://voice/take-1.wav')
     expect(row.durationMs).toBe(Math.round(n.durationMs / 1.15))
+  })
+})
+
+describe('storeNarrationTake when the stretch fails', () => {
+  it('has already stored the bought take at speed 1, and still throws', async () => {
+    store.stretchFails = true
+    const n = narration()
+    await expect(
+      storeNarrationTake({} as never, { take: audioRow(), narration: n, speed: 1.15 }),
+    ).rejects.toThrow('ffmpeg is not here')
+    expect(store.writes).toEqual(['storeTakeAudio'])
+    expect(store.puts).toHaveLength(1)
+    expect(store.row).toMatchObject({
+      r2Key: store.puts[0],
+      sourceR2Key: store.puts[0],
+      speed: 1,
+      costUsd: '0.012300',
+      durationMs: n.durationMs,
+      status: 'generated',
+    })
+  })
+
+  it('makes one write at speed 1 and two when it stretches', async () => {
+    await storeNarrationTake({} as never, { take: audioRow(), narration: narration(), speed: 1 })
+    expect(store.writes).toEqual(['storeTakeAudio'])
+    store.writes.length = 0
+    await storeNarrationTake({} as never, { take: audioRow(), narration: narration(), speed: 1.15 })
+    expect(store.writes).toEqual(['storeTakeAudio', 'storeDerivedTakeAudio'])
   })
 })
 

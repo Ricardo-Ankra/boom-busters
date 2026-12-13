@@ -50,6 +50,18 @@ vi.mock('@/lib/tts', async (importOriginal) => {
   return { ...actual, synthesise: vi.fn(actual.synthesise) }
 })
 
+// The mock stretcher, which a test can make fail the way a missing ffmpeg would.
+const stretch = vi.hoisted(() => ({ fails: false }))
+vi.mock('@boom-busters/providers', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>()
+  const real = actual.mockStretchPcm as (...args: unknown[]) => Promise<Buffer>
+  return {
+    ...actual,
+    mockStretchPcm: (...args: unknown[]) =>
+      stretch.fails ? Promise.reject(new Error('ffmpeg is not here')) : real(...args),
+  }
+})
+
 const describeDb = requireTestDatabase() ? describe : describe.skip
 
 async function projectOnNewChannel(voiceId: string) {
@@ -143,6 +155,7 @@ describeDb('voice-runner narration speed', () => {
   beforeEach(async () => {
     vi.stubEnv('MOCK_PROVIDERS', '1')
     vi.mocked(synthesise).mockClear()
+    stretch.fails = false
     await seed(db)
     await truncateRunMirror(db)
     forgetRunRows()
@@ -177,6 +190,40 @@ describeDb('voice-runner narration speed', () => {
       expect(takes).toHaveLength(2)
       expect(takes.every((take) => take.speed === 1)).toBe(true)
       expect((await getProject(db, projectId))?.voiceSpeed).toBe(1)
+    } finally {
+      await deleteProject(db, projectId)
+    }
+  })
+
+  it('keeps a bought take when the stretch fails, and the next run stretches it without buying again', async () => {
+    const projectId = await scriptedProject(1.15)
+    try {
+      stretch.fails = true
+      await narrate(projectId)
+
+      expect(vi.mocked(synthesise).mock.calls.length).toBe(2)
+      const stored = await listVoiceTakes(db, projectId)
+      expect(stored).toHaveLength(2)
+      for (const take of stored) {
+        expect(take.r2Key).not.toBeNull()
+        expect(take.speed).toBe(1)
+        expect(take.status).toBe('generated')
+      }
+      // The cost was recorded: what the two syntheses charged, whatever the order.
+      const charged = await Promise.all(
+        vi
+          .mocked(synthesise)
+          .mock.results.map(async (result) => Number((await result.value).costUsd.toFixed(4))),
+      )
+      expect(stored.map((take) => Number(take.costUsd)).sort()).toEqual(charged.sort())
+
+      stretch.fails = false
+      await narrate(projectId)
+
+      expect(vi.mocked(synthesise).mock.calls.length).toBe(2)
+      const after = await listVoiceTakes(db, projectId)
+      expect(after.every((take) => take.speed === 1.15)).toBe(true)
+      expect(after.map((take) => take.costUsd)).toEqual(stored.map((take) => take.costUsd))
     } finally {
       await deleteProject(db, projectId)
     }

@@ -185,8 +185,12 @@ export const voiceRetaker = inngest.createFunction(
           return { overBudget: budgetGateData(error) }
         }
         // The claimed row would otherwise sit `pending` forever and block the
-        // gate with no way for a human to clear it.
-        await setTakeStatus(db, claimed.take.id, 'flagged')
+        // gate with no way for a human to clear it. A row that already holds the
+        // vendor's audio (the stretch failed after the purchase) is not stuck:
+        // a retry stretches it with no vendor call, and until then the gate
+        // refuses its off-speed audio.
+        const row = await getVoiceTake(db, claimed.take.id)
+        if (row?.r2Key == null) await setTakeStatus(db, claimed.take.id, 'flagged')
         throw error
       }
     })
