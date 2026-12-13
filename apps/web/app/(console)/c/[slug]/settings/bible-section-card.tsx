@@ -245,6 +245,7 @@ export function BibleSectionCard({
             issues={issues}
             disabled={disabled}
             onChange={(key, value) => setValues((current) => ({ ...current, [key]: value }))}
+            {...(pace !== undefined ? { pace } : {})}
           />
         ) : (
           <SectionView

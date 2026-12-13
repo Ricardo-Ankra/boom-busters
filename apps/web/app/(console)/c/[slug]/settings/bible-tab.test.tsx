@@ -1563,7 +1563,7 @@ describe('BibleTab, measured pace', () => {
     renderPace({ wordsPerMinute: 138, takes: 40 })
     expect(
       within(card('Formats')).getByText(
-        "Your voice's measured pace: 138 words a minute, from 40 takes",
+        "Your voice's natural pace: 138 words a minute, from 40 takes.",
       ),
     ).toBeInTheDocument()
   })
@@ -1572,7 +1572,7 @@ describe('BibleTab, measured pace', () => {
     renderPace({ wordsPerMinute: 150, takes: 1 })
     expect(
       within(card('Formats')).getByText(
-        "Your voice's measured pace: 150 words a minute, from 1 take",
+        "Your voice's natural pace: 150 words a minute, from 1 take.",
       ),
     ).toBeInTheDocument()
   })
@@ -1580,6 +1580,131 @@ describe('BibleTab, measured pace', () => {
   it('says it is not measured yet when no take qualifies', () => {
     renderPace(null)
     expect(within(card('Formats')).getByText('Not measured yet')).toBeInTheDocument()
+  })
+})
+
+describe('BibleTab, voice speed and pause', () => {
+  const base = FIRST_CHANNEL_BIBLE.formats[0]!
+  const bibleAt = (over: {
+    voiceSpeed?: number
+    paragraphPauseMs?: number
+    wordsPerMinute?: number
+  }) => ({
+    ...FIRST_CHANNEL_BIBLE,
+    formats: [{ ...base, wordsPerMinute: 150, ...over }],
+  })
+
+  function renderAt(
+    over: { voiceSpeed?: number; paragraphPauseMs?: number; wordsPerMinute?: number },
+    measuredPace: { wordsPerMinute: number; takes: number } | null,
+  ) {
+    const bible = bibleAt(over)
+    return render(
+      <BibleTab
+        channel={CHANNEL}
+        draft={draftOf({ bible })}
+        versions={[]}
+        currentVersion={{ id: '01J00000000000000000000009', version: 3, bible }}
+        vidiqReady
+        archived={false}
+        copySources={[]}
+        measuredPace={measuredPace}
+      />,
+    )
+  }
+
+  async function edit() {
+    await userEvent.click(screen.getByRole('button', { name: 'Edit Formats' }))
+    return within(screen.getByRole('group', { name: base.name }))
+  }
+
+  it('saves the voice speed as a number and the pause, with the schema limits on the pause', async () => {
+    editBibleSectionAction.mockResolvedValue({ ok: true, draft: draftOf() })
+    renderAt({}, null)
+    const format = await edit()
+    const speed = format.getByLabelText('Voice speed')
+    expect(
+      within(speed)
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['1.00x', '1.05x', '1.10x', '1.15x', '1.20x', '1.25x'])
+    const pause = format.getByLabelText('Pause between paragraphs (ms)')
+    expect(pause).toHaveAttribute('min', '650')
+    expect(pause).toHaveAttribute('max', '1500')
+    await userEvent.selectOptions(speed, '1.15x')
+    await userEvent.clear(pause)
+    await userEvent.type(pause, '652')
+    await userEvent.click(screen.getByRole('button', { name: 'Done editing Formats' }))
+    const patch = editBibleSectionAction.mock.calls[0]![2] as {
+      formats: { voiceSpeed: number; paragraphPauseMs: number }[]
+    }
+    expect(patch.formats[0]).toMatchObject({ voiceSpeed: 1.15, paragraphPauseMs: 652 })
+  })
+
+  it('shows the schema issue under a pause out of range', async () => {
+    renderAt({}, null)
+    const format = await edit()
+    const pause = format.getByLabelText('Pause between paragraphs (ms)')
+    await userEvent.clear(pause)
+    await userEvent.type(pause, '600')
+    expect(format.getByRole('alert')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Done editing Formats' })).toBeDisabled()
+  })
+
+  it('shows the natural pace, the figure at the speed and the mismatch with a Use button', async () => {
+    renderAt({ voiceSpeed: 1.15 }, { wordsPerMinute: 138, takes: 40 })
+    const format = await edit()
+    expect(
+      format.getByText(
+        "Your voice's natural pace: 138 words a minute, from 40 takes. At 1.15x: 159.",
+      ),
+    ).toBeInTheDocument()
+    expect(
+      format.getByText('Scripts are sized at 150 but the voice will read at 159.'),
+    ).toBeInTheDocument()
+    await userEvent.click(format.getByRole('button', { name: 'Use 159' }))
+    expect(format.getByLabelText('Narration pace (words a minute)')).toHaveValue(159)
+    expect(format.queryByRole('button', { name: /^Use / })).toBeNull()
+    expect(editBibleSectionAction).not.toHaveBeenCalled()
+  })
+
+  it('offers no button when the pace is within 3 of the spoken pace', async () => {
+    renderAt({ voiceSpeed: 1.15, wordsPerMinute: 157 }, { wordsPerMinute: 138, takes: 40 })
+    const format = await edit()
+    expect(format.getByText(/At 1.15x: 159\./)).toBeInTheDocument()
+    expect(format.queryByRole('button', { name: /^Use / })).toBeNull()
+    expect(format.queryByText(/Scripts are sized at/)).toBeNull()
+  })
+
+  it('says nothing but Not measured yet when nothing is measured', async () => {
+    renderAt({ voiceSpeed: 1.15 }, null)
+    const format = await edit()
+    expect(format.getByText('Not measured yet')).toBeInTheDocument()
+    expect(format.queryByText(/natural pace/)).toBeNull()
+    expect(format.queryByRole('button', { name: /^Use / })).toBeNull()
+  })
+
+  it('leaves out the adjusted figure at 1.00x but still offers Use for a mismatch', async () => {
+    renderAt({ voiceSpeed: 1 }, { wordsPerMinute: 138, takes: 40 })
+    const format = await edit()
+    expect(
+      format.getByText("Your voice's natural pace: 138 words a minute, from 40 takes."),
+    ).toBeInTheDocument()
+    expect(format.queryByText(/At 1\./)).toBeNull()
+    expect(format.getByRole('button', { name: 'Use 138' })).toBeInTheDocument()
+  })
+
+  it('lists the speed and pause, and the natural pace line, in the read view', () => {
+    renderAt({ voiceSpeed: 1.15, paragraphPauseMs: 652 }, { wordsPerMinute: 138, takes: 40 })
+    const formats = within(card('Formats'))
+    expect(formats.getByText('1.15x')).toBeInTheDocument()
+    expect(formats.getByText('652 ms')).toBeInTheDocument()
+    expect(
+      formats.getByText(
+        "Your voice's natural pace: 138 words a minute, from 40 takes. At 1.15x: 159.",
+      ),
+    ).toBeInTheDocument()
+    expect(formats.queryByRole('button', { name: /^Use / })).toBeNull()
   })
 })
 
