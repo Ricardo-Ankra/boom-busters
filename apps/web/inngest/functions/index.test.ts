@@ -30,6 +30,7 @@ const SINGLETONS: Record<string, { key: string; mode: 'cancel' } | null> = {
   'dossier-reviser': { key: 'event.data.projectId', mode: 'cancel' },
   'script-runner': { key: 'event.data.projectId', mode: 'cancel' },
   'voice-runner': { key: 'event.data.projectId', mode: 'cancel' },
+  'voice-respeeder': { key: 'event.data.projectId', mode: 'cancel' },
   'visuals-runner': { key: 'event.data.projectId', mode: 'cancel' },
   'assembly-runner': { key: 'event.data.projectId', mode: 'cancel' },
   'draft-runner': { key: 'event.data.projectId', mode: 'cancel' },

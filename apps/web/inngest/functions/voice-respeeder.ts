@@ -25,8 +25,10 @@ import { events } from '../events'
  * records the speed only after every take is at it, so a run that dies half
  * way leaves the "Re-speed narration" button on screen.
  *
- * Skipped, not cancelled, when one is already running for the project: the
- * running one is doing exactly what the second would.
+ * One per project: a second request cancels the first and starts over, never
+ * skips (decision 233: a skipped trigger leaves a cancelled run's lock behind
+ * and wedges the key). Starting over is safe because every take is re-derived
+ * from its stored original, and a take already at the speed is left alone.
  */
 
 const FUNCTION_ID = 'voice-respeeder'
@@ -36,7 +38,7 @@ export const voiceRespeeder = inngest.createFunction(
     id: FUNCTION_ID,
     name: 'Voice re-speed',
     retries: 2,
-    singleton: { key: 'event.data.projectId', mode: 'skip' },
+    singleton: { key: 'event.data.projectId', mode: 'cancel' },
     cancelOn: [
       {
         event: 'project/cancelled',
