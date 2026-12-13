@@ -4,7 +4,7 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import { createCase, truncateCases } from './cases'
 import { eq } from 'drizzle-orm'
 import { createDb } from './client'
-import { projects } from './schema'
+import { projects, voiceTakes } from './schema'
 import {
   clearVoiceResped,
   createProjectFromCase,
@@ -150,6 +150,38 @@ suite('voice takes', () => {
       expect(derived.sourceR2Key).toBe('voice/source.wav')
       expect(derived.sourceDurationMs).toBe(4200)
       expect(derived.sourceTimings).toEqual(timings)
+    })
+
+    it('storeDerivedTakeAudio fills the source columns when given a source', async () => {
+      const claimed = await claim()
+      await storeTakeAudio(db, claimed.take.id, {
+        ...audio,
+        speed: 1,
+        timings,
+        source: {
+          r2Key: audio.r2Key,
+          durationMs: audio.durationMs,
+          timings,
+        },
+      })
+      // What the old code left: audio, but no source columns.
+      await db
+        .update(voiceTakes)
+        .set({ sourceR2Key: null, sourceDurationMs: null, sourceTimings: null })
+        .where(eq(voiceTakes.id, claimed.take.id))
+
+      const derived = await storeDerivedTakeAudio(db, claimed.take.id, {
+        r2Key: 'voice/derived@1.15.wav',
+        durationMs: 3000,
+        waveform: [9],
+        timings: null,
+        speed: 1.15,
+        source: { r2Key: audio.r2Key, durationMs: audio.durationMs, timings },
+      })
+      expect(derived.sourceR2Key).toBe(audio.r2Key)
+      expect(derived.sourceDurationMs).toBe(audio.durationMs)
+      expect(derived.sourceTimings).toEqual(timings)
+      expect(derived.speed).toBe(1.15)
     })
 
     async function projectRow() {

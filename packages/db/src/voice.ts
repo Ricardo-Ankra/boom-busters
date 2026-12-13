@@ -257,6 +257,11 @@ export async function storeDerivedTakeAudio(
     waveform: number[]
     timings: WordTiming[] | null
     speed: number
+    /**
+     * Written to the source columns in the same update. Only for a take stored
+     * at speed 1 before its source was kept, whose own audio is the source.
+     */
+    source?: { r2Key: string; durationMs: number; timings: WordTiming[] | null }
   },
 ): Promise<VoiceTakeRow> {
   const [row] = await db
@@ -267,6 +272,13 @@ export async function storeDerivedTakeAudio(
       waveform: derived.waveform,
       timings: derived.timings,
       speed: derived.speed,
+      ...(derived.source === undefined
+        ? {}
+        : {
+            sourceR2Key: derived.source.r2Key,
+            sourceDurationMs: derived.source.durationMs,
+            sourceTimings: derived.source.timings,
+          }),
       updatedAt: sql`now()`,
     })
     .where(eq(voiceTakes.id, id))

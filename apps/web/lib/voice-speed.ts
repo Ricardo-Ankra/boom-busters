@@ -187,8 +187,23 @@ export async function rederiveTake(
   speed: number,
   mock: { text: string; wordsPerMinute: number } | null,
 ): Promise<VoiceTakeRow> {
-  const sourceKey = take.sourceR2Key
-  if (!sourceKey || take.sourceDurationMs === null) {
+  let sourceKey = take.sourceR2Key
+  let sourceDurationMs = take.sourceDurationMs
+  let sourceTimings = take.sourceTimings ?? null
+  // Written in the same update when the take had none (below).
+  let backfill: { r2Key: string; durationMs: number; timings: WordTiming[] | null } | undefined
+
+  // A take written by the old code between the migration and the cut-over has
+  // its audio but no source columns. At speed 1 that audio is the vendor's own,
+  // so it is the source; at any other speed the original is gone.
+  if (!sourceKey && take.speed === 1 && take.r2Key !== null && take.durationMs !== null) {
+    sourceKey = take.r2Key
+    sourceDurationMs = take.durationMs
+    sourceTimings = take.timings ?? null
+    backfill = { r2Key: sourceKey, durationMs: sourceDurationMs, timings: sourceTimings }
+  }
+
+  if (!sourceKey || sourceDurationMs === null) {
     throw new ValidationError(
       `Take ${take.id} has no source audio to re-derive from, so its speed cannot change.`,
       { field: 'sourceR2Key' },
@@ -224,10 +239,14 @@ export async function rederiveTake(
     sampleRate,
     speed,
     sourceKey,
-    sourceDurationMs: take.sourceDurationMs,
-    sourceTimings: take.sourceTimings ?? null,
+    sourceDurationMs,
+    sourceTimings,
     mockStorage,
   })
 
-  return storeDerivedTakeAudio(db, take.id, { ...copy, speed })
+  return storeDerivedTakeAudio(db, take.id, {
+    ...copy,
+    speed,
+    ...(backfill === undefined ? {} : { source: backfill }),
+  })
 }

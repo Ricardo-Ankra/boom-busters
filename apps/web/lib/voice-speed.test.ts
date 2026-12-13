@@ -297,6 +297,50 @@ describe('rederiveTake', () => {
     expect(fast.r2Key).toBe('mock://voice/take-1.wav')
   })
 
+  it('takes a speed-1 take with no source columns as its own source, and records it', async () => {
+    const n = narration()
+    const first = await storeNarrationTake({} as never, {
+      take: audioRow(),
+      narration: n,
+      speed: 1,
+    })
+    // What the old code left between the migration and the cut-over.
+    const legacy = {
+      ...first,
+      sourceR2Key: null,
+      sourceDurationMs: null,
+      sourceTimings: null,
+    } as unknown as VoiceTakeRow
+    store.row = null
+    currentRow = legacy
+
+    const fast = await rederiveTake({} as never, legacy, 1.15, null)
+    expect(fast.speed).toBe(1.15)
+    expect(fast.r2Key).toMatch(/@1\.15\.wav$/)
+    expect(Math.abs((fast.durationMs ?? 0) - Math.round(n.durationMs / 1.15))).toBeLessThanOrEqual(
+      1,
+    )
+    expect(fast.sourceR2Key).toBe(first.r2Key)
+    expect(fast.sourceDurationMs).toBe(first.durationMs)
+    expect(fast.sourceTimings).toEqual(TIMINGS)
+    expect(fast.timings).toEqual([
+      { text: 'Hello', startMs: 0, endMs: Math.round(500 / 1.15) },
+      { text: 'world', startMs: Math.round(600 / 1.15), endMs: Math.round(1100 / 1.15) },
+    ])
+  })
+
+  it('still refuses a stretched take with no source, whose original is gone', async () => {
+    const stretched = {
+      ...audioRow(),
+      speed: 1.15,
+      r2Key: 'voice/x@1.15.wav',
+      durationMs: 2000,
+      sourceR2Key: null,
+      sourceDurationMs: null,
+    } as unknown as VoiceTakeRow
+    await expect(rederiveTake({} as never, stretched, 1, null)).rejects.toThrow(/source/i)
+  })
+
   it('refuses a take that has no source audio', async () => {
     await expect(rederiveTake({} as never, audioRow(), 1.1, null)).rejects.toThrow(/source/i)
   })
