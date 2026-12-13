@@ -1869,6 +1869,15 @@ function VisualBoardContent({
 
   return (
     <div className="flex flex-col gap-4">
+      {/* A fetched board has no Re-plan button, and Stop then the stage's
+          re-run is the way to a whole re-plan from here. */}
+      {model.phase === 'board' && model.respedSincePlan ? (
+        <p className="text-[12px] text-[var(--color-warning)]" role="status">
+          The narration was re-sped after this shot list was planned, so its timings are out of
+          date. Press Stop, then Run the visuals stage again: it plans the shot list again and buys
+          its shots again.
+        </p>
+      ) : null}
       {/* ------------------------------------------------------------------ */}
       {/* The plan checkpoint (staged-visuals design): the one spend button   */}
       {/* ------------------------------------------------------------------ */}

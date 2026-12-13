@@ -3858,6 +3858,39 @@ describe('button state on the board (decision 240)', () => {
       expect(notice.compareDocumentPosition(replan) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     })
 
+    it('tells a fetched board to press Stop, then Run the visuals stage again', () => {
+      render(
+        <VisualBoard
+          projectId={PROJECT}
+          channelId={CHANNEL}
+          model={model([stockSlot], { phase: 'board', respedSincePlan: true })}
+          colors={COLORS}
+          brand={BRAND}
+        />,
+      )
+
+      expect(
+        screen.getByText(
+          'The narration was re-sped after this shot list was planned, so its timings are out of date. Press Stop, then Run the visuals stage again: it plans the shot list again and buys its shots again.',
+        ),
+      ).toBeInTheDocument()
+      expect(screen.queryByText(NOTICE)).toBeNull()
+    })
+
+    it('shows nothing on a fetched board once the flag is clear', () => {
+      render(
+        <VisualBoard
+          projectId={PROJECT}
+          channelId={CHANNEL}
+          model={model([stockSlot], { phase: 'board', respedSincePlan: false })}
+          colors={COLORS}
+          brand={BRAND}
+        />,
+      )
+
+      expect(screen.queryByText(/re-sped/)).toBeNull()
+    })
+
     it('is absent once a re-plan has cleared the flag', () => {
       render(
         <VisualBoard
