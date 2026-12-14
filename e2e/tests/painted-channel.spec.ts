@@ -184,7 +184,8 @@ test.describe('a painted channel', () => {
 
     await card.getByRole('button', { name: 'Add character' }).click()
     await card.getByLabel('Name', { exact: true }).fill('Mara')
-    await card.getByLabel('Role', { exact: true }).fill('You, the viewer.')
+    // The role is the card's own (decision 533): there is no field to fill.
+    await expect(card.getByLabel('Role', { exact: true })).toHaveCount(0)
     await card
       .getByLabel('Look', { exact: true })
       .fill('A woman in her thirties, dark hair tied back, a grey wool coat.')
@@ -197,6 +198,17 @@ test.describe('a painted channel', () => {
       timeout: 15_000,
     })
     await expect(card.getByRole('button', { name: /^Use candidate/ })).toHaveCount(0)
+
+    // A picture of the character goes the same way without storage: refused in words.
+    await expect(card.getByRole('button', { name: 'Upload picture' })).toBeVisible()
+    await card.getByLabel('Picture of Mara').setInputFiles({
+      name: 'mara.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47]),
+    })
+    await expect(page.getByText('Could not upload the picture').first()).toBeVisible({
+      timeout: 15_000,
+    })
   })
 
   test('a board on this channel offers no stock format on any slot', async ({ page }) => {

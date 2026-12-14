@@ -9,7 +9,18 @@ const drawCharacterCandidatesAction = vi.fn()
 const chooseCharacterCandidateAction = vi.fn()
 const drawThreeQuarterAction = vi.fn()
 const removeChannelCharacterAction = vi.fn()
+const createCharacterReferenceUploadAction = vi.fn()
+const finaliseCharacterReferenceAction = vi.fn()
+const describeCharacterAction = vi.fn()
+const useReferenceAsFrontAction = vi.fn()
+const removeCharacterReferenceAction = vi.fn()
 vi.mock('./channel-character-actions', () => ({
+  createCharacterReferenceUploadAction: (...a: unknown[]) =>
+    createCharacterReferenceUploadAction(...a),
+  finaliseCharacterReferenceAction: (...a: unknown[]) => finaliseCharacterReferenceAction(...a),
+  describeCharacterAction: (...a: unknown[]) => describeCharacterAction(...a),
+  useReferenceAsFrontAction: (...a: unknown[]) => useReferenceAsFrontAction(...a),
+  removeCharacterReferenceAction: (...a: unknown[]) => removeCharacterReferenceAction(...a),
   saveChannelCharacterAction: (...a: unknown[]) => saveChannelCharacterAction(...a),
   drawCharacterCandidatesAction: (...a: unknown[]) => drawCharacterCandidatesAction(...a),
   chooseCharacterCandidateAction: (...a: unknown[]) => chooseCharacterCandidateAction(...a),
@@ -32,16 +43,32 @@ const photo = (view: 'front' | 'three-quarter', hash: string) => ({
   origin: 'generated' as const,
 })
 
-function character(photos: ChannelCharacter['photos'] = []): ChannelCharacter {
+function character(
+  photos: ChannelCharacter['photos'] = [],
+  over: Partial<ChannelCharacter> = {},
+): ChannelCharacter {
   return {
     id: CHARACTER_ID,
     channelId: CHANNEL_ID,
     name: 'Alex',
-    role: 'You, the viewer',
+    role: 'the viewer',
     identityString: 'late twenties, soft jumper',
     guardrail: '',
     photos,
+    reference: null,
+    ...over,
   }
+}
+
+const REF_HASH = 'e'.repeat(64)
+const reference = {
+  r2Key: `boom-busters/channels/${CHANNEL_ID}/characters/${CHARACTER_ID}/reference/${REF_HASH}.jpg`,
+  contentHash: REF_HASH,
+  mimeType: 'image/jpeg' as const,
+  width: 800,
+  height: 1000,
+  view: 'front' as const,
+  origin: 'uploaded' as const,
 }
 
 const candidate = (n: number) => ({
@@ -61,13 +88,14 @@ function renderCard(
     character?: ChannelCharacter | null
     disabled?: boolean
     castMode?: 'real' | 'invented'
+    photoUrls?: Record<string, string | null>
   } = {},
 ) {
   return render(
     <ChannelCharacterCard
       channelId={CHANNEL_ID}
       character={over.character === undefined ? character() : over.character}
-      photoUrls={{}}
+      photoUrls={over.photoUrls ?? {}}
       disabled={over.disabled ?? false}
       castMode={over.castMode ?? 'invented'}
     />,
@@ -157,7 +185,6 @@ describe('ChannelCharacterCard', () => {
     renderCard()
     await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
     expect(screen.getByLabelText('Name').getAttribute('maxlength')).toBe('120')
-    expect(screen.getByLabelText('Role').getAttribute('maxlength')).toBe('200')
     expect(screen.getByLabelText('Look').getAttribute('maxlength')).toBe('600')
     expect(screen.getByLabelText('Never show').getAttribute('maxlength')).toBe('600')
   })
@@ -197,10 +224,11 @@ describe('ChannelCharacterCard', () => {
     await userEvent.clear(name)
     await userEvent.type(name, 'Sam')
     await userEvent.click(screen.getByRole('button', { name: 'Save character' }))
-    expect(saveChannelCharacterAction).toHaveBeenCalledWith(
-      CHANNEL_ID,
-      expect.objectContaining({ name: 'Sam', role: 'You, the viewer' }),
-    )
+    expect(saveChannelCharacterAction).toHaveBeenCalledWith(CHANNEL_ID, {
+      name: 'Sam',
+      identityString: 'late twenties, soft jumper',
+      guardrail: '',
+    })
     await waitFor(() => expect(screen.getByText('Sam')).toBeTruthy())
   })
 
@@ -212,9 +240,215 @@ describe('ChannelCharacterCard', () => {
     expect(within(form).getByLabelText('Name')).toBeTruthy()
   })
 
+  it('asks for no role, and says what the name is for (decision 533)', async () => {
+    renderCard()
+    expect(screen.queryByText('the viewer')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    expect(screen.queryByLabelText('Role')).toBeNull()
+    expect(screen.getByText('The planner uses it to mark which shots show them.')).toBeTruthy()
+  })
+
+  it('saves a new character with only a name', async () => {
+    saveChannelCharacterAction.mockResolvedValue({
+      ok: true,
+      character: character([], { identityString: '' }),
+      photoUrls: {},
+    })
+    renderCard({ character: null })
+    await userEvent.click(screen.getByRole('button', { name: 'Add character' }))
+    await userEvent.type(screen.getByLabelText('Name'), 'Alex')
+    const save = screen.getByRole('button', { name: 'Save character' }) as HTMLButtonElement
+    expect(save.disabled).toBe(false)
+    await userEvent.click(save)
+    expect(saveChannelCharacterAction).toHaveBeenCalledWith(CHANNEL_ID, {
+      name: 'Alex',
+      identityString: '',
+      guardrail: '',
+    })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Upload picture' })).toBeTruthy())
+  })
+
+  it('offers only Upload picture until there is a picture', () => {
+    renderCard()
+    expect(screen.getByRole('button', { name: 'Upload picture' })).toBeTruthy()
+    for (const name of ['Describe again', 'Use my picture as is', 'Remove picture']) {
+      expect(screen.queryByRole('button', { name })).toBeNull()
+    }
+    expect(screen.getByText('No picture yet')).toBeTruthy()
+  })
+
+  it('keeps Draw candidates disabled with neither a picture nor a look', () => {
+    renderCard({ character: character([], { identityString: '' }) })
+    expect(
+      (screen.getByRole('button', { name: 'Draw candidates' }) as HTMLButtonElement).disabled,
+    ).toBe(true)
+  })
+
+  it('with a picture shows it, enables Draw candidates without a look, and offers its buttons', () => {
+    renderCard({
+      character: character([], { identityString: '', reference }),
+      photoUrls: { [REF_HASH]: 'https://r2.example/ref.jpg' },
+    })
+    expect(screen.getByAltText('Alex, your picture').getAttribute('src')).toBe(
+      'https://r2.example/ref.jpg',
+    )
+    expect(
+      (screen.getByRole('button', { name: 'Draw candidates' }) as HTMLButtonElement).disabled,
+    ).toBe(false)
+    for (const name of [
+      'Replace picture',
+      'Describe again',
+      'Use my picture as is',
+      'Remove picture',
+    ]) {
+      expect(screen.getByRole('button', { name })).toBeTruthy()
+    }
+  })
+
+  it('uploads a picture and shows the look written from it', async () => {
+    createCharacterReferenceUploadAction.mockResolvedValue({ ok: true, url: 'https://r2/put' })
+    const fetchMock = vi.fn(async () => new Response(null, { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    finaliseCharacterReferenceAction.mockResolvedValue({
+      ok: true,
+      character: character([], { identityString: 'forties, round face, bald', reference }),
+      photoUrls: { [REF_HASH]: 'https://r2.example/ref.jpg' },
+    })
+    renderCard()
+    const file = new File([new Uint8Array([1, 2, 3])], 'alex.png', { type: 'image/png' })
+    await userEvent.upload(screen.getByLabelText('Picture of Alex'), file)
+    await waitFor(() => expect(screen.getByText('Look: forties, round face, bald')).toBeTruthy())
+    expect(createCharacterReferenceUploadAction).toHaveBeenCalledWith(
+      CHANNEL_ID,
+      CHARACTER_ID,
+      expect.objectContaining({ mimeType: 'image/png', fileSize: 3 }),
+    )
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://r2/put',
+      expect.objectContaining({ method: 'PUT' }),
+    )
+    expect(finaliseCharacterReferenceAction).toHaveBeenCalledWith(
+      CHANNEL_ID,
+      CHARACTER_ID,
+      expect.objectContaining({ mimeType: 'image/png' }),
+    )
+    vi.unstubAllGlobals()
+  })
+
+  it('says so when the picture is saved but the look could not be written', async () => {
+    createCharacterReferenceUploadAction.mockResolvedValue({ ok: true, url: 'https://r2/put' })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(null, { status: 200 })),
+    )
+    finaliseCharacterReferenceAction.mockResolvedValue({
+      ok: true,
+      character: character([], { reference }),
+      photoUrls: {},
+      warning: 'The look could not be written from the picture: no key',
+    })
+    renderCard()
+    const file = new File([new Uint8Array([1])], 'alex.png', { type: 'image/png' })
+    await userEvent.upload(screen.getByLabelText('Picture of Alex'), file)
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          description: 'The look could not be written from the picture: no key',
+          variant: 'error',
+        }),
+      ),
+    )
+    vi.unstubAllGlobals()
+  })
+
+  it('uses the picture as is, and removes it, through their buttons', async () => {
+    useReferenceAsFrontAction.mockResolvedValue({
+      ok: true,
+      character: character([{ ...reference, r2Key: 'k' }], { reference }),
+      photoUrls: { [REF_HASH]: 'https://r2.example/ref.jpg' },
+    })
+    removeCharacterReferenceAction.mockResolvedValue({
+      ok: true,
+      character: character([{ ...reference, r2Key: 'k' }]),
+      photoUrls: { [REF_HASH]: 'https://r2.example/ref.jpg' },
+    })
+    renderCard({ character: character([], { reference }) })
+    await userEvent.click(screen.getByRole('button', { name: 'Use my picture as is' }))
+    expect(useReferenceAsFrontAction).toHaveBeenCalledWith(CHANNEL_ID, CHARACTER_ID)
+    await waitFor(() => expect(screen.getByAltText('Alex, front view')).toBeTruthy())
+    await userEvent.click(screen.getByRole('button', { name: 'Remove picture' }))
+    expect(removeCharacterReferenceAction).toHaveBeenCalledWith(CHANNEL_ID, CHARACTER_ID)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Upload picture' })).toBeTruthy())
+  })
+
+  it('says why when the upload throws, rather than ignoring the click', async () => {
+    createCharacterReferenceUploadAction.mockResolvedValue({ ok: true, url: 'https://r2/put' })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new TypeError('Failed to fetch')
+      }),
+    )
+    renderCard()
+    const file = new File([new Uint8Array([1])], 'alex.png', { type: 'image/png' })
+    await userEvent.upload(screen.getByLabelText('Picture of Alex'), file)
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'Could not upload the picture',
+          description: 'The request never reached the server. Try again.',
+          variant: 'error',
+        }),
+      ),
+    )
+    expect(finaliseCharacterReferenceAction).not.toHaveBeenCalled()
+    expect(
+      (screen.getByRole('button', { name: 'Upload picture' }) as HTMLButtonElement).disabled,
+    ).toBe(false)
+    vi.unstubAllGlobals()
+  })
+
+  it('clears faces drawn from the old picture when a new one is uploaded', async () => {
+    drawCharacterCandidatesAction.mockResolvedValue({
+      ok: true,
+      candidates: [candidate(1), candidate(2), candidate(3)],
+    })
+    createCharacterReferenceUploadAction.mockResolvedValue({ ok: true, url: 'https://r2/put' })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(null, { status: 200 })),
+    )
+    finaliseCharacterReferenceAction.mockResolvedValue({
+      ok: true,
+      character: character([], { reference }),
+      photoUrls: {},
+    })
+    renderCard({ character: character([], { reference }) })
+    await userEvent.click(screen.getByRole('button', { name: 'Draw candidates' }))
+    expect(await screen.findAllByRole('button', { name: /Use candidate/ })).toHaveLength(3)
+    const file = new File([new Uint8Array([1])], 'b.png', { type: 'image/png' })
+    await userEvent.upload(screen.getByLabelText('Picture of Alex'), file)
+    await waitFor(() =>
+      expect(screen.queryAllByRole('button', { name: /Use candidate/ })).toHaveLength(0),
+    )
+    vi.unstubAllGlobals()
+  })
+
+  it('describes again from the picture', async () => {
+    describeCharacterAction.mockResolvedValue({
+      ok: true,
+      character: character([], { identityString: 'a new look', reference }),
+      photoUrls: {},
+    })
+    renderCard({ character: character([], { reference }) })
+    await userEvent.click(screen.getByRole('button', { name: 'Describe again' }))
+    expect(describeCharacterAction).toHaveBeenCalledWith(CHANNEL_ID, CHARACTER_ID)
+    await waitFor(() => expect(screen.getByText('Look: a new look')).toBeTruthy())
+  })
+
   it('disables every button on an archived channel', () => {
     renderCard({ disabled: true })
-    for (const name of ['Edit', 'Draw candidates', 'Remove']) {
+    for (const name of ['Edit', 'Upload picture', 'Draw candidates', 'Remove']) {
       expect((screen.getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(true)
     }
   })

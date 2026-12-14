@@ -7,6 +7,7 @@ import {
   dismissChannelCharacter,
   getActiveChannelCharacter,
   setChannelCharacterPhotos,
+  setChannelCharacterReference,
   updateChannelCharacter,
 } from './channel-characters'
 import { createDb } from './client'
@@ -100,6 +101,48 @@ suite('channel characters', () => {
       expect(set.photos.map((p) => p.contentHash)).toEqual(['a', 'b'])
       const reread = await getActiveChannelCharacter(db, channelId)
       expect(reread?.photos).toHaveLength(2)
+    })
+  })
+
+  it('records the owner picture as the reference, leaves the photos, and clears it with null', async () => {
+    await withChannel(async (channelId) => {
+      const created = await createChannelCharacter(db, input(channelId))
+      expect(created.reference).toBeNull()
+      await setChannelCharacterPhotos(db, created.id, [photo('a')])
+      const picture = {
+        ...photo('ref'),
+        origin: 'uploaded' as const,
+        mimeType: 'image/jpeg' as const,
+      }
+      const withReference = await setChannelCharacterReference(db, created.id, picture)
+      expect(withReference.reference).toEqual(picture)
+      expect(withReference.photos.map((p) => p.contentHash)).toEqual(['a'])
+      expect((await getActiveChannelCharacter(db, channelId))?.reference).toEqual(picture)
+      const cleared = await setChannelCharacterReference(db, created.id, null)
+      expect(cleared.reference).toBeNull()
+      expect(cleared.photos).toHaveLength(1)
+    })
+  })
+
+  it('refuses a reference the schema would not read back, and writes nothing', async () => {
+    await withChannel(async (channelId) => {
+      const created = await createChannelCharacter(db, input(channelId))
+      await expect(
+        setChannelCharacterReference(db, created.id, { ...photo('bad'), width: Number.NaN }),
+      ).rejects.toBeInstanceOf(ValidationError)
+      const reread = await getActiveChannelCharacter(db, channelId)
+      expect(reread?.id).toBe(created.id)
+      expect(reread?.reference).toBeNull()
+    })
+  })
+
+  it('refuses a reference on a dismissed character', async () => {
+    await withChannel(async (channelId) => {
+      const created = await createChannelCharacter(db, input(channelId))
+      await dismissChannelCharacter(db, created.id)
+      await expect(setChannelCharacterReference(db, created.id, photo('x'))).rejects.toBeInstanceOf(
+        ValidationError,
+      )
     })
   })
 

@@ -119,6 +119,23 @@ describe('portraitBrief', () => {
     expect(brief.depicts).toEqual(['Maya'])
     expect(brief.prompt).toContain('three-quarter')
   })
+  it('briefs a front view from a reference picture, the channel look leading (decision 533)', () => {
+    const brief = portraitBrief(
+      { name: 'Maya', identityString: 'grey hoodie', photos: [photo('r', 'front', 'uploaded')] },
+      'front-from-reference',
+    )
+    expect(brief.depicts).toEqual(['Maya'])
+    expect(brief.prompt).toBe(
+      "grey hoodie. A front view of the same character as the reference image, head and shoulders, in this channel's look rather than the reference image's own style.",
+    )
+  })
+  it('briefs from the picture alone when no look is written yet', () => {
+    const brief = portraitBrief(
+      { name: 'Maya', identityString: '  ', photos: [photo('r', 'front', 'uploaded')] },
+      'front-from-reference',
+    )
+    expect(brief.prompt.startsWith('A front view of the same character')).toBe(true)
+  })
 })
 
 describe('portraitEraRules', () => {

@@ -15297,3 +15297,48 @@ a project made at an older speed can be re-speeded without buying a take.
   render made before a re-speed keeps its old audio keys, so it stays
   internally consistent. A re-sped film goes back through the visuals board to
   be rebuilt.
+
+## The recurring character from your own picture (decision 533)
+
+Design: `docs/superpowers/specs/2026-12-14-character-reference-upload-design.md`.
+
+The owner found the Recurring character card confusing: a Name, a Role and a
+written Look before anything could be drawn. The card now takes a picture of
+the character, as the film Cast card (decision 253) and the set inventory
+(decision 275) already do, and writes the look from it.
+
+- [x] `channel_characters.reference` (migration 0070) and
+      `setChannelCharacterReference`; the reference is never copied into a film.
+- [x] `buildCharacterLookRequest` / `parseCharacterLook`: one vision call on the
+      `direction` route that writes the look from the picture.
+- [x] `portraitBrief` `front-from-reference`; Draw candidates draws from the
+      picture when there is one.
+- [x] Actions: upload (presigned PUT plus finalise), Describe again, Use my
+      picture as is, Remove picture; save writes the role itself.
+- [x] The card: Upload picture / Replace picture, the picture beside the front
+      and three-quarter views, no Role field, a hint on Name.
+- [x] e2e `painted-channel.spec.ts`: no Role field, and an upload refused in
+      words without R2.
+
+### Decisions made
+
+- **The picture is a reference, not a face.** It lives in its own column and
+  its own R2 folder, conditions the front candidates, and is never seeded into
+  a film. Use my picture as is copies it under the photo keys as an uploaded
+  front, so removing the picture later keeps the face.
+- **Drawing from the picture is the default.** The channel's character-sheet
+  line still leads and the brief asks for the channel's look over the
+  picture's own style, so every film gets a clean sheet in the house style.
+  Use my picture as is is the way out for a finished sheet.
+- **The upload replaces the look.** Uploading is an explicit request to
+  describe the character, so the written look is overwritten; Never show is not
+  touched. A failed look keeps the picture and the card says why.
+- **The look prompt is not the cast-identity prompt.** It leads with no name,
+  writes no defamation guardrail, never names a person the picture resembles
+  and never describes the picture's style or medium.
+- **The role is `the viewer`.** The card stopped asking; every save writes it.
+  A stored role from the old card stays until the next save. The book's
+  protagonist rule reads it unchanged.
+- **Open for the owner, after the deploy:** migration 0070 runs in the
+  production build. No `deploy:remotion` or broker change. Upload a picture on
+  the psych channel's card, check the look, then Draw candidates (about $0.21).

@@ -93,8 +93,17 @@ export const ChannelCharacterSchema = z.object({
   identityString: z.string().max(CAST_IDENTITY_MAX),
   guardrail: z.string().max(CAST_GUARDRAIL_MAX),
   photos: z.array(CastPhotoSchema).max(MAX_CAST_PHOTOS),
+  /**
+   * The owner's own picture of the character (decision 533): the look is
+   * written from it and the front candidates are drawn from it. Not a face
+   * photo, and never copied into a film. Null when none was uploaded.
+   */
+  reference: CastPhotoSchema.nullable().default(null),
 })
 export type ChannelCharacter = z.infer<typeof ChannelCharacterSchema>
+
+/** The role every channel character carries (decision 533): the card no longer asks for it. */
+export const CHANNEL_CHARACTER_ROLE = 'the viewer'
 
 /** The order references are sent: a front view first, then upload order. */
 export function referencePhotos(member: Pick<CastMember, 'photos'>, limit = 1): CastPhoto[] {
