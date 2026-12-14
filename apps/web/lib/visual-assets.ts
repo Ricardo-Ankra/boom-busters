@@ -713,6 +713,8 @@ export async function generateStillsInScope(
           ...(brief.negativePrompt ? { negativePrompt: brief.negativePrompt } : {}),
           count,
           size: '1K',
+          // A portrait is a character sheet, a square face; every other still is 16:9.
+          ...(kind === 'portrait' ? { aspect: '1:1' as const } : {}),
           ...(mocked ? {} : { model: route.model }),
           ...(cast.references.length > 0 ? { references: cast.references } : {}),
           ...(cast.referenceUrls.length > 0 ? { referenceUrls: cast.referenceUrls } : {}),

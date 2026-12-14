@@ -37,7 +37,9 @@ vi.mock('./channel-character-actions', () => ({
   chooseCharacterCandidateAction: vi.fn(),
   drawThreeQuarterAction: vi.fn(),
   removeChannelCharacterAction: vi.fn(),
+  styleFromCharacterAction: (...args: unknown[]) => styleFromCharacterAction(...args),
 }))
+const styleFromCharacterAction = vi.fn()
 const refresh = vi.fn()
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), refresh }) }))
 const toast = vi.fn()
@@ -573,6 +575,72 @@ describe('BibleTab', () => {
       unmount()
       renderTab(null)
       expect(screen.queryByText('Painted style')).toBeNull()
+    })
+
+    it("writes Painted style from the recurring character's picture, then saves it on Done", async () => {
+      editBibleSectionAction.mockResolvedValue({ ok: true, draft: draftOf() })
+      styleFromCharacterAction.mockResolvedValue({
+        ok: true,
+        styleLine: 'A hand-drawn digital illustration with bold dark outlines.',
+      })
+      const hash = 'e'.repeat(64)
+      render(
+        <BibleTab
+          channel={CHANNEL}
+          draft={null}
+          versions={[]}
+          currentVersion={{
+            id: '01J00000000000000000000009',
+            version: 3,
+            bible: FIRST_CHANNEL_BIBLE,
+          }}
+          vidiqReady={false}
+          archived={false}
+          character={{
+            id: '01J00000000000000000000077',
+            channelId: CHANNEL.id,
+            name: 'You',
+            role: 'the viewer',
+            identityString: 'forties, glasses',
+            guardrail: '',
+            photos: [],
+            reference: {
+              r2Key: `boom-busters/channels/x/characters/y/reference/${hash}.jpg`,
+              contentHash: hash,
+              mimeType: 'image/jpeg',
+              width: 800,
+              height: 800,
+              view: 'front',
+              origin: 'uploaded',
+            },
+          }}
+        />,
+      )
+      await userEvent.click(screen.getByRole('button', { name: 'Edit Look' }))
+      await userEvent.selectOptions(screen.getByLabelText('Medium'), 'painting')
+      await userEvent.click(
+        screen.getByRole('button', { name: "Write from the character's picture" }),
+      )
+      expect(styleFromCharacterAction).toHaveBeenCalledWith(CHANNEL.id)
+      expect((screen.getByLabelText('Painted style') as HTMLTextAreaElement).value).toBe(
+        'A hand-drawn digital illustration with bold dark outlines.',
+      )
+      await userEvent.click(screen.getByRole('button', { name: 'Done editing Look' }))
+      expect(editBibleSectionAction.mock.calls[0]![2]).toMatchObject({
+        paintedStyleLine: 'A hand-drawn digital illustration with bold dark outlines.',
+      })
+    })
+
+    it('keeps the style button off, and says why, when the character has no picture', async () => {
+      renderTab(null)
+      await userEvent.click(screen.getByRole('button', { name: 'Edit Look' }))
+      await userEvent.selectOptions(screen.getByLabelText('Medium'), 'painting')
+      const button = screen.getByRole('button', { name: "Write from the character's picture" })
+      expect((button as HTMLButtonElement).disabled).toBe(true)
+      expect(
+        screen.getByText('Upload a picture of the recurring character first, below.'),
+      ).toBeInTheDocument()
+      expect(styleFromCharacterAction).not.toHaveBeenCalled()
     })
 
     it('puts the Recurring character card below the Look section', () => {

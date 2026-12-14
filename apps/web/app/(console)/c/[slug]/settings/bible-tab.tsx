@@ -31,12 +31,13 @@ import {
 } from './bible-actions'
 import { BibleHistory } from './bible-history'
 import type { KeywordReadings } from './bible-measurements'
-import type { MeasuredPaceView } from './bible-fields'
+import type { MeasuredPaceView, StyleFromPicture } from './bible-fields'
 import type { SearchSpaceReadings } from './bible-search-space'
 import { BiblePreview } from './bible-preview'
 import { BibleSaveBar } from './bible-save-bar'
 import { BibleSectionCard } from './bible-section-card'
 import { BibleToolbar, type BiblePanel } from './bible-toolbar'
+import { styleFromCharacterAction } from './channel-character-actions'
 import { ChannelCharacterCard } from './channel-character-card'
 import { CopyFromChannel, type CopySource } from './copy-from-channel'
 import { DraftWithAi } from './draft-with-ai'
@@ -104,6 +105,27 @@ export function BibleTab({
 }) {
   const router = useRouter()
   const { toast } = useToast()
+
+  // Painted style read from the recurring character's picture (the owner's own, else the kept front).
+  const styleFromPicture: StyleFromPicture = {
+    available:
+      character !== null &&
+      (character.reference !== null || character.photos.some((photo) => photo.view === 'front')),
+    write: async () => {
+      try {
+        const result = await styleFromCharacterAction(channel.id)
+        if (result.ok) return result.styleLine
+        toast({ title: 'Could not write the style', description: result.error, variant: 'error' })
+      } catch {
+        toast({
+          title: 'Could not write the style',
+          description: 'The request never reached the server. Try again.',
+          variant: 'error',
+        })
+      }
+      return null
+    },
+  }
   const [draft, setDraft] = React.useState(initialDraft)
   const [busy, setBusy] = React.useState(false)
   const [note, setNote] = React.useState('')
@@ -385,6 +407,7 @@ export function BibleTab({
             onProblems={setProblems}
             {...(readings ? { readings } : {})}
             {...(section === 'formats' && measuredPace !== undefined ? { pace: measuredPace } : {})}
+            {...(section === 'look' ? { styleFromPicture } : {})}
             {...(section === 'formats' && searchSpace
               ? {
                   space: {

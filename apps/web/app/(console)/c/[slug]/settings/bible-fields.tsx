@@ -523,6 +523,13 @@ function ValueView({
   return text === '' ? none : <p className="text-[14px] whitespace-pre-wrap">{text}</p>
 }
 
+/** Writes the painted style line from the recurring character's picture; null when it could not. */
+export interface StyleFromPicture {
+  /** Whether the character has a picture to read. */
+  available: boolean
+  write: () => Promise<string | null>
+}
+
 /** One section's fields, as inputs. */
 export function SectionEditor({
   section,
@@ -532,6 +539,7 @@ export function SectionEditor({
   disabled,
   onChange,
   pace,
+  styleFromPicture,
 }: {
   section: BibleSection
   values: FormValues
@@ -542,8 +550,11 @@ export function SectionEditor({
   onChange: (key: string, value: FieldValue) => void
   /** The channel voice's natural pace; null reads "Not measured yet", absent shows nothing. */
   pace?: MeasuredPaceView | null
+  /** The Look card's button that writes Painted style from the recurring character's picture. */
+  styleFromPicture?: StyleFromPicture
 }) {
   const id = React.useId()
+  const [writingStyle, setWritingStyle] = React.useState(false)
   return (
     <div className="flex flex-col gap-3">
       {BIBLE_SECTIONS[section].map((key) => {
@@ -564,6 +575,31 @@ export function SectionEditor({
                 onChange={(event) => onChange(key, event.target.value)}
               />
               {meta.hint ? <p className={mutedClass}>{meta.hint}</p> : null}
+              {key === 'paintedStyleLine' && styleFromPicture ? (
+                <div className="flex flex-col items-start gap-1">
+                  <Button
+                    variant="outline"
+                    disabled={disabled || writingStyle || !styleFromPicture.available}
+                    busy={writingStyle}
+                    onClick={() => {
+                      setWritingStyle(true)
+                      void styleFromPicture
+                        .write()
+                        .then((line) => {
+                          if (line !== null) onChange(key, line)
+                        })
+                        .finally(() => setWritingStyle(false))
+                    }}
+                  >
+                    {"Write from the character's picture"}
+                  </Button>
+                  <p className={mutedClass}>
+                    {styleFromPicture.available
+                      ? "Reads how the recurring character's picture is drawn, so every still matches it. Save the version to keep it."
+                      : 'Upload a picture of the recurring character first, below.'}
+                  </p>
+                </div>
+              ) : null}
               <FieldIssues messages={issuesAt(issues, key)} />
             </div>
           )

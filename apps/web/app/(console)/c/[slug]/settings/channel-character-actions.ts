@@ -23,6 +23,7 @@ import { auth } from '@/auth'
 import {
   characterCandidateBytes,
   describeCharacterLook,
+  describeCharacterStyle,
   drawCharacterCandidates,
 } from '@/lib/channel-character'
 import { characterPhotoUrls } from '@/lib/channel-character-photos'
@@ -510,5 +511,25 @@ export async function removeChannelCharacterAction(
     return { ok: true }
   } catch (error) {
     return failure(error, 'The character could not be removed.')
+  }
+}
+
+/**
+ * A painted style line read from the recurring character's picture, for the
+ * Look form's Painted style field. Nothing is saved: the line fills the form,
+ * and the owner saves the bible as with any other edit.
+ */
+export async function styleFromCharacterAction(
+  channelId: string,
+): Promise<{ ok: true; styleLine: string } | Failure> {
+  await requireOwner()
+  const channel = await writableChannel(channelId)
+  if ('ok' in channel) return channel
+  try {
+    const character = await getActiveChannelCharacter(db, channelId)
+    const { styleLine } = await describeCharacterStyle(channelId, character)
+    return { ok: true, styleLine }
+  } catch (error) {
+    return failure(error, 'The style could not be written from the picture.')
   }
 }

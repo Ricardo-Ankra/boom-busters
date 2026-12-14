@@ -101,6 +101,16 @@ describe('geminiImageGen', () => {
     expect(body.generationConfig.imageConfig.aspectRatio).toBe('16:9')
   })
 
+  it('asks for a square frame when the request is a portrait', async () => {
+    const calls: { url: string; body: unknown }[] = []
+    await geminiImageGen.generate(
+      { prompt: 'A character sheet', count: 1, aspect: '1:1' },
+      { apiKey: 'key', fetchImpl: fetchRecording(calls, IMAGE_REPLY) },
+    )
+    const body = calls[0]?.body as { generationConfig: { imageConfig: { aspectRatio: string } } }
+    expect(body.generationConfig.imageConfig.aspectRatio).toBe('1:1')
+  })
+
   it('folds the avoid list into one clean sentence (decision 287)', async () => {
     const calls: { url: string; body: unknown }[] = []
     await geminiImageGen.generate(

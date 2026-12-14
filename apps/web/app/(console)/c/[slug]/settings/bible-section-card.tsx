@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button'
 import { Input, Label } from '@/components/ui/input'
 import { MeasureButton } from './bible-measure-button'
 import type { KeywordReadings } from './bible-measurements'
-import type { MeasuredPaceView } from './bible-fields'
+import type { MeasuredPaceView, StyleFromPicture } from './bible-fields'
 import type { SearchSpaceView } from './bible-search-space'
 import {
   NO_ISSUES,
@@ -69,6 +69,7 @@ export function BibleSectionCard({
   measure,
   space,
   pace,
+  styleFromPicture,
 }: {
   section: BibleSection
   bible: ChannelBible
@@ -93,6 +94,8 @@ export function BibleSectionCard({
   space?: SearchSpaceView
   /** The formats card's measured narration pace; null when no take qualifies. */
   pace?: MeasuredPaceView | null
+  /** The Look card's Write from the character's picture button. */
+  styleFromPicture?: StyleFromPicture
 }) {
   const label = sectionStatusLabel(bible, section, status)
   const ChipIcon = CHIP_ICON[label]
@@ -246,6 +249,7 @@ export function BibleSectionCard({
             disabled={disabled}
             onChange={(key, value) => setValues((current) => ({ ...current, [key]: value }))}
             {...(pace !== undefined ? { pace } : {})}
+            {...(styleFromPicture ? { styleFromPicture } : {})}
           />
         ) : (
           <SectionView

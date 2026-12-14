@@ -502,6 +502,34 @@ describe('falImageGen', () => {
     expect(seen[1]!.body['image_url']).toBe('https://x/base')
   })
 
+  it('asks every fal dialect for a square frame when the request is a portrait', async () => {
+    const seen: Record<string, unknown>[] = []
+    const fetchImpl = (async (_url: string | URL | Request, init?: RequestInit) => {
+      seen.push(JSON.parse(String(init?.body)) as Record<string, unknown>)
+      return new Response(JSON.stringify({ images: [{ url: 'https://fal.media/a.png' }] }), {
+        status: 200,
+      })
+    }) as typeof fetch
+    const square = { prompt: 'A character sheet', count: 1, aspect: '1:1' as const }
+    const plain = await falImageGen.generate(
+      { ...square, model: 'fal-ai/flux/dev' },
+      { apiKey: 'key', fetchImpl },
+    )
+    await falImageGen.generate(
+      { ...square, model: 'fal-ai/flux-2', referenceUrls: ['https://x/face'] },
+      { apiKey: 'key', fetchImpl },
+    )
+    await falImageGen.generate(
+      { ...square, model: 'fal-ai/flux/dev', referenceUrls: ['https://x/face'] },
+      { apiKey: 'key', fetchImpl },
+    )
+    expect(seen[0]!['image_size']).toBe('square_hd')
+    expect(seen[1]!['image_size']).toBe('square_hd')
+    expect(seen[2]!['aspect_ratio']).toBe('1:1')
+    // No size in the reply: the fallback is square too.
+    expect(plain.images[0]).toMatchObject({ width: 1024, height: 1024 })
+  })
+
   it('keeps FLUX.2 in its own family: references go to flux-2/edit, not Kontext', async () => {
     let calledUrl = ''
     let sentBody: Record<string, unknown> = {}

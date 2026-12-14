@@ -7,6 +7,7 @@ import type {
   ImageGenProvider,
   ImageGenRequest,
   ImageGenResult,
+  ImageAspect,
   ImageSize,
   ReferenceLimits,
   StockCallOptions,
@@ -154,8 +155,15 @@ const IMAGE_SIZE = 'landscape_16_9'
  */
 const LARGE_IMAGE_SIZE = { width: 2048, height: 1152 } as const
 
-const imageSizeFor = (size: ImageSize | undefined) =>
-  size === '2K' || size === '4K' ? LARGE_IMAGE_SIZE : IMAGE_SIZE
+/** fal's square preset, 1024 by 1024, for a portrait. */
+const SQUARE_IMAGE_SIZE = 'square_hd'
+const LARGE_SQUARE_IMAGE_SIZE = { width: 2048, height: 2048 } as const
+
+const imageSizeFor = (size: ImageSize | undefined, aspect: ImageAspect | undefined) => {
+  const large = size === '2K' || size === '4K'
+  if (aspect === '1:1') return large ? LARGE_SQUARE_IMAGE_SIZE : SQUARE_IMAGE_SIZE
+  return large ? LARGE_IMAGE_SIZE : IMAGE_SIZE
+}
 
 export function createFalImageGen(models: readonly ImageGenModel[] = FAL_MODELS): ImageGenProvider {
   const adapter: ImageGenProvider = {
@@ -191,7 +199,7 @@ export function createFalImageGen(models: readonly ImageGenModel[] = FAL_MODELS)
               prompt,
               // One field for one reference or several, unlike Kontext.
               image_urls: referenceUrls,
-              image_size: imageSizeFor(request.size),
+              image_size: imageSizeFor(request.size, request.aspect),
               num_images: request.count,
               enable_safety_checker: true,
             }
@@ -200,14 +208,14 @@ export function createFalImageGen(models: readonly ImageGenModel[] = FAL_MODELS)
               ...(referenceUrls.length === 1
                 ? { image_url: referenceUrls[0] }
                 : { image_urls: referenceUrls }),
-              aspect_ratio: '16:9',
+              aspect_ratio: request.aspect ?? '16:9',
               num_images: request.count,
               safety_tolerance: '2',
             }
         : dialect === 'flux'
           ? {
               prompt,
-              image_size: imageSizeFor(request.size),
+              image_size: imageSizeFor(request.size, request.aspect),
               num_images: request.count,
               enable_safety_checker: true,
             }
@@ -216,7 +224,7 @@ export function createFalImageGen(models: readonly ImageGenModel[] = FAL_MODELS)
               ...(realNegative && request.negativePrompt
                 ? { negative_prompt: request.negativePrompt }
                 : {}),
-              aspect_ratio: '16:9',
+              aspect_ratio: request.aspect ?? '16:9',
               num_images: request.count,
             }
 
@@ -240,11 +248,12 @@ export function createFalImageGen(models: readonly ImageGenModel[] = FAL_MODELS)
       const parsed = ResponseSchema.parse(await response.json())
 
       const aspectSized = dialect !== 'flux'
+      const square = request.aspect === '1:1'
       return {
         images: parsed.images.map((image) => ({
           url: image.url,
-          width: image.width ?? (aspectSized ? IMAGEN_WIDTH : 1344),
-          height: image.height ?? (aspectSized ? IMAGEN_HEIGHT : 768),
+          width: image.width ?? (square ? 1024 : aspectSized ? IMAGEN_WIDTH : 1344),
+          height: image.height ?? (square ? 1024 : aspectSized ? IMAGEN_HEIGHT : 768),
         })),
         estimatedCostUsd:
           (conditioned ? conditioned.pricePerImage : model.pricePerImage) * parsed.images.length,

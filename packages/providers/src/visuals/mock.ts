@@ -98,8 +98,8 @@ export const mockImageGen: ImageGenProvider = {
     return {
       images: Array.from({ length: request.count }, (_, index) => ({
         url: svgThumb(`[mock still ${index + 1}] ${request.prompt}`, `${request.prompt}:${index}`),
-        width: 1344,
-        height: 768,
+        width: request.aspect === '1:1' ? 1024 : 1344,
+        height: request.aspect === '1:1' ? 1024 : 768,
       })),
       estimatedCostUsd: falImageGen.models[0]!.pricePerImage * request.count,
     }

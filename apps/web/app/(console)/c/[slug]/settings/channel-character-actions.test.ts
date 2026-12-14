@@ -9,9 +9,10 @@ import {
   requireTestDatabase,
   seed,
   setChannelCharacterPhotos,
+  setChannelCharacterReference,
   updateWorkspace,
 } from '@boom-busters/db'
-import { mockImageGen } from '@boom-busters/providers'
+import { MOCK_CHARACTER_STYLE, mockImageGen } from '@boom-busters/providers'
 import {
   BudgetExceededError,
   FIRST_CHANNEL_ID,
@@ -35,6 +36,7 @@ import {
   removeChannelCharacterAction,
   removeCharacterReferenceAction,
   saveChannelCharacterAction,
+  styleFromCharacterAction,
   useReferenceAsFrontAction,
 } from './channel-character-actions'
 
@@ -401,6 +403,8 @@ describeDb('channel character actions (mock mode)', () => {
       expect(result.ok).toBe(true)
       const request = generate.mock.calls[0]![0]
       expect(request.count).toBe(1)
+      // A character sheet is square, never the stills' 16:9.
+      expect(request.aspect).toBe('1:1')
       // The front rides along as the character reference.
       expect(request.references).toHaveLength(1)
       expect(request.references![0]).toMatchObject({ name: 'Alex', kind: 'character' })
@@ -620,6 +624,49 @@ describeDb('channel character actions (mock mode)', () => {
 
       const fresh = await saveChannelCharacterAction(CHANNEL, INPUT)
       expect(fresh.ok && fresh.character.id !== character.id).toBe(true)
+    })
+  })
+
+  describe("the painted style from the character's picture", () => {
+    it('refuses with words when the channel has no character', async () => {
+      expect(await styleFromCharacterAction(CHANNEL)).toEqual({
+        ok: false,
+        error: 'Upload a picture of the recurring character first.',
+      })
+    })
+
+    it('refuses when the character has neither a picture nor a front', async () => {
+      await makeCharacter()
+      expect(await styleFromCharacterAction(CHANNEL)).toMatchObject({ ok: false })
+    })
+
+    it("writes the line from the owner's picture, saving nothing", async () => {
+      const character = await makeCharacter()
+      const hash = 'e'.repeat(64)
+      await setChannelCharacterReference(db, character.id, {
+        r2Key: `boom-busters/channels/${CHANNEL}/characters/${character.id}/reference/${hash}.jpg`,
+        contentHash: hash,
+        mimeType: 'image/jpeg',
+        width: 800,
+        height: 800,
+        view: 'front',
+        origin: 'uploaded',
+      })
+      expect(await styleFromCharacterAction(CHANNEL)).toEqual({
+        ok: true,
+        styleLine: MOCK_CHARACTER_STYLE,
+      })
+      expect(generate).not.toHaveBeenCalled()
+    })
+
+    it('reads the kept front when there is no picture of its own', async () => {
+      const character = await makeCharacter()
+      await setChannelCharacterPhotos(db, character.id, [photo('front', 'a'.repeat(64))])
+      expect(await styleFromCharacterAction(CHANNEL)).toMatchObject({ ok: true })
+    })
+
+    it('refuses an unknown channel', async () => {
+      expect(await styleFromCharacterAction('nope')).toMatchObject({ ok: false })
     })
   })
 })

@@ -71,6 +71,9 @@ export interface StockProvider {
 /** Output size for models that take one (decision 275). */
 export type ImageSize = '1K' | '2K' | '4K'
 
+/** The frame's shape: 16:9 for every still, 1:1 for a portrait (a character sheet). */
+export type ImageAspect = '16:9' | '1:1'
+
 /**
  * A reference photograph of a real person the still must resemble (decision
  * 253). Base64 bytes for adapters that take images inline (Gemini); fal's
@@ -112,6 +115,8 @@ export interface ImageGenRequest {
   model?: string
   /** Honoured by the Gemini 3 models; ignored elsewhere. */
   size?: ImageSize
+  /** The frame's shape; absent is 16:9. */
+  aspect?: ImageAspect
 }
 
 export interface GeneratedImage {

@@ -44,6 +44,9 @@ export type Medium = (typeof MEDIUMS)[number]
 export const MediumSchema = z.enum(MEDIUMS)
 
 /** The painted look in words that name qualities, never objects. Read only when the medium is painting. */
+/** The longest painted style line the bible keeps. */
+export const PAINTED_STYLE_LINE_MAX = 400
+
 export const DEFAULT_PAINTED_STYLE_LINE =
   'A painted digital illustration with visible soft brushstrokes and a gentle canvas texture, no ink outlines, muted palette, the light carrying the mood.'
 
@@ -103,7 +106,7 @@ export const ChannelBibleSchema = z
     visualRegister: z.string().max(2000).default(''),
     castMode: CastModeSchema.default('real'),
     medium: MediumSchema.default('photograph'),
-    paintedStyleLine: z.string().max(400).default(DEFAULT_PAINTED_STYLE_LINE),
+    paintedStyleLine: z.string().max(PAINTED_STYLE_LINE_MAX).default(DEFAULT_PAINTED_STYLE_LINE),
     examples: z.record(z.string().regex(SLOT_ID_PATTERN), z.string().max(6000)).default({}),
     hooks: z.array(BibleExampleEntrySchema).max(12).default([]),
     openings: z.array(BibleExampleEntrySchema).max(12).default([]),

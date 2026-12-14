@@ -3,13 +3,16 @@ import 'server-only'
 import { getChannel } from '@boom-busters/db'
 import {
   buildCharacterLookRequest,
+  buildCharacterStyleRequest,
   mockProvidersEnabled,
   MOCK_CHARACTER_LOOK,
+  MOCK_CHARACTER_STYLE,
   parseCharacterLook,
+  parseCharacterStyle,
 } from '@boom-busters/providers'
 import type { Repair } from '@boom-busters/providers'
 import { imageLookOf, ValidationError } from '@boom-busters/schemas'
-import type { CastMember, ChannelCharacter, SlotCandidate } from '@boom-busters/schemas'
+import type { CastMember, CastPhoto, ChannelCharacter, SlotCandidate } from '@boom-busters/schemas'
 import { callForAnswer } from '@/lib/answer'
 import type { AnswerComplete } from '@/lib/answer'
 import { candidateBytes } from '@/lib/candidate-bytes'
@@ -147,4 +150,42 @@ export async function describeCharacterLook(
   })
   if (!answer.ok) throw new ValidationError(answer.issue, { field: 'identityString' })
   return { look: answer.value, repairs: answer.repairs ?? [] }
+}
+
+/**
+ * The picture the channel's style is read from: the owner's own picture of
+ * the character, else the front view the owner kept. Null when there is
+ * neither.
+ */
+export function styleSourceOf(character: ChannelCharacter | null): CastPhoto | null {
+  if (!character) return null
+  return character.reference ?? character.photos.find((photo) => photo.view === 'front') ?? null
+}
+
+/**
+ * A painted style line written from the character's picture, so the channel's
+ * stills are drawn the way that picture is drawn: at most two calls, the
+ * second told what was wrong (decision 293). Throws a `ValidationError` the
+ * card can show when there is no picture or no usable answer. Mock mode
+ * returns a fixed line and reads nothing.
+ */
+export async function describeCharacterStyle(
+  channelId: string,
+  character: ChannelCharacter | null,
+): Promise<{ styleLine: string; repairs: Repair[] }> {
+  const picture = styleSourceOf(character)
+  if (!picture) {
+    throw new ValidationError('Upload a picture of the recurring character first.', {
+      field: 'paintedStyleLine',
+    })
+  }
+  if (mockProvidersEnabled()) return { styleLine: MOCK_CHARACTER_STYLE, repairs: [] }
+  const object = await getObjectBytes(picture.r2Key)
+  const answer = await callForAnswer({
+    request: buildCharacterStyleRequest({ picture: await imageForModel(object) }),
+    parse: (text, note) => parseCharacterStyle(text, note),
+    complete: completeForChannel(channelId),
+  })
+  if (!answer.ok) throw new ValidationError(answer.issue, { field: 'paintedStyleLine' })
+  return { styleLine: answer.value, repairs: answer.repairs ?? [] }
 }

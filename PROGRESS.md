@@ -15330,6 +15330,17 @@ the character, as the film Cast card (decision 253) and the set inventory
       "reference photograph" (the painted strip left "the reference head and
       shoulders"), and the portrait lines no longer say "facing the viewer",
       which fought the three-quarter framing.
+- [x] Portraits are square (owner's psych channel: the three-quarter view
+      came back 1344x768). `ImageGenRequest.aspect` ('16:9' default, '1:1');
+      Gemini sends it as `aspectRatio`, fal as `square_hd` / `aspect_ratio`,
+      the mock answers 1024x1024. Only `kind: 'portrait'` asks for 1:1.
+- [x] "Write from the character's picture" under Painted style in the Look
+      form (owner feedback: the uploaded character is drawn with bold ink
+      outlines, the default style line says "no ink outlines", so every
+      generated view came out painted, not like the picture). A vision call on
+      the `direction` task reads how the picture is drawn (qualities only, no
+      objects, no artist or studio) and fills the field; the owner saves the
+      version as usual. Reads the owner's picture, else the kept front.
 
 ### Decisions made
 

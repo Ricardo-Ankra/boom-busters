@@ -297,7 +297,7 @@ export function createGeminiImageGen(
               ],
               generationConfig: {
                 imageConfig: {
-                  aspectRatio: ASPECT_RATIO,
+                  aspectRatio: request.aspect ?? ASPECT_RATIO,
                   ...(request.size && SIZED_MODELS.has(flagsOf(model.id))
                     ? { imageSize: request.size }
                     : {}),
