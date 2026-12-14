@@ -20,7 +20,7 @@ export const TEASER_COMPOSITION =
 
 /** A generated casting portrait of an invented character (invented cast): plain, so it can serve as a reference. */
 export const PORTRAIT_PHOTOGRAPH_LINE =
-  'A plain casting photograph: head and shoulders, facing the camera, neutral expression, even soft light, plain neutral background. An ordinary person who resembles no real or public person.'
+  'A plain casting photograph: head and shoulders, neutral expression, even soft light, plain neutral background. An ordinary person who resembles no real or public person.'
 
 /** The scene line for a channel's image look; photograph is `PHOTOGRAPH_LINE` verbatim. */
 export function sceneLine(look: ImageLook): string {
@@ -39,7 +39,7 @@ export function plateLine(look: ImageLook): string {
 /** The invented-cast character sheet line. */
 export function portraitLine(look: ImageLook): string {
   if (look.medium === 'painting') {
-    return `${look.styleLine} A character sheet: head and shoulders, facing the viewer, neutral expression, even flat light, plain neutral background, no patterned light or shadow on the face or clothing. An ordinary person who resembles no real or public person.`
+    return `${look.styleLine} A character sheet: head and shoulders, neutral expression, even flat light, plain neutral background, no patterned light or shadow on the face or clothing. An ordinary person who resembles no real or public person.`
   }
   return PORTRAIT_PHOTOGRAPH_LINE
 }

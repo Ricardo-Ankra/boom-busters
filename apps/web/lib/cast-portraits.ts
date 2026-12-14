@@ -39,7 +39,7 @@ export function portraitBrief(
     eraRules.length > 0 ? ` Clothing and hair fit the period: ${eraRules.join('; ')}.` : ''
   const framing =
     view === 'three-quarter'
-      ? `A three-quarter view of the same person as the reference photograph, head and shoulders.`
+      ? `A three-quarter view of the same character as the reference image, head and shoulders, turned partly to one side.`
       : view === 'front-from-reference'
         ? `A front view of the same character as the reference image, head and shoulders, in this channel's look rather than the reference image's own style.`
         : `A front view, head and shoulders.`

@@ -90,7 +90,13 @@ export async function drawCharacterCandidates(
   view: PortraitView,
 ): Promise<SlotCandidate[]> {
   const channel = await getChannel(db, channelId)
-  const member = asCastMember(character)
+  const whole = asCastMember(character)
+  // The three-quarter view is the front turned: only the front rides along,
+  // never an earlier three-quarter view it is about to replace.
+  const member: CastMember =
+    view === 'three-quarter'
+      ? { ...whole, photos: whole.photos.filter((photo) => photo.view === 'front') }
+      : whole
   const fromReference = view === 'front' && character.reference !== null
   const reference: CastMember | null = fromReference
     ? { ...member, photos: [character.reference!] }

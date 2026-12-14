@@ -23,6 +23,7 @@ import {
   finaliseCharacterReferenceAction,
   removeChannelCharacterAction,
   removeCharacterReferenceAction,
+  removeThreeQuarterAction,
   saveChannelCharacterAction,
   useReferenceAsFrontAction,
 } from './channel-character-actions'
@@ -274,6 +275,16 @@ export function ChannelCharacterCard({
     if (!character) return
     const result = await run('three-quarter', 'Could not draw the three-quarter view', () =>
       drawThreeQuarterAction(channelId, character.id),
+    )
+    if (result) take(result)
+  }
+
+  const removeThreeQuarter = async () => {
+    if (!character) return
+    const result = await run(
+      'remove-three-quarter',
+      'Could not remove the three-quarter view',
+      () => removeThreeQuarterAction(channelId, character.id),
     )
     if (result) take(result)
   }
@@ -595,8 +606,18 @@ export function ChannelCharacterCard({
                 busy={busy === 'three-quarter'}
                 onClick={() => void drawThreeQuarter()}
               >
-                Draw the three-quarter view
+                {threeQuarter ? 'Redraw the three-quarter view' : 'Draw the three-quarter view'}
               </Button>
+              {threeQuarter ? (
+                <Button
+                  variant="outline"
+                  disabled={locked}
+                  busy={busy === 'remove-three-quarter'}
+                  onClick={() => void removeThreeQuarter()}
+                >
+                  Remove the three-quarter view
+                </Button>
+              ) : null}
               <ConfirmButton
                 label="Remove"
                 confirmLabel="Remove character"

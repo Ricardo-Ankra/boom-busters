@@ -15323,6 +15323,13 @@ the character, as the film Cast card (decision 253) and the set inventory
       feedback after the first deploy: the button only appeared after saving).
       Save character makes the character, then uploads the chosen picture;
       a refused save uploads nothing, Cancel drops the choice.
+- [x] The three-quarter view can be redrawn and removed (owner feedback: a
+      photographic three-quarter view could not be taken off). Drawing again
+      replaces it, and only the front conditions the draw, so a bad view never
+      steers its replacement. The three-quarter framing no longer says
+      "reference photograph" (the painted strip left "the reference head and
+      shoulders"), and the portrait lines no longer say "facing the viewer",
+      which fought the three-quarter framing.
 
 ### Decisions made
 

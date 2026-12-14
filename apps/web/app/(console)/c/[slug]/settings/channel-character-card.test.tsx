@@ -14,6 +14,7 @@ const finaliseCharacterReferenceAction = vi.fn()
 const describeCharacterAction = vi.fn()
 const useReferenceAsFrontAction = vi.fn()
 const removeCharacterReferenceAction = vi.fn()
+const removeThreeQuarterAction = vi.fn()
 vi.mock('./channel-character-actions', () => ({
   createCharacterReferenceUploadAction: (...a: unknown[]) =>
     createCharacterReferenceUploadAction(...a),
@@ -21,6 +22,7 @@ vi.mock('./channel-character-actions', () => ({
   describeCharacterAction: (...a: unknown[]) => describeCharacterAction(...a),
   useReferenceAsFrontAction: (...a: unknown[]) => useReferenceAsFrontAction(...a),
   removeCharacterReferenceAction: (...a: unknown[]) => removeCharacterReferenceAction(...a),
+  removeThreeQuarterAction: (...a: unknown[]) => removeThreeQuarterAction(...a),
   saveChannelCharacterAction: (...a: unknown[]) => saveChannelCharacterAction(...a),
   drawCharacterCandidatesAction: (...a: unknown[]) => drawCharacterCandidatesAction(...a),
   chooseCharacterCandidateAction: (...a: unknown[]) => chooseCharacterCandidateAction(...a),
@@ -152,6 +154,28 @@ describe('ChannelCharacterCard', () => {
     await userEvent.click(button)
     expect(drawThreeQuarterAction).toHaveBeenCalledWith(CHANNEL_ID, CHARACTER_ID)
     await waitFor(() => expect(screen.getByAltText('Alex, three-quarter view')).toBeTruthy())
+    // Once there is one, the button redraws it and a second button removes it.
+    expect(screen.getByRole('button', { name: 'Redraw the three-quarter view' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Remove the three-quarter view' })).toBeTruthy()
+  })
+
+  it('removes the three-quarter view and keeps the front', async () => {
+    const both = character([photo('front', 'a'.repeat(64)), photo('three-quarter', 'b'.repeat(64))])
+    removeThreeQuarterAction.mockResolvedValue({
+      ok: true,
+      character: character([photo('front', 'a'.repeat(64))]),
+      photoUrls: { ['a'.repeat(64)]: 'https://r2/a' },
+    })
+    renderCard({
+      character: both,
+      photoUrls: { ['a'.repeat(64)]: 'https://r2/a', ['b'.repeat(64)]: 'https://r2/b' },
+    })
+    await userEvent.click(screen.getByRole('button', { name: 'Remove the three-quarter view' }))
+    expect(removeThreeQuarterAction).toHaveBeenCalledWith(CHANNEL_ID, CHARACTER_ID)
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Draw the three-quarter view' })).toBeTruthy(),
+    )
+    expect(screen.queryByRole('button', { name: 'Remove the three-quarter view' })).toBeNull()
   })
 
   it('draws candidates, and choosing one shows it as the front', async () => {

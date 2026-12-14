@@ -30,6 +30,7 @@ import {
   createCharacterReferenceUploadAction,
   describeCharacterAction,
   drawThreeQuarterAction,
+  removeThreeQuarterAction,
   finaliseCharacterReferenceAction,
   removeChannelCharacterAction,
   removeCharacterReferenceAction,
@@ -201,6 +202,7 @@ describeDb('channel character actions (mock mode)', () => {
         ok: false,
       })
       expect(await drawThreeQuarterAction(CHANNEL, stranger)).toMatchObject({ ok: false })
+      expect(await removeThreeQuarterAction(CHANNEL, stranger)).toMatchObject({ ok: false })
       expect(await removeChannelCharacterAction(CHANNEL, stranger)).toMatchObject({ ok: false })
       expect(await getActiveChannelCharacter(db, CHANNEL)).toMatchObject({ id: mine.id })
     })
@@ -409,15 +411,29 @@ describeDb('channel character actions (mock mode)', () => {
       expect(rows[0]).toMatchObject({ projectId: null })
     })
 
-    it('stops at four photos before spending', async () => {
+    it('redraws: replaces the earlier three-quarter view, carrying only the front', async () => {
+      const character = await makeCharacter()
+      const old = photo('three-quarter', 'b'.repeat(64))
+      await setChannelCharacterPhotos(db, character.id, [photo('front', 'a'.repeat(64)), old])
+      const result = await drawThreeQuarterAction(CHANNEL, character.id)
+      expect(result.ok).toBe(true)
+      // The view it replaces never conditions the new one.
+      expect(generate.mock.calls[0]![0].references).toHaveLength(1)
+      const active = await getActiveChannelCharacter(db, CHANNEL)
+      expect(active!.photos.map((p) => p.view)).toEqual(['front', 'three-quarter'])
+      expect(active!.photos[1]!.contentHash).not.toBe(old.contentHash)
+    })
+
+    it('removes the three-quarter view and keeps the front', async () => {
       const character = await makeCharacter()
       await setChannelCharacterPhotos(db, character.id, [
         photo('front', 'a'.repeat(64)),
         photo('three-quarter', 'b'.repeat(64)),
-        photo('profile', 'c'.repeat(64)),
-        photo('full', 'd'.repeat(64)),
       ])
-      expect(await drawThreeQuarterAction(CHANNEL, character.id)).toMatchObject({ ok: false })
+      const result = await removeThreeQuarterAction(CHANNEL, character.id)
+      expect(result.ok).toBe(true)
+      const active = await getActiveChannelCharacter(db, CHANNEL)
+      expect(active!.photos.map((p) => p.view)).toEqual(['front'])
       expect(generate).not.toHaveBeenCalled()
     })
   })

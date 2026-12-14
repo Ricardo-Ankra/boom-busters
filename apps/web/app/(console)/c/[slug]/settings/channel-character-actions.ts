@@ -13,7 +13,6 @@ import {
   castPhotoExtension,
   CastPhotoMimeSchema,
   CHANNEL_CHARACTER_ROLE,
-  MAX_CAST_PHOTOS,
   UlidSchema,
   ValidationError,
 } from '@boom-busters/schemas'
@@ -216,9 +215,11 @@ export async function chooseCharacterCandidateAction(
 }
 
 /**
- * One three-quarter view, conditioned on the front photo, appended to the
- * photos (at most `MAX_CAST_PHOTOS`). It is stored straight away: the front is
- * the face the owner chose, and this is the same face turned.
+ * One three-quarter view, conditioned on the front photo, replacing any
+ * earlier three-quarter view (so drawing again is how a bad one is redrawn).
+ * It is stored straight away: the front is the face the owner chose, and this
+ * is the same face turned. The replaced object stays in storage, since films
+ * that already copied the character point at it.
  */
 export async function drawThreeQuarterAction(
   channelId: string,
@@ -232,20 +233,15 @@ export async function drawThreeQuarterAction(
   if (!character.photos.some((photo) => photo.view === 'front')) {
     return { ok: false, error: 'The three-quarter view needs the front picture first.' }
   }
-  if (character.photos.length >= MAX_CAST_PHOTOS) {
-    return {
-      ok: false,
-      error: `${character.name} already has ${MAX_CAST_PHOTOS} photos. Choose a new front picture to start again.`,
-    }
-  }
   if (!storageConfigured()) return { ok: false, error: NO_STORAGE }
+  const kept = character.photos.filter((photo) => photo.view !== 'three-quarter')
   try {
     const [view] = await drawCharacterCandidates(channelId, character, 'three-quarter')
     if (!view) return { ok: false, error: 'No picture came back. Try again.' }
     const bytes = await characterCandidateBytes(channelId, characterId, view)
     if (!bytes) return { ok: false, error: 'The picture could not be read back. Try again.' }
     const contentHash = createHash('sha256').update(bytes).digest('hex')
-    if (character.photos.some((photo) => photo.contentHash === contentHash)) {
+    if (kept.some((photo) => photo.contentHash === contentHash)) {
       return await saved(character)
     }
     const key = channelCharacterPhotoKey({ channelId, characterId, hash: contentHash, ext: 'png' })
@@ -259,11 +255,36 @@ export async function drawThreeQuarterAction(
       view: 'three-quarter',
       origin: 'generated',
     }
-    const updated = await setChannelCharacterPhotos(db, characterId, [...character.photos, photo])
+    const updated = await setChannelCharacterPhotos(db, characterId, [...kept, photo])
     refresh(channel.slug)
     return await saved(updated)
   } catch (error) {
     return failure(error, 'The three-quarter view could not be drawn.')
+  }
+}
+
+/**
+ * Take the three-quarter view off the character, keeping the front. The
+ * object stays in storage, since films that already copied the character
+ * point at it.
+ */
+export async function removeThreeQuarterAction(
+  channelId: string,
+  characterId: string,
+): Promise<Saved | Failure> {
+  await requireOwner()
+  const channel = await writableChannel(channelId)
+  if ('ok' in channel) return channel
+  const character = await ownCharacter(channelId, characterId)
+  if ('ok' in character) return character
+  const kept = character.photos.filter((photo) => photo.view !== 'three-quarter')
+  if (kept.length === character.photos.length) return await saved(character)
+  try {
+    const updated = await setChannelCharacterPhotos(db, characterId, kept)
+    refresh(channel.slug)
+    return await saved(updated)
+  } catch (error) {
+    return failure(error, 'The three-quarter view could not be removed.')
   }
 }
 
