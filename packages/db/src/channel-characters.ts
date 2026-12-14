@@ -62,6 +62,7 @@ function toCharacter(row: ChannelCharacterRow): ChannelCharacter {
     identityString: row.identityString,
     guardrail: row.guardrail,
     photos: row.photos,
+    reference: row.reference ?? null,
   })
 }
 
@@ -155,6 +156,27 @@ export async function setChannelCharacterPhotos(
   const [row] = await db
     .update(channelCharacters)
     .set({ photos: photos as unknown as Record<string, unknown>[], updatedAt: new Date() })
+    .where(and(eq(channelCharacters.id, id), isNull(channelCharacters.dismissedAt)))
+    .returning()
+  if (!row) throw new ValidationError(`Channel character ${id} no longer exists`, { field: 'id' })
+  return toCharacter(row)
+}
+
+/**
+ * Record the owner's own picture of the character, or clear it with null
+ * (decision 533). The photos are not touched.
+ */
+export async function setChannelCharacterReference(
+  db: Database,
+  id: string,
+  reference: CastPhoto | null,
+): Promise<ChannelCharacter> {
+  const [row] = await db
+    .update(channelCharacters)
+    .set({
+      reference: reference as unknown as Record<string, unknown> | null,
+      updatedAt: new Date(),
+    })
     .where(and(eq(channelCharacters.id, id), isNull(channelCharacters.dismissedAt)))
     .returning()
   if (!row) throw new ValidationError(`Channel character ${id} no longer exists`, { field: 'id' })

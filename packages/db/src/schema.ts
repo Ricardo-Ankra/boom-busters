@@ -1316,6 +1316,12 @@ export const channelCharacters = pgTable('channel_characters', {
     .notNull()
     .default(sql`'[]'::jsonb`)
     .$type<Record<string, unknown>[]>(),
+  /**
+   * `CastPhoto | null` (decision 533): the owner's own picture, under
+   * `.../characters/<characterId>/reference/`. The look is written from it and
+   * the front candidates drawn from it; it is never copied into a film.
+   */
+  reference: jsonb('reference').$type<Record<string, unknown>>(),
   /** Set when the owner redraws or removes the character; the row stays for films that copied it. */
   dismissedAt: timestamp('dismissed_at', { withTimezone: true }),
   createdAt: createdAt(),
