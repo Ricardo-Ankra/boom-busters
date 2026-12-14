@@ -4,7 +4,6 @@ import {
   CAST_GUARDRAIL_MAX,
   CAST_IDENTITY_MAX,
   CHANNEL_CHARACTER_NAME_MAX,
-  CHANNEL_CHARACTER_ROLE_MAX,
 } from '@boom-busters/schemas'
 import type { CastMode, CastPhoto, ChannelCharacter, SlotCandidate } from '@boom-busters/schemas'
 import * as React from 'react'
@@ -13,35 +12,77 @@ import { ConfirmButton } from '@/components/confirm-button'
 import { Button } from '@/components/ui/button'
 import { Input, Label } from '@/components/ui/input'
 import { useToast } from '@/components/ui/toast'
+import { fingerprint } from '@/lib/client-hash'
+import { readImageSize, toUploadableImage } from '@/lib/client-image'
 import {
   chooseCharacterCandidateAction,
+  createCharacterReferenceUploadAction,
+  describeCharacterAction,
   drawCharacterCandidatesAction,
   drawThreeQuarterAction,
+  finaliseCharacterReferenceAction,
   removeChannelCharacterAction,
+  removeCharacterReferenceAction,
   saveChannelCharacterAction,
+  useReferenceAsFrontAction,
 } from './channel-character-actions'
 import { textareaClass, mutedClass } from './bible-fields'
 
 type PhotoUrls = Record<string, string | null>
 
+/** The role is not asked for (decision 533): the server writes it. */
 interface Form {
   name: string
-  role: string
   identityString: string
   guardrail: string
 }
 
-const EMPTY_FORM: Form = { name: '', role: '', identityString: '', guardrail: '' }
+const EMPTY_FORM: Form = { name: '', identityString: '', guardrail: '' }
 
 function formOf(character: ChannelCharacter | null): Form {
   return character
     ? {
         name: character.name,
-        role: character.role,
         identityString: character.identityString,
         guardrail: character.guardrail,
       }
     : EMPTY_FORM
+}
+
+type Saved = { ok: true; character: ChannelCharacter; photoUrls: PhotoUrls; warning?: string }
+
+/**
+ * Browser to R2 for the owner's picture: convert an AVIF, fingerprint, ask
+ * for an address, PUT, read the size, finalise. The finalise writes the look.
+ */
+async function uploadReference(
+  channelId: string,
+  characterId: string,
+  picked: File,
+): Promise<Saved | { ok: false; error: string }> {
+  const ready = await toUploadableImage(picked)
+  if (!ready.ok) return ready
+  const file = ready.file
+  const contentHash = await fingerprint(file)
+  const created = await createCharacterReferenceUploadAction(channelId, characterId, {
+    mimeType: file.type,
+    fileSize: file.size,
+    contentHash,
+  })
+  if (!created.ok) return created
+  const put = await fetch(created.url, {
+    method: 'PUT',
+    body: file,
+    headers: { 'Content-Type': file.type },
+  })
+  if (!put.ok) return { ok: false, error: `Storage refused the upload (${put.status}). Try again.` }
+  const size = await readImageSize(file)
+  return finaliseCharacterReferenceAction(channelId, characterId, {
+    mimeType: file.type,
+    contentHash,
+    width: size.width,
+    height: size.height,
+  })
 }
 
 function photoOfView(character: ChannelCharacter, view: CastPhoto['view']): CastPhoto | undefined {
@@ -50,8 +91,10 @@ function photoOfView(character: ChannelCharacter, view: CastPhoto['view']): Cast
 
 /**
  * The channel's one recurring painted character: written here, drawn once,
- * copied into each new film's cast. The owner describes the character, draws
- * three front candidates, keeps one, then draws a three-quarter view from it.
+ * copied into each new film's cast. The owner uploads a picture of the
+ * character, which writes the look (decision 533), or describes it in words;
+ * draws three front candidates from the picture or the words, keeps one (or
+ * keeps the picture itself), then draws a three-quarter view from it.
  * Every action is a labelled button; Remove asks first.
  */
 export function ChannelCharacterCard({
@@ -106,9 +149,49 @@ export function ChannelCharacterCard({
     }
   }
 
-  const take = (next: { character: ChannelCharacter; photoUrls: PhotoUrls }) => {
+  const take = (next: { character: ChannelCharacter; photoUrls: PhotoUrls; warning?: string }) => {
     setCharacter(next.character)
     setUrls(next.photoUrls)
+    setForm(formOf(next.character))
+    if (next.warning) {
+      toast({ title: 'The picture is saved', description: next.warning, variant: 'error' })
+    }
+  }
+
+  const fileRef = React.useRef<HTMLInputElement | null>(null)
+
+  const upload = async (picked: File) => {
+    if (!character) return
+    const result = await run('upload', 'Could not upload the picture', () =>
+      uploadReference(channelId, character.id, picked),
+    )
+    if (result) take(result)
+  }
+
+  const describeAgain = async () => {
+    if (!character) return
+    const result = await run('describe', 'Could not write the look', () =>
+      describeCharacterAction(channelId, character.id),
+    )
+    if (result) take(result)
+  }
+
+  const useAsIs = async () => {
+    if (!character) return
+    const result = await run('use-as-is', 'Could not keep the picture', () =>
+      useReferenceAsFrontAction(channelId, character.id),
+    )
+    if (!result) return
+    take(result)
+    setCandidates([])
+  }
+
+  const removePicture = async () => {
+    if (!character) return
+    const result = await run('remove-picture', 'Could not remove the picture', () =>
+      removeCharacterReferenceAction(channelId, character.id),
+    )
+    if (result) take(result)
   }
 
   const save = async () => {
@@ -166,6 +249,8 @@ export function ChannelCharacterCard({
 
   const front = character ? photoOfView(character, 'front') : undefined
   const threeQuarter = character ? photoOfView(character, 'three-quarter') : undefined
+  const reference = character?.reference ?? null
+  const canDraw = reference !== null || (character?.identityString.trim() ?? '') !== ''
 
   const field = (key: keyof Form) => ({
     id: `${idPrefix}-${key}`,
@@ -210,11 +295,12 @@ export function ChannelCharacterCard({
       {character && !editing ? (
         <div className="flex flex-col gap-1">
           <p className="text-[14px] font-medium">{character.name}</p>
-          <p className="text-[13px] text-[var(--color-text-secondary)]">{character.role}</p>
           {character.identityString ? (
-            <p className="text-[13px] whitespace-pre-wrap">{character.identityString}</p>
+            <p className="text-[13px] whitespace-pre-wrap">Look: {character.identityString}</p>
           ) : (
-            <p className={mutedClass}>No description yet. Edit the character to write one.</p>
+            <p className={mutedClass}>
+              No look yet. Upload a picture to have it written, or edit the character to write it.
+            </p>
           )}
         </div>
       ) : null}
@@ -226,11 +312,7 @@ export function ChannelCharacterCard({
             <div className="flex flex-col gap-1.5">
               <Label htmlFor={`${idPrefix}-name`}>Name</Label>
               <Input {...field('name')} maxLength={CHANNEL_CHARACTER_NAME_MAX} className="w-64" />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor={`${idPrefix}-role`}>Role</Label>
-              <Input {...field('role')} maxLength={CHANNEL_CHARACTER_ROLE_MAX} className="w-80" />
-              <p className={mutedClass}>For example: You, the viewer.</p>
+              <p className={mutedClass}>The planner uses it to mark which shots show them.</p>
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor={`${idPrefix}-identityString`}>Look</Label>
@@ -241,6 +323,9 @@ export function ChannelCharacterCard({
               />
               <p className={mutedClass}>
                 What the drawing should show: age, hair, clothes. The same words steer every film.
+                {character
+                  ? ' Uploading a picture writes it for you.'
+                  : ' Leave it empty and upload a picture after saving; the look is written from it.'}
               </p>
             </div>
             <div className="flex flex-col gap-1.5">
@@ -255,7 +340,7 @@ export function ChannelCharacterCard({
             <div className="flex flex-wrap gap-2">
               <Button
                 variant="primary"
-                disabled={locked || form.name.trim() === '' || form.role.trim() === ''}
+                disabled={locked || form.name.trim() === ''}
                 busy={busy === 'save'}
                 onClick={() => void save()}
               >
@@ -293,6 +378,12 @@ export function ChannelCharacterCard({
       {character ? (
         <>
           <div className="flex flex-wrap items-start gap-4">
+            <Picture
+              name={character.name}
+              photo={reference ?? undefined}
+              url={reference ? urls[reference.contentHash] : null}
+              view="reference"
+            />
             <Picture
               name={character.name}
               photo={front}
@@ -351,9 +442,59 @@ export function ChannelCharacterCard({
               <Button variant="outline" disabled={locked} onClick={() => setEditing(true)}>
                 Edit
               </Button>
+              <input
+                ref={fileRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/avif,.avif"
+                className="sr-only"
+                tabIndex={-1}
+                aria-label={`Picture of ${character.name}`}
+                disabled={locked}
+                onChange={(event) => {
+                  const picked = event.target.files?.[0]
+                  event.target.value = ''
+                  if (picked) void upload(picked)
+                }}
+              />
               <Button
                 variant="outline"
                 disabled={locked}
+                busy={busy === 'upload'}
+                onClick={() => fileRef.current?.click()}
+              >
+                {reference ? 'Replace picture' : 'Upload picture'}
+              </Button>
+              {reference ? (
+                <>
+                  <Button
+                    variant="outline"
+                    disabled={locked}
+                    busy={busy === 'describe'}
+                    onClick={() => void describeAgain()}
+                  >
+                    Describe again
+                  </Button>
+                  <Button
+                    variant="outline"
+                    disabled={locked}
+                    busy={busy === 'use-as-is'}
+                    onClick={() => void useAsIs()}
+                  >
+                    Use my picture as is
+                  </Button>
+                  <Button
+                    variant="outline"
+                    disabled={locked}
+                    busy={busy === 'remove-picture'}
+                    onClick={() => void removePicture()}
+                  >
+                    Remove picture
+                  </Button>
+                </>
+              ) : null}
+              <Button
+                variant="outline"
+                disabled={locked || !canDraw}
                 busy={busy === 'draw'}
                 onClick={() => void draw()}
               >
@@ -378,7 +519,9 @@ export function ChannelCharacterCard({
           ) : null}
           {!front && !editing ? (
             <p className={mutedClass}>
-              Draw candidates and keep one first. The three-quarter view is drawn from it.
+              {reference
+                ? 'Draw candidates from your picture and keep one, or use your picture as is. The three-quarter view is drawn from the front.'
+                : 'Upload a picture of the character, or draw candidates from the look, and keep one. The three-quarter view is drawn from it.'}
             </p>
           ) : null}
         </>
@@ -396,9 +539,10 @@ function Picture({
   name: string
   photo: CastPhoto | undefined
   url: string | null | undefined
-  view: 'front' | 'three-quarter'
+  view: 'reference' | 'front' | 'three-quarter'
 }) {
-  const label = view === 'front' ? 'Front view' : 'Three-quarter view'
+  const label =
+    view === 'reference' ? 'Your picture' : view === 'front' ? 'Front view' : 'Three-quarter view'
   return (
     <div className="flex flex-col gap-1">
       {photo && url ? (
@@ -411,7 +555,11 @@ function Picture({
         />
       ) : (
         <div className="grid h-40 w-32 place-items-center rounded-md bg-[var(--color-surface-2)] px-2 text-center text-[12px] text-[var(--color-text-muted)]">
-          {photo ? 'Saved; no preview here' : 'Not drawn yet'}
+          {photo
+            ? 'Saved; no preview here'
+            : view === 'reference'
+              ? 'No picture yet'
+              : 'Not drawn yet'}
         </div>
       )}
       <span className={mutedClass}>{label}</span>
