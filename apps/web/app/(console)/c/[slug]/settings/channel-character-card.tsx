@@ -121,6 +121,19 @@ export function ChannelCharacterCard({
   const [editing, setEditing] = React.useState(false)
   const [candidates, setCandidates] = React.useState<SlotCandidate[]>([])
   const [busy, setBusy] = React.useState<string | null>(null)
+  // A picture chosen in the form, uploaded once Save character has made the character.
+  const [picked, setPicked] = React.useState<File | null>(null)
+  const [pickedUrl, setPickedUrl] = React.useState<string | null>(null)
+
+  React.useEffect(() => {
+    if (!picked || typeof URL.createObjectURL !== 'function') {
+      setPickedUrl(null)
+      return
+    }
+    const url = URL.createObjectURL(picked)
+    setPickedUrl(url)
+    return () => URL.revokeObjectURL(url)
+  }, [picked])
 
   // The server's character wins whenever the page refreshes.
   React.useEffect(() => {
@@ -170,16 +183,21 @@ export function ChannelCharacterCard({
   }
 
   const fileRef = React.useRef<HTMLInputElement | null>(null)
+  const formFileRef = React.useRef<HTMLInputElement | null>(null)
 
-  const upload = async (picked: File) => {
-    if (!character) return
+  const uploadFor = async (characterId: string, file: File) => {
     const result = await run('upload', 'Could not upload the picture', () =>
-      uploadReference(channelId, character.id, picked),
+      uploadReference(channelId, characterId, file),
     )
     if (!result) return
     take(result)
     // Faces drawn from the old picture are not this character any more.
     setCandidates([])
+  }
+
+  const upload = async (file: File) => {
+    if (!character) return
+    await uploadFor(character.id, file)
   }
 
   const describeAgain = async () => {
@@ -216,6 +234,16 @@ export function ChannelCharacterCard({
     )
     if (!result) return
     take(result)
+    setEditing(false)
+    // The picture needs the character to exist, so it goes up after the save.
+    const chosen = picked
+    setPicked(null)
+    if (chosen) await uploadFor(result.character.id, chosen)
+  }
+
+  const closeForm = () => {
+    setForm(formOf(character))
+    setPicked(null)
     setEditing(false)
   }
 
@@ -331,6 +359,57 @@ export function ChannelCharacterCard({
               <p className={mutedClass}>The planner uses it to mark which shots show them.</p>
             </div>
             <div className="flex flex-col gap-1.5">
+              <Label htmlFor={`${idPrefix}-picture`}>Picture</Label>
+              <input
+                ref={formFileRef}
+                id={`${idPrefix}-picture`}
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/avif,.avif"
+                className="sr-only"
+                tabIndex={-1}
+                disabled={locked}
+                onChange={(event) => {
+                  const file = event.target.files?.[0]
+                  event.target.value = ''
+                  if (file) setPicked(file)
+                }}
+              />
+              <div className="flex flex-wrap items-center gap-3">
+                {pickedUrl ? (
+                  <img
+                    src={pickedUrl}
+                    alt="The picture you chose"
+                    className="h-20 w-16 rounded-md object-cover"
+                    width={64}
+                    height={80}
+                  />
+                ) : null}
+                <Button
+                  variant="outline"
+                  disabled={locked}
+                  onClick={() => formFileRef.current?.click()}
+                >
+                  {picked
+                    ? 'Choose another picture'
+                    : character?.reference
+                      ? 'Replace picture'
+                      : 'Upload picture'}
+                </Button>
+                {picked ? (
+                  <>
+                    <span className="text-[13px]">{picked.name}</span>
+                    <Button variant="ghost" disabled={locked} onClick={() => setPicked(null)}>
+                      Clear picture
+                    </Button>
+                  </>
+                ) : null}
+              </div>
+              <p className={mutedClass}>
+                A picture of the character, photo or drawing. It goes up when you save, and the look
+                is written from it.
+              </p>
+            </div>
+            <div className="flex flex-col gap-1.5">
               <Label htmlFor={`${idPrefix}-identityString`}>Look</Label>
               <textarea
                 {...field('identityString')}
@@ -339,9 +418,9 @@ export function ChannelCharacterCard({
               />
               <p className={mutedClass}>
                 What the drawing should show: age, hair, clothes. The same words steer every film.
-                {character
-                  ? ' Uploading a picture writes it for you.'
-                  : ' Leave it empty and upload a picture after saving; the look is written from it.'}
+                {picked
+                  ? ' Leave it empty: the picture writes it, over anything typed here.'
+                  : ' Uploading a picture writes it for you.'}
               </p>
             </div>
             <div className="flex flex-col gap-1.5">
@@ -362,14 +441,7 @@ export function ChannelCharacterCard({
               >
                 Save character
               </Button>
-              <Button
-                variant="ghost"
-                disabled={locked}
-                onClick={() => {
-                  setForm(formOf(character))
-                  setEditing(false)
-                }}
-              >
+              <Button variant="ghost" disabled={locked} onClick={closeForm}>
                 Cancel
               </Button>
             </div>
@@ -382,6 +454,7 @@ export function ChannelCharacterCard({
               disabled={locked}
               onClick={() => {
                 setForm(EMPTY_FORM)
+                setPicked(null)
                 setEditing(true)
               }}
             >

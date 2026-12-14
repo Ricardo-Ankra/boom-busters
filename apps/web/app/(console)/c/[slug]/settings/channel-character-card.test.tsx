@@ -268,6 +268,84 @@ describe('ChannelCharacterCard', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Upload picture' })).toBeTruthy())
   })
 
+  it('takes a picture in the new-character form and uploads it once the save made the character', async () => {
+    saveChannelCharacterAction.mockResolvedValue({
+      ok: true,
+      character: character([], { identityString: '' }),
+      photoUrls: {},
+    })
+    createCharacterReferenceUploadAction.mockResolvedValue({ ok: true, url: 'https://r2/put' })
+    const fetchMock = vi.fn(async () => new Response(null, { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    finaliseCharacterReferenceAction.mockResolvedValue({
+      ok: true,
+      character: character([], { identityString: 'forties, round face, bald', reference }),
+      photoUrls: { [REF_HASH]: 'https://r2.example/ref.jpg' },
+    })
+    renderCard({ character: null })
+    await userEvent.click(screen.getByRole('button', { name: 'Add character' }))
+    const form = screen.getByRole('group', { name: 'Character details' })
+    expect(within(form).getByRole('button', { name: 'Upload picture' })).toBeTruthy()
+    await userEvent.type(within(form).getByLabelText('Name'), 'Alex')
+    const file = new File([new Uint8Array([1, 2, 3])], 'alex.png', { type: 'image/png' })
+    await userEvent.upload(within(form).getByLabelText('Picture'), file)
+    expect(within(form).getByText('alex.png')).toBeTruthy()
+    expect(within(form).getByRole('button', { name: 'Choose another picture' })).toBeTruthy()
+    // Nothing goes up before the character exists.
+    expect(createCharacterReferenceUploadAction).not.toHaveBeenCalled()
+    await userEvent.click(within(form).getByRole('button', { name: 'Save character' }))
+    await waitFor(() => expect(screen.getByText('Look: forties, round face, bald')).toBeTruthy())
+    expect(createCharacterReferenceUploadAction).toHaveBeenCalledWith(
+      CHANNEL_ID,
+      CHARACTER_ID,
+      expect.objectContaining({ mimeType: 'image/png', fileSize: 3 }),
+    )
+    expect(finaliseCharacterReferenceAction).toHaveBeenCalledWith(
+      CHANNEL_ID,
+      CHARACTER_ID,
+      expect.objectContaining({ mimeType: 'image/png' }),
+    )
+    vi.unstubAllGlobals()
+  })
+
+  it('uploads nothing when the form picture is cleared, or the save is refused', async () => {
+    saveChannelCharacterAction.mockResolvedValueOnce({ ok: false, error: 'Name is taken.' })
+    renderCard({ character: null })
+    await userEvent.click(screen.getByRole('button', { name: 'Add character' }))
+    await userEvent.type(screen.getByLabelText('Name'), 'Alex')
+    const file = new File([new Uint8Array([1, 2, 3])], 'alex.png', { type: 'image/png' })
+    await userEvent.upload(screen.getByLabelText('Picture'), file)
+    await userEvent.click(screen.getByRole('button', { name: 'Save character' }))
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'Could not save the character' }),
+      ),
+    )
+    // The form stays open with the picture still chosen.
+    expect(screen.getByText('alex.png')).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Clear picture' }))
+    expect(screen.queryByText('alex.png')).toBeNull()
+    saveChannelCharacterAction.mockResolvedValueOnce({
+      ok: true,
+      character: character([], { identityString: '' }),
+      photoUrls: {},
+    })
+    await userEvent.click(screen.getByRole('button', { name: 'Save character' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Edit' })).toBeTruthy())
+    expect(createCharacterReferenceUploadAction).not.toHaveBeenCalled()
+  })
+
+  it('drops a chosen picture on Cancel', async () => {
+    renderCard()
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    const file = new File([new Uint8Array([1, 2, 3])], 'alex.png', { type: 'image/png' })
+    await userEvent.upload(screen.getByLabelText('Picture'), file)
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    expect(screen.queryByText('alex.png')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Upload picture' })).toBeTruthy()
+  })
+
   it('offers only Upload picture until there is a picture', () => {
     renderCard()
     expect(screen.getByRole('button', { name: 'Upload picture' })).toBeTruthy()

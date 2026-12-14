@@ -183,6 +183,8 @@ test.describe('a painted channel', () => {
     await expect(card.getByText('This channel has no recurring character yet.')).toBeVisible()
 
     await card.getByRole('button', { name: 'Add character' }).click()
+    // The picture can be chosen in the form itself, before the character exists.
+    await expect(card.getByRole('button', { name: 'Upload picture' })).toBeVisible()
     await card.getByLabel('Name', { exact: true }).fill('Mara')
     // The role is the card's own (decision 533): there is no field to fill.
     await expect(card.getByLabel('Role', { exact: true })).toHaveCount(0)

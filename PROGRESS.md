@@ -15319,6 +15319,10 @@ the character, as the film Cast card (decision 253) and the set inventory
       and three-quarter views, no Role field, a hint on Name.
 - [x] e2e `painted-channel.spec.ts`: no Role field, and an upload refused in
       words without R2.
+- [x] The picture can be chosen in the Add character and Edit form (owner
+      feedback after the first deploy: the button only appeared after saving).
+      Save character makes the character, then uploads the chosen picture;
+      a refused save uploads nothing, Cancel drops the choice.
 
 ### Decisions made
 
