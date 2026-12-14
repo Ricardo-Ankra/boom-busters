@@ -36,6 +36,7 @@ suite('measuredPace', () => {
     words: number | null,
     durationMs: number | null,
     paragraphIndex = 0,
+    speed = 1,
   ) {
     const kase = await createCase(db, { channelId: forChannel, title: 'Case', category: 'con' })
     const project = await createProjectFromCase(db, { caseId: kase.id, title: 'Project' })
@@ -62,6 +63,8 @@ suite('measuredPace', () => {
       durationMs,
       costUsd: 0,
       waveform: [],
+      speed,
+      source: { r2Key: 'k', durationMs, timings: null },
       timings:
         words === null
           ? null
@@ -103,6 +106,14 @@ suite('measuredPace', () => {
       dsql`update voice_takes set timings = 'null'::jsonb where duration_ms is not null and jsonb_array_length(timings) = 5`,
     )
     expect(await measuredPace(db, channelId)).toEqual({ wordsPerMinute: 138, takes: 1 })
+  })
+
+  it('reports the natural pace: takes derived at a faster speed count at their source length', async () => {
+    // 120 words in 60 s at speed 1, and 115 words in 50 s at 1.15 (57.5 s natural):
+    // 235 words over 117.5 s = 120 wpm.
+    await take(channelId, 120, 60_000)
+    await take(channelId, 115, 50_000, 0, 1.15)
+    expect(await measuredPace(db, channelId)).toEqual({ wordsPerMinute: 120, takes: 2 })
   })
 
   it('draws on the latest takes up to the limit', async () => {

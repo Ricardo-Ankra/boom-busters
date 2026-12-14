@@ -13,6 +13,15 @@ export const RUNTIME_DEFAULT_MAX = 30
 export const DEFAULT_WORDS_PER_MINUTE = 150
 export const DEFAULT_SHOT_HOLD = 1
 
+/** The narration speeds a format may pick: the voice is rendered at this rate. */
+export const VOICE_SPEEDS = [1, 1.05, 1.1, 1.15, 1.2, 1.25] as const
+export const DEFAULT_VOICE_SPEED = 1
+
+/** The silence between paragraphs, in milliseconds. */
+export const PARAGRAPH_PAUSE_MIN_MS = 650
+export const PARAGRAPH_PAUSE_MAX_MS = 1500
+export const DEFAULT_PARAGRAPH_PAUSE_MS = 700
+
 /** Keywords a format holds, and the characters one keyword may run to. */
 export const FORMAT_KEYWORDS_MAX = 6
 export const FORMAT_KEYWORD_MAX_LENGTH = 60
@@ -65,6 +74,20 @@ export const ChannelFormatSchema = z
       max: RUNTIME_DEFAULT_MAX,
     }),
     wordsPerMinute: z.number().min(80).max(200).default(DEFAULT_WORDS_PER_MINUTE),
+    /** Narration speed: one of VOICE_SPEEDS. A format stored before the setting reads 1. */
+    voiceSpeed: z
+      .number()
+      .refine((n) => VOICE_SPEEDS.some((v) => Math.abs(v - n) < 1e-9), {
+        message: `Voice speed is one of ${VOICE_SPEEDS.join(', ')}`,
+      })
+      .default(DEFAULT_VOICE_SPEED),
+    /** The pause between paragraphs in milliseconds, a whole number. */
+    paragraphPauseMs: z
+      .number()
+      .int()
+      .min(PARAGRAPH_PAUSE_MIN_MS)
+      .max(PARAGRAPH_PAUSE_MAX_MS)
+      .default(DEFAULT_PARAGRAPH_PAUSE_MS),
     shotHold: z
       .number()
       .min(1)
@@ -132,6 +155,8 @@ export function defaultFormat(name = 'Main'): ChannelFormat {
     intent: 'tension',
     runtime: { default: 15, min: RUNTIME_OUTER_MIN, max: RUNTIME_DEFAULT_MAX },
     wordsPerMinute: DEFAULT_WORDS_PER_MINUTE,
+    voiceSpeed: DEFAULT_VOICE_SPEED,
+    paragraphPauseMs: DEFAULT_PARAGRAPH_PAUSE_MS,
     shotHold: DEFAULT_SHOT_HOLD,
     titleTemplate: '',
     titleRequiredSlots: [],
@@ -186,6 +211,8 @@ export function formatIsDefault(format: ChannelFormat): boolean {
     format.runtime.min === d.runtime.min &&
     format.runtime.max === d.runtime.max &&
     format.wordsPerMinute === d.wordsPerMinute &&
+    format.voiceSpeed === d.voiceSpeed &&
+    format.paragraphPauseMs === d.paragraphPauseMs &&
     format.shotHold === d.shotHold &&
     format.titleTemplate === d.titleTemplate &&
     format.titleRequiredSlots.length === 0 &&
@@ -208,4 +235,14 @@ export function resolveChapterMarking(
   format: { chapterMarking: 'inherit' | ChapterMarking },
 ): ChapterMarking {
   return format.chapterMarking === 'inherit' ? look.chapterMarking : format.chapterMarking
+}
+
+/** The words per minute the listener hears: the voice's natural pace at the chosen speed. */
+export function spokenPace(naturalWpm: number, speed: number): number {
+  return Math.round(naturalWpm * speed)
+}
+
+/** A speed as the screen shows it, "1.15x". */
+export function formatSpeed(speed: number): string {
+  return `${speed.toFixed(2)}x`
 }

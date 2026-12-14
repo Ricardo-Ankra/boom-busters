@@ -3,6 +3,7 @@ import {
   encodeWav,
   mockNarrationPcm,
   mockProvidersEnabled,
+  mockStretchPcm,
   mockTakeSeed,
   NARRATION_SAMPLE_RATE,
 } from '@boom-busters/providers'
@@ -77,14 +78,14 @@ export async function GET(
     }
 
     const { format } = await channelForProject(db, take.projectId)
-    const wav = encodeWav(
-      mockNarrationPcm(
-        unit.text,
-        mockTakeSeed(take.voiceId, `${take.idempotencyKey}#${take.takeNumber}`),
-        format.wordsPerMinute,
-      ),
-      { sampleRate: NARRATION_SAMPLE_RATE },
+    const source = mockNarrationPcm(
+      unit.text,
+      mockTakeSeed(take.voiceId, `${take.idempotencyKey}#${take.takeNumber}`),
+      format.wordsPerMinute,
     )
+    // The take's own speed, so the bytes are as long as its `durationMs` says.
+    const pcm = await mockStretchPcm(source, NARRATION_SAMPLE_RATE, take.speed)
+    const wav = encodeWav(pcm, { sampleRate: NARRATION_SAMPLE_RATE })
 
     return new Response(new Uint8Array(wav), {
       headers: {

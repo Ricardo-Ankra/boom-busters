@@ -1,5 +1,6 @@
 import {
   channelForProject,
+  clearVoiceResped,
   getProject,
   listShotSlots,
   markUndesignedGraphics,
@@ -439,6 +440,12 @@ export const visualsReplanner = inngest.createFunction(
       // the slot rows and with them every override, and the derived route is
       // re-computed wherever it is needed rather than frozen onto a row here.
       await step.run('replace-plan', () => replaceShotList(db, projectId, planned))
+
+      // The new plan was timed against the narration as it now stands, so a
+      // re-speed since the old plan no longer makes its timings stale. A step
+      // of its own, read and written inside it: a parked run replays step
+      // results, never code outside a step.
+      await step.run('clear-resped', () => clearVoiceResped(db, projectId))
 
       // The graphics sweep the visuals run uses (decision 529): four lanes,
       // each graphic stored as soon as it is designed, a stop keeping the

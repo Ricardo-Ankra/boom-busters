@@ -485,6 +485,17 @@ export interface VisualsReviewModel {
    */
   reopen: { offered: boolean; blocked: string | null }
   /**
+   * The narration was re-sped after this shot list was planned, so its
+   * timings are stale: the board refuses Fetch and approval until a re-plan
+   * clears the flag (`projects.voiceRespedAt`).
+   */
+  respedSincePlan: boolean
+  /**
+   * A run is live on this project, which is when the header offers Stop. The
+   * re-sped notice names Stop only then.
+   */
+  liveRun: boolean
+  /**
    * Notes no rewrite of a brief can clear (decision 277): a cast member the
    * book forgot, references nothing names, shots shared between slots. They
    * sit apart from the craft notes so the Fix button is never expected to
@@ -548,6 +559,8 @@ export function emptyVisualsModel(): VisualsReviewModel {
     timingNotes: [],
     stretchOpen: false,
     reopen: { offered: false, blocked: null },
+    respedSincePlan: false,
+    liveRun: false,
     decisions: [],
     repair: { slots: 0, becomeStills: 0, chapters: 0 },
     articleClaims: [],
@@ -1301,6 +1314,8 @@ export async function visualsReviewModel(
     stretchOpen:
       project?.stage === 'visuals' && (options.phase === 'plan' || options.phase === 'board'),
     reopen: reopenView(project, options),
+    respedSincePlan: (project?.voiceRespedAt ?? null) !== null,
+    liveRun: options.liveRun ?? false,
     // What no rewrite of a brief can clear: a cast member the book forgot
     // (decision 253), references nothing names, shots shared between slots.
     decisions: [

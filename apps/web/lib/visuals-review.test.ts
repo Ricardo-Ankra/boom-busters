@@ -25,6 +25,8 @@ import {
   storeTakeAudio,
   truncateRunMirror,
   ensureRun,
+  clearVoiceResped,
+  setProjectVoiceSpeed,
   setVisualsJob,
 } from '@boom-busters/db'
 import { mockDirectorsBook } from '@boom-busters/providers'
@@ -479,6 +481,36 @@ describeDb('a running re-plan on the board model (decision 530)', () => {
   })
 })
 
+describeDb('respedSincePlan on the board model (voice speed)', () => {
+  beforeEach(async () => {
+    await seed(db)
+  })
+
+  it('is false until the narration is re-sped, then true until a re-plan clears it', async () => {
+    await clearVoiceResped(db, FIXTURE_PROJECT_ID)
+    expect(
+      (await visualsReviewModel(db, FIXTURE_PROJECT_ID, { phase: 'plan' })).respedSincePlan,
+    ).toBe(false)
+    try {
+      await setProjectVoiceSpeed(db, FIXTURE_PROJECT_ID, 1.1, { resped: true })
+      expect(
+        (await visualsReviewModel(db, FIXTURE_PROJECT_ID, { phase: 'plan' })).respedSincePlan,
+      ).toBe(true)
+    } finally {
+      await clearVoiceResped(db, FIXTURE_PROJECT_ID)
+    }
+  })
+
+  it('carries whether a run is live, so the notice only names Stop when the header has one', async () => {
+    expect(
+      (await visualsReviewModel(db, FIXTURE_PROJECT_ID, { phase: 'board', liveRun: true })).liveRun,
+    ).toBe(true)
+    expect((await visualsReviewModel(db, FIXTURE_PROJECT_ID, { phase: 'board' })).liveRun).toBe(
+      false,
+    )
+  })
+})
+
 describeDb('timing notes on the board model (the stretch re-plan design, 3.1)', () => {
   const FIRST = 'The auditors arrived in June.'
   const SECOND = 'They could not find the money.'
@@ -521,6 +553,16 @@ describeDb('timing notes on the board model (the stretch re-plan design, 3.1)', 
       costUsd: 0,
       waveform: [],
       timings: words.map((word, at) => ({ text: word, startMs: at * 700, endMs: at * 700 + 600 })),
+      speed: 1,
+      source: {
+        r2Key: `voice/${claimed.take.id}.mp3`,
+        durationMs: words.length * 700 + 300,
+        timings: words.map((word, at) => ({
+          text: word,
+          startMs: at * 700,
+          endMs: at * 700 + 600,
+        })),
+      },
     })
     // Two shots quote the second sentence, and the first is on screen for 2 s.
     await replaceShotList(db, FIXTURE_PROJECT_ID, [

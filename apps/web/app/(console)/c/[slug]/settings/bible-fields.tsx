@@ -5,13 +5,18 @@ import {
   CAST_MODES,
   ChannelBibleSchema,
   MEDIUMS,
+  PARAGRAPH_PAUSE_MAX_MS,
+  PARAGRAPH_PAUSE_MIN_MS,
   READING_TARGETS,
   RESEARCH_PROFILE_KEYS,
   RESEARCH_PROFILE_LABELS,
   RUNTIME_OUTER_MAX,
   RUNTIME_OUTER_MIN,
   TITLE_SLOTS,
+  VOICE_SPEEDS,
   defaultFormat,
+  formatSpeed,
+  spokenPace,
 } from '@boom-busters/schemas'
 import type {
   BibleExampleEntry,
@@ -526,6 +531,7 @@ export function SectionEditor({
   issues = NO_ISSUES,
   disabled,
   onChange,
+  pace,
 }: {
   section: BibleSection
   values: FormValues
@@ -534,6 +540,8 @@ export function SectionEditor({
   issues?: FormIssues
   disabled: boolean
   onChange: (key: string, value: FieldValue) => void
+  /** The channel voice's natural pace; null reads "Not measured yet", absent shows nothing. */
+  pace?: MeasuredPaceView | null
 }) {
   const id = React.useId()
   return (
@@ -657,6 +665,7 @@ export function SectionEditor({
               issues={issues}
               disabled={disabled}
               onChange={(next) => onChange(key, next)}
+              {...(pace !== undefined ? { pace } : {})}
             />
           )
         }
@@ -900,12 +909,14 @@ function FormatsEditor({
   issues,
   disabled,
   onChange,
+  pace,
 }: {
   meta: FieldMeta
   formats: ChannelFormat[]
   issues: FormIssues
   disabled: boolean
   onChange: (next: ChannelFormat[]) => void
+  pace?: MeasuredPaceView | null
 }) {
   const id = React.useId()
   const [refusal, setRefusal] = React.useState('')
@@ -1109,6 +1120,51 @@ function FormatsEditor({
                 <FieldIssues messages={issuesAt(issues, `${path}.shotHold`)} />
               </div>
             </div>
+
+            <div className="flex flex-wrap gap-3">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor={`${at}-speed`}>Voice speed</Label>
+                <Select
+                  id={`${at}-speed`}
+                  value={String(format.voiceSpeed)}
+                  disabled={disabled}
+                  className="w-28"
+                  onChange={(event) => setFormat(index, { voiceSpeed: Number(event.target.value) })}
+                >
+                  {VOICE_SPEEDS.map((speed) => (
+                    <option key={speed} value={String(speed)}>
+                      {formatSpeed(speed)}
+                    </option>
+                  ))}
+                </Select>
+                <FieldIssues messages={issuesAt(issues, `${path}.voiceSpeed`)} />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor={`${at}-pause`}>Pause between paragraphs (ms)</Label>
+                <NumberInput
+                  id={`${at}-pause`}
+                  min={PARAGRAPH_PAUSE_MIN_MS}
+                  max={PARAGRAPH_PAUSE_MAX_MS}
+                  step={1}
+                  value={shown(format.paragraphPauseMs)}
+                  disabled={disabled}
+                  className="w-28"
+                  onChange={(event) =>
+                    setFormat(index, { paragraphPauseMs: number(event.target.value) })
+                  }
+                />
+                <FieldIssues messages={issuesAt(issues, `${path}.paragraphPauseMs`)} />
+              </div>
+            </div>
+            {pace !== undefined ? (
+              <NaturalPace
+                pace={pace}
+                speed={format.voiceSpeed}
+                scriptPace={format.wordsPerMinute}
+                disabled={disabled}
+                onUse={(wpm) => setFormat(index, { wordsPerMinute: wpm })}
+              />
+            ) : null}
 
             <fieldset className="flex flex-col gap-1.5">
               <legend className="text-[13px] font-medium text-[var(--color-text-secondary)]">
@@ -1366,10 +1422,52 @@ function FormatsEditor({
   )
 }
 
-/** The pace the channel's voice measured at, from its recent takes. */
+/** The pace the channel's voice measured at, from its recent takes: its natural pace, unstretched. */
 export interface MeasuredPaceView {
   wordsPerMinute: number
   takes: number
+}
+
+/**
+ * The voice's natural pace, the figure at the format's speed, and, when the script pace is off
+ * that figure by more than 3, a button that sets it. Without `onUse` it is the read-only line.
+ */
+function NaturalPace({
+  pace,
+  speed,
+  scriptPace,
+  disabled = false,
+  onUse,
+}: {
+  pace: MeasuredPaceView | null
+  speed: number
+  scriptPace: number
+  disabled?: boolean
+  onUse?: (wordsPerMinute: number) => void
+}) {
+  if (pace === null) return <p className="text-[13px]">Not measured yet</p>
+  const spoken = spokenPace(pace.wordsPerMinute, speed)
+  const takes = `${pace.takes} ${pace.takes === 1 ? 'take' : 'takes'}`
+  const adjusted = speed === 1 ? '' : ` At ${formatSpeed(speed)}: ${spoken}.`
+  // At 1.00x the voice reads as measured, so there is nothing to compare or to set.
+  const off = speed !== 1 && Math.abs(scriptPace - spoken) > 3
+  return (
+    <div className="flex flex-col gap-1.5">
+      <p className="text-[13px]">
+        {`Your voice's natural pace: ${pace.wordsPerMinute} words a minute, from ${takes}.${adjusted}`}
+      </p>
+      {off && onUse ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="text-[13px]">
+            {`Scripts are sized at ${scriptPace} but the voice will read at ${spoken}.`}
+          </p>
+          <Button variant="outline" disabled={disabled} onClick={() => onUse(spoken)}>
+            {`Use ${spoken}`}
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  )
 }
 
 /** The formats, read-only: each with its keywords, length, pace, title and lines. */
@@ -1395,6 +1493,8 @@ function FormatsView({
             `${format.runtime.default} min (${format.runtime.min} to ${format.runtime.max})`,
           ],
           ['Narration pace', `${format.wordsPerMinute} words a minute`],
+          ['Voice speed', formatSpeed(format.voiceSpeed)],
+          ['Pause between paragraphs', `${format.paragraphPauseMs} ms`],
           [
             'Reading level',
             format.readingLevel === 'off' ? '' : READING_TARGETS[format.readingLevel].label,
@@ -1463,11 +1563,11 @@ function FormatsView({
               ),
             )}
             {pace !== undefined ? (
-              <p className="text-[13px]">
-                {pace === null
-                  ? 'Not measured yet'
-                  : `Your voice's measured pace: ${pace.wordsPerMinute} words a minute, from ${pace.takes} ${pace.takes === 1 ? 'take' : 'takes'}`}
-              </p>
+              <NaturalPace
+                pace={pace}
+                speed={format.voiceSpeed}
+                scriptPace={format.wordsPerMinute}
+              />
             ) : null}
             {space ? (
               <>

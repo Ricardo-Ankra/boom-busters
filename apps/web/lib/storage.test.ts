@@ -12,6 +12,7 @@ import {
   thumbnailComposedKey,
   thumbnailPictureKey,
   thumbnailReferenceKey,
+  voiceTakeKey,
 } from './storage'
 
 /**
@@ -178,5 +179,20 @@ describe('thumbnail keys', () => {
     expect(thumbnailReferenceKey({ channelId: 'c1', contentHash: 'abc', ext: 'webp' })).toBe(
       'boom-busters/thumb-refs/c1/abc.webp',
     )
+  })
+})
+
+describe('voiceTakeKey', () => {
+  const base = { projectId: 'p', chapterId: 'c', paragraphIndex: 4, takeId: 't' }
+
+  it('is unchanged without a speed or at speed 1', () => {
+    const plain = voiceTakeKey(base)
+    expect(plain.endsWith('/p/c/004-t.wav')).toBe(true)
+    expect(voiceTakeKey({ ...base, speed: 1 })).toBe(plain)
+  })
+
+  it('names the speed after the take id otherwise', () => {
+    expect(voiceTakeKey({ ...base, speed: 1.15 }).endsWith('/p/c/004-t@1.15.wav')).toBe(true)
+    expect(voiceTakeKey({ ...base, speed: 0.9 }).endsWith('/p/c/004-t@0.90.wav')).toBe(true)
   })
 })

@@ -4,14 +4,18 @@ import {
   editChapter,
   flagTake,
   getChapter,
+  getProject,
   channelForProject,
+  currentVoiceTakes,
   getVoiceTake,
+  hasLiveRun,
   unflagTake,
 } from '@boom-busters/db'
 import { narrationUnits } from '@boom-busters/providers'
 import {
   UlidSchema,
   estimateRuntimeSec,
+  formatSpeed,
   replaceParagraph,
   takeIdempotencyKey,
 } from '@boom-busters/schemas'
@@ -20,8 +24,11 @@ import { auth } from '@/auth'
 import { inngest } from '@/inngest/client'
 import { events } from '@/inngest/events'
 import { db } from '@/lib/db'
+import { REPLAN_RUNNING, runningReplan } from '@/lib/replan-running'
+import { resolveVoiceSpeed } from '@/lib/voice-speed'
 import { voiceKeyFacts } from '@/lib/voice-identity'
 import { voiceReviewModel } from '@/lib/voice-review'
+import { liveCurrentVoiceTakes, takesOffSpeed } from '@/lib/voice-speed-state'
 import type { ActionResult } from '../actions'
 
 /**
@@ -54,6 +61,17 @@ async function requireOwner(): Promise<string> {
   const email = session?.user?.email
   if (!email) throw new Error('Not signed in')
   return email
+}
+
+const RESPEEDER = 'voice-respeeder'
+const RETAKER = 'voice-retaker'
+
+const RESPEED_RUNNING_FOR_RETAKE =
+  'The narration is being re-sped. Wait for it to finish, then retake.'
+
+/** Whether a re-speed is rewriting this project's takes right now. */
+async function respeedLive(projectId: string): Promise<boolean> {
+  return hasLiveRun(db, projectId, { functionName: RESPEEDER })
 }
 
 function refresh(projectId: string): void {
@@ -108,6 +126,9 @@ export async function rereadParagraph(takeId: string, text: string): Promise<Act
 
   const take = await getVoiceTake(db, takeId)
   if (!take) return { ok: false, error: 'That take no longer exists.' }
+
+  // Before the edit below: a refused re-read must not leave the script changed.
+  if (await respeedLive(take.projectId)) return { ok: false, error: RESPEED_RUNNING_FOR_RETAKE }
 
   const chapter = await getChapter(db, take.chapterId)
   if (!chapter) return { ok: false, error: 'The chapter this take belongs to is gone.' }
@@ -184,6 +205,8 @@ export async function retakeVoiceTake(takeId: string): Promise<ActionResult> {
   const take = await getVoiceTake(db, takeId)
   if (!take) return { ok: false, error: 'That take no longer exists.' }
 
+  if (await respeedLive(take.projectId)) return { ok: false, error: RESPEED_RUNNING_FOR_RETAKE }
+
   const { settings } = await channelForProject(db, take.projectId)
 
   // The same staleness the review screen shows: does the audio still match
@@ -255,6 +278,8 @@ export async function regenerateChangedParagraphs(projectId: string): Promise<Ac
 
   if (!UlidSchema.safeParse(projectId).success) return { ok: false, error: 'Unknown project' }
 
+  if (await respeedLive(projectId)) return { ok: false, error: RESPEED_RUNNING_FOR_RETAKE }
+
   const model = await voiceReviewModel(db, projectId)
   const staleTakeIds = model.chapters.flatMap((chapter) =>
     chapter.paragraphs
@@ -278,6 +303,69 @@ export async function regenerateChangedParagraphs(projectId: string): Promise<Ac
     )
   } catch (error) {
     console.error('[voice] could not enqueue the regeneration', error)
+    return {
+      ok: false,
+      error:
+        'Could not queue it: Inngest is unreachable. Start the dev server with ' +
+        '`npx inngest-cli@latest dev`, or check INNGEST_EVENT_KEY.',
+    }
+  }
+
+  refresh(projectId)
+  return { ok: true }
+}
+
+/**
+ * Bring the narration to the format's speed, from the originals already stored.
+ *
+ * Nothing is bought: each take is time-stretched from the vendor audio kept
+ * beside it. Refused while anything else is writing the narration or the plan
+ * the narration is timed against.
+ */
+export async function respeedNarrationAction(projectId: string): Promise<ActionResult> {
+  await requireOwner()
+
+  if (!UlidSchema.safeParse(projectId).success) return { ok: false, error: 'Unknown project' }
+
+  const project = await getProject(db, projectId)
+  if (!project) return { ok: false, error: 'Unknown project' }
+
+  if (project.stageStatus === 'running') {
+    return {
+      ok: false,
+      error: 'A stage is running. Wait for it to finish, then re-speed the narration.',
+    }
+  }
+  if (await respeedLive(projectId)) {
+    return { ok: false, error: 'The narration is already being re-sped.' }
+  }
+  if (await hasLiveRun(db, projectId, { functionName: RETAKER })) {
+    return {
+      ok: false,
+      error: 'A retake is still being made. Wait for it to finish, then re-speed.',
+    }
+  }
+  const replan = await runningReplan(db, project)
+  if (replan) return { ok: false, error: REPLAN_RUNNING[replan] }
+
+  if ((await currentVoiceTakes(db, projectId)).length === 0) {
+    return { ok: false, error: 'There is no narration to re-speed yet.' }
+  }
+
+  const { format } = await channelForProject(db, projectId)
+  const target = format.voiceSpeed ?? 1
+  // Also offered when a take is off the narration's speed (a re-speed that
+  // stopped part way), even if the recorded speed already equals the format's.
+  const recorded = resolveVoiceSpeed(project, format)
+  const mixed = takesOffSpeed(await liveCurrentVoiceTakes(db, projectId), recorded) > 0
+  if (recorded === target && !mixed) {
+    return { ok: false, error: `The narration is already at ${formatSpeed(target)}.` }
+  }
+
+  try {
+    await inngest.send(events.voiceRespeedRequested.create({ projectId }))
+  } catch (error) {
+    console.error('[voice] could not enqueue the re-speed', error)
     return {
       ok: false,
       error:

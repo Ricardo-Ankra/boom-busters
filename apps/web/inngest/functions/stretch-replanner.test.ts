@@ -119,6 +119,12 @@ describeDb('stretch-replanner', () => {
         costUsd: 0,
         waveform: [],
         timings: withTimings ? timings(text) : null,
+        speed: 1,
+        source: {
+          r2Key: `voice/${claimed.take.id}.mp3`,
+          durationMs: takeMs(text),
+          timings: withTimings ? timings(text) : null,
+        },
       })
     }
     const p1Start = takeMs(P0)

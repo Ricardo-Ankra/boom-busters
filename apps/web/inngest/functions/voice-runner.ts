@@ -1,13 +1,12 @@
 import {
   approveCurrentTakes,
   claimTake,
-  mockVoiceTakeKey,
   getProject,
   channelForProject,
   latestScriptParagraphSources,
   listVoiceTakes,
   setProjectStage,
-  storeTakeAudio,
+  setProjectVoiceSpeed,
 } from '@boom-busters/db'
 import {
   BudgetExceededError,
@@ -17,9 +16,10 @@ import {
 } from '@boom-busters/schemas'
 import { NonRetriableError } from 'inngest'
 import { db } from '@/lib/db'
-import { putObject, takeStorage, voiceTakeKey } from '@/lib/storage'
+import { takeStorage } from '@/lib/storage'
 import { requireTtsKey, synthesise } from '@/lib/tts'
 import { voiceKeyFacts } from '@/lib/voice-identity'
+import { rederiveTake, resolveVoiceSpeed, storeNarrationTake } from '@/lib/voice-speed'
 import { inngest } from '../client'
 import { events } from '../events'
 import {
@@ -106,7 +106,7 @@ export const voiceRunner = inngest.createFunction(
       const project = await getProject(db, projectId)
       if (!project) throw new NonRetriableError(`Project ${projectId} no longer exists`)
 
-      const { settings } = await channelForProject(db, projectId)
+      const { settings, format } = await channelForProject(db, projectId)
       const { provider, voiceId } = settings.tts
 
       if (voiceId.trim() === '') {
@@ -152,6 +152,14 @@ export const voiceRunner = inngest.createFunction(
         throw new NonRetriableError('The script has no paragraphs to narrate.')
       }
 
+      // The project keeps the speed it was first narrated at, so a later format
+      // change does not move it. Whether a take is at that speed is the `tts-*`
+      // steps' business, and they read the project afresh (a parked run replays
+      // this step's result, not its writes).
+      if (project.voiceSpeed === null) {
+        await setProjectVoiceSpeed(db, projectId, format.voiceSpeed ?? 1, { resped: false })
+      }
+
       await setProjectStage(db, projectId, { stage: 'voice', stageStatus: 'running' })
 
       return { jobs, provider, voiceId, scriptVersion: sources.scriptVersion }
@@ -182,11 +190,24 @@ export const voiceRunner = inngest.createFunction(
               builtFromScriptVersion: setup.scriptVersion,
             })
 
-            // Already bought, at this text, in this voice. Nothing to do.
-            if (claimed.kind === 'existing') return { ok: true, reused: true }
-
             try {
               const { settings, format } = await channelForProject(db, projectId)
+              const project = await getProject(db, projectId)
+              if (!project) throw new NonRetriableError(`Project ${projectId} no longer exists`)
+              const speed = resolveVoiceSpeed(project, format)
+
+              // Already bought, at this text, in this voice. No vendor call; only
+              // the speed may differ, and that is a re-stretch of what is stored.
+              if (claimed.kind === 'existing') {
+                if (claimed.take.speed !== speed) {
+                  await rederiveTake(db, claimed.take, speed, {
+                    text: job.text,
+                    wordsPerMinute: format.wordsPerMinute,
+                  })
+                }
+                return { ok: true, reused: true }
+              }
+
               const narration = await synthesise(
                 {
                   text: job.text,
@@ -199,33 +220,7 @@ export const voiceRunner = inngest.createFunction(
                 settings,
               )
 
-              const key =
-                takeStorage() === 'r2'
-                  ? (
-                      await putObject(
-                        voiceTakeKey({
-                          projectId,
-                          chapterId: job.chapterId,
-                          paragraphIndex: job.unitIndex,
-                          takeId: claimed.take.id,
-                        }),
-                        narration.wav,
-                        'audio/wav',
-                      )
-                    ).key
-                  : // The mock made these bytes, so the audio route re-derives
-                    // them rather than storing them. See `MOCK_KEY_PREFIX` —
-                    // and `takeStorage` for why this is not a fallback for a
-                    // missing bucket.
-                    mockVoiceTakeKey(claimed.take.id)
-
-              await storeTakeAudio(db, claimed.take.id, {
-                r2Key: key,
-                durationMs: narration.durationMs,
-                costUsd: narration.costUsd,
-                waveform: narration.waveform,
-                timings: narration.wordTimings ?? null,
-              })
+              await storeNarrationTake(db, { take: claimed.take, narration, speed })
 
               return { ok: true, reused: false }
             } catch (error) {

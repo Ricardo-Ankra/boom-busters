@@ -44,6 +44,8 @@ import { channelWriteRefusal } from '@/lib/channel-lookup'
 import { db } from '@/lib/db'
 import { settleRenderLedger } from '@/inngest/lib/render-ledger'
 import { RECHECK_RUNNING } from '@/lib/script-review-messages'
+import { RESPED_SINCE_PLAN, RESPEED_RUNNING } from '@/lib/resped-since-plan'
+import { narrationSpeedRefusal, respeedRunning } from '@/lib/voice-speed-state'
 import { hasLiveStretch, STRETCH_RUNNING } from '@/lib/stretch-jobs'
 import { dossierChangesRefusal } from '@/lib/run-state'
 
@@ -233,6 +235,11 @@ export async function restartStage(projectId: string, stage?: string): Promise<A
   // A second run would race the first over the same stage columns. The mirror
   // is what knows, not `stageStatus`: a project left at `awaiting_review` with
   // no run behind it must still be restartable.
+  // Before the generic refusal below: a re-speed is a live run too, and the
+  // owner needs to hear it is the narration being rewritten.
+  if (target === 'voice' && (await respeedRunning(db, projectId))) {
+    return { ok: false, error: RESPEED_RUNNING }
+  }
   if (await hasLiveRun(db, projectId)) {
     return {
       ok: false,
@@ -401,10 +408,25 @@ export async function approveGate(
     return { ok: false, error: 'No run is waiting at this gate.' }
   }
 
+  // Both gates read the narration's timings: not while a re-speed rewrites the
+  // takes, and not over takes at different speeds. The voice gate gets both from
+  // its review model (`voiceGateBlockedReason`, below); the visuals gate asks
+  // the same question here.
+  if (parsedStage.data === 'visuals') {
+    const refusal = await narrationSpeedRefusal(db, projectId)
+    if (refusal) return { ok: false, error: refusal }
+  }
+
   // A stretch re-plan writes into the list this would approve (the stretch
   // re-plan design, 3.3): the write must not land on an approved list.
   if (parsedStage.data === 'visuals' && (await hasLiveStretch(projectId))) {
     return { ok: false, error: STRETCH_RUNNING }
+  }
+
+  // A re-speed moved the narration's timings under this plan; the board cannot
+  // be approved until a re-plan times it against the new audio.
+  if (parsedStage.data === 'visuals' && project.voiceRespedAt) {
+    return { ok: false, error: RESPED_SINCE_PLAN }
   }
 
   // Script Studio's recheck rewrites chapters under the owner's feet (spec

@@ -50,6 +50,15 @@ describe('event registry', () => {
   })
 })
 
+describe('voice re-speed event', () => {
+  it('carries a project id', () => {
+    expect(EVENT_SCHEMAS['voice/respeed.requested'].safeParse({ projectId }).success).toBe(true)
+    expect(EVENT_SCHEMAS['voice/respeed.requested'].safeParse({ projectId: 'nope' }).success).toBe(
+      false,
+    )
+  })
+})
+
 describe('payload validation', () => {
   it('accepts a well-formed project/created', () => {
     expect(parseEventData('project/created', { projectId, caseId })).toEqual({ projectId, caseId })

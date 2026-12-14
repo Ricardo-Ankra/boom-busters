@@ -127,11 +127,18 @@ describeDb('assembly-runner, batched transcription', () => {
 
   async function compileWith(
     chapterMarking: 'none' | 'cards' | 'title',
-    options: { omitMarking?: boolean; channel?: { name: string; handle: string | null } } = {},
+    options: {
+      omitMarking?: boolean
+      channel?: { name: string; handle: string | null }
+      /** Both paragraphs in one chapter, so the gap between them is the format's pause. */
+      oneChapter?: boolean
+      /** The setup's paragraphPauseMs; left out of the setup when absent (a replayed old step). */
+      paragraphPauseMs?: number
+    } = {},
   ) {
     {
       const timed = (chapter: number, text: string) => ({
-        chapterId: `01HQ0000000000000000000CH${chapter}`,
+        chapterId: `01HQ0000000000000000000CH${options.oneChapter ? 1 : chapter}`,
         chapterIndex: chapter - 1,
         chapterTitle: `Chapter ${chapter}`,
         paragraphIndex: 0,
@@ -178,6 +185,9 @@ describeDb('assembly-runner, batched transcription', () => {
         brand: resolveBrandKit(DEFAULT_SETTINGS, options.channel),
         chapterMarking,
         filmTitle: 'The audit',
+        ...(options.paragraphPauseMs !== undefined
+          ? { paragraphPauseMs: options.paragraphPauseMs }
+          : {}),
         music: null,
       }
 
@@ -208,6 +218,7 @@ describeDb('assembly-runner, batched transcription', () => {
         skipped?: unknown[]
         timeline: {
           overlays: { kind: string; props?: Record<string, unknown>; code?: { title: string } }[]
+          narration: { startMs: number; durationMs: number }[]
           chapters?: { title: string }[]
         }
       }
@@ -307,6 +318,26 @@ describeDb('assembly-runner, batched transcription', () => {
   )
 
   it(
+    'puts the setup’s paragraph pause between paragraphs, and 700 for a replayed setup without one',
+    { timeout: 120_000 },
+    async () => {
+      const gap = (compiled: Awaited<ReturnType<typeof compileWith>>) => {
+        const [first, second] = compiled.timeline.narration
+        return second!.startMs - (first!.startMs + first!.durationMs)
+      }
+      const withPause = await compileWith('cards', { oneChapter: true, paragraphPauseMs: 652 })
+      expect(withPause.ok).toBe(true)
+      expect(gap(withPause)).toBe(652)
+      // A load-assembly result memoised before the format's pause has no field.
+      // A second execute on one engine replays the first's step results.
+      engine = new InngestTestEngine({ function: assemblyRunner })
+      const replayed = await compileWith('cards', { oneChapter: true })
+      expect(replayed.ok).toBe(true)
+      expect(gap(replayed)).toBe(700)
+    },
+  )
+
+  it(
     'load-assembly reads the chapter marking through chapterMarkingForProject (decision 459)',
     { timeout: 120_000 },
     async () => {
@@ -325,10 +356,15 @@ describeDb('assembly-runner, batched transcription', () => {
             },
           ],
         })
-        const loaded = result as { chapterMarking: string; filmTitle: string }
+        const loaded = result as {
+          chapterMarking: string
+          filmTitle: string
+          paragraphPauseMs: number
+        }
         expect(marking.fn).toHaveBeenCalledWith(expect.anything(), FIXTURE_PROJECT_ID)
         expect(loaded.chapterMarking).toBe('title')
         expect(loaded.filmTitle).toBe(fixtureProject.title)
+        expect(loaded.paragraphPauseMs).toBe(700)
       } finally {
         await setProjectStage(db, FIXTURE_PROJECT_ID, {
           stage: before!.stage,

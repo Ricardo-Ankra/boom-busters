@@ -31,6 +31,8 @@ import {
   setSlotJob,
   setSlotResolution,
   setProjectStage,
+  clearVoiceResped,
+  setProjectVoiceSpeed,
   setVisualsJob,
   setSetPlates,
   setSlotRoute,
@@ -2271,6 +2273,33 @@ describeDb('job stamps (decision 286)', () => {
     await replanning('shots', REPLAN_LOCK_MAX_MS + 1000, true)
     expect(await approvePlanAction(FIXTURE_PROJECT_ID)).toEqual({ ok: true })
   })
+
+  it('refuses Fetch and Re-plan while a re-speed is rewriting the takes', async () => {
+    await ensureRun(db, {
+      inngestRunId: `respeed-${FIXTURE_PROJECT_ID}`,
+      functionName: 'voice-respeeder',
+      projectId: FIXTURE_PROJECT_ID,
+      stage: 'voice',
+    })
+    const refused = { ok: false, error: 'The narration is being re-sped. Wait for it to finish.' }
+    expect(await approvePlanAction(FIXTURE_PROJECT_ID)).toEqual(refused)
+    expect(await replanShotsAction(FIXTURE_PROJECT_ID)).toEqual(refused)
+    expect(inngest.send).not.toHaveBeenCalled()
+  })
+
+  it('refuses Fetch after a re-speed until the shot list is re-planned', async () => {
+    await setProjectVoiceSpeed(db, FIXTURE_PROJECT_ID, 1.1, { resped: true })
+    try {
+      expect(await approvePlanAction(FIXTURE_PROJECT_ID)).toEqual({
+        ok: false,
+        error:
+          'The narration was re-sped after this shot list was planned. Re-plan the shot list first.',
+      })
+      expect(inngest.send).not.toHaveBeenCalled()
+    } finally {
+      await clearVoiceResped(db, FIXTURE_PROJECT_ID)
+    }
+  })
 })
 
 describeDb('re-planning a stretch of shots (the stretch re-plan design, 3.3)', () => {
@@ -2315,6 +2344,12 @@ describeDb('re-planning a stretch of shots (the stretch re-plan design, 3.3)', (
         costUsd: 0,
         waveform: [],
         timings: timings(text),
+        speed: 1,
+        source: {
+          r2Key: `voice/${claimed.take.id}.mp3`,
+          durationMs: takeMs(text),
+          timings: timings(text),
+        },
       })
     }
     const p1Start = takeMs(P0)

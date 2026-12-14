@@ -17,6 +17,8 @@ import {
   setCastPhotos,
   setProjectDirection,
   setProjectStage,
+  clearVoiceResped,
+  setProjectVoiceSpeed,
   setVisualsJob,
   shotSlots,
   truncateRunMirror,
@@ -170,6 +172,23 @@ describeDb('visuals-runner (mock mode)', () => {
     const slots = await listShotSlots(db, FIXTURE_PROJECT_ID)
     expect(slots.length).toBeGreaterThan(0)
     expect(slots.some((slot) => (slot.brief as { shotSize?: string }).shotSize)).toBe(true)
+  })
+
+  it('clears the re-sped flag once the first plan is saved', async () => {
+    await setProjectVoiceSpeed(db, FIXTURE_PROJECT_ID, 1.1, { resped: true })
+    try {
+      await engine.executeStep('save-shot-list', {
+        events: [{ name: 'gate/voice.approved', data: { projectId: FIXTURE_PROJECT_ID } }],
+      })
+      expect((await getProject(db, FIXTURE_PROJECT_ID))?.voiceRespedAt).not.toBeNull()
+
+      await new InngestTestEngine({ function: visualsRunner }).executeStep('clear-resped', {
+        events: [{ name: 'gate/voice.approved', data: { projectId: FIXTURE_PROJECT_ID } }],
+      })
+      expect((await getProject(db, FIXTURE_PROJECT_ID))?.voiceRespedAt).toBeNull()
+    } finally {
+      await clearVoiceResped(db, FIXTURE_PROJECT_ID)
+    }
   })
 
   describe('invented cast portraits (spec section 4)', () => {

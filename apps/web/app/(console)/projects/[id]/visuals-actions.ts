@@ -97,6 +97,8 @@ import { db } from '@/lib/db'
 import { stillCatalogue } from '@/lib/model-catalogue'
 import { fetchRemoteImage } from '@/lib/remote-image'
 import { REPLAN_RUNNING, runningReplan } from '@/lib/replan-running'
+import { RESPED_SINCE_PLAN, RESPEED_RUNNING } from '@/lib/resped-since-plan'
+import { respeedRunning } from '@/lib/voice-speed-state'
 import { refetchPost } from '@/lib/social-source'
 import {
   deleteObject,
@@ -421,6 +423,12 @@ export async function approvePlanAction(projectId: string): Promise<ActionResult
   // after the board's 10-minute stamp lapses, and Fix (decision 530).
   const replan = await runningReplan(db, project)
   if (replan) return { ok: false, error: REPLAN_RUNNING[replan] }
+  // A re-speed moved the narration's timings under this plan; only a re-plan
+  // times it against the new audio.
+  if (project.voiceRespedAt) return { ok: false, error: RESPED_SINCE_PLAN }
+  // And not while a re-speed is still rewriting the takes: the plan would read
+  // timings that are half at the old speed.
+  if (await respeedRunning(db, projectId)) return { ok: false, error: RESPEED_RUNNING }
 
   const job: VisualsJob = { op: 'fetch', jobId: newId(), startedAt: new Date().toISOString() }
   await setVisualsJob(db, projectId, job)
@@ -2137,6 +2145,9 @@ async function sendReplan(
     return { ok: false, error: 'The plan checkpoint is not open on this project.' }
   }
   if (await hasLiveStretch(projectId)) return { ok: false, error: STRETCH_RUNNING }
+  // Re-planning reads the narration's timings, and then clears the re-sped mark:
+  // it must not run over takes a re-speed is still rewriting.
+  if (await respeedRunning(db, projectId)) return { ok: false, error: RESPEED_RUNNING }
 
   const job: VisualsJob = { op, jobId: newId(), startedAt: new Date().toISOString() }
   await setVisualsJob(db, projectId, job)

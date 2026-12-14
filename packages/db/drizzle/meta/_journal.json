@@ -484,6 +484,13 @@
       "when": 1796906437798,
       "tag": "0068_channel_characters",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1797192157565,
+      "tag": "0069_voice_speed",
+      "breakpoints": true
     }
   ]
 }

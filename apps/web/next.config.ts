@@ -44,6 +44,11 @@ const nextConfig: NextConfig = {
     'sharp',
     'playwright-core',
     '@sparticuz/chromium',
+    // Voice speed (decision 532) time-stretches narration with the ffmpeg Remotion packages.
+    // The stretcher finds it with createRequire at run time, so it must stay a runtime require
+    // the tracer follows rather than a bundled one.
+    '@remotion/compositor-linux-x64-gnu',
+    '@remotion/compositor-win32-x64-msvc',
   ],
   // The dry run (decision 295, lib/graphic-code/dry-run.ts) requires React,
   // react-dom/server and Remotion at run time by names the file trace cannot
@@ -77,6 +82,12 @@ const nextConfig: NextConfig = {
       // follow, so the whole package ships.
       './node_modules/playwright-core/**/*',
       '../../node_modules/.pnpm/playwright-core@*/node_modules/playwright-core/**/*',
+      // The ffmpeg binary beside the compositor (voice speed): spawned by path at run time.
+      '../../node_modules/.pnpm/@remotion+compositor-linux-x64-gnu@*/node_modules/@remotion/compositor-linux-x64-gnu/**/*',
+    ],
+    '/api/voice-speed/check': [
+      // The ffmpeg binary beside the compositor (voice speed): spawned by path at run time.
+      '../../node_modules/.pnpm/@remotion+compositor-linux-x64-gnu@*/node_modules/@remotion/compositor-linux-x64-gnu/**/*',
     ],
   },
   typedRoutes: true,
