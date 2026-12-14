@@ -12,17 +12,23 @@ import {
   updateWorkspace,
 } from '@boom-busters/db'
 import { mockImageGen } from '@boom-busters/providers'
-import { BudgetExceededError, FIRST_CHANNEL_ID, newId } from '@boom-busters/schemas'
+import { BudgetExceededError, FIRST_CHANNEL_ID, newId, ValidationError } from '@boom-busters/schemas'
 import type { CastPhoto } from '@boom-busters/schemas'
 import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { describeCharacterLook } from '@/lib/channel-character'
 import { db } from '@/lib/db'
 import {
   chooseCharacterCandidateAction,
   drawCharacterCandidatesAction,
+  createCharacterReferenceUploadAction,
+  describeCharacterAction,
   drawThreeQuarterAction,
+  finaliseCharacterReferenceAction,
   removeChannelCharacterAction,
+  removeCharacterReferenceAction,
   saveChannelCharacterAction,
+  useReferenceAsFrontAction,
 } from './channel-character-actions'
 
 /**
@@ -43,6 +49,8 @@ const storage = vi.hoisted(() => ({
   puts: [] as { key: string; contentType: string }[],
   reads: [] as string[],
   objects: new Map<string, Uint8Array>(),
+  heads: new Map<string, number>(),
+  deletes: [] as string[],
 }))
 vi.mock('@/lib/storage', () => ({
   storageConfigured: () => storage.configured,
@@ -53,6 +61,21 @@ vi.mock('@/lib/storage', () => ({
     ext: string
   }) =>
     `boom-busters/channels/${input.channelId}/characters/${input.characterId}/${input.hash}.${input.ext}`,
+  channelCharacterReferenceKey: (input: {
+    channelId: string
+    characterId: string
+    hash: string
+    ext: string
+  }) =>
+    `boom-busters/channels/${input.channelId}/characters/${input.characterId}/reference/${input.hash}.${input.ext}`,
+  presignPut: async (key: string) => `https://r2.example/${key}?put`,
+  headObject: async (key: string) => {
+    const size = storage.heads.get(key)
+    return size === undefined ? null : { size }
+  },
+  deleteObject: async (key: string) => {
+    storage.deletes.push(key)
+  },
   channelCharacterCandidateKey: (input: { channelId: string; characterId: string; hash: string }) =>
     `boom-busters/channels/${input.channelId}/characters/${input.characterId}/candidates/${input.hash}.png`,
   stillKey: (input: { projectId: string; contentHash: string }) =>
@@ -67,6 +90,12 @@ vi.mock('@/lib/storage', () => ({
   },
   presignGet: async (key: string) => `https://r2.example/${key}?get`,
 }))
+
+// The real describe call, wrapped so one test can make it fail.
+vi.mock('@/lib/channel-character', async (original) => {
+  const actual = await original<typeof import('@/lib/channel-character')>()
+  return { ...actual, describeCharacterLook: vi.fn(actual.describeCharacterLook) }
+})
 
 const describeDb = requireTestDatabase() ? describe : describe.skip
 
@@ -85,13 +114,12 @@ const photo = (view: CastPhoto['view'], hash: string): CastPhoto => ({
 
 const INPUT = {
   name: 'Alex',
-  role: 'You, the viewer',
   identityString: 'late twenties, soft grey jumper, tired eyes',
   guardrail: '',
 }
 
 async function makeCharacter(over: Partial<typeof INPUT> = {}) {
-  return createChannelCharacter(db, { channelId: CHANNEL, ...INPUT, ...over })
+  return createChannelCharacter(db, { channelId: CHANNEL, role: 'the viewer', ...INPUT, ...over })
 }
 
 describeDb('channel character actions (mock mode)', () => {
@@ -103,6 +131,8 @@ describeDb('channel character actions (mock mode)', () => {
     storage.puts = []
     storage.reads = []
     storage.objects = new Map()
+    storage.heads = new Map()
+    storage.deletes = []
     generate.mockClear()
     await seed(db)
     await truncateLedger(db)
@@ -121,7 +151,7 @@ describeDb('channel character actions (mock mode)', () => {
       const second = await saveChannelCharacterAction(CHANNEL, { ...INPUT, name: 'Sam' })
       expect(second).toMatchObject({ ok: true, character: { name: 'Sam' } })
       const active = await getActiveChannelCharacter(db, CHANNEL)
-      expect(active).toMatchObject({ name: 'Sam', role: 'You, the viewer' })
+      expect(active).toMatchObject({ name: 'Sam', role: 'the viewer' })
       expect(first.ok && second.ok && first.character.id === second.character.id).toBe(true)
     })
 
@@ -139,14 +169,20 @@ describeDb('channel character actions (mock mode)', () => {
       })
     })
 
-    it('says in plain words when a field is too long or the role is empty', async () => {
+    it('writes the role itself, the viewer, over a role an older card stored (decision 533)', async () => {
+      const older = await makeCharacter()
+      await db
+        .update(channelCharacters)
+        .set({ role: 'You, the viewer.' })
+        .where(eq(channelCharacters.id, older.id))
+      const result = await saveChannelCharacterAction(CHANNEL, INPUT)
+      expect(result).toMatchObject({ ok: true, character: { role: 'the viewer' } })
+    })
+
+    it('says in plain words when a field is too long', async () => {
       expect(
-        await saveChannelCharacterAction(CHANNEL, { ...INPUT, role: 'r'.repeat(201) }),
-      ).toEqual({ ok: false, error: "A character's role can be at most 200 characters." })
-      expect(await saveChannelCharacterAction(CHANNEL, { ...INPUT, role: '  ' })).toEqual({
-        ok: false,
-        error: 'A character needs a role.',
-      })
+        await saveChannelCharacterAction(CHANNEL, { ...INPUT, name: 'n'.repeat(121) }),
+      ).toEqual({ ok: false, error: "A character's name can be at most 120 characters." })
       expect(await getActiveChannelCharacter(db, CHANNEL)).toBeNull()
     })
 
@@ -205,7 +241,7 @@ describeDb('channel character actions (mock mode)', () => {
           estimateUsd: 0.2,
         }),
       )
-      const withFront = await createChannelCharacter(db, { channelId: CHANNEL, ...INPUT })
+      const withFront = await makeCharacter()
       await setChannelCharacterPhotos(db, withFront.id, [photo('front', 'a'.repeat(64))])
       const turned = await drawThreeQuarterAction(CHANNEL, withFront.id)
       expect(!turned.ok && turned.error).toContain('The budget stopped the drawing.')
@@ -377,6 +413,172 @@ describeDb('channel character actions (mock mode)', () => {
       ])
       expect(await drawThreeQuarterAction(CHANNEL, character.id)).toMatchObject({ ok: false })
       expect(generate).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('the reference picture (decision 533)', () => {
+    const HASH = 'e'.repeat(64)
+    const refKey = (characterId: string, hash = HASH, ext = 'jpg') =>
+      `boom-busters/channels/${CHANNEL}/characters/${characterId}/reference/${hash}.${ext}`
+    const upload = { mimeType: 'image/jpeg', fileSize: 2048, contentHash: HASH }
+    const landed = { mimeType: 'image/jpeg', contentHash: HASH, width: 800, height: 1000 }
+
+    it('issues an upload address under the character reference folder', async () => {
+      const character = await makeCharacter()
+      expect(await createCharacterReferenceUploadAction(CHANNEL, character.id, upload)).toEqual({
+        ok: true,
+        url: `https://r2.example/${refKey(character.id)}?put`,
+      })
+    })
+
+    it.each([
+      ['a type that is not a picture', { mimeType: 'image/gif' }],
+      ['an empty file', { fileSize: 0 }],
+      ['a file over 15 MB', { fileSize: 15 * 1024 * 1024 + 1 }],
+      ['a bad fingerprint', { contentHash: 'abc' }],
+    ])('refuses an upload of %s', async (_label, over) => {
+      const character = await makeCharacter()
+      expect(
+        await createCharacterReferenceUploadAction(CHANNEL, character.id, { ...upload, ...over }),
+      ).toMatchObject({ ok: false })
+    })
+
+    it('refuses to finalise a picture that never arrived', async () => {
+      const character = await makeCharacter()
+      expect(await finaliseCharacterReferenceAction(CHANNEL, character.id, landed)).toEqual({
+        ok: false,
+        error: 'The upload never arrived in storage. Try again.',
+      })
+      expect((await getActiveChannelCharacter(db, CHANNEL))!.reference).toBeNull()
+    })
+
+    it('records the picture and writes the look from it over the old look', async () => {
+      const character = await makeCharacter()
+      storage.heads.set(refKey(character.id), 2048)
+      const result = await finaliseCharacterReferenceAction(CHANNEL, character.id, landed)
+      expect(result.ok).toBe(true)
+      const active = await getActiveChannelCharacter(db, CHANNEL)
+      expect(active!.reference).toMatchObject({
+        r2Key: refKey(character.id),
+        contentHash: HASH,
+        mimeType: 'image/jpeg',
+        width: 800,
+        height: 1000,
+        origin: 'uploaded',
+      })
+      expect(active!.identityString.startsWith('[mock]')).toBe(true)
+      expect(active!.photos).toEqual([])
+      if (result.ok) {
+        expect(result.warning).toBeUndefined()
+        expect(result.photoUrls[HASH]).toBe(`https://r2.example/${refKey(character.id)}?get`)
+      }
+    })
+
+    it('replaces an earlier picture and deletes its object', async () => {
+      const character = await makeCharacter()
+      const first = 'f'.repeat(64)
+      storage.heads.set(refKey(character.id, first), 10)
+      await finaliseCharacterReferenceAction(CHANNEL, character.id, {
+        ...landed,
+        contentHash: first,
+      })
+      storage.heads.set(refKey(character.id), 10)
+      await finaliseCharacterReferenceAction(CHANNEL, character.id, landed)
+      expect((await getActiveChannelCharacter(db, CHANNEL))!.reference!.contentHash).toBe(HASH)
+      expect(storage.deletes).toEqual([refKey(character.id, first)])
+    })
+
+    it('keeps the picture and says so when the look cannot be written', async () => {
+      const character = await makeCharacter()
+      storage.heads.set(refKey(character.id), 10)
+      vi.mocked(describeCharacterLook).mockRejectedValueOnce(
+        new ValidationError('the model refused', { field: 'identityString' }),
+      )
+      const result = await finaliseCharacterReferenceAction(CHANNEL, character.id, landed)
+      expect(result).toMatchObject({
+        ok: true,
+        warning: 'The look could not be written from the picture: the model refused',
+      })
+      const active = await getActiveChannelCharacter(db, CHANNEL)
+      expect(active!.reference).not.toBeNull()
+      expect(active!.identityString).toBe(INPUT.identityString)
+    })
+
+    it('describes again on request, and refuses without a picture', async () => {
+      const character = await makeCharacter()
+      expect(await describeCharacterAction(CHANNEL, character.id)).toEqual({
+        ok: false,
+        error: 'Upload a picture of the character first.',
+      })
+      storage.heads.set(refKey(character.id), 10)
+      await finaliseCharacterReferenceAction(CHANNEL, character.id, landed)
+      await saveChannelCharacterAction(CHANNEL, { ...INPUT, identityString: 'my own edit' })
+      const again = await describeCharacterAction(CHANNEL, character.id)
+      expect(again).toMatchObject({ ok: true })
+      const active = await getActiveChannelCharacter(db, CHANNEL)
+      expect(active!.identityString.startsWith('[mock]')).toBe(true)
+    })
+
+    it('draws the front candidates from the picture, even before any look is written', async () => {
+      const character = await makeCharacter({ identityString: '' })
+      storage.heads.set(refKey(character.id), 10)
+      await finaliseCharacterReferenceAction(CHANNEL, character.id, landed)
+      await saveChannelCharacterAction(CHANNEL, { ...INPUT, identityString: '' })
+      const result = await drawCharacterCandidatesAction(CHANNEL, character.id)
+      expect(result.ok).toBe(true)
+      const request = generate.mock.calls[0]![0]
+      expect(request.count).toBe(3)
+      expect(request.references).toHaveLength(1)
+      expect(request.references![0]).toMatchObject({ name: 'Alex', kind: 'character' })
+      expect(request.prompt).toContain('the same character as the reference image')
+    })
+
+    it('uses the picture as is: one uploaded front under the photo keys, replacing the photos', async () => {
+      const character = await makeCharacter()
+      await setChannelCharacterPhotos(db, character.id, [
+        photo('front', 'a'.repeat(64)),
+        photo('three-quarter', 'b'.repeat(64)),
+      ])
+      expect(await useReferenceAsFrontAction(CHANNEL, character.id)).toMatchObject({ ok: false })
+      storage.heads.set(refKey(character.id), 10)
+      await finaliseCharacterReferenceAction(CHANNEL, character.id, landed)
+      const result = await useReferenceAsFrontAction(CHANNEL, character.id)
+      expect(result.ok).toBe(true)
+      const key = `boom-busters/channels/${CHANNEL}/characters/${character.id}/${HASH}.jpg`
+      expect(storage.puts).toEqual([{ key, contentType: 'image/jpeg' }])
+      const active = await getActiveChannelCharacter(db, CHANNEL)
+      expect(active!.photos).toEqual([
+        expect.objectContaining({ r2Key: key, view: 'front', origin: 'uploaded', contentHash: HASH }),
+      ])
+      expect(active!.reference!.r2Key).toBe(refKey(character.id))
+    })
+
+    it('removes the picture only, leaving the photos and the look', async () => {
+      const character = await makeCharacter()
+      await setChannelCharacterPhotos(db, character.id, [photo('front', 'a'.repeat(64))])
+      storage.heads.set(refKey(character.id), 10)
+      await finaliseCharacterReferenceAction(CHANNEL, character.id, landed)
+      const look = (await getActiveChannelCharacter(db, CHANNEL))!.identityString
+      const result = await removeCharacterReferenceAction(CHANNEL, character.id)
+      expect(result).toMatchObject({ ok: true, character: { reference: null } })
+      const active = await getActiveChannelCharacter(db, CHANNEL)
+      expect(active!.photos).toHaveLength(1)
+      expect(active!.identityString).toBe(look)
+      expect(storage.deletes).toEqual([refKey(character.id)])
+    })
+
+    it('refuses every picture action for a character the channel does not hold', async () => {
+      await makeCharacter()
+      const stranger = newId<string>()
+      expect(await createCharacterReferenceUploadAction(CHANNEL, stranger, upload)).toMatchObject({
+        ok: false,
+      })
+      expect(await finaliseCharacterReferenceAction(CHANNEL, stranger, landed)).toMatchObject({
+        ok: false,
+      })
+      expect(await describeCharacterAction(CHANNEL, stranger)).toMatchObject({ ok: false })
+      expect(await useReferenceAsFrontAction(CHANNEL, stranger)).toMatchObject({ ok: false })
+      expect(await removeCharacterReferenceAction(CHANNEL, stranger)).toMatchObject({ ok: false })
     })
   })
 

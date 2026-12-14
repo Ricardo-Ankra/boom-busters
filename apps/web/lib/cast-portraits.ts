@@ -17,13 +17,21 @@ import { generateStillCandidates } from '@/lib/visual-assets'
 export type PortraitView = 'front' | 'three-quarter'
 
 /**
+ * A front view drawn from the owner's own picture of a channel character
+ * (decision 533): the picture rides as the reference, and the channel's look
+ * leads over the picture's own style.
+ */
+export type PortraitBriefView = PortraitView | 'front-from-reference'
+
+/**
  * The brief for one portrait. A front portrait comes from the look alone; a
- * three-quarter view names the character in `depicts`, so the front portrait
- * travels with it as the reference.
+ * three-quarter view, and a front view drawn from a reference picture, name
+ * the character in `depicts`, so the member's photo travels with it as the
+ * reference.
  */
 export function portraitBrief(
   member: Pick<CastMember, 'name' | 'identityString' | 'photos'>,
-  view: PortraitView,
+  view: PortraitBriefView,
   eraRules: readonly string[] = [],
 ): StillBrief {
   const look = member.identityString.trim()
@@ -32,7 +40,9 @@ export function portraitBrief(
   const framing =
     view === 'three-quarter'
       ? `A three-quarter view of the same person as the reference photograph, head and shoulders.`
-      : `A front view, head and shoulders.`
+      : view === 'front-from-reference'
+        ? `A front view of the same character as the reference image, head and shoulders, in this channel's look rather than the reference image's own style.`
+        : `A front view, head and shoulders.`
   return {
     type: 'still',
     coversText: member.name,
@@ -40,8 +50,9 @@ export function portraitBrief(
     shotSize: 'close',
     motion: { kind: 'static' },
     transition: 'cut',
-    ...(view === 'three-quarter' ? { depicts: [member.name] } : {}),
-    prompt: `${look}. ${framing}${period}`,
+    ...(view === 'front' ? {} : { depicts: [member.name] }),
+    // A picture alone may arrive before any look is written.
+    prompt: look ? `${look}. ${framing}${period}` : `${framing}${period}`,
   }
 }
 

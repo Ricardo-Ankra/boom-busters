@@ -1,12 +1,22 @@
 import 'server-only'
 
 import { getChannel } from '@boom-busters/db'
-import { imageLookOf } from '@boom-busters/schemas'
+import {
+  buildCharacterLookRequest,
+  mockProvidersEnabled,
+  MOCK_CHARACTER_LOOK,
+  parseCharacterLook,
+} from '@boom-busters/providers'
+import type { Repair } from '@boom-busters/providers'
+import { imageLookOf, ValidationError } from '@boom-busters/schemas'
 import type { CastMember, ChannelCharacter, SlotCandidate } from '@boom-busters/schemas'
+import { callForAnswer } from '@/lib/answer'
+import type { AnswerComplete } from '@/lib/answer'
 import { candidateBytes } from '@/lib/candidate-bytes'
 import { portraitBrief } from '@/lib/cast-portraits'
 import type { PortraitView } from '@/lib/cast-portraits'
 import { db } from '@/lib/db'
+import { callLlm } from '@/lib/llm'
 import { channelCharacterCandidateKey, getObjectBytes } from '@/lib/storage'
 import { generateStillsInScope } from '@/lib/visual-assets'
 
@@ -68,7 +78,10 @@ function asCastMember(character: ChannelCharacter): CastMember {
 /**
  * Three front candidates, or one three-quarter view conditioned on the front
  * photo (the cast portrait step's own conditioning: the brief names the
- * character in `depicts`).
+ * character in `depicts`). When the owner has uploaded a picture of the
+ * character (decision 533) the front candidates are drawn from it: the
+ * picture rides as the only reference, and the brief asks for the same
+ * character in the channel's look rather than the picture's own style.
  */
 export async function drawCharacterCandidates(
   channelId: string,
@@ -77,18 +90,55 @@ export async function drawCharacterCandidates(
 ): Promise<SlotCandidate[]> {
   const channel = await getChannel(db, channelId)
   const member = asCastMember(character)
+  const fromReference = view === 'front' && character.reference !== null
+  const reference: CastMember | null = fromReference
+    ? { ...member, photos: [character.reference!] }
+    : null
   return generateStillsInScope(
-    portraitBrief(member, view),
+    portraitBrief(reference ?? member, fromReference ? 'front-from-reference' : view),
     {
       settings: channel.settings,
       imageLook: imageLookOf(channel.bible),
       projectId: null,
       channelId,
-      cast: view === 'three-quarter' ? [member] : [],
+      cast: reference ? [reference] : view === 'three-quarter' ? [member] : [],
       sets: [],
       storeKey: (hash) =>
         channelCharacterCandidateKey({ channelId, characterId: character.id, hash }),
     },
     { kind: 'portrait', count: view === 'front' ? CHARACTER_CANDIDATES : 1 },
   )
+}
+
+/** The routed, ledgered call for a channel's own request: no project, the spend booked to the channel. */
+function completeForChannel(channelId: string): AnswerComplete {
+  return (request, call) =>
+    callLlm(request, { channelId, ...(call === 'answer' ? {} : { purpose: call }) })
+}
+
+/**
+ * The character's look, written from the owner's picture (decision 533): at
+ * most two calls, the second told what was wrong (decision 293). Throws a
+ * `ValidationError` the card can show when there is no picture or no usable
+ * answer. Mock mode returns a fixed look and reads nothing.
+ */
+export async function describeCharacterLook(
+  channelId: string,
+  character: ChannelCharacter,
+): Promise<{ look: string; repairs: Repair[] }> {
+  const picture = character.reference
+  if (!picture) {
+    throw new ValidationError('Upload a picture of the character first.', { field: 'reference' })
+  }
+  if (mockProvidersEnabled()) return { look: MOCK_CHARACTER_LOOK, repairs: [] }
+  const object = await getObjectBytes(picture.r2Key)
+  const answer = await callForAnswer({
+    request: buildCharacterLookRequest({
+      picture: { mimeType: picture.mimeType, data: Buffer.from(object.bytes).toString('base64') },
+    }),
+    parse: (text, note) => parseCharacterLook(text, note),
+    complete: completeForChannel(channelId),
+  })
+  if (!answer.ok) throw new ValidationError(answer.issue, { field: 'identityString' })
+  return { look: answer.value, repairs: answer.repairs ?? [] }
 }

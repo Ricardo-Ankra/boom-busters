@@ -205,6 +205,21 @@ export function channelCharacterCandidateKey(input: {
 }
 
 /**
+ * Where the owner's own picture of a channel's recurring character lives
+ * (decision 533). Content-hash keyed under the character's own `reference/`
+ * folder, so finalise recomputes it from the fingerprint and only ever
+ * records an object this flow issued the URL for.
+ */
+export function channelCharacterReferenceKey(input: {
+  channelId: string
+  characterId: string
+  hash: string
+  ext: 'jpg' | 'png' | 'webp'
+}): string {
+  return `${R2_PREFIX}/channels/${input.channelId}/characters/${input.characterId}/reference/${input.hash}.${input.ext}`
+}
+
+/**
  * A set's reference plates (decision 264), content-hash keyed under the
  * project: the same plate uploaded twice is one object, and a film's rooms
  * go with the film.
