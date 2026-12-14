@@ -326,7 +326,10 @@ async function lookFromReference(
 }
 
 /** A reference object no longer held is deleted, unless a photo shares its key; a failed delete costs storage only. */
-async function dropReferenceObject(character: ChannelCharacter, keep: string | null): Promise<void> {
+async function dropReferenceObject(
+  character: ChannelCharacter,
+  keep: string | null,
+): Promise<void> {
   const old = character.reference
   if (!old || old.r2Key === keep) return
   if (character.photos.some((photo) => photo.r2Key === old.r2Key)) return

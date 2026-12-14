@@ -109,7 +109,11 @@ suite('channel characters', () => {
       const created = await createChannelCharacter(db, input(channelId))
       expect(created.reference).toBeNull()
       await setChannelCharacterPhotos(db, created.id, [photo('a')])
-      const picture = { ...photo('ref'), origin: 'uploaded' as const, mimeType: 'image/jpeg' as const }
+      const picture = {
+        ...photo('ref'),
+        origin: 'uploaded' as const,
+        mimeType: 'image/jpeg' as const,
+      }
       const withReference = await setChannelCharacterReference(db, created.id, picture)
       expect(withReference.reference).toEqual(picture)
       expect(withReference.photos.map((p) => p.contentHash)).toEqual(['a'])

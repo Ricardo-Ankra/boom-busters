@@ -52,8 +52,9 @@ describe('parseCharacterLook', () => {
 
   it('trims an over-long look at its end and says so', () => {
     const notes: Repair[] = []
-    const look = parseCharacterLook(JSON.stringify({ look: 'a'.repeat(CAST_IDENTITY_MAX + 50) }), (n) =>
-      notes.push(n),
+    const look = parseCharacterLook(
+      JSON.stringify({ look: 'a'.repeat(CAST_IDENTITY_MAX + 50) }),
+      (n) => notes.push(n),
     )
     expect(look.length).toBeLessThanOrEqual(CAST_IDENTITY_MAX)
     expect(notes).toEqual([{ action: 'trimmed', field: LOOK_LABEL }])

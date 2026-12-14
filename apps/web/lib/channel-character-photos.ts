@@ -11,7 +11,9 @@ export async function characterPhotoUrls(
   character: Pick<ChannelCharacter, 'photos'> & { reference?: CastPhoto | null },
 ): Promise<Record<string, string | null>> {
   const urls: Record<string, string | null> = {}
-  const pictures = character.reference ? [...character.photos, character.reference] : character.photos
+  const pictures = character.reference
+    ? [...character.photos, character.reference]
+    : character.photos
   for (const photo of pictures) {
     urls[photo.contentHash] =
       storageConfigured() && !photo.r2Key.startsWith('mock://')

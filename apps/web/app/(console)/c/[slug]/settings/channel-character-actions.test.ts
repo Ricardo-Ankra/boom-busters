@@ -12,11 +12,17 @@ import {
   updateWorkspace,
 } from '@boom-busters/db'
 import { mockImageGen } from '@boom-busters/providers'
-import { BudgetExceededError, FIRST_CHANNEL_ID, newId, ValidationError } from '@boom-busters/schemas'
+import {
+  BudgetExceededError,
+  FIRST_CHANNEL_ID,
+  newId,
+  ValidationError,
+} from '@boom-busters/schemas'
 import type { CastPhoto } from '@boom-busters/schemas'
 import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { describeCharacterLook } from '@/lib/channel-character'
+import type * as ChannelCharacterModule from '@/lib/channel-character'
 import { db } from '@/lib/db'
 import {
   chooseCharacterCandidateAction,
@@ -93,7 +99,7 @@ vi.mock('@/lib/storage', () => ({
 
 // The real describe call, wrapped so one test can make it fail.
 vi.mock('@/lib/channel-character', async (original) => {
-  const actual = await original<typeof import('@/lib/channel-character')>()
+  const actual = await original<typeof ChannelCharacterModule>()
   return { ...actual, describeCharacterLook: vi.fn(actual.describeCharacterLook) }
 })
 
@@ -548,7 +554,12 @@ describeDb('channel character actions (mock mode)', () => {
       expect(storage.puts).toEqual([{ key, contentType: 'image/jpeg' }])
       const active = await getActiveChannelCharacter(db, CHANNEL)
       expect(active!.photos).toEqual([
-        expect.objectContaining({ r2Key: key, view: 'front', origin: 'uploaded', contentHash: HASH }),
+        expect.objectContaining({
+          r2Key: key,
+          view: 'front',
+          origin: 'uploaded',
+          contentHash: HASH,
+        }),
       ])
       expect(active!.reference!.r2Key).toBe(refKey(character.id))
     })
