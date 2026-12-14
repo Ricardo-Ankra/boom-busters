@@ -130,7 +130,11 @@ export function ChannelCharacterCard({
 
   const locked = disabled || busy !== null
 
-  /** Runs an action: shows its refusal as a toast, otherwise hands back what it returned. */
+  /**
+   * Runs an action: shows its refusal as a toast, otherwise hands back what it
+   * returned. A throw (the network, or storage refusing the browser's PUT) is a
+   * refusal too, so a click is never silently ignored.
+   */
   const run = async <T extends { ok: boolean; error?: string }>(
     label: string,
     failure: string,
@@ -144,6 +148,13 @@ export function ChannelCharacterCard({
         return null
       }
       return result as T & { ok: true }
+    } catch {
+      toast({
+        title: failure,
+        description: 'The request never reached the server. Try again.',
+        variant: 'error',
+      })
+      return null
     } finally {
       setBusy(null)
     }
@@ -165,7 +176,10 @@ export function ChannelCharacterCard({
     const result = await run('upload', 'Could not upload the picture', () =>
       uploadReference(channelId, character.id, picked),
     )
-    if (result) take(result)
+    if (!result) return
+    take(result)
+    // Faces drawn from the old picture are not this character any more.
+    setCandidates([])
   }
 
   const describeAgain = async () => {
@@ -191,7 +205,9 @@ export function ChannelCharacterCard({
     const result = await run('remove-picture', 'Could not remove the picture', () =>
       removeCharacterReferenceAction(channelId, character.id),
     )
-    if (result) take(result)
+    if (!result) return
+    take(result)
+    setCandidates([])
   }
 
   const save = async () => {

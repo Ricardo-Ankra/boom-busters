@@ -381,6 +381,59 @@ describe('ChannelCharacterCard', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Upload picture' })).toBeTruthy())
   })
 
+  it('says why when the upload throws, rather than ignoring the click', async () => {
+    createCharacterReferenceUploadAction.mockResolvedValue({ ok: true, url: 'https://r2/put' })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new TypeError('Failed to fetch')
+      }),
+    )
+    renderCard()
+    const file = new File([new Uint8Array([1])], 'alex.png', { type: 'image/png' })
+    await userEvent.upload(screen.getByLabelText('Picture of Alex'), file)
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'Could not upload the picture',
+          description: 'The request never reached the server. Try again.',
+          variant: 'error',
+        }),
+      ),
+    )
+    expect(finaliseCharacterReferenceAction).not.toHaveBeenCalled()
+    expect(
+      (screen.getByRole('button', { name: 'Upload picture' }) as HTMLButtonElement).disabled,
+    ).toBe(false)
+    vi.unstubAllGlobals()
+  })
+
+  it('clears faces drawn from the old picture when a new one is uploaded', async () => {
+    drawCharacterCandidatesAction.mockResolvedValue({
+      ok: true,
+      candidates: [candidate(1), candidate(2), candidate(3)],
+    })
+    createCharacterReferenceUploadAction.mockResolvedValue({ ok: true, url: 'https://r2/put' })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(null, { status: 200 })),
+    )
+    finaliseCharacterReferenceAction.mockResolvedValue({
+      ok: true,
+      character: character([], { reference }),
+      photoUrls: {},
+    })
+    renderCard({ character: character([], { reference }) })
+    await userEvent.click(screen.getByRole('button', { name: 'Draw candidates' }))
+    expect(await screen.findAllByRole('button', { name: /Use candidate/ })).toHaveLength(3)
+    const file = new File([new Uint8Array([1])], 'b.png', { type: 'image/png' })
+    await userEvent.upload(screen.getByLabelText('Picture of Alex'), file)
+    await waitFor(() =>
+      expect(screen.queryAllByRole('button', { name: /Use candidate/ })).toHaveLength(0),
+    )
+    vi.unstubAllGlobals()
+  })
+
   it('describes again from the picture', async () => {
     describeCharacterAction.mockResolvedValue({
       ok: true,

@@ -17,6 +17,7 @@ import { portraitBrief } from '@/lib/cast-portraits'
 import type { PortraitView } from '@/lib/cast-portraits'
 import { db } from '@/lib/db'
 import { callLlm } from '@/lib/llm'
+import { imageForModel } from '@/lib/reference-images'
 import { channelCharacterCandidateKey, getObjectBytes } from '@/lib/storage'
 import { generateStillsInScope } from '@/lib/visual-assets'
 
@@ -131,11 +132,10 @@ export async function describeCharacterLook(
     throw new ValidationError('Upload a picture of the character first.', { field: 'reference' })
   }
   if (mockProvidersEnabled()) return { look: MOCK_CHARACTER_LOOK, repairs: [] }
+  // The card takes up to 15 MB and the vision call refuses over 5 MB: shrink as the critic does.
   const object = await getObjectBytes(picture.r2Key)
   const answer = await callForAnswer({
-    request: buildCharacterLookRequest({
-      picture: { mimeType: picture.mimeType, data: Buffer.from(object.bytes).toString('base64') },
-    }),
+    request: buildCharacterLookRequest({ picture: await imageForModel(object) }),
     parse: (text, note) => parseCharacterLook(text, note),
     complete: completeForChannel(channelId),
   })

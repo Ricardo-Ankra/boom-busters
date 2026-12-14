@@ -2,6 +2,7 @@ import { and, desc, eq, isNull } from 'drizzle-orm'
 import {
   CAST_GUARDRAIL_MAX,
   CAST_IDENTITY_MAX,
+  CastPhotoSchema,
   CHANNEL_CHARACTER_NAME_MAX,
   CHANNEL_CHARACTER_ROLE_MAX,
   ChannelCharacterSchema,
@@ -171,6 +172,10 @@ export async function setChannelCharacterReference(
   id: string,
   reference: CastPhoto | null,
 ): Promise<ChannelCharacter> {
+  // A row that cannot be read back is never written: a bad reference would hide the character.
+  if (reference !== null && !CastPhotoSchema.safeParse(reference).success) {
+    throw new ValidationError('That picture could not be recorded.', { field: 'reference' })
+  }
   const [row] = await db
     .update(channelCharacters)
     .set({

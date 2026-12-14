@@ -124,6 +124,18 @@ suite('channel characters', () => {
     })
   })
 
+  it('refuses a reference the schema would not read back, and writes nothing', async () => {
+    await withChannel(async (channelId) => {
+      const created = await createChannelCharacter(db, input(channelId))
+      await expect(
+        setChannelCharacterReference(db, created.id, { ...photo('bad'), width: Number.NaN }),
+      ).rejects.toBeInstanceOf(ValidationError)
+      const reread = await getActiveChannelCharacter(db, channelId)
+      expect(reread?.id).toBe(created.id)
+      expect(reread?.reference).toBeNull()
+    })
+  })
+
   it('refuses a reference on a dismissed character', async () => {
     await withChannel(async (channelId) => {
       const created = await createChannelCharacter(db, input(channelId))
