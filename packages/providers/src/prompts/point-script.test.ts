@@ -101,6 +101,12 @@ describe('the point script request', () => {
     expect(text).toContain('The first sentence is 4 to 9 words')
     expect(text).toContain('The first sentence is a statement, never a question.')
     expect(text).toContain('Three-beat contradiction')
+    expect(text).toContain("The channel's hedging rules still apply")
+    expect(text).toContain('loops back into the hook')
+    expect(text).toContain(
+      'What the full video adds (background only; the Short never mentions it)',
+    )
+    expect(text).not.toContain('only the full video has')
     expect(text).toContain('Their own words')
     expect(text).toContain("open on the point's hook draft below unless it breaks a hook rule")
   })
@@ -158,11 +164,18 @@ describe('parsePointScript', () => {
       'Why the losses never stopped is in the longer version.',
       'Tell us in the comments where the money went.',
       'The details are in the description.',
+      'See the link in the comments.',
       'Subscribe to see how it ended.',
     ]) {
       expect(() => parsePointScript(loopWith(text), 3)).toThrow(
         /the loop points away from the Short/,
       )
+    }
+    for (const text of [
+      'The link between the two firms was never explained.',
+      'His comment was the last thing anyone heard.',
+    ]) {
+      expect(parsePointScript(loopWith(text), 3).paragraphs.at(-1)!.text).toBe(text)
     }
     expect(
       parsePointScript(loopWith('And a billion euros vanished.'), 3).paragraphs.at(-1)!.text,
@@ -258,6 +271,18 @@ describe('hookIssues (decision 535)', () => {
     ])
   })
 
+  it('does not read a plain number as a date, and passes a quotation opener', () => {
+    expect(hookIssues('2500 staff lost their jobs.')).toEqual([])
+    expect(hookIssues('2023 was the year it fell apart.')).toEqual([
+      'the hook opens on a date; open on the strangest fact',
+    ])
+    expect(
+      hookIssues(
+        "'Entirely independent,' he said. Nine months later, his biggest investor hired him.",
+      ),
+    ).toEqual([])
+  })
+
   it('fails a hedge, naming the word', () => {
     expect(hookIssues('Staff reportedly left for Microsoft.')).toEqual([
       `the hook's first sentence hedges ("reportedly"); move the source to the subject or the next sentence`,
@@ -289,7 +314,7 @@ describe('mockPointScript', () => {
     expect(parsePointScript(JSON.stringify(mock), 3)).toEqual(mock)
   })
 
-  it('cites the bridge chapter on the bridge paragraph', () => {
-    expect(mockPointScript(point).paragraphs[4]!.chapterIndex).toBe(2)
+  it("puts the loop paragraph on the hook's chapter", () => {
+    expect(mockPointScript(point).paragraphs[4]!.chapterIndex).toBe(0)
   })
 })

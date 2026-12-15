@@ -92,7 +92,7 @@ export function talkingPointSetIssues(
 const firstSentence = (text: string): string => text.trim().split(/(?<=[.!?])\s+/)[0] ?? ''
 
 const HOOK_DATE =
-  /^(?:(?:in|on|by|since|back in)\s+)?(?:january|february|march|april|may|june|july|august|september|october|november|december|\d{4}\b)/i
+  /^(?:(?:in|on|by|since|back in)\s+)?(?:january|february|march|april|may|june|july|august|september|october|november|december|(?:1[89]|20)\d{2}\b)/i
 const HOOK_HEDGE = /\b(?:reportedly|allegedly|roughly|approximately|according to)\b/i
 
 /**
