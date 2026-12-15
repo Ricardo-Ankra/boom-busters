@@ -694,12 +694,6 @@ export function PublishScreen({
 }
 
 /**
- * The private-until-audit checklist (build spec section 9): until the API
- * compliance audit passes, `publishAt` cannot be trusted to flip the video
- * public, so the screen says what the human still owns instead of
- * pretending.
- */
-/**
  * Decision 536: one line and at most one button for a Short's link comment,
  * by status. Pending has no button: the runner posts it once the Short and
  * the documentary are both public.
@@ -755,6 +749,12 @@ function LinkCommentLine({
   )
 }
 
+/**
+ * The private-until-audit checklist (build spec section 9): until the API
+ * compliance audit passes, `publishAt` cannot be trusted to flip the video
+ * public, so the screen says what the human still owns instead of
+ * pretending.
+ */
 function AuditChecklist() {
   return (
     <Card className="border-[var(--color-warning)]">
