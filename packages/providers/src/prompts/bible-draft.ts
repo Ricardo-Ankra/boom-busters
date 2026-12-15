@@ -19,6 +19,7 @@ import { outputBudget } from '../llm/types'
 import type { LLMTaskRequest } from '../llm/types'
 import { fillSlots, literalBibleText } from './bible'
 import { parseJsonCompletion } from './json'
+import { DEFAULT_SHORT_HOOK_FORMULAS } from './short-hooks'
 
 /**
  * Drafting a channel's bible one unit at a time: a section, or one craft
@@ -243,12 +244,7 @@ const HOOKS_RULE =
 const SHORT_HOOKS_RULE = `Write six to eight hook formulas for this channel's Shorts. In \`text\`, give the formula's shape and then one first line written for a case this channel could make, 4 to 9 words in its first sentence, with no date, hedge or question in it. In \`note\`, name the formula and why it stops a viewer who is scrolling. List in \`drawnFrom\` only research videos the pattern came from; an empty list is fine. Never copy a line from them.
 
 A starting set to adapt to this channel's subject (keep the shapes, replace the examples):
-- Three-beat contradiction: "X did A. Then B. C still happened."
-- Who got paid: "Staff got nothing. The founder sold first."
-- Number against number: "$47 billion in January. Dead by October."
-- The loser who won: "The company died. Its founder bought a house."
-- Consequence first: "Forty thousand lost their savings. It started with one spreadsheet."
-- Their own words: "'Entirely independent,' he said. Nine months later, his biggest investor hired him."`
+${DEFAULT_SHORT_HOOK_FORMULAS}`
 
 function answerBudget(unit: BibleDraftUnit): number {
   if (unit.section === 'examples') {

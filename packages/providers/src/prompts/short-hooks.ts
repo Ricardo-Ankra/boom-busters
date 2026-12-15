@@ -8,11 +8,11 @@ import { exampleEntriesBlock } from './bible'
  * phase) and the one-paragraph rewrite. `hookIssues` in the schemas package
  * checks the mechanical lines on a model's answer.
  */
-export const SHORT_HOOK_RULES = `The first sentence alone has to stop a viewer who is scrolling past. Build the hook from one of the channel's Short hook formulas below.
+export const SHORT_HOOK_RULES = `The first sentence alone has to stop a viewer who is scrolling past. Build the hook from one of the channel's Short hook formulas.
 - The first sentence is 4 to 9 words: active voice, past tense, a concrete subject and a hard verb (paid, sold, left, hid, lost, signed).
 - The strangest fact comes first. No setup: no date, no year, no "In 2023", no "Back in", no regulator or source stacked before the subject.
 - Never "reportedly", "allegedly", "roughly", "approximately" or "according to" in the first sentence. Where a fact needs its source, make the source the subject in two or three words ("Prosecutors say", "A jury found") or give it in the second sentence. Never drop it.
-- The channel's hedging rules still apply: a hedge moves out of the first sentence, never out of the Short.
+- A hedge moves out of the first sentence, never out of the Short.
 - At most one number in the first sentence, said round.
 - The first sentence is a statement, never a question.
 - The hook's promise is one the Short keeps before it ends.`

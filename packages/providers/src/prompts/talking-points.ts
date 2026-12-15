@@ -85,7 +85,7 @@ export function buildTalkingPointsRequest(input: {
     system: fillSlots(
       `Read the approved script below and propose talking points: questions the
 script already answers, each one the seed of a single vertical Short of about
-${Math.round(SHORT_RULES.runtimeTargetMs / 1000)} seconds that funnels viewers into the full video. A Short
+${Math.round(SHORT_RULES.runtimeTargetMs / 1000)} seconds. A Short
 that length answers one question with one turn, so pick questions narrow
 enough to pay off in it.
 
@@ -99,11 +99,11 @@ Each point is:
 {"type": one of the four above, "title": string, "question": string,
  "payoff": string, "bridge": string, "bridgeChapters": [number],
  "sourceChapters": [number], "hook": string, "hookFormula": string, "order": number}
-- question: the one question the Short opens with and answers.
+- question: the one question the Short answers; its hook states a fact.
 - payoff: the answer the Short gives, in a sentence. Every fact in it must come from the script below, so the payoff must be something the script states.
 - bridge: the deeper thing the long form has that the Short does not, in a sentence. It names only what the chapters in bridgeChapters contain.
 - sourceChapters: the chapters the Short's facts come from; bridgeChapters: the chapters that hold the bridge's material. Both are chapter numbers from below, 0 to ${input.chapters.length - 1}.
-- hook: a draft of the Short's first line. For each point draft three hooks from three different formulas below, and return the strongest as hook.
+- hook: a draft of the Short's first sentence only: the formula's first beat, 4 to 9 words; its later beats come after it in the script. For each point draft three hooks from three different formulas below, and return the strongest as hook.
 - hookFormula: the name of the formula the strongest hook follows, as the list below names it (for example "Who got paid").
 - order: the suggested publishing order, 1 first. The strongest standalone hook goes first.
 
@@ -114,7 +114,7 @@ Rules:
 - Limits (the app checks them): title ${FIELD_LIMITS.title} characters, question ${FIELD_LIMITS.question}, payoff ${FIELD_LIMITS.payoff}, bridge ${FIELD_LIMITS.bridge}, hook ${FIELD_LIMITS.hook}.
 - Spoken register: concrete nouns, numbers said plainly. No greetings, no channel talk.
 
-The hook rules, which each hook follows:
+The hook rules and formulas, which each hook follows:
 ${shortHookBlock(input.bible)}
 
 ${answerShape}${scriptRules(input.bible)}`,

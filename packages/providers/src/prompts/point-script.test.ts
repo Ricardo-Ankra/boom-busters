@@ -80,8 +80,8 @@ describe('the point script request', () => {
     const text = flat()
     expect(text).toContain('vertical Short of about 45 seconds')
     expect(text).toContain('leave a beat out of the delivery')
-    expect(text).toContain('HOOK (0 to 3 s)')
-    expect(text).toContain('STAKES (3 to 10 s)')
+    expect(text).toContain('HOOK (0 to 3.6 s)')
+    expect(text).toContain('STAKES (3.6 to 10 s)')
     expect(text).toContain('DELIVERY (10 to 32 s)')
     expect(text).toContain('RESOLUTION (32 to 41 s)')
     expect(text).toContain('LOOP (41 to 45 s): one sentence, the last thing heard.')
@@ -101,7 +101,8 @@ describe('the point script request', () => {
     expect(text).toContain('The first sentence is 4 to 9 words')
     expect(text).toContain('The first sentence is a statement, never a question.')
     expect(text).toContain('Three-beat contradiction')
-    expect(text).toContain("The channel's hedging rules still apply")
+    expect(text).toContain('A hedge moves out of the first sentence, never out of the Short.')
+    expect(text).not.toContain('hedging rules')
     expect(text).toContain('loops back into the hook')
     expect(text).toContain(
       'What the full video adds (background only; the Short never mentions it)',
@@ -109,6 +110,8 @@ describe('the point script request', () => {
     expect(text).not.toContain('only the full video has')
     expect(text).toContain('Their own words')
     expect(text).toContain("open on the point's hook draft below unless it breaks a hook rule")
+    expect(text).toContain("one sentence, the hook formula's first beat only")
+    expect(text).toContain("opens with the hook formula's later beats")
   })
 
   it("lists the channel's own Short hook formulas instead of the defaults", () => {
@@ -166,6 +169,8 @@ describe('parsePointScript', () => {
       'The details are in the description.',
       'See the link in the comments.',
       'Subscribe to see how it ended.',
+      'The answer is in the pinned comment.',
+      'Check the comments for what happened next.',
     ]) {
       expect(() => parsePointScript(loopWith(text), 3)).toThrow(
         /the loop points away from the Short/,

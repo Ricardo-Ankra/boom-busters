@@ -73,6 +73,13 @@ describe('the talking-points request', () => {
     expect(text).toContain('Who got paid')
   })
 
+  it('asks for a first sentence only and a question the hook answers with a fact', () => {
+    const text = flat(build())
+    expect(text).not.toContain('funnels')
+    expect(text).toContain('the one question the Short answers; its hook states a fact.')
+    expect(text).toContain("a draft of the Short's first sentence only: the formula's first beat")
+  })
+
   it("lists the channel's own Short hook formulas instead of the defaults", () => {
     const r = buildTalkingPointsRequest({
       bible: {

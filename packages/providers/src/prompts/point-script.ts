@@ -54,13 +54,13 @@ point and one turn: when the material runs long, leave a beat out of the
 delivery rather than squeezing every sentence.
 
 One paragraph per phase, in this order:
-1. HOOK (${SHORT_PHASE_WINDOWS.hook}): open on the point's hook draft below unless it breaks a hook rule. No greeting, no channel name, no "in this video".
-2. STAKES (${SHORT_PHASE_WINDOWS.stakes}): why it matters: the cost, the paradox, who stood to lose.
+1. HOOK (${SHORT_PHASE_WINDOWS.hook}): one sentence, the hook formula's first beat only; open on the point's hook draft below unless it breaks a hook rule. No greeting, no channel name, no "in this video".
+2. STAKES (${SHORT_PHASE_WINDOWS.stakes}): opens with the hook formula's later beats, then why it matters: the cost, the paradox, who stood to lose.
 3. DELIVERY (${SHORT_PHASE_WINDOWS.delivery}): the substance, at speed, with "but" and "then" turns rather than "and".
 4. RESOLUTION (${SHORT_PHASE_WINDOWS.resolution}): the answer to the hook's promise, in plain words. Pay it off; do not withhold it.
 5. LOOP (${SHORT_PHASE_WINDOWS.bridge}): ${SHORT_LOOP_RULE}
 
-The hook rules, which the HOOK paragraph follows:
+The hook rules and formulas, which the HOOK paragraph follows:
 ${shortHookBlock(input.bible)}
 
 Rules:
@@ -115,7 +115,7 @@ export function fullVideoSentences(text: string): number {
 
 /** Words that send a viewer away from the Short: the loop never says them. */
 const LOOP_POINTER =
-  /\b(?:link(?:ed)?\s+(?:below|in|video)|in the (?:comments?|description)|comments? below|description|subscribe)\b/i
+  /\b(?:link(?:ed)?\s+(?:below|in|video)|in the (?:comments?|description)|comments? below|description|subscribe|pinned comment|check the comments)\b/i
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)

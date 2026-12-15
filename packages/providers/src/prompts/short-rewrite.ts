@@ -65,7 +65,7 @@ export function buildShortRewriteRequest(input: {
   const targetPhase = target !== null ? current.paragraphs[target]?.phase : undefined
   const phaseRule =
     targetPhase === 'hook'
-      ? `The hook rules hold for the rewritten paragraph:\n${SHORT_HOOK_RULES}`
+      ? `The hook rules hold for the rewritten paragraph (the channel's Short hook formulas are in the instructions above):\n${SHORT_HOOK_RULES}`
       : targetPhase === 'bridge'
         ? `The rewritten paragraph is the loop: ${SHORT_LOOP_RULE}`
         : null
