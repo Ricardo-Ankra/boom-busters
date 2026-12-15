@@ -200,6 +200,12 @@ function PointCard({
         </CardHeader>
         <CardContent className="flex flex-col gap-2 text-[13px]">
           <Field label="Question">{point.question}</Field>
+          <Field label="Hook">
+            {point.hook}
+            {point.hookFormula ? (
+              <span className="text-[var(--color-text-secondary)]"> ({point.hookFormula})</span>
+            ) : null}
+          </Field>
           <Field label="Payoff">{point.payoff}</Field>
           <Field label="Bridge">{point.bridge}</Field>
           <Field label="Facts from">{point.sourceChapters.map((c) => c.title).join(', ')}</Field>

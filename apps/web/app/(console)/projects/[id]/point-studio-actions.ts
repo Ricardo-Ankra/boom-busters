@@ -262,7 +262,6 @@ export async function rewritePointScript(
           caseTitle: project?.title ?? '',
           point,
           chapters,
-          ctaLine: bible.bible.ctaLine || null,
         }),
         current: stored.data,
         note,

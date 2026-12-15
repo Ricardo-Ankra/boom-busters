@@ -51,6 +51,7 @@ const point = (n: number, over: Partial<TalkingPoint> = {}): TalkingPoint => ({
   bridgeChapters: [1],
   sourceChapters: [0],
   hook: 'Nobody checked the one number that mattered.',
+  hookFormula: '',
   order: n,
   ...over,
 })

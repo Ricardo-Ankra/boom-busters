@@ -52,6 +52,7 @@ function pointCard(n: number, over: Partial<TalkingPointCard> = {}): TalkingPoin
     payoff: `They never tested the cash balances in year ${n}.`,
     bridge: 'The long film walks through how that unravelled.',
     hook: 'Nobody checked the one number that mattered.',
+    hookFormula: '',
     order: n,
     sourceChapters: [{ index: 0, title: 'The missing number' }],
     bridgeChapters: [{ index: 1, title: 'The refusal' }],
@@ -114,6 +115,21 @@ describe('TalkingPointsScreen', () => {
     expect(first.getByText(/The missing number/)).toBeTruthy()
     expect(first.getByText(/The refusal/)).toBeTruthy()
     expect(within(cards[1]!).getByText('Contrarian thesis')).toBeTruthy()
+  })
+
+  it('shows the hook, and the formula beside it only when one is set (decision 535)', () => {
+    render(
+      <TalkingPointsScreen
+        projectId={PROJECT}
+        model={model({
+          points: [pointCard(1, { hookFormula: 'Who got paid' }), pointCard(2), pointCard(3)],
+        })}
+      />,
+    )
+    const cards = screen.getAllByRole('article')
+    expect(within(cards[0]!).getByText(/Nobody checked the one number/)).toBeTruthy()
+    expect(within(cards[0]!).getByText('(Who got paid)')).toBeTruthy()
+    expect(within(cards[1]!).queryByText(/\(.*\)/)).toBeNull()
   })
 
   it('has every action as a labelled button', () => {
