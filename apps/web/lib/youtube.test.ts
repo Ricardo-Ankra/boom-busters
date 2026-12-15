@@ -3,11 +3,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   exchangeCode,
+  insertComment,
   movePublishAt,
   pingChannel,
   refreshAccessToken,
   YOUTUBE_SCOPES,
   YoutubeAuthError,
+  YoutubeCommentError,
   youtubeAuthUrl,
   youtubeRedirectUri,
 } from './youtube'
@@ -220,5 +222,76 @@ describe('movePublishAt', () => {
     const moved = await movePublishAt('ya29.access', 'vid-1', '2026-09-11T15:00:00.000Z')
 
     expect(moved).toEqual({ ok: false, error: 'The request is forbidden.' })
+  })
+})
+
+describe('insertComment (decision 536)', () => {
+  function failure(status: number, reason: string, message = 'nope'): Response {
+    return jsonResponse(status, { error: { message, errors: [{ reason }] } })
+  }
+
+  it('posts the thread body and returns the new thread id', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { id: 'thread-9' }))
+    await expect(insertComment('tok', 'vid-1', 'Full film: https://x.test')).resolves.toBe(
+      'thread-9',
+    )
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toBe('https://www.googleapis.com/youtube/v3/commentThreads?part=snippet')
+    expect(init.method).toBe('POST')
+    expect((init.headers as Record<string, string>)['authorization']).toBe('Bearer tok')
+    expect(JSON.parse(init.body as string)).toEqual({
+      snippet: {
+        videoId: 'vid-1',
+        topLevelComment: { snippet: { textOriginal: 'Full film: https://x.test' } },
+      },
+    })
+  })
+
+  it('maps a 401 to the auth error', async () => {
+    fetchMock.mockResolvedValueOnce(failure(401, 'authError', 'Invalid Credentials'))
+    const error = await insertComment('tok', 'v', 't').catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(YoutubeAuthError)
+    expect((error as YoutubeAuthError).needsReconnect).toBe(false)
+  })
+
+  it('stores the plain message for disabled comments, permanent', async () => {
+    fetchMock.mockResolvedValueOnce(failure(403, 'commentsDisabled'))
+    const error = await insertComment('tok', 'v', 't').catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(YoutubeCommentError)
+    expect((error as YoutubeCommentError).kind).toBe('permanent')
+    expect((error as Error).message).toBe('Comments are turned off on this Short.')
+  })
+
+  it('treats forbidden and 400 as permanent with the API message', async () => {
+    fetchMock.mockResolvedValueOnce(failure(403, 'forbidden', 'Not allowed'))
+    const forbidden = await insertComment('tok', 'v', 't').catch((e: unknown) => e)
+    expect((forbidden as YoutubeCommentError).kind).toBe('permanent')
+    expect((forbidden as Error).message).toBe('Not allowed')
+
+    fetchMock.mockResolvedValueOnce(failure(400, 'invalidCriteria', 'Bad text'))
+    const bad = await insertComment('tok', 'v', 't').catch((e: unknown) => e)
+    expect((bad as YoutubeCommentError).kind).toBe('permanent')
+    expect((bad as Error).message).toBe('Bad text')
+  })
+
+  it('maps videoNotFound to not_yet', async () => {
+    fetchMock.mockResolvedValueOnce(failure(404, 'videoNotFound'))
+    const error = await insertComment('tok', 'v', 't').catch((e: unknown) => e)
+    expect((error as YoutubeCommentError).kind).toBe('not_yet')
+  })
+
+  it('maps 5xx, other 403s and network failures to retryable', async () => {
+    fetchMock.mockResolvedValueOnce(failure(503, 'backendError'))
+    expect(
+      ((await insertComment('t', 'v', 'x').catch((e: unknown) => e)) as YoutubeCommentError).kind,
+    ).toBe('retryable')
+    fetchMock.mockResolvedValueOnce(failure(403, 'quotaExceeded'))
+    expect(
+      ((await insertComment('t', 'v', 'x').catch((e: unknown) => e)) as YoutubeCommentError).kind,
+    ).toBe('retryable')
+    fetchMock.mockRejectedValueOnce(new TypeError('fetch failed'))
+    expect(
+      ((await insertComment('t', 'v', 'x').catch((e: unknown) => e)) as YoutubeCommentError).kind,
+    ).toBe('retryable')
   })
 })
