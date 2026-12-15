@@ -957,7 +957,7 @@ describe('PublishScreen', () => {
   })
 })
 
-describe('the link comment on a Short (decision 536)', () => {
+describe('the link comment on a Short (decision 538)', () => {
   const onYoutube = (over: Partial<RecordProp> = {}) =>
     recordIn('live', { youtubeVideoId: 'short123', ...over })
 

@@ -15,7 +15,7 @@ import type { PublishRecordRow } from './schema'
 import { requireTestDatabase } from './test-database'
 
 /**
- * Decision 536: the documentary link comment's storage. Every test makes its
+ * Decision 538: the documentary link comment's storage. Every test makes its
  * own publish rows (random targets) and removes them; the shared fixture is
  * never touched.
  */
@@ -23,7 +23,7 @@ import { requireTestDatabase } from './test-database'
 const url = requireTestDatabase()
 const suite = url ? describe : describe.skip
 
-suite('decision 536 link comment storage', () => {
+suite('decision 538 link comment storage', () => {
   const { sql, db } = createDb(url ?? 'postgres://unused', { max: 2 })
   const made: string[] = []
 

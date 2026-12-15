@@ -177,7 +177,7 @@ describeDb('publish-runner', () => {
       // The quota-day counter was stamped by the atomic claim.
       expect(stored?.uploadStartedAt).not.toBeNull()
       expect(broker.submitMediaJob).not.toHaveBeenCalled()
-      // Decision 536: a master never gets a link comment.
+      // Decision 538: a master never gets a link comment.
       expect(stored?.linkCommentStatus).toBeNull()
     },
   )
@@ -242,12 +242,12 @@ describeDb('publish-runner', () => {
       expect(result).toMatchObject({ outcome: 'mock-scheduled' })
       const scheduled = await getPublishRecord(db, 'short', short.id)
       expect(scheduled?.status).toBe('scheduled')
-      // Decision 536: a scheduled Short is waiting to post its link comment.
+      // Decision 538: a scheduled Short is waiting to post its link comment.
       expect(scheduled?.linkCommentStatus).toBe('pending')
     },
   )
 
-  describe('the link comment waits only for a Short that goes public by itself (decision 536)', () => {
+  describe('the link comment waits only for a Short that goes public by itself (decision 538)', () => {
     async function readyShort(overrides: Partial<typeof publishRecords.$inferInsert>) {
       const short = await insertShort(db, {
         projectId: FIXTURE_PROJECT_ID,

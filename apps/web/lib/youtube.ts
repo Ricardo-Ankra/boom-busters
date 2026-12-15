@@ -247,7 +247,7 @@ export async function videoProcessed(accessToken: string, videoId: string): Prom
 }
 
 /**
- * How a failed `commentThreads.insert` should be treated (decision 536):
+ * How a failed `commentThreads.insert` should be treated (decision 538):
  * `permanent` stores its message on the record and stops, `not_yet` leaves the
  * comment pending (YouTube does not know the video yet), `retryable` is
  * Google's side or the network and passing.

@@ -102,7 +102,7 @@ const SINGLETONS: Record<string, { key: string; mode: 'cancel' } | null> = {
   //   each cancellation deserves its own pass, as cancellation-mirror's does.
   'thumbnail-set-runner': null,
   'script-review-cancelled': null,
-  // - link-comment-runner (decision 536) runs on a cron and an event keyed by a
+  // - link-comment-runner (decision 538) runs on a cron and an event keyed by a
   //   record; its `concurrency: [{ limit: 1 }]` queues a manual request behind a
   //   sweep, and a post is idempotent: a posted record is no longer due.
   'link-comment-runner': null,

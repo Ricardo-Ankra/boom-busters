@@ -448,7 +448,7 @@ export function PublishScreen({
                     It is on YouTube now — set the related video link in Studio → mark done
                   </button>
                 ) : null}
-                {/* Decision 536: the documentary link posted as a comment on the Short. */}
+                {/* Decision 538: the documentary link posted as a comment on the Short. */}
                 {item.targetType === 'short' && item.record?.youtubeVideoId ? (
                   <LinkCommentLine
                     videoId={item.record.youtubeVideoId}
@@ -694,7 +694,7 @@ export function PublishScreen({
 }
 
 /**
- * Decision 536: one line and at most one button for a Short's link comment,
+ * Decision 538: one line and at most one button for a Short's link comment,
  * by status. Pending has no button: the runner posts it once the Short and
  * the documentary are both public.
  */

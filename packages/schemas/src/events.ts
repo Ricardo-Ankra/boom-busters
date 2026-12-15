@@ -402,7 +402,7 @@ export const AnalyticsRefreshRequestedSchema = z.object({
 })
 
 /**
- * Decision 536: post the documentary link comment on one Short now, rather
+ * Decision 538: post the documentary link comment on one Short now, rather
  * than at the next half-hourly sweep. The poster still posts only when the
  * Short and the documentary are both public.
  */

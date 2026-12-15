@@ -1,4 +1,4 @@
-# The documentary link as a comment on each Short (decision 536)
+# The documentary link as a comment on each Short (decision 538)
 
 Spec: this plan is the spec. It records what the owner approved on 2026-12-15.
 
@@ -18,7 +18,7 @@ pins it in Studio; the UI says so.
 
 - Work in `C:/Users/ricar/OneDrive/Desktop/Boom & Busters/boom-busters/.claude/worktrees/short-link-comment`
   on branch `short-link-comment`. Never touch the main checkout or another worktree.
-- Decision number 536. Comments, tests and PROGRESS.md say "decision 536".
+- Decision number 538 (renumbered from 536, taken on master). Comments, tests and PROGRESS.md say "decision 538".
 - The app already holds the `https://www.googleapis.com/auth/youtube` scope
   (`apps/web/lib/youtube.ts`), which covers `commentThreads.insert`. No new
   scope and no reconnect.
@@ -127,10 +127,10 @@ pins it in Studio; the UI says so.
 
 ### Task 4: PROGRESS.md
 
-Append "## The documentary link as a comment on each Short (decision 536)"
+Append "## The documentary link as a comment on each Short (decision 538)"
 at the end of PROGRESS.md in the style of the last sections: a checklist, and
 "Decisions made": posted only when both the Short and the documentary are
 public; the cron every 30 minutes; the API cannot pin, so the owner pins in
 Studio; old Shorts by button only, as the owner chose; the exact comment text;
-mock mode never calls YouTube. Add decision 536 to the numbered decisions list
+mock mode never calls YouTube. Add decision 538 to the numbered decisions list
 the way decision 534 was added (keep Markdown list numbering valid).

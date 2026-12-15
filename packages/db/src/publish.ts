@@ -297,13 +297,13 @@ export async function countUploadsSince(
 }
 
 /**
- * Decision 536: how long after its publish moment a Short is treated as public
+ * Decision 538: how long after its publish moment a Short is treated as public
  * (and the documentary too): YouTube flips a scheduled video a little late.
  */
 export const LINK_COMMENT_GRACE_MS = 10 * 60_000
 
 /**
- * Decision 536: Short records whose documentary link comment is waiting and
+ * Decision 538: Short records whose documentary link comment is waiting and
  * whose Short is public now: a video on YouTube, a status that holds one
  * (never draft, uploading or failed), and a publish moment that passed at
  * least `LINK_COMMENT_GRACE_MS` ago.
@@ -324,7 +324,7 @@ export async function listDueLinkComments(db: Database, now: Date): Promise<Publ
     .orderBy(asc(publishRecords.publishAt))
 }
 
-/** Decision 536: record how the link comment went. */
+/** Decision 538: record how the link comment went. */
 export async function setLinkComment(
   db: Database,
   id: string,
@@ -344,7 +344,7 @@ export async function setLinkComment(
 }
 
 /**
- * Decision 536: ask for the link comment on a Short. Only a Short record with
+ * Decision 538: ask for the link comment on a Short. Only a Short record with
  * a YouTube video whose comment is not already posted; clears the last error.
  * Returns the row, or undefined when nothing qualified.
  */

@@ -125,7 +125,7 @@ export interface PublishRecordProp {
   publishAtIso: string | null
   youtubeVideoId: string | null
   errorMessage: string | null
-  /** Decision 536: the link comment on a Short; null until asked for. */
+  /** Decision 538: the link comment on a Short; null until asked for. */
   linkCommentStatus?: PublishRecordRow['linkCommentStatus']
   linkCommentError?: string | null
   title: string | null

@@ -1387,7 +1387,7 @@ describeDb('uploading a thumbnail', () => {
   })
 })
 
-describeDb('requestLinkCommentAction (decision 536)', () => {
+describeDb('requestLinkCommentAction (decision 538)', () => {
   let shortId: string
 
   beforeEach(async () => {

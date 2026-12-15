@@ -244,7 +244,7 @@ export const publishStatusEnum = pgEnum('publish_status', [
   'live',
   'failed',
 ])
-/** Decision 536: the documentary link comment on a public Short. Null means none wanted. */
+/** Decision 538: the documentary link comment on a public Short. Null means none wanted. */
 export const linkCommentStatusEnum = pgEnum('link_comment_status', ['pending', 'posted', 'failed'])
 export const privacyStatusEnum = pgEnum('privacy_status', ['private', 'unlisted', 'public'])
 
@@ -1655,7 +1655,7 @@ export const publishRecords = pgTable(
     testStartedAt: timestamp('test_started_at', { withTimezone: true }),
     /** When the owner said the thumbnail test ended. */
     testEndedAt: timestamp('test_ended_at', { withTimezone: true }),
-    /** Decision 536: null means no link comment is wanted on this Short. */
+    /** Decision 538: null means no link comment is wanted on this Short. */
     linkCommentStatus: linkCommentStatusEnum('link_comment_status'),
     linkCommentId: text('link_comment_id'),
     linkCommentError: text('link_comment_error'),

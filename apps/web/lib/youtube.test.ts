@@ -225,7 +225,7 @@ describe('movePublishAt', () => {
   })
 })
 
-describe('insertComment (decision 536)', () => {
+describe('insertComment (decision 538)', () => {
   function failure(status: number, reason: string, message = 'nope'): Response {
     return jsonResponse(status, { error: { message, errors: [{ reason }] } })
   }

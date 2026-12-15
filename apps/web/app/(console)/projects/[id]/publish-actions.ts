@@ -973,7 +973,7 @@ export async function retryPublish(targetType: string, targetId: string): Promis
 }
 
 /**
- * Decision 536: ask for the link comment on a public Short. The db helper only
+ * Decision 538: ask for the link comment on a public Short. The db helper only
  * queues a Short record that has a YouTube video and no posted comment, so a
  * record without a video is refused in words here; the runner then posts the
  * comment once the Short and the documentary are both public.

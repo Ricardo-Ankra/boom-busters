@@ -24,7 +24,7 @@ import { linkCommentRunner, linkCommentText } from './link-comment-runner'
 type Swept = { result?: unknown }
 
 /**
- * Decision 536: the link-comment poster against the real database. Every test
+ * Decision 538: the link-comment poster against the real database. Every test
  * makes its own project, Shorts and publish records, and removes them; the
  * shared fixture project is never touched. YouTube is a mock, never called.
  */
@@ -67,7 +67,7 @@ const describeDb = requireTestDatabase() ? describe : describe.skip
 const CHAPTER = '01HQ0000000000000000000CH1'
 const HOUR = 3600 * 1000
 
-describeDb('link-comment-runner (decision 536)', () => {
+describeDb('link-comment-runner (decision 538)', () => {
   const projectIds: string[] = []
   let shortCounter = 0
 

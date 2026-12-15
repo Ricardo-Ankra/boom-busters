@@ -15401,7 +15401,7 @@ Decisions made:
   closes every live run on the project; stopping inside the action could
   catch the replanner run a quick Redraft starts and wedge it.
 
-## The documentary link as a comment on each Short (decision 536)
+## The documentary link as a comment on each Short (decision 538)
 
 A Short reached 1,331 views on 13 Dec 2026 and sent no viewers to its
 documentary, which stayed at 48 views. The Short's closing line now loops back

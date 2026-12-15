@@ -27,7 +27,7 @@ import { inngest } from '../client'
 import { events } from '../events'
 
 /**
- * link-comment-runner (decision 536): once a Short is public, post a comment
+ * link-comment-runner (decision 538): once a Short is public, post a comment
  * on it that links the full documentary. A cron every 30 minutes sweeps the
  * Shorts whose comment is pending; `publish/link_comment.requested` does one
  * Short now (the Publish screen's button).
