@@ -15405,7 +15405,7 @@ Decisions made:
 
 A Short reached 1,331 views on 13 Dec 2026 and sent no viewers to its
 documentary, which stayed at 48 views. The Short's closing line now loops back
-into its hook (decision 535), so the link moves out of the video and into a
+into its hook (decision 537), so the link moves out of the video and into a
 comment the channel posts on the Short.
 
 - [x] Migration 0071: `link_comment_status` (`pending`, `posted`, `failed`;
