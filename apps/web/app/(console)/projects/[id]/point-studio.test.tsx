@@ -212,7 +212,7 @@ describe('PointStudio', () => {
   it('shows the script as five labelled phase blocks with the words against the window', () => {
     renderStudio()
 
-    for (const label of ['Hook', 'Stakes', 'Delivery', 'Resolution', 'Bridge']) {
+    for (const label of ['Hook', 'Stakes', 'Delivery', 'Resolution', 'Loop']) {
       expect(screen.getByRole('group', { name: `${label} phase` })).toBeInTheDocument()
     }
     expect(screen.getByText('112 words, about 43 s; aim for 45 s, 35 to 55 s')).toBeInTheDocument()

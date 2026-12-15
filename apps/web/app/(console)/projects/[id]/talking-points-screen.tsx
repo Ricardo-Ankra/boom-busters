@@ -207,9 +207,11 @@ function PointCard({
             ) : null}
           </Field>
           <Field label="Payoff">{point.payoff}</Field>
-          <Field label="Bridge">{point.bridge}</Field>
+          <Field label="What the full video adds">{point.bridge}</Field>
           <Field label="Facts from">{point.sourceChapters.map((c) => c.title).join(', ')}</Field>
-          <Field label="Bridges to">{point.bridgeChapters.map((c) => c.title).join(', ')}</Field>
+          <Field label="Full video covers">
+            {point.bridgeChapters.map((c) => c.title).join(', ')}
+          </Field>
 
           {redoing ? (
             <div className="flex flex-col gap-2">

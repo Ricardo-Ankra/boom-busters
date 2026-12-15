@@ -43,7 +43,7 @@ const PHASE_LABELS: Record<ShortPhase, string> = {
   stakes: 'Stakes',
   delivery: 'Delivery',
   resolution: 'Resolution',
-  bridge: 'Bridge',
+  bridge: 'Loop',
 }
 
 /** The rule book's runtime, said once for the meter: "aim for 45 s, 35 to 55 s". */

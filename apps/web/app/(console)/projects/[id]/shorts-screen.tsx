@@ -362,7 +362,7 @@ function ShortCard({
         {short.point ? (
           <div className="flex flex-col gap-1 text-[12px] text-[var(--color-text-secondary)]">
             <p>
-              Promises:{' '}
+              Full video covers:{' '}
               {short.point.bridgeChapterTitles.length > 0
                 ? short.point.bridgeChapterTitles.join(', ')
                 : 'no chapter named'}
@@ -463,11 +463,11 @@ function ShortCard({
           </Button>
         ) : null}
 
-        {/* A point Short always ends on its bridge to the long form (the render
+        {/* A point Short always ends on its loop line, no end card (the render
             forces it), so it has no ending to choose. */}
         {short.kind === 'point' ? (
           <p className="text-[12px] text-[var(--color-text-secondary)]">
-            Ends with a bridge to the full video
+            Ends on a loop back to the hook
           </p>
         ) : (
           <>
