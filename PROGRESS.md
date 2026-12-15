@@ -15516,3 +15516,73 @@ Decisions made:
   `short-link-comment`), which is why the end card and `ctaLine` go here.
 - **Open for the owner, after the merge:** draft the Boom & Busters Short
   hooks list in the Bible tab. Until then the six defaults apply.
+
+## The documentary link as a comment on each Short (decision 538)
+
+A Short reached 1,331 views on 13 Dec 2026 and sent no viewers to its
+documentary, which stayed at 48 views. The Short's closing line now loops back
+into its hook (decision 537), so the link moves out of the video and into a
+comment the channel posts on the Short.
+
+- [x] Migration 0071: `link_comment_status` (`pending`, `posted`, `failed`;
+      null means not wanted), `link_comment_id`, `link_comment_error` and
+      `link_comment_posted_at` on `publish_records`, with the db helpers
+      `listDueLinkComments`, `setLinkComment` and `requestLinkComment`.
+- [x] `lib/youtube.ts` `insertComment` (`commentThreads.insert`) and
+      `YoutubeCommentError` with the kinds `permanent`, `not_yet` and
+      `retryable`.
+- [x] The link-comment runner: a cron every 30 minutes
+      (`TZ=UTC */30 * * * *`) and the event `publish/link_comment.requested`.
+      A 401 refreshes the token once and retries.
+- [x] The publish runner sets `pending` when a Short will go public by itself
+      (public now, or scheduled ahead), in mock and live mode, and never on a
+      master.
+- [x] Publish screen: per Short with a video id, Post link comment, the
+      pending line, the posted line with Open in Studio, or the failure with
+      Try again; `requestLinkCommentAction`.
+- [x] Tests: the db helpers, `insertComment`, the runner (each outcome, the
+      48 hour limit, the dead token, mock mode), the publish runner and the
+      screen.
+
+Decisions made:
+
+- **Posted only when both videos are public.** YouTube refuses comments on a
+  private video, and a scheduled Short is private until its publish time. The
+  runner reads both publish records (a video id, a scheduled, uploaded or live
+  status, and a publish time at least 10 minutes in the past, a grace margin
+  for YouTube flipping a scheduled video late) and waits until both qualify, so
+  the comment never points at a private video.
+- **A publish-now private video is not public.** The publish runner queues the
+  comment only for a Short that goes public by itself: set public, or scheduled
+  ahead. A publish-now private Short stays null, and the owner uses the button
+  once it is public. The cron treats the documentary the same way: it must be
+  set public, or have a real schedule (a publish time after its upload began).
+- **The button is the owner's word that both videos are live.** A run started
+  by `publish/link_comment.requested` skips the privacy rule on the
+  documentary. It still needs the video id, a status that holds one and a
+  publish time that has passed.
+- **The sweep is every 30 minutes.** The event covers the button; the cron
+  covers scheduled Shorts and any send that failed. If `inngest.send` fails the
+  action still returns ok, because the sweep posts pending rows.
+- **The cron is idle in mock mode.** A local mock run against a real database
+  never marks real Shorts posted. The button still records a mock comment.
+- **The text is exact.** `Watch the full documentary: <title>` on one line and
+  `https://www.youtube.com/watch?v=<id>` on the next.
+- **Failures.** `permanent` marks the row failed. `not_yet` and `retryable`
+  both wait, and both fail once the Short's publish time is 48 hours old
+  (`YouTube cannot find this Short.` for `not_yet`). A 400 `processingFailure`
+  is `retryable`. A dead refresh token marks the connection invalid with one
+  notice per transition and leaves the Short pending, so a reconnect lets it
+  post. A token endpoint failure that is not a dead token (a 503, say) is
+  transient: the row stays pending, the connection is kept, no notice.
+- **Posting and saving are separate steps.** `post-<id>` posts and returns the
+  new comment id; `save-<id>` writes it, so a database failure retries only the
+  save and never posts a second comment.
+- **The API cannot pin a comment.** The owner pins it in Studio; the posted
+  line links to the Short's comments page there.
+- **Old Shorts get a comment by button only.** The owner chose this on
+  2026-12-15; nothing is backfilled.
+- **The event name uses an underscore**, `publish/link_comment.requested`, like
+  every other event.
+- **Mock mode never calls YouTube.** It records `mock-comment-` plus the last
+  8 characters of the publish record's id.

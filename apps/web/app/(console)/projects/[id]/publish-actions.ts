@@ -14,6 +14,7 @@ import {
   listThumbnails,
   listVariants,
   mergePublishMetadata,
+  requestLinkComment,
   listCastMembers,
   addUploadedThumbnail,
   channelForProject,
@@ -965,6 +966,45 @@ export async function retryPublish(targetType: string, targetId: string): Promis
   } catch (error) {
     console.error('[publish] could not retry the upload', error)
     return { ok: false, error: 'Could not reach Inngest to retry the upload.' }
+  }
+
+  revalidatePath(`/projects/${projectId}`)
+  return { ok: true }
+}
+
+/**
+ * Decision 538: ask for the link comment on a public Short. The db helper only
+ * queues a Short record that has a YouTube video and no posted comment, so a
+ * record without a video is refused in words here; the runner then posts the
+ * comment once the Short and the documentary are both public.
+ */
+export async function requestLinkCommentAction(shortId: string): Promise<ActionResult> {
+  await requireOwner()
+  const invalid = parseTarget('short', shortId)
+  if (invalid) return invalid
+
+  const projectId = await projectIdOf('short', shortId)
+  if (!projectId) return { ok: false, error: 'Unknown target' }
+
+  const record = await getPublishRecord(db, 'short', shortId)
+  if (!record?.youtubeVideoId) {
+    return {
+      ok: false,
+      error: 'This Short is not on YouTube yet, so there is nothing to comment on.',
+    }
+  }
+  if (record.linkCommentStatus === 'posted') {
+    return { ok: false, error: 'The link comment is already posted.' }
+  }
+
+  const queued = await requestLinkComment(db, record.id)
+  if (!queued) return { ok: false, error: 'The link comment could not be queued for this Short.' }
+
+  try {
+    await inngest.send(events.publishLinkCommentRequested.create({ recordId: record.id }))
+  } catch (error) {
+    // The row stays pending, so the 30-minute sweep still posts it.
+    console.error('[publish] could not request the link comment', error)
   }
 
   revalidatePath(`/projects/${projectId}`)

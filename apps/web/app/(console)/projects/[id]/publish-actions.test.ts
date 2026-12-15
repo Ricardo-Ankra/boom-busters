@@ -58,6 +58,7 @@ import { env } from '@/lib/env'
 import {
   generateDescription,
   publishNow,
+  requestLinkCommentAction,
   reschedulePublish,
   schedulePublish,
   savePublishDraft,
@@ -1383,5 +1384,84 @@ describeDb('uploading a thumbnail', () => {
     })
     await updatePublishRecord(db, record.id, { status: 'live' })
     expect(await uploadThumbnail(pngForm())).toEqual({ ok: true })
+  })
+})
+
+describeDb('requestLinkCommentAction (decision 538)', () => {
+  let shortId: string
+
+  beforeEach(async () => {
+    inngestSeam.send.mockReset()
+    inngestSeam.send.mockResolvedValue(undefined)
+    await seed(db)
+    await db.delete(publishRecords)
+    await db.delete(shorts)
+    shortId = (
+      await insertShort(db, {
+        projectId: FIXTURE_PROJECT_ID,
+        segmentRef: { chapterId: 'c', fromParagraph: 0, toParagraph: 0 },
+        title: 'A Short',
+      })
+    ).id
+  })
+
+  afterEach(async () => {
+    await db.delete(publishRecords)
+    await db.delete(shorts)
+  })
+
+  it('refuses in words when the Short is not on YouTube', async () => {
+    await ensurePublishRecord(db, 'short', shortId)
+    const result = await requestLinkCommentAction(shortId)
+    expect(result).toEqual({
+      ok: false,
+      error: 'This Short is not on YouTube yet, so there is nothing to comment on.',
+    })
+    expect(inngestSeam.send).not.toHaveBeenCalled()
+  })
+
+  it('queues the comment and sends publish/link_comment.requested', async () => {
+    const record = await ensurePublishRecord(db, 'short', shortId)
+    await updatePublishRecord(db, record.id, { youtubeVideoId: 'short123' })
+
+    expect(await requestLinkCommentAction(shortId)).toEqual({ ok: true })
+
+    const after = await getPublishRecord(db, 'short', shortId)
+    expect(after?.linkCommentStatus).toBe('pending')
+    expect(inngestSeam.send).toHaveBeenCalledTimes(1)
+    expect(inngestSeam.send.mock.calls[0]![0]).toMatchObject({
+      name: 'publish/link_comment.requested',
+      data: { recordId: record.id },
+    })
+  })
+
+  it('clears the last error when asked again after a failure', async () => {
+    const record = await ensurePublishRecord(db, 'short', shortId)
+    await updatePublishRecord(db, record.id, { youtubeVideoId: 'short123' })
+    await db
+      .update(publishRecords)
+      .set({ linkCommentStatus: 'failed', linkCommentError: 'Comments are off' })
+      .where(eq(publishRecords.id, record.id))
+
+    expect(await requestLinkCommentAction(shortId)).toEqual({ ok: true })
+
+    const after = await getPublishRecord(db, 'short', shortId)
+    expect(after?.linkCommentStatus).toBe('pending')
+    expect(after?.linkCommentError).toBeNull()
+  })
+
+  it('refuses a comment that is already posted', async () => {
+    const record = await ensurePublishRecord(db, 'short', shortId)
+    await updatePublishRecord(db, record.id, { youtubeVideoId: 'short123' })
+    await db
+      .update(publishRecords)
+      .set({ linkCommentStatus: 'posted' })
+      .where(eq(publishRecords.id, record.id))
+
+    expect(await requestLinkCommentAction(shortId)).toEqual({
+      ok: false,
+      error: 'The link comment is already posted.',
+    })
+    expect(inngestSeam.send).not.toHaveBeenCalled()
   })
 })

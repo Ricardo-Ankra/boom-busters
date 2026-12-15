@@ -25,6 +25,7 @@ const publishNow = vi.fn()
 const refreshAnalytics = vi.fn()
 const removeThumbnail = vi.fn()
 const reschedulePublish = vi.fn()
+const requestLinkCommentAction = vi.fn()
 const retryPublish = vi.fn()
 const savePublishDraft = vi.fn()
 const schedulePublish = vi.fn()
@@ -37,6 +38,7 @@ vi.mock('./publish-actions', () => ({
   refreshAnalytics: (...args: unknown[]) => refreshAnalytics(...args),
   removeThumbnail: (...args: unknown[]) => removeThumbnail(...args),
   reschedulePublish: (...args: unknown[]) => reschedulePublish(...args),
+  requestLinkCommentAction: (...args: unknown[]) => requestLinkCommentAction(...args),
   retryPublish: (...args: unknown[]) => retryPublish(...args),
   savePublishDraft: (...args: unknown[]) => savePublishDraft(...args),
   schedulePublish: (...args: unknown[]) => schedulePublish(...args),
@@ -106,6 +108,7 @@ beforeEach(() => {
     publishNow,
     refreshAnalytics,
     removeThumbnail,
+    requestLinkCommentAction,
     reschedulePublish,
     retryPublish,
     savePublishDraft,
@@ -951,5 +954,66 @@ describe('PublishScreen', () => {
       ],
     })
     expect(screen.queryByRole('button', { name: 'Move the slot' })).not.toBeInTheDocument()
+  })
+})
+
+describe('the link comment on a Short (decision 538)', () => {
+  const onYoutube = (over: Partial<RecordProp> = {}) =>
+    recordIn('live', { youtubeVideoId: 'short123', ...over })
+
+  it('offers Post link comment before it is asked for, and sends the Short id', async () => {
+    const user = userEvent.setup()
+    renderScreen({ items: [shortItem({ record: onYoutube() })] })
+
+    await user.click(screen.getByRole('button', { name: 'Post link comment' }))
+    expect(requestLinkCommentAction).toHaveBeenCalledWith(SHORT)
+  })
+
+  it('says when it will post while pending, with no button', () => {
+    renderScreen({ items: [shortItem({ record: onYoutube({ linkCommentStatus: 'pending' }) })] })
+
+    expect(
+      screen.getByText(
+        'The link comment posts once this Short and the documentary are both public.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Post link comment' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+  })
+
+  it('says it is posted and links to the Short comments in Studio', () => {
+    renderScreen({ items: [shortItem({ record: onYoutube({ linkCommentStatus: 'posted' }) })] })
+
+    expect(
+      screen.getByText(/Link comment posted\. Pin it on the Short in YouTube Studio\./),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open in Studio' })).toHaveAttribute(
+      'href',
+      'https://studio.youtube.com/video/short123/comments',
+    )
+    expect(screen.queryByRole('button', { name: 'Post link comment' })).toBeNull()
+  })
+
+  it('shows the stored error with Try again when it failed', async () => {
+    const user = userEvent.setup()
+    renderScreen({
+      items: [
+        shortItem({
+          record: onYoutube({ linkCommentStatus: 'failed', linkCommentError: 'Comments are off' }),
+        }),
+      ],
+    })
+
+    expect(screen.getByText('Comments are off')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(requestLinkCommentAction).toHaveBeenCalledWith(SHORT)
+  })
+
+  it('shows nothing for a Short that is not on YouTube, or for a master', () => {
+    renderScreen({
+      items: [shortItem({ record: recordIn('draft') }), masterItem({ record: onYoutube() })],
+    })
+
+    expect(screen.queryByRole('button', { name: 'Post link comment' })).toBeNull()
   })
 })

@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { kindLabel } from '@/lib/line-up-model'
-import type { PublishItemModel, PublishModel } from '@/lib/publish-review'
+import type { PublishItemModel, PublishModel, PublishRecordProp } from '@/lib/publish-review'
 import {
   PUBLISH_STATUS_LABELS,
   PUBLISH_STATUS_TONES,
@@ -23,6 +23,7 @@ import {
   markProjectDone,
   publishNow,
   refreshAnalytics,
+  requestLinkCommentAction,
   reschedulePublish,
   retryPublish,
   schedulePublish,
@@ -447,6 +448,23 @@ export function PublishScreen({
                     It is on YouTube now — set the related video link in Studio → mark done
                   </button>
                 ) : null}
+                {/* Decision 538: the documentary link posted as a comment on the Short. */}
+                {item.targetType === 'short' && item.record?.youtubeVideoId ? (
+                  <LinkCommentLine
+                    videoId={item.record.youtubeVideoId}
+                    status={item.record.linkCommentStatus}
+                    error={item.record.linkCommentError}
+                    busy={busy}
+                    pressed={pressed === `link-comment-${item.targetId}`}
+                    onRequest={() =>
+                      void act(
+                        () => requestLinkCommentAction(item.targetId),
+                        'The link comment is queued',
+                        `link-comment-${item.targetId}`,
+                      )
+                    }
+                  />
+                ) : null}
               </CardContent>
             </Card>
           )
@@ -672,6 +690,62 @@ export function PublishScreen({
         </section>
       ) : null}
     </section>
+  )
+}
+
+/**
+ * Decision 538: one line and at most one button for a Short's link comment,
+ * by status. Pending has no button: the runner posts it once the Short and
+ * the documentary are both public.
+ */
+function LinkCommentLine({
+  videoId,
+  status,
+  error,
+  busy,
+  pressed,
+  onRequest,
+}: {
+  videoId: string
+  status: PublishRecordProp['linkCommentStatus']
+  error: string | null | undefined
+  busy: boolean
+  pressed: boolean
+  onRequest: () => void
+}) {
+  if (status === 'pending') {
+    return (
+      <p className="text-[12px] text-[var(--color-text-secondary)]">
+        The link comment posts once this Short and the documentary are both public.
+      </p>
+    )
+  }
+  if (status === 'posted') {
+    return (
+      <p className="flex flex-wrap items-center gap-x-3 text-[12px] text-[var(--color-text-secondary)]">
+        Link comment posted. Pin it on the Short in YouTube Studio.
+        <a
+          href={`https://studio.youtube.com/video/${videoId}/comments`}
+          target="_blank"
+          rel="noreferrer noopener"
+          className="-my-[11px] py-[11px] text-[var(--color-accent-text)] underline"
+        >
+          Open in Studio
+        </a>
+      </p>
+    )
+  }
+  return (
+    <div className="flex flex-col gap-2">
+      {status === 'failed' && error ? (
+        <p className="text-[12px] text-[var(--color-danger)]">{error}</p>
+      ) : null}
+      <div>
+        <Button variant="outline" busy={pressed} disabled={busy} onClick={onRequest}>
+          {status === 'failed' ? 'Try again' : 'Post link comment'}
+        </Button>
+      </div>
+    </div>
   )
 }
 

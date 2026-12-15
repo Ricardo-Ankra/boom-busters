@@ -10,6 +10,7 @@ import { dossierRunner } from './dossier-runner'
 import { draftRunner } from './draft-runner'
 import { failureMirror } from './failure-mirror'
 import { keywordMeasurer } from './keyword-measurer'
+import { linkCommentRunner } from './link-comment-runner'
 import { motionDerivationCancelled, motionExemplarDeriver } from './motion-exemplar-deriver'
 import { motionExemplarRefiner } from './motion-exemplar-refiner'
 import { motionReferenceReader } from './motion-reference-reader'
@@ -100,6 +101,7 @@ export const functions = [
   teaserRebuildRunner,
   teaserShotFetcher,
   publishRunner,
+  linkCommentRunner,
   thumbnailSetRunner,
 ]
 
@@ -117,6 +119,7 @@ export {
   draftRunner,
   failureMirror,
   keywordMeasurer,
+  linkCommentRunner,
   motionDerivationCancelled,
   motionExemplarDeriver,
   motionExemplarRefiner,

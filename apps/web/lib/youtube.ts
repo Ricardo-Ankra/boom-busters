@@ -247,6 +247,87 @@ export async function videoProcessed(accessToken: string, videoId: string): Prom
 }
 
 /**
+ * How a failed `commentThreads.insert` should be treated (decision 538):
+ * `permanent` stores its message on the record and stops, `not_yet` leaves the
+ * comment pending (YouTube does not know the video yet), `retryable` is
+ * Google's side or the network and passing.
+ */
+export class YoutubeCommentError extends Error {
+  readonly kind: 'permanent' | 'not_yet' | 'retryable'
+  constructor(message: string, kind: 'permanent' | 'not_yet' | 'retryable') {
+    super(message)
+    this.name = 'YoutubeCommentError'
+    this.kind = kind
+  }
+}
+
+/**
+ * Post a top-level comment on a video (`commentThreads.insert`, 50 quota
+ * units) and return the new thread id. Throws `YoutubeAuthError` on a 401,
+ * and `YoutubeCommentError` for everything else, classified for the caller.
+ */
+export async function insertComment(
+  accessToken: string,
+  videoId: string,
+  text: string,
+): Promise<string> {
+  let response: Response
+  try {
+    response = await fetch('https://www.googleapis.com/youtube/v3/commentThreads?part=snippet', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${accessToken}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        snippet: { videoId, topLevelComment: { snippet: { textOriginal: text } } },
+      }),
+    })
+  } catch (cause) {
+    throw new YoutubeCommentError(
+      `commentThreads.insert could not reach YouTube: ${cause instanceof Error ? cause.message : String(cause)}`,
+      'retryable',
+    )
+  }
+
+  const payload = (await response.json().catch(() => ({}))) as {
+    id?: string
+    error?: { message?: string; errors?: { reason?: string }[] }
+  }
+  if (response.ok) {
+    if (!payload.id) {
+      throw new YoutubeCommentError(
+        'commentThreads.insert answered without a thread id',
+        'retryable',
+      )
+    }
+    return payload.id
+  }
+
+  const reason = payload.error?.errors?.[0]?.reason
+  const detail = payload.error?.message ?? `commentThreads.insert answered ${response.status}`
+  if (response.status === 401) {
+    // An expired or revoked access token; the caller refreshes, and only a
+    // dead refresh token (invalid_grant, mapped in tokenRequest) needs the owner.
+    throw new YoutubeAuthError(detail, false)
+  }
+  if (response.status === 403 && (reason === 'commentsDisabled' || reason === 'forbidden')) {
+    throw new YoutubeCommentError(
+      reason === 'commentsDisabled' ? 'Comments are turned off on this Short.' : detail,
+      'permanent',
+    )
+  }
+  if (response.status === 404 && reason === 'videoNotFound') {
+    throw new YoutubeCommentError(detail, 'not_yet')
+  }
+  if (response.status === 400) {
+    // YouTube is still working on the video: passing, not the owner's problem.
+    throw new YoutubeCommentError(
+      detail,
+      reason === 'processingFailure' ? 'retryable' : 'permanent',
+    )
+  }
+  throw new YoutubeCommentError(detail, 'retryable')
+}
+
+/**
  * The connection-health ping (spec section 9): the cheapest authenticated
  * read there is — `channels.list mine=true`, 1 quota unit.
  */

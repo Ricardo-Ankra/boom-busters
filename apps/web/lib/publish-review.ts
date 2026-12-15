@@ -125,6 +125,9 @@ export interface PublishRecordProp {
   publishAtIso: string | null
   youtubeVideoId: string | null
   errorMessage: string | null
+  /** Decision 538: the link comment on a Short; null until asked for. */
+  linkCommentStatus?: PublishRecordRow['linkCommentStatus']
+  linkCommentError?: string | null
   title: string | null
   /** Why the last scoring run kept no scores, or kept only some; empty when it did not fail. */
   titleScoreNote: string
@@ -651,6 +654,8 @@ function toRecordProp(
     publishAtIso: row.publishAt?.toISOString() ?? null,
     youtubeVideoId: row.youtubeVideoId,
     errorMessage: typeof error?.message === 'string' ? error.message : null,
+    linkCommentStatus: row.linkCommentStatus,
+    linkCommentError: row.linkCommentError,
     title: draft.success ? (draft.data.title ?? null) : null,
     titleScoreNote: draft.success ? draft.data.titleScoreNote : '',
     descriptionBody: draft.success ? (draft.data.descriptionBody ?? null) : null,
