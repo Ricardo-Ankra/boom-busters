@@ -15418,8 +15418,9 @@ comment the channel posts on the Short.
 - [x] The link-comment runner: a cron every 30 minutes
       (`TZ=UTC */30 * * * *`) and the event `publish/link_comment.requested`.
       A 401 refreshes the token once and retries.
-- [x] The publish runner sets `pending` when a Short is scheduled, in mock and
-      live mode, and never on a master.
+- [x] The publish runner sets `pending` when a Short will go public by itself
+      (public now, or scheduled ahead), in mock and live mode, and never on a
+      master.
 - [x] Publish screen: per Short with a video id, Post link comment, the
       pending line, the posted line with Open in Studio, or the failure with
       Try again; `requestLinkCommentAction`.
@@ -15432,17 +15433,35 @@ Decisions made:
 - **Posted only when both videos are public.** YouTube refuses comments on a
   private video, and a scheduled Short is private until its publish time. The
   runner reads both publish records (a video id, a scheduled, uploaded or live
-  status, and a publish time that has passed) and waits until both qualify, so
+  status, and a publish time at least 10 minutes in the past, a grace margin
+  for YouTube flipping a scheduled video late) and waits until both qualify, so
   the comment never points at a private video.
+- **A publish-now private video is not public.** The publish runner queues the
+  comment only for a Short that goes public by itself: set public, or scheduled
+  ahead. A publish-now private Short stays null, and the owner uses the button
+  once it is public. The cron treats the documentary the same way: it must be
+  set public, or have a real schedule (a publish time after its upload began).
+- **The button is the owner's word that both videos are live.** A run started
+  by `publish/link_comment.requested` skips the privacy rule on the
+  documentary. It still needs the video id, a status that holds one and a
+  publish time that has passed.
 - **The sweep is every 30 minutes.** The event covers the button; the cron
   covers scheduled Shorts and any send that failed. If `inngest.send` fails the
   action still returns ok, because the sweep posts pending rows.
+- **The cron is idle in mock mode.** A local mock run against a real database
+  never marks real Shorts posted. The button still records a mock comment.
 - **The text is exact.** `Watch the full documentary: <title>` on one line and
   `https://www.youtube.com/watch?v=<id>` on the next.
-- **Failures.** `permanent` marks the row failed. `not_yet` waits. `retryable`
-  waits, but fails once the Short has been public for 48 hours. A dead token
-  marks the connection invalid with one notice per transition and leaves the
-  Short pending, so a reconnect lets it post.
+- **Failures.** `permanent` marks the row failed. `not_yet` and `retryable`
+  both wait, and both fail once the Short's publish time is 48 hours old
+  (`YouTube cannot find this Short.` for `not_yet`). A 400 `processingFailure`
+  is `retryable`. A dead refresh token marks the connection invalid with one
+  notice per transition and leaves the Short pending, so a reconnect lets it
+  post. A token endpoint failure that is not a dead token (a 503, say) is
+  transient: the row stays pending, the connection is kept, no notice.
+- **Posting and saving are separate steps.** `post-<id>` posts and returns the
+  new comment id; `save-<id>` writes it, so a database failure retries only the
+  save and never posts a second comment.
 - **The API cannot pin a comment.** The owner pins it in Studio; the posted
   line links to the Short's comments page there.
 - **Old Shorts get a comment by button only.** The owner chose this on
