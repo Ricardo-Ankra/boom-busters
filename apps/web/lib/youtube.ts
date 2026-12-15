@@ -318,7 +318,11 @@ export async function insertComment(
     throw new YoutubeCommentError(detail, 'not_yet')
   }
   if (response.status === 400) {
-    throw new YoutubeCommentError(detail, 'permanent')
+    // YouTube is still working on the video: passing, not the owner's problem.
+    throw new YoutubeCommentError(
+      detail,
+      reason === 'processingFailure' ? 'retryable' : 'permanent',
+    )
   }
   throw new YoutubeCommentError(detail, 'retryable')
 }

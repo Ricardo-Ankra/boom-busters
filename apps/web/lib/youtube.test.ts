@@ -274,6 +274,12 @@ describe('insertComment (decision 536)', () => {
     expect((bad as Error).message).toBe('Bad text')
   })
 
+  it('treats a 400 processingFailure as retryable', async () => {
+    fetchMock.mockResolvedValueOnce(failure(400, 'processingFailure', 'Still processing'))
+    const error = await insertComment('tok', 'v', 't').catch((e: unknown) => e)
+    expect((error as YoutubeCommentError).kind).toBe('retryable')
+  })
+
   it('maps videoNotFound to not_yet', async () => {
     fetchMock.mockResolvedValueOnce(failure(404, 'videoNotFound'))
     const error = await insertComment('tok', 'v', 't').catch((e: unknown) => e)
