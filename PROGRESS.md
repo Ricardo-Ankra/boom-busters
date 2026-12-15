@@ -15448,4 +15448,4 @@ Decisions made:
 - **The event name uses an underscore**, `publish/link_comment.requested`, like
   every other event.
 - **Mock mode never calls YouTube.** It records `mock-comment-` plus the last
-  8 characters of the video id.
+  8 characters of the publish record's id.
