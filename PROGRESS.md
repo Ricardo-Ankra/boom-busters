@@ -15400,3 +15400,52 @@ Decisions made:
 - **Stop first, as Back to visuals does.** A Stop's cancel lands later and
   closes every live run on the project; stopping inside the action could
   catch the replanner run a quick Redraft starts and wedge it.
+
+## The documentary link as a comment on each Short (decision 536)
+
+A Short reached 1,331 views on 13 Dec 2026 and sent no viewers to its
+documentary, which stayed at 48 views. The Short's closing line now loops back
+into its hook (decision 535), so the link moves out of the video and into a
+comment the channel posts on the Short.
+
+- [x] Migration 0071: `link_comment_status` (`pending`, `posted`, `failed`;
+      null means not wanted), `link_comment_id`, `link_comment_error` and
+      `link_comment_posted_at` on `publish_records`, with the db helpers
+      `listDueLinkComments`, `setLinkComment` and `requestLinkComment`.
+- [x] `lib/youtube.ts` `insertComment` (`commentThreads.insert`) and
+      `YoutubeCommentError` with the kinds `permanent`, `not_yet` and
+      `retryable`.
+- [x] The link-comment runner: a cron every 30 minutes
+      (`TZ=UTC */30 * * * *`) and the event `publish/link_comment.requested`.
+      A 401 refreshes the token once and retries.
+- [x] The publish runner sets `pending` when a Short is scheduled, in mock and
+      live mode, and never on a master.
+- [x] Publish screen: per Short with a video id, Post link comment, the
+      pending line, the posted line with Open in Studio, or the failure with
+      Try again; `requestLinkCommentAction`.
+- [x] Tests: the db helpers, `insertComment`, the runner (each outcome, the
+      48 hour limit, the dead token, mock mode), the publish runner and the
+      screen.
+
+Decisions made:
+
+- **Posted only when both videos are public.** The runner reads the Short and
+  the documentary from YouTube and waits until both are public, so the comment
+  never points at a private video.
+- **The sweep is every 30 minutes.** The event covers the button; the cron
+  covers scheduled Shorts and any send that failed. If `inngest.send` fails the
+  action still returns ok, because the sweep posts pending rows.
+- **The text is exact.** `Watch the full documentary: <title>` on one line and
+  `https://www.youtube.com/watch?v=<id>` on the next.
+- **Failures.** `permanent` marks the row failed. `not_yet` waits. `retryable`
+  waits, but fails once the Short has been public for 48 hours. A dead token
+  marks the connection invalid with one notice per transition and leaves the
+  Short pending, so a reconnect lets it post.
+- **The API cannot pin a comment.** The owner pins it in Studio; the posted
+  line links to the Short's comments page there.
+- **Old Shorts get a comment by button only.** The owner chose this on
+  2026-12-15; nothing is backfilled.
+- **The event name uses an underscore**, `publish/link_comment.requested`, like
+  every other event.
+- **Mock mode never calls YouTube.** It records `mock-comment-` plus the last
+  8 characters of the video id.
