@@ -15424,6 +15424,8 @@ hypotheses to test against stayed-to-watch.
 - [x] `ctaLine` no longer reaches Short scripts.
 - [x] The point Short's end card is dropped. The render compiles with the
       timeline's existing `loop` ending, so `packages/timeline` is unchanged.
+      That ending also drops the related-video arrow and the subscribe badge,
+      so nothing on screen points away from the loop.
       Labels read "Loop" and "What the full video adds".
       `apps/web/lib/point-end-card.ts` is deleted.
 - [x] Tests with each change, and a review fix round.
