@@ -15453,7 +15453,7 @@ Decisions made:
 - **A whole rewrite keeps what it kept.** Tighten skips the hook and loop
   checks on a paragraph it left word for word, so an owner's line it never
   touched is not refused.
-- **The documentary link moves to a YouTube comment** (decision 536, branch
+- **The documentary link moves to a YouTube comment** (decision 538, branch
   `short-link-comment`), which is why the end card and `ctaLine` go here.
 - **Open for the owner, after the merge:** draft the Boom & Busters Short
   hooks list in the Bible tab. Until then the six defaults apply.
