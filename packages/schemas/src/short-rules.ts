@@ -49,7 +49,7 @@ export const SHORT_RULES = {
   wpmMin: 150,
   wpmMax: 170,
   phaseEndMs: {
-    hook: 3_000,
+    hook: 3_600,
     stakes: 10_000,
     delivery: 32_000,
     resolution: 41_000,
@@ -95,7 +95,7 @@ function ruleSeconds(ms: number): string {
 }
 
 /**
- * Each phase's window as the writer's prompt and the studio say it ("3 to 10
+ * Each phase's window as the writer's prompt and the studio say it ("3.6 to 10
  * s"), read from `phaseEndMs` so neither can drift from the checks.
  */
 export const SHORT_PHASE_WINDOWS = Object.fromEntries(
