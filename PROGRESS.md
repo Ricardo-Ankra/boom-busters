@@ -15443,8 +15443,16 @@ Decisions made:
 - **The year pattern matches 18xx to 20xx**, so "2500 staff" is not a date.
 - **The loop check matches pointer phrases**, not the bare words "link" or
   "comment".
-- **Hedges move, they do not go.** The channel's hedging rules still apply. A
-  hedge leaves the first sentence and stays in the Short.
+- **Hedges move, they do not go.** A hedge leaves the first sentence and stays
+  in the Short.
+- **The hook paragraph is the formula's first beat only**, one sentence. The
+  formula's later beats open the stakes. `SHORT_RULES.phaseEndMs.hook` rises
+  from 3 s to 3.6 s, because a 9-word sentence at 150 words a minute takes
+  3.6 s. Stakes still end at 10 s. Nothing in the render broker reads the
+  phase windows, so no broker redeploy is needed.
+- **A whole rewrite keeps what it kept.** Tighten skips the hook and loop
+  checks on a paragraph it left word for word, so an owner's line it never
+  touched is not refused.
 - **The documentary link moves to a YouTube comment** (decision 536, branch
   `short-link-comment`), which is why the end card and `ctaLine` go here.
 - **Open for the owner, after the merge:** draft the Boom & Busters Short
