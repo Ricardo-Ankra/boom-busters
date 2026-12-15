@@ -170,6 +170,7 @@ describe('parsePointScript', () => {
       'See the link in the comments.',
       'Subscribe to see how it ended.',
       'The answer is in the pinned comment.',
+      'It is in the pinned comments.',
       'Check the comments for what happened next.',
     ]) {
       expect(() => parsePointScript(loopWith(text), 3)).toThrow(

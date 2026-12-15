@@ -115,7 +115,7 @@ export function fullVideoSentences(text: string): number {
 
 /** Words that send a viewer away from the Short: the loop never says them. */
 const LOOP_POINTER =
-  /\b(?:link(?:ed)?\s+(?:below|in|video)|in the (?:comments?|description)|comments? below|description|subscribe|pinned comment|check the comments)\b/i
+  /\b(?:link(?:ed)?\s+(?:below|in|video)|in the (?:comments?|description)|comments? below|description|subscribe|pinned comments?|check the comments)\b/i
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
