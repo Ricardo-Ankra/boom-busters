@@ -5,6 +5,7 @@ import {
   getLatestScript,
   getProject,
   listCastMembers,
+  listSetsForBook,
   retypeShotSlot,
   scriptableClaims,
   seedCastFromChannelCharacter,
@@ -29,6 +30,7 @@ import {
 import type {
   DirectionCastInput,
   DirectionChapterInput,
+  DirectionSetInput,
   LLMTaskRequest,
   Repair,
   ScriptClaim,
@@ -177,6 +179,8 @@ export async function loadDirectionInputs(projectId: string): Promise<{
    * likeness and a written description argues with it.
    */
   photographed: string[]
+  /** Every set the project holds, live and removed (decision 535), for the book to reuse by name. */
+  sets: DirectionSetInput[]
 }> {
   const project = await getProject(db, projectId)
   if (!project) throw new NonRetriableError(`Project ${projectId} no longer exists`)
@@ -213,6 +217,7 @@ export async function loadDirectionInputs(projectId: string): Promise<{
     claims,
     cast,
     photographed,
+    sets: await listSetsForBook(db, projectId),
   }
 }
 
@@ -322,6 +327,7 @@ export async function draftDirectorsBook(
       cast,
       castMode: frozen.bible.castMode,
       ...(protagonist ? { protagonist: protagonist.name } : {}),
+      sets: inputs.sets,
     })
   } else {
     // At most two calls (decision 292): the parser trims a fixable overrun,

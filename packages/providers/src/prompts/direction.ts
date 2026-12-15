@@ -39,6 +39,16 @@ export interface DirectionCastInput {
   kind: CastKind
 }
 
+/**
+ * A set the project already holds (decision 535), live or removed. A redraft
+ * that renamed one ("The dinner table" as "The family dinner table") seeded
+ * the same room a second time, because sets are matched by exact name.
+ */
+export interface DirectionSetInput {
+  name: string
+  look: string
+}
+
 export interface DirectionChapterInput {
   title: string
   paragraphs: readonly string[]
@@ -144,6 +154,22 @@ function castMessage(mode: CastMode, cast: readonly DirectionCastInput[]): strin
   )
 }
 
+/** The closing location rule, given only when the project already holds sets. */
+const SETS_RULE = `- A place listed under "Sets, already built" keeps that exact name as its
+  location whenever the film goes there, and its look may be refined. Add
+  locations only for places the sets do not cover; never the same place
+  again under another name.`
+
+/** The sets part of the chapter message, ahead of the cast. Empty when there are none. */
+function setsMessage(sets: readonly DirectionSetInput[]): string {
+  if (sets.length === 0) return ''
+  return (
+    'Sets, already built (reuse the exact name for the same place):\n' +
+    sets.map((set) => `- ${set.name}` + (set.look ? `. Look: ${set.look}` : '')).join('\n') +
+    '\n\n'
+  )
+}
+
 export function buildDirectorsBookRequest(input: {
   /** The channel bible the project froze: the house look and the channel's own rules. */
   bible: BibleInUse
@@ -158,8 +184,11 @@ export function buildDirectorsBookRequest(input: {
    * mode only). The book uses them for the viewer and writes at most two extras.
    */
   protagonist?: { name: string; role: string; identityString: string }
+  /** Every set the project holds, live and removed (decision 535): reused by exact name. */
+  sets?: readonly DirectionSetInput[]
 }): LLMTaskRequest {
   const mode = input.bible.bible.castMode
+  const sets = input.sets ?? []
   const protagonistRule =
     mode === 'invented' && input.protagonist
       ? `- The protagonist is already cast: ${input.protagonist.name}, ${input.protagonist.role.trim().replace(/\.+$/, '')}. Use them for the viewer, the 'you' of the narration. Write zero to two further characters as extras, never a second protagonist.\n`
@@ -205,7 +234,7 @@ ${mode === 'invented' ? INVENTED_BOOK_RULES : REAL_BOOK_RULES}
   note says in words where the accent belongs in the story, and never
   carries a hex code, grain or grade.
 - One chapter entry per chapter, numbered as given, in order.
-${mode === 'invented' ? protagonistRule : REAL_CAST_RULE}`,
+${mode === 'invented' ? protagonistRule : REAL_CAST_RULE}${sets.length > 0 ? `${mode === 'invented' ? '' : '\n'}${SETS_RULE}` : ''}`,
     BOOK_PAINTING_SWAPS,
     'director book',
   )
@@ -234,7 +263,7 @@ ${bookRules}`,
           (input.centralQuestion ? `Central question: ${input.centralQuestion}\n` : '') +
           `\nClaims:\n${claimList(input.claims)}`,
       },
-      { role: 'user', content: castText + chapterText },
+      { role: 'user', content: setsMessage(sets) + castText + chapterText },
     ],
     cacheablePrefixMessages: 1,
     // The fixed parts of the book run to about 2,500 tokens; each chapter
@@ -419,8 +448,24 @@ export function mockDirectorsBook(input: {
   castMode?: CastMode
   /** The name of the channel's recurring character, when the film's cast holds one. */
   protagonist?: string
+  /** The project's sets: reused by exact name, as the prompt asks (decision 535). */
+  sets?: readonly DirectionSetInput[]
 }): DirectorsBook {
   const invented = input.castMode === 'invented'
+  const headquarters = {
+    name: '[mock] Headquarters',
+    look: '[mock] glass box on a business park, grey sky',
+  }
+  const known = (input.sets ?? []).map((set) => ({
+    name: set.name,
+    look: set.look || `[mock] ${set.name}`,
+  }))
+  const locations = [
+    ...known,
+    ...(known.some((set) => set.name.toLowerCase() === headquarters.name.toLowerCase())
+      ? []
+      : [headquarters]),
+  ].slice(0, BOOK_LIST_MAX)
   const families = ['environment', 'document', 'human', 'data', 'map', 'object'] as const
   const castPrincipals = (invented ? [] : (input.cast ?? [])).map((member) => ({
     name: member.name,
@@ -455,9 +500,7 @@ export function mockDirectorsBook(input: {
         guardrail: '[mock] shown at podiums and in corridors; never at a desk with documents',
       },
     ],
-    locations: [
-      { name: '[mock] Headquarters', look: '[mock] glass box on a business park, grey sky' },
-    ],
+    locations,
     chapters: Array.from({ length: input.chapterCount }, (_, index) => ({
       chapter: index + 1,
       dominantShotFamily: families[index % families.length]!,

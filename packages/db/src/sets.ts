@@ -40,6 +40,41 @@ export async function listProjectSets(db: Database, projectId: string): Promise<
   return rows.map(toSet)
 }
 
+/**
+ * Every set the project holds, live first and then removed, each name once
+ * (decision 535). The Director's Book is told these names so a redraft keeps
+ * them for the same rooms: the seeder matches by exact name, so a renamed room
+ * came back as a second set, and a removed one came back live under a new name.
+ * A removed set the book names again stays removed and is offered for restore.
+ */
+export async function listSetsForBook(
+  db: Database,
+  projectId: string,
+): Promise<{ name: string; look: string }[]> {
+  const rows = await db
+    .select({
+      name: projectSets.name,
+      look: projectSets.look,
+      dismissedAt: projectSets.dismissedAt,
+    })
+    .from(projectSets)
+    .where(eq(projectSets.projectId, projectId))
+    .orderBy(asc(projectSets.createdAt), asc(projectSets.id))
+  const ordered = [
+    ...rows.filter((row) => row.dismissedAt === null),
+    ...rows.filter((row) => row.dismissedAt !== null),
+  ]
+  const seen = new Set<string>()
+  const sets: { name: string; look: string }[] = []
+  for (const row of ordered) {
+    const key = row.name.trim().toLowerCase()
+    if (!key || seen.has(key)) continue
+    seen.add(key)
+    sets.push({ name: row.name.trim(), look: row.look.trim() })
+  }
+  return sets
+}
+
 export async function getProjectSet(db: Database, id: string): Promise<ProjectSet | null> {
   const [row] = await db
     .select()

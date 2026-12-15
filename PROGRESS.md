@@ -15400,3 +15400,33 @@ Decisions made:
 - **Stop first, as Back to visuals does.** A Stop's cancel lands later and
   closes every live run on the project; stopping inside the action could
   catch the replanner run a quick Redraft starts and wedge it.
+
+## A redraft keeps the sets' names (decision 535)
+
+Redraft direction seeded near-copies of the film's sets ("The dinner table"
+beside "The family dinner table"). The book was told the cast by exact name
+but never the sets, so a redraft named every room afresh, and the seeder
+matches sets by exact name only. A removed set came back live under its new
+name.
+
+- [x] `listSetsForBook` (db): every set the project holds, live first, then
+      removed, each name once.
+- [x] `loadDirectionInputs` returns `sets`; the book request lists them as
+      "Sets, already built" ahead of the cast, with a rule to keep the exact
+      name for the same place and add only places they do not cover. Nothing
+      is said when the project has no sets.
+- [x] The mock book reuses the given set names, then its headquarters.
+- [x] Tests: the prompt in both cast modes, the mock, and a DB test on the
+      live and mock drafts (no second dinner table, the removed kitchen stays
+      removed).
+
+Decisions made:
+
+- **Removed sets are listed too.** A removed room the film still needs was
+  the worst case: renamed, it came back live. Under its old name it stays
+  removed and is offered for restore, as before.
+- **No fuzzy matching in the seeder.** Similar names can be different rooms
+  ("The kitchen" and "Helen's kitchen"); the model, given the names, is the
+  better judge of what is the same place.
+- **Duplicates already made stay.** The fix stops new ones; the owner removes
+  the extras with the Sets card's Remove.

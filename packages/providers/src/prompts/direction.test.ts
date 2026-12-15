@@ -146,6 +146,81 @@ describe('buildDirectorsBookRequest with a cast (decision 253)', () => {
   })
 })
 
+describe('the book keeps the sets the project holds (decision 535)', () => {
+  const sets = [
+    { name: 'The dinner table', look: 'a long oak table, six chairs, one pendant lamp' },
+    { name: "Helen's kitchen", look: '' },
+  ]
+  const invented = {
+    ...FIRST_CHANNEL_IN_USE,
+    bible: { ...FIRST_CHANNEL_IN_USE.bible, castMode: 'invented' as const },
+  }
+
+  it('lists the sets ahead of the cast and asks for the exact names', () => {
+    const request = buildDirectorsBookRequest({
+      bible: FIRST_CHANNEL_IN_USE,
+      caseTitle: 'x',
+      chapters: CHAPTERS,
+      claims: CLAIMS,
+      cast: [{ name: 'Ann', role: 'founder', identityString: '', kind: 'real' }],
+      sets,
+    })
+    const body = request.messages[1]?.content ?? ''
+    expect(
+      body.startsWith('Sets, already built (reuse the exact name for the same place):\n'),
+    ).toBe(true)
+    expect(body).toContain(
+      "- The dinner table. Look: a long oak table, six chairs, one pendant lamp\n- Helen's kitchen\n\nCast, already photographed",
+    )
+    expect(request.system).toContain('never drop a cast member.\n- A place listed under')
+    expect(request.system).toContain('never the same place\n  again under another name.')
+  })
+
+  it('gives the rule on its own line in invented mode, with or without a protagonist', () => {
+    for (const protagonist of [
+      undefined,
+      { name: 'Mara', role: 'the viewer', identityString: '' },
+    ]) {
+      const { system } = buildDirectorsBookRequest({
+        bible: invented,
+        caseTitle: 'x',
+        chapters: CHAPTERS,
+        claims: CLAIMS,
+        sets,
+        ...(protagonist ? { protagonist } : {}),
+      })
+      expect(system).toMatch(/[^\n]\n- A place listed under "Sets, already built"/)
+    }
+  })
+
+  it('says nothing about sets when the project has none', () => {
+    const request = buildDirectorsBookRequest({
+      bible: FIRST_CHANNEL_IN_USE,
+      caseTitle: 'x',
+      chapters: CHAPTERS,
+      claims: CLAIMS,
+    })
+    expect(request.messages[1]?.content).not.toContain('Sets, already built')
+    expect(request.system).not.toContain('Sets, already built')
+  })
+
+  it('mocks the sets as locations with the exact names, the headquarters after them', () => {
+    const book = mockDirectorsBook({ caseTitle: 'x', chapterCount: 1, sets })
+    expect(book.locations.map((location) => location.name)).toEqual([
+      'The dinner table',
+      "Helen's kitchen",
+      '[mock] Headquarters',
+    ])
+    expect(book.locations[1]?.look).toBe("[mock] Helen's kitchen")
+    const same = mockDirectorsBook({
+      caseTitle: 'x',
+      chapterCount: 1,
+      sets: [{ name: '[mock] headquarters', look: 'kept' }],
+    })
+    expect(same.locations).toEqual([{ name: '[mock] headquarters', look: 'kept' }])
+  })
+})
+
 describe('parseDirectorsBook', () => {
   it('parses a fenced completion and checks chapter numbers', () => {
     const book = mockDirectorsBook({ caseTitle: 'Wirecard', chapterCount: 2 })

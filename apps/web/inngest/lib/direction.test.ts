@@ -11,12 +11,14 @@ import {
   createScriptVersion,
   deleteCastMember,
   deleteProjectSet,
+  dismissProjectSet,
   FIXTURE_PROJECT_ID,
   getProject,
   insertCastMember,
   insertProjectSet,
   listCastMembers,
   listProjectSets,
+  projectSets,
   requireTestDatabase,
   saveChapter,
   seed,
@@ -456,6 +458,60 @@ describeDb('direction helpers (mock mode)', () => {
     await draftDirectorsBook(FIXTURE_PROJECT_ID)
     const sets = await listProjectSets(db, FIXTURE_PROJECT_ID)
     expect(sets).toHaveLength(1)
+  })
+
+  it('tells a redraft every set, live then removed, so it reuses their names (decision 535)', async () => {
+    // Removed sets other suites left on the fixture are listed too; this test
+    // needs a project with none, so it clears every row, removed ones included.
+    await db.delete(projectSets).where(eq(projectSets.projectId, FIXTURE_PROJECT_ID))
+    const table = await insertProjectSet(db, {
+      projectId: FIXTURE_PROJECT_ID,
+      name: 'The dinner table',
+      look: 'a long oak table',
+    })
+    const kitchen = await insertProjectSet(db, {
+      projectId: FIXTURE_PROJECT_ID,
+      name: "Helen's kitchen",
+      look: 'a narrow galley kitchen',
+    })
+    await dismissProjectSet(db, kitchen.id)
+    try {
+      const inputs = await loadDirectionInputs(FIXTURE_PROJECT_ID)
+      expect(inputs.sets).toEqual([
+        { name: 'The dinner table', look: 'a long oak table' },
+        { name: "Helen's kitchen", look: 'a narrow galley kitchen' },
+      ])
+
+      // The live route: the request names both rooms ahead of the chapters.
+      vi.stubEnv('MOCK_PROVIDERS', '')
+      callLlm.mockReset()
+      callLlm.mockResolvedValueOnce({
+        text: JSON.stringify(mockDirectorsBook({ caseTitle: 'x', chapterCount: 1 })),
+      })
+      await draftDirectorsBook(FIXTURE_PROJECT_ID)
+      const request = callLlm.mock.calls[0]?.[0] as { messages: { content: string }[] }
+      expect(request.messages[1]?.content).toContain(
+        "Sets, already built (reuse the exact name for the same place):\n- The dinner table. Look: a long oak table\n- Helen's kitchen. Look: a narrow galley kitchen\n\n",
+      )
+
+      // The mock route reuses the names as the prompt asks: no second dinner
+      // table, and the removed kitchen stays removed. The live draft above
+      // seeded the headquarters, so it is live and listed before the kitchen.
+      vi.stubEnv('MOCK_PROVIDERS', '1')
+      const book = await draftDirectorsBook(FIXTURE_PROJECT_ID)
+      expect(book.locations.map((location) => location.name)).toEqual([
+        'The dinner table',
+        '[mock] Headquarters',
+        "Helen's kitchen",
+      ])
+      expect((await listProjectSets(db, FIXTURE_PROJECT_ID)).map((set) => set.name)).toEqual([
+        'The dinner table',
+        '[mock] Headquarters',
+      ])
+    } finally {
+      await deleteProjectSet(db, table.id)
+      await deleteProjectSet(db, kitchen.id)
+    }
   })
 
   it('names the photographed cast for the shot list, and only them', async () => {
