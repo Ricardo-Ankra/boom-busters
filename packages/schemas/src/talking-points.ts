@@ -89,10 +89,11 @@ export function talkingPointSetIssues(
 }
 
 /** The hook paragraph's first sentence, as the hook rules read it. */
-const firstSentence = (text: string): string => text.trim().split(/(?<=[.!?])\s+/)[0] ?? ''
+const firstSentence = (text: string): string =>
+  text.trim().split(/(?<=[.!?]["'\u201d\u2019)]*)\s+/)[0] ?? ''
 
 const HOOK_DATE =
-  /^(?:(?:in|on|by|since|back in)\s+)?(?:january|february|march|april|may|june|july|august|september|october|november|december|(?:1[89]|20)\d{2}\b)/i
+  /^(?:(?:in|on|by|since|back in)\s+)?(?:(?:january|february|march|april|may|june|july|august|september|october|november|december)\b|(?:1[89]|20)\d{2}\b)/i
 const HOOK_HEDGE = /\b(?:reportedly|allegedly|roughly|approximately|according to)\b/i
 
 /**
@@ -114,7 +115,7 @@ export function hookIssues(hookText: string): string[] {
       `the hook's first sentence hedges ("${hedge[0]}"); move the source to the subject or the next sentence`,
     )
   }
-  if (first.endsWith('?'))
+  if (first.replace(/["'\u201d\u2019)\]]+$/, '').endsWith('?'))
     issues.push("the hook's first sentence is a question; make it a statement")
   return issues
 }
