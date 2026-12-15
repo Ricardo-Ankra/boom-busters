@@ -25,7 +25,6 @@ describe('flagSection', () => {
   it('maps list and example paths to their section', () => {
     expect(flagSection('titles.3')).toBe('hooks')
     expect(flagSection('shortHooks.1')).toBe('hooks')
-    expect(flagSection('shortHooks.1')).toBe('hooks')
     expect(flagSection('examples.script-foreshadow')).toBe('examples')
     expect(flagSection('voiceDos.0')).toBeNull()
   })
