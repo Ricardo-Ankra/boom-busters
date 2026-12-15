@@ -4,7 +4,12 @@ import { randomUUID } from 'node:crypto'
 import { afterAll, afterEach, describe, expect, it } from 'vitest'
 import { ensureFirstChannel } from './channels'
 import { createDb } from './client'
-import { listDueLinkComments, requestLinkComment, setLinkComment } from './publish'
+import {
+  LINK_COMMENT_GRACE_MS,
+  listDueLinkComments,
+  requestLinkComment,
+  setLinkComment,
+} from './publish'
 import { publishRecords } from './schema'
 import type { PublishRecordRow } from './schema'
 import { requireTestDatabase } from './test-database'
@@ -149,6 +154,33 @@ suite('decision 536 link comment storage', () => {
     ]) {
       expect(ids.has(other.id)).toBe(false)
     }
+  })
+
+  it('a Short is due only once its publish moment is a grace margin old', async () => {
+    expect(LINK_COMMENT_GRACE_MS).toBe(10 * 60_000)
+    const at = (minutesAgo: number) => new Date(now.getTime() - minutesAgo * 60_000)
+    const nineMinutes = await make({
+      linkCommentStatus: 'pending',
+      youtubeVideoId: 'vid-9',
+      status: 'scheduled',
+      publishAt: at(9),
+    })
+    const tenMinutes = await make({
+      linkCommentStatus: 'pending',
+      youtubeVideoId: 'vid-10',
+      status: 'scheduled',
+      publishAt: at(10),
+    })
+    const elevenMinutes = await make({
+      linkCommentStatus: 'pending',
+      youtubeVideoId: 'vid-11',
+      status: 'scheduled',
+      publishAt: at(11),
+    })
+    const ids = new Set((await listDueLinkComments(db, now)).map((r) => r.id))
+    expect(ids.has(nineMinutes.id)).toBe(false)
+    expect(ids.has(tenMinutes.id)).toBe(true)
+    expect(ids.has(elevenMinutes.id)).toBe(true)
   })
 
   it('setLinkComment patches only what it is given', async () => {

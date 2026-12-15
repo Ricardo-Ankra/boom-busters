@@ -1,6 +1,7 @@
 // @vitest-environment node
 
 import {
+  channelYoutubeConnected,
   fixtureProject,
   getPublishRecord,
   insertShort,
@@ -19,6 +20,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@/lib/db'
 import { env } from '@/lib/env'
 import { linkCommentRunner, linkCommentText } from './link-comment-runner'
+
+type Swept = { result?: unknown }
 
 /**
  * Decision 536: the link-comment poster against the real database. Every test
@@ -66,6 +69,18 @@ const HOUR = 3600 * 1000
 
 describeDb('link-comment-runner (decision 536)', () => {
   const projectIds: string[] = []
+  let shortCounter = 0
+
+  /** The sweep's report, narrowed to this test's own records: other due rows may exist. */
+  function mine(swept: Swept, ...recordIds: string[]) {
+    const results = (swept.result as { results: { recordId: string; outcome: string }[] }).results
+    return results.filter((entry) => recordIds.includes(entry.recordId))
+  }
+
+  /** YouTube comment calls for this test's own Short videos. */
+  function callsFor(videoId: string) {
+    return google.insertComment.mock.calls.filter((call) => call[1] === videoId)
+  }
 
   function sweep() {
     // A fresh engine per event: a second execute replays the first's step results.
@@ -98,6 +113,7 @@ describeDb('link-comment-runner (decision 536)', () => {
         targetType: 'master',
         targetId: projectId,
         status: 'live',
+        privacyStatus: 'public',
         youtubeVideoId: 'MASTERvid01',
         publishAt: new Date(Date.now() - 2 * HOUR),
         metadata: { title: 'Wirecard: The Audit That Lied' },
@@ -111,6 +127,7 @@ describeDb('link-comment-runner (decision 536)', () => {
     projectId: string,
     overrides: Partial<typeof publishRecords.$inferInsert> = {},
   ) {
+    shortCounter += 1
     const short = await insertShort(db, {
       projectId,
       title: 'x',
@@ -123,7 +140,7 @@ describeDb('link-comment-runner (decision 536)', () => {
         targetType: 'short',
         targetId: short.id,
         status: 'live',
-        youtubeVideoId: 'SHORTvid001',
+        youtubeVideoId: `SHORTvid${String(shortCounter).padStart(3, '0')}`,
         publishAt: new Date(Date.now() - HOUR),
         linkCommentStatus: 'pending',
         ...overrides,
@@ -165,21 +182,41 @@ describeDb('link-comment-runner (decision 536)', () => {
   })
 
   describe('mock mode', () => {
-    it('records posted with a mock id and never calls YouTube', { timeout: 60_000 }, async () => {
-      const projectId = await makeProject()
-      await makeMaster(projectId)
-      const short = await makeShort(projectId)
+    it(
+      'the cron does nothing: real rows are never marked posted',
+      { timeout: 60_000 },
+      async () => {
+        const projectId = await makeProject()
+        await makeMaster(projectId)
+        const short = await makeShort(projectId)
 
-      const { result } = await sweep()
+        const { result } = await sweep()
 
-      expect(result).toMatchObject({ results: [{ recordId: short.id, outcome: 'mock-posted' }] })
-      const row = await stored(short.id)
-      expect(row.linkCommentStatus).toBe('posted')
-      expect(row.linkCommentId).toBe(`mock-comment-${short.id.slice(-8)}`)
-      expect(row.linkCommentPostedAt).not.toBeNull()
-      expect(google.insertComment).not.toHaveBeenCalled()
-      expect(google.refreshAccessToken).not.toHaveBeenCalled()
-    })
+        expect(result).toMatchObject({ outcome: 'none-due', results: [] })
+        expect((await stored(short.id)).linkCommentStatus).toBe('pending')
+        expect(google.insertComment).not.toHaveBeenCalled()
+      },
+    )
+
+    it(
+      'the button records posted with a mock id and never calls YouTube',
+      { timeout: 60_000 },
+      async () => {
+        const projectId = await makeProject()
+        await makeMaster(projectId)
+        const short = await makeShort(projectId)
+
+        const { result } = await requested(short.id)
+
+        expect(result).toMatchObject({ results: [{ recordId: short.id, outcome: 'mock-posted' }] })
+        const row = await stored(short.id)
+        expect(row.linkCommentStatus).toBe('posted')
+        expect(row.linkCommentId).toBe(`mock-comment-${short.id.slice(-8)}`)
+        expect(row.linkCommentPostedAt).not.toBeNull()
+        expect(google.insertComment).not.toHaveBeenCalled()
+        expect(google.refreshAccessToken).not.toHaveBeenCalled()
+      },
+    )
   })
 
   describe('live mode', () => {
@@ -199,12 +236,12 @@ describeDb('link-comment-runner (decision 536)', () => {
       await makeMaster(projectId)
       const short = await makeShort(projectId)
 
-      const { result } = await sweep()
+      const swept = await sweep()
 
-      expect(result).toMatchObject({ results: [{ recordId: short.id, outcome: 'posted' }] })
+      expect(mine(swept, short.id)).toEqual([{ recordId: short.id, outcome: 'posted' }])
       expect(google.insertComment).toHaveBeenCalledWith(
         'ya29.comment',
-        'SHORTvid001',
+        short.youtubeVideoId,
         'Watch the full documentary: Wirecard: The Audit That Lied\nhttps://www.youtube.com/watch?v=MASTERvid01',
       )
       const row = await stored(short.id)
@@ -217,13 +254,13 @@ describeDb('link-comment-runner (decision 536)', () => {
     it('falls back to the project title when the master has no draft title', async () => {
       const projectId = await makeProject('The project title')
       await makeMaster(projectId, { metadata: {} })
-      await makeShort(projectId)
+      const short = await makeShort(projectId)
 
       await sweep()
 
       expect(google.insertComment).toHaveBeenCalledWith(
         'ya29.comment',
-        'SHORTvid001',
+        short.youtubeVideoId,
         'Watch the full documentary: The project title\nhttps://www.youtube.com/watch?v=MASTERvid01',
       )
     })
@@ -232,13 +269,14 @@ describeDb('link-comment-runner (decision 536)', () => {
       const projectId = await makeProject()
       await makeMaster(projectId)
       const first = await makeShort(projectId)
-      const second = await makeShort(projectId, { youtubeVideoId: 'SHORTvid002' })
+      const second = await makeShort(projectId)
 
       await requested(second.id)
 
       expect((await stored(first.id)).linkCommentStatus).toBe('pending')
       expect((await stored(second.id)).linkCommentStatus).toBe('posted')
-      expect(google.insertComment).toHaveBeenCalledTimes(1)
+      expect(callsFor(first.youtubeVideoId!)).toHaveLength(0)
+      expect(callsFor(second.youtubeVideoId!)).toHaveLength(1)
     })
 
     it('leaves the Short pending while the documentary is not public yet', async () => {
@@ -246,13 +284,30 @@ describeDb('link-comment-runner (decision 536)', () => {
       await makeMaster(projectId, { publishAt: new Date(Date.now() + 5 * HOUR) })
       const short = await makeShort(projectId)
 
-      const { result } = await sweep()
+      const swept = await sweep()
 
-      expect(result).toMatchObject({
-        results: [{ recordId: short.id, outcome: 'documentary-not-public' }],
-      })
+      expect(mine(swept, short.id)).toEqual([
+        { recordId: short.id, outcome: 'documentary-not-public' },
+      ])
       expect((await stored(short.id)).linkCommentStatus).toBe('pending')
-      expect(google.insertComment).not.toHaveBeenCalled()
+      expect(callsFor(short.youtubeVideoId!)).toHaveLength(0)
+    })
+
+    it('a documentary within the grace margin of its publish moment is not public yet', async () => {
+      const projectId = await makeProject()
+      await makeMaster(projectId, { publishAt: new Date(Date.now() - 9 * 60_000) })
+      const short = await makeShort(projectId)
+
+      const swept = await sweep()
+      expect(mine(swept, short.id)).toEqual([
+        { recordId: short.id, outcome: 'documentary-not-public' },
+      ])
+
+      const project2 = await makeProject()
+      await makeMaster(project2, { publishAt: new Date(Date.now() - 11 * 60_000) })
+      const short2 = await makeShort(project2)
+      const swept2 = await sweep()
+      expect(mine(swept2, short2.id)).toEqual([{ recordId: short2.id, outcome: 'posted' }])
     })
 
     it('leaves the Short pending when the master has no video or is still a draft', async () => {
@@ -262,7 +317,41 @@ describeDb('link-comment-runner (decision 536)', () => {
 
       await sweep()
       expect((await stored(short.id)).linkCommentStatus).toBe('pending')
-      expect(google.insertComment).not.toHaveBeenCalled()
+      expect(callsFor(short.youtubeVideoId!)).toHaveLength(0)
+    })
+
+    it('the cron leaves a publish-now private master alone; the button posts for it', async () => {
+      const projectId = await makeProject()
+      await makeMaster(projectId, {
+        privacyStatus: 'private',
+        uploadStartedAt: new Date(Date.now() - 1 * HOUR),
+        publishAt: new Date(Date.now() - 2 * HOUR),
+      })
+      const short = await makeShort(projectId)
+
+      const swept = await sweep()
+      expect(mine(swept, short.id)).toEqual([
+        { recordId: short.id, outcome: 'documentary-not-public' },
+      ])
+      expect((await stored(short.id)).linkCommentStatus).toBe('pending')
+
+      const { result } = await requested(short.id)
+      expect(result).toMatchObject({ results: [{ recordId: short.id, outcome: 'posted' }] })
+      expect((await stored(short.id)).linkCommentStatus).toBe('posted')
+    })
+
+    it('the cron posts for a private master with a real schedule', async () => {
+      const projectId = await makeProject()
+      await makeMaster(projectId, {
+        privacyStatus: 'private',
+        uploadStartedAt: new Date(Date.now() - 30 * HOUR),
+        publishAt: new Date(Date.now() - 2 * HOUR),
+      })
+      const short = await makeShort(projectId)
+
+      const swept = await sweep()
+
+      expect(mine(swept, short.id)).toEqual([{ recordId: short.id, outcome: 'posted' }])
     })
 
     it('skips a Short that is still private (publish moment ahead), event run included', async () => {
@@ -277,7 +366,19 @@ describeDb('link-comment-runner (decision 536)', () => {
       await requested(short.id)
 
       expect((await stored(short.id)).linkCommentStatus).toBe('pending')
-      expect(google.insertComment).not.toHaveBeenCalled()
+      expect(callsFor(short.youtubeVideoId!)).toHaveLength(0)
+    })
+
+    it('a Short inside the grace margin is not due, one past it is', async () => {
+      const projectId = await makeProject()
+      await makeMaster(projectId)
+      const early = await makeShort(projectId, { publishAt: new Date(Date.now() - 9 * 60_000) })
+      const late = await makeShort(projectId, { publishAt: new Date(Date.now() - 11 * 60_000) })
+
+      const swept = await sweep()
+
+      expect(mine(swept, early.id, late.id)).toEqual([{ recordId: late.id, outcome: 'posted' }])
+      expect((await stored(early.id)).linkCommentStatus).toBe('pending')
     })
 
     it('a permanent error marks the comment failed with the message', async () => {
@@ -288,9 +389,9 @@ describeDb('link-comment-runner (decision 536)', () => {
         new google.YoutubeCommentError('Comments are disabled on this video.', 'permanent'),
       )
 
-      const { result } = await sweep()
+      const swept = await sweep()
 
-      expect(result).toMatchObject({ results: [{ outcome: 'failed' }] })
+      expect(mine(swept, short.id)).toEqual([{ recordId: short.id, outcome: 'failed' }])
       const row = await stored(short.id)
       expect(row.linkCommentStatus).toBe('failed')
       expect(row.linkCommentError).toBe('Comments are disabled on this video.')
@@ -302,12 +403,27 @@ describeDb('link-comment-runner (decision 536)', () => {
       const short = await makeShort(projectId)
       google.insertComment.mockRejectedValue(new google.YoutubeCommentError('Not yet.', 'not_yet'))
 
-      const { result } = await sweep()
+      const swept = await sweep()
 
-      expect(result).toMatchObject({ results: [{ outcome: 'not-yet' }] })
+      expect(mine(swept, short.id)).toEqual([{ recordId: short.id, outcome: 'not-yet' }])
       const row = await stored(short.id)
       expect(row.linkCommentStatus).toBe('pending')
       expect(row.linkCommentError).toBeNull()
+    })
+
+    it('not-yet gives up 48 hours after the publish moment: failed, in words', async () => {
+      const projectId = await makeProject()
+      await makeMaster(projectId, { publishAt: new Date(Date.now() - 60 * HOUR) })
+      const inside = await makeShort(projectId, { publishAt: new Date(Date.now() - 47 * HOUR) })
+      const outside = await makeShort(projectId, { publishAt: new Date(Date.now() - 49 * HOUR) })
+      google.insertComment.mockRejectedValue(new google.YoutubeCommentError('Not yet.', 'not_yet'))
+
+      await sweep()
+
+      expect((await stored(inside.id)).linkCommentStatus).toBe('pending')
+      const row = await stored(outside.id)
+      expect(row.linkCommentStatus).toBe('failed')
+      expect(row.linkCommentError).toBe('YouTube cannot find this Short.')
     })
 
     it('a retryable error leaves it pending inside 48 hours of the publish moment', async () => {
@@ -316,9 +432,9 @@ describeDb('link-comment-runner (decision 536)', () => {
       const short = await makeShort(projectId, { publishAt: new Date(Date.now() - 47 * HOUR) })
       google.insertComment.mockRejectedValue(new google.YoutubeCommentError('Quota.', 'retryable'))
 
-      const { result } = await sweep()
+      const swept = await sweep()
 
-      expect(result).toMatchObject({ results: [{ outcome: 'retrying' }] })
+      expect(mine(swept, short.id)).toEqual([{ recordId: short.id, outcome: 'retrying' }])
       const row = await stored(short.id)
       expect(row.linkCommentStatus).toBe('pending')
       expect(row.linkCommentError).toBeNull()
@@ -343,14 +459,16 @@ describeDb('link-comment-runner (decision 536)', () => {
       const projectId = await makeProject()
       await makeMaster(projectId)
       const short = await makeShort(projectId)
-      google.insertComment
-        .mockRejectedValueOnce(new google.YoutubeAuthError('expired'))
-        .mockResolvedValueOnce('Ugw-thread-2')
+      google.insertComment.mockImplementation(async (_token: string, videoId: string) => {
+        if (videoId !== short.youtubeVideoId) return 'Ugw-other'
+        return callsFor(videoId).length === 1
+          ? Promise.reject(new google.YoutubeAuthError('expired'))
+          : 'Ugw-thread-2'
+      })
 
       await sweep()
 
-      expect(google.insertComment).toHaveBeenCalledTimes(2)
-      expect(google.refreshAccessToken).toHaveBeenCalledTimes(2)
+      expect(callsFor(short.youtubeVideoId!)).toHaveLength(2)
       const row = await stored(short.id)
       expect(row.linkCommentStatus).toBe('posted')
       expect(row.linkCommentId).toBe('Ugw-thread-2')
@@ -362,9 +480,9 @@ describeDb('link-comment-runner (decision 536)', () => {
       const short = await makeShort(projectId)
       google.insertComment.mockRejectedValue(new google.YoutubeAuthError('expired'))
 
-      const { result } = await sweep()
+      const swept = await sweep()
 
-      expect(result).toMatchObject({ results: [{ outcome: 'reconnect' }] })
+      expect(mine(swept, short.id)).toEqual([{ recordId: short.id, outcome: 'reconnect' }])
       expect((await stored(short.id)).linkCommentStatus).toBe('pending')
       expect(notify).toHaveBeenCalledTimes(1)
       expect(notify).toHaveBeenCalledWith(expect.objectContaining({ kind: 'reconnect-youtube' }))
@@ -373,8 +491,40 @@ describeDb('link-comment-runner (decision 536)', () => {
       notify.mockClear()
       google.insertComment.mockClear()
       await sweep()
-      expect(google.insertComment).not.toHaveBeenCalled()
+      expect(callsFor(short.youtubeVideoId!)).toHaveLength(0)
       expect(notify).not.toHaveBeenCalled()
+    })
+
+    it('a token endpoint 503 is transient: pending, connection kept, no notice', async () => {
+      const projectId = await makeProject()
+      await makeMaster(projectId)
+      const short = await makeShort(projectId)
+      google.refreshAccessToken.mockRejectedValue(
+        new google.YoutubeAuthError('token endpoint answered 503'),
+      )
+
+      const swept = await sweep()
+
+      expect(mine(swept, short.id)).toEqual([{ recordId: short.id, outcome: 'retrying' }])
+      expect((await stored(short.id)).linkCommentStatus).toBe('pending')
+      expect(callsFor(short.youtubeVideoId!)).toHaveLength(0)
+      expect(await channelYoutubeConnected(db, FIRST_CHANNEL_ID)).toBe(true)
+      expect(notify).not.toHaveBeenCalled()
+    })
+
+    it('a refresh token the endpoint refuses is a dead token', async () => {
+      const projectId = await makeProject()
+      await makeMaster(projectId)
+      const short = await makeShort(projectId)
+      google.refreshAccessToken.mockRejectedValue(
+        new google.YoutubeAuthError('invalid_grant', true),
+      )
+
+      const swept = await sweep()
+
+      expect(mine(swept, short.id)).toEqual([{ recordId: short.id, outcome: 'reconnect' }])
+      expect(await channelYoutubeConnected(db, FIRST_CHANNEL_ID)).toBe(false)
+      expect(notify).toHaveBeenCalledTimes(1)
     })
 
     it('never posts with a token on an unverified connection', async () => {
@@ -383,11 +533,10 @@ describeDb('link-comment-runner (decision 536)', () => {
       await makeMaster(projectId)
       const short = await makeShort(projectId)
 
-      const { result } = await sweep()
+      const swept = await sweep()
 
-      expect(result).toMatchObject({ results: [{ outcome: 'not-connected' }] })
-      expect(google.refreshAccessToken).not.toHaveBeenCalled()
-      expect(google.insertComment).not.toHaveBeenCalled()
+      expect(mine(swept, short.id)).toEqual([{ recordId: short.id, outcome: 'not-connected' }])
+      expect(callsFor(short.youtubeVideoId!)).toHaveLength(0)
       expect((await stored(short.id)).linkCommentStatus).toBe('pending')
     })
   })
@@ -397,9 +546,9 @@ describeDb('link-comment-runner (decision 536)', () => {
     await makeMaster(projectId)
     const short = await makeShort(projectId, { linkCommentStatus: null })
 
-    const { result } = await sweep()
+    const swept = await sweep()
 
-    expect(result).toMatchObject({ outcome: 'none-due' })
+    expect(mine(swept, short.id)).toEqual([])
     expect((await getPublishRecord(db, 'short', short.targetId))?.linkCommentStatus).toBeNull()
   })
 })
