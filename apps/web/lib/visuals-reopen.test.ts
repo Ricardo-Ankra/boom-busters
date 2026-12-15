@@ -1,5 +1,76 @@
 import { describe, expect, it } from 'vitest'
-import { reopenOffered, reopenRefusal } from './visuals-reopen'
+import {
+  backToPlanOffered,
+  backToPlanRefusal,
+  reopenOffered,
+  reopenRefusal,
+} from './visuals-reopen'
+
+describe('Back to plan (decision 534)', () => {
+  it('is offered on the open board, a stopped one and every later stage', () => {
+    for (const stage of ['visuals', 'assembly', 'shorts', 'publish', 'done']) {
+      expect(
+        backToPlanOffered({ stage, stageStatus: 'awaiting_review', visualsPhase: 'board' }),
+      ).toBe(true)
+    }
+    expect(
+      backToPlanOffered({ stage: 'visuals', stageStatus: 'cancelled', visualsPhase: 'board' }),
+    ).toBe(true)
+  })
+
+  it('is never offered on the plan itself, or before the board', () => {
+    expect(
+      backToPlanOffered({ stage: 'visuals', stageStatus: 'awaiting_review', visualsPhase: 'plan' }),
+    ).toBe(false)
+    for (const stage of ['dossier', 'script', 'voice']) {
+      expect(backToPlanOffered({ stage, stageStatus: 'approved', visualsPhase: 'board' })).toBe(
+        false,
+      )
+    }
+  })
+
+  it('asks for a Stop while the board run is parked, or a later stage runs', () => {
+    expect(
+      backToPlanRefusal(
+        { stage: 'visuals', stageStatus: 'awaiting_review', visualsPhase: 'board' },
+        true,
+      ),
+    ).toBe(
+      'A visuals run is still going or waiting for your review. Press Stop first, then ' +
+        'Back to plan.',
+    )
+    expect(
+      backToPlanRefusal({ stage: 'assembly', stageStatus: 'running', visualsPhase: 'board' }, true),
+    ).toMatch(/^A later stage is still running.*Back to plan\.$/)
+  })
+
+  it('lets a stopped board or a finished project go back', () => {
+    expect(
+      backToPlanRefusal(
+        { stage: 'visuals', stageStatus: 'cancelled', visualsPhase: 'board' },
+        false,
+      ),
+    ).toBeNull()
+    expect(
+      backToPlanRefusal({ stage: 'done', stageStatus: 'approved', visualsPhase: 'board' }, false),
+    ).toBeNull()
+  })
+
+  it('says why when there is no board to go back from', () => {
+    expect(
+      backToPlanRefusal(
+        { stage: 'visuals', stageStatus: 'cancelled', visualsPhase: 'plan' },
+        false,
+      ),
+    ).toBe('The plan is already open.')
+    expect(
+      backToPlanRefusal({ stage: 'voice', stageStatus: 'approved', visualsPhase: null }, false),
+    ).toBe('This project has not reached the visuals board yet.')
+    expect(
+      backToPlanRefusal({ stage: 'assembly', stageStatus: 'running', visualsPhase: null }, false),
+    ).toBe('There is no board to take back to the plan. Run the visuals stage instead.')
+  })
+})
 
 describe('reopenOffered', () => {
   it('offers Back to visuals on an approved board at every later stage, published included', () => {

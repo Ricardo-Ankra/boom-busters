@@ -92,6 +92,7 @@ import {
   setSocialPostAction,
   replanShotsAction,
   reopenVisualsAction,
+  backToPlanAction,
   retypeSlotAction,
   rebriefSlotAction,
   retypeToHeadlineAction,
@@ -2113,6 +2114,45 @@ function VisualBoardContent({
                     'reopen',
                     () => reopenVisualsAction(projectId),
                     'Reopening the board. It is ready for review in a moment.',
+                  )
+                }
+              />
+            </div>
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {/* Back to plan (decision 534): the Direction card and Re-plan shot list
+          live on the plan checkpoint, so the board offers the way back to it. */}
+      {model.backToPlan.offered ? (
+        <Card>
+          <CardContent className="flex flex-col gap-2 pt-4">
+            <p className="text-[13px] text-[var(--color-text-secondary)]">
+              To redraft the direction or re-plan the shot list, go back to the plan.
+            </p>
+            {model.backToPlan.blocked ? (
+              <p className="text-[12px] text-[var(--color-warning)]" role="status">
+                {model.backToPlan.blocked}
+              </p>
+            ) : null}
+            <div>
+              <ConfirmButton
+                variant="outline"
+                confirmVariant="primary"
+                busy={locks.has('back-to-plan')}
+                disabled={model.backToPlan.blocked !== null || locks.has('back-to-plan')}
+                label="Back to plan"
+                confirmLabel="Go back to the plan"
+                consequence={
+                  'The plan opens with every pick, upload and brief kept, and nothing is ' +
+                  'fetched or generated. Re-plan shot list replaces every shot. Fetch ' +
+                  'visuals brings the board back and buys only the shots still missing.'
+                }
+                onConfirm={() =>
+                  act(
+                    'back-to-plan',
+                    () => backToPlanAction(projectId),
+                    'Back at the plan. Redraft the direction or re-plan from here.',
                   )
                 }
               />

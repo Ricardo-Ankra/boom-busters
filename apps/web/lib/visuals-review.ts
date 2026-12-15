@@ -103,7 +103,12 @@ import {
 } from './visuals-reuse'
 import { runningReplan } from './replan-running'
 import { isFetching } from './visuals-fetching'
-import { reopenOffered, reopenRefusal } from './visuals-reopen'
+import {
+  backToPlanOffered,
+  backToPlanRefusal,
+  reopenOffered,
+  reopenRefusal,
+} from './visuals-reopen'
 
 /**
  * What the visual board shows, and what the visuals gate refuses on — one
@@ -485,6 +490,11 @@ export interface VisualsReviewModel {
    */
   reopen: { offered: boolean; blocked: string | null }
   /**
+   * Back to plan (decision 534): `offered` on any board, open or moved on
+   * from; `blocked` is why it cannot be pressed now (a run is live), else null.
+   */
+  backToPlan: { offered: boolean; blocked: string | null }
+  /**
    * The narration was re-sped after this shot list was planned, so its
    * timings are stale: the board refuses Fetch and approval until a re-plan
    * clears the flag (`projects.voiceRespedAt`).
@@ -559,6 +569,7 @@ export function emptyVisualsModel(): VisualsReviewModel {
     timingNotes: [],
     stretchOpen: false,
     reopen: { offered: false, blocked: null },
+    backToPlan: { offered: false, blocked: null },
     respedSincePlan: false,
     liveRun: false,
     decisions: [],
@@ -878,6 +889,20 @@ function reopenView(
   }
   if (!reopenOffered(state)) return { offered: false, blocked: null }
   return { offered: true, blocked: reopenRefusal(state, options.liveRun ?? false) }
+}
+
+function backToPlanView(
+  project: { stage: string; stageStatus: string } | undefined,
+  options: { phase?: 'plan' | 'board' | null; liveRun?: boolean },
+): VisualsReviewModel['backToPlan'] {
+  if (!project) return { offered: false, blocked: null }
+  const state = {
+    stage: project.stage,
+    stageStatus: project.stageStatus,
+    visualsPhase: options.phase ?? null,
+  }
+  if (!backToPlanOffered(state)) return { offered: false, blocked: null }
+  return { offered: true, blocked: backToPlanRefusal(state, options.liveRun ?? false) }
 }
 
 export async function visualsReviewModel(
@@ -1314,6 +1339,7 @@ export async function visualsReviewModel(
     stretchOpen:
       project?.stage === 'visuals' && (options.phase === 'plan' || options.phase === 'board'),
     reopen: reopenView(project, options),
+    backToPlan: backToPlanView(project, options),
     respedSincePlan: (project?.voiceRespedAt ?? null) !== null,
     liveRun: options.liveRun ?? false,
     // What no rewrite of a brief can clear: a cast member the book forgot

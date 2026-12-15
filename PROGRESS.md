@@ -15364,3 +15364,39 @@ the character, as the film Cast card (decision 253) and the set inventory
 - **Open for the owner, after the deploy:** migration 0070 runs in the
   production build. No `deploy:remotion` or broker change. Upload a picture on
   the psych channel's card, check the look, then Draw candidates (about $0.21).
+
+## Back to plan from the board (decision 534)
+
+The Direction card, Re-plan shot list and Fix live only on the plan
+checkpoint. Back to visuals reopens a board straight past the plan, so the
+card flashed while the run started and then went. The only way back to the
+plan was Run the visuals stage again, which plans the whole shot list once
+from the old book before a redraft plans it again.
+
+- [x] `lib/visuals-reopen.ts`: `backToPlanOffered` (any board, the open one
+      included, and every later stage) and `backToPlanRefusal` (a live run,
+      the one parked at the board gate included, names Stop; the plan already
+      open; no board yet).
+- [x] `backToPlanAction`: refuses on a live run, a busy shot or a running
+      stretch re-plan; otherwise sets the stage to visuals, stopped
+      (`cancelled`, or `failed` kept), the phase to `plan`, clears the board's
+      job stamp and sends nothing. Every slot, pick and upload stays.
+- [x] The board model's `backToPlan: { offered, blocked }`; the board shows a
+      Back to plan card with the reason when blocked, behind a confirm that
+      says a re-plan replaces every shot and Fetch buys only what is missing.
+- [x] Tests: the rule, the action (stopped, failed and published boards, the
+      parked-run refusal, a busy shot, Fetch resuming and Redraft starting
+      from the opened plan), the model, the board card, and an e2e check on
+      the parked board fixture.
+
+Decisions made:
+
+- **No run is started.** The plan phase with no run behind it is the state a
+  run that died after planning leaves, and every plan button already works
+  from it: Redraft and Re-plan start the replanner, Fetch visuals resumes at
+  the fetch pass (decision 279).
+- **Stopped, not awaiting review.** With `awaiting_review` Fetch visuals
+  would send a plan approval no run waits for.
+- **Stop first, as Back to visuals does.** A Stop's cancel lands later and
+  closes every live run on the project; stopping inside the action could
+  catch the replanner run a quick Redraft starts and wedge it.

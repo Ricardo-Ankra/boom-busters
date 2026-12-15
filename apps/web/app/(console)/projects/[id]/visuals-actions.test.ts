@@ -80,6 +80,8 @@ import {
   refetchSocialPostAction,
   removeSocialImageAction,
   reopenVisualsAction,
+  backToPlanAction,
+  redraftDirectionAction,
   replanShotsAction,
   replanStretchAction,
   retypeSlotAction,
@@ -1113,6 +1115,140 @@ describeDb('Back to visuals (decision 322)', () => {
     const project = await getProject(db, FIXTURE_PROJECT_ID)
     expect(project).toMatchObject({ stage: 'done', stageStatus: 'approved', visualsPhase: 'board' })
     expect(project?.visualsJob).toBeNull()
+  })
+})
+
+// Decision 534: the board goes back to the plan checkpoint as it stands, so
+// the Direction card is on screen again without a visuals run planning first.
+describeDb('Back to plan (decision 534)', () => {
+  let slotId = ''
+
+  beforeEach(async () => {
+    vi.clearAllMocks()
+    inngest.send.mockResolvedValue(undefined)
+    await seed(db)
+    await truncateRunMirror(db)
+    await db.delete(shotSlots)
+    const script = await createScriptVersion(db, FIXTURE_PROJECT_ID)
+    const chapter = await saveChapter(db, {
+      scriptId: script.id,
+      index: 0,
+      title: 'The audit',
+      contentMd: 'One.',
+      estRuntimeSec: 6,
+    })
+    await replaceShotList(db, FIXTURE_PROJECT_ID, [
+      {
+        chapterId: chapter.id,
+        index: 0,
+        type: 'stock',
+        brief: stock('One.', 'a lab'),
+        startMs: 0,
+        durationMs: 6000,
+      },
+    ])
+    slotId = (await listShotSlots(db, FIXTURE_PROJECT_ID))[0]!.id
+    await setVisualsPhase(db, FIXTURE_PROJECT_ID, 'board')
+    await setProjectStage(db, FIXTURE_PROJECT_ID, { stage: 'visuals', stageStatus: 'cancelled' })
+  })
+
+  it('opens the plan on a stopped board, keeping the slots and sending nothing', async () => {
+    await setVisualsJob(db, FIXTURE_PROJECT_ID, {
+      op: 'fetch',
+      jobId: newId(),
+      startedAt: new Date().toISOString(),
+    })
+    expect(await backToPlanAction(FIXTURE_PROJECT_ID)).toEqual({ ok: true })
+    const project = await getProject(db, FIXTURE_PROJECT_ID)
+    expect(project).toMatchObject({
+      stage: 'visuals',
+      stageStatus: 'cancelled',
+      visualsPhase: 'plan',
+      visualsJob: null,
+    })
+    expect(await getShotSlot(db, slotId)).toBeDefined()
+    expect(inngest.send).not.toHaveBeenCalled()
+    // The plan screen's buttons work from here: Fetch resumes at the fetch
+    // pass (decision 279), and Redraft and Re-plan start the replanner.
+    expect(await approvePlanAction(FIXTURE_PROJECT_ID)).toEqual({ ok: true })
+    expect(inngest.send.mock.calls[0]?.[0]).toMatchObject({
+      name: 'visuals/fetch.resume',
+      data: { projectId: FIXTURE_PROJECT_ID },
+    })
+  })
+
+  it('lets the direction be redrafted once the plan is open', async () => {
+    expect(await redraftDirectionAction(FIXTURE_PROJECT_ID)).toMatchObject({ ok: false })
+    expect(await backToPlanAction(FIXTURE_PROJECT_ID)).toEqual({ ok: true })
+    expect(await redraftDirectionAction(FIXTURE_PROJECT_ID)).toEqual({ ok: true })
+    expect(inngest.send.mock.calls[0]?.[0]).toMatchObject({
+      name: 'visuals/replan.requested',
+      data: { projectId: FIXTURE_PROJECT_ID, op: 'direction' },
+    })
+  })
+
+  it('moves a published project back to the visuals plan, never awaiting review', async () => {
+    await setProjectStage(db, FIXTURE_PROJECT_ID, { stage: 'done', stageStatus: 'approved' })
+    expect(await backToPlanAction(FIXTURE_PROJECT_ID)).toEqual({ ok: true })
+    expect(await getProject(db, FIXTURE_PROJECT_ID)).toMatchObject({
+      stage: 'visuals',
+      stageStatus: 'cancelled',
+      visualsPhase: 'plan',
+    })
+  })
+
+  it('keeps a failed board failed', async () => {
+    await setProjectStage(db, FIXTURE_PROJECT_ID, { stage: 'visuals', stageStatus: 'failed' })
+    expect(await backToPlanAction(FIXTURE_PROJECT_ID)).toEqual({ ok: true })
+    expect(await getProject(db, FIXTURE_PROJECT_ID)).toMatchObject({
+      stageStatus: 'failed',
+      visualsPhase: 'plan',
+    })
+  })
+
+  it('asks for a Stop while the board run waits at its gate, and changes nothing', async () => {
+    await setProjectStage(db, FIXTURE_PROJECT_ID, {
+      stage: 'visuals',
+      stageStatus: 'awaiting_review',
+    })
+    await ensureRun(db, {
+      inngestRunId: 'run-visuals-gate',
+      functionName: 'visuals-runner',
+      projectId: FIXTURE_PROJECT_ID,
+      stage: 'visuals',
+    })
+    const result = await backToPlanAction(FIXTURE_PROJECT_ID)
+    expect(result).toEqual({
+      ok: false,
+      error:
+        'A visuals run is still going or waiting for your review. Press Stop first, then ' +
+        'Back to plan.',
+    })
+    expect(await getProject(db, FIXTURE_PROJECT_ID)).toMatchObject({
+      stageStatus: 'awaiting_review',
+      visualsPhase: 'board',
+    })
+  })
+
+  it('waits for a shot that is still busy', async () => {
+    await setSlotJob(db, slotId, {
+      kind: 'refetch',
+      jobId: '01J0000000000000000000JB02',
+      startedAt: new Date().toISOString(),
+    })
+    expect(await backToPlanAction(FIXTURE_PROJECT_ID)).toEqual({
+      ok: false,
+      error: 'A shot on the board is still busy. Wait for it to finish.',
+    })
+    expect((await getProject(db, FIXTURE_PROJECT_ID))?.visualsPhase).toBe('board')
+  })
+
+  it('says the plan is already open', async () => {
+    await setVisualsPhase(db, FIXTURE_PROJECT_ID, 'plan')
+    expect(await backToPlanAction(FIXTURE_PROJECT_ID)).toEqual({
+      ok: false,
+      error: 'The plan is already open.',
+    })
   })
 })
 

@@ -649,6 +649,27 @@ describeDb('timing notes on the board model (the stretch re-plan design, 3.1)', 
     })
   })
 
+  it('offers Back to plan on the open board, and asks for a Stop while its run waits', async () => {
+    await setProjectStage(db, FIXTURE_PROJECT_ID, {
+      stage: 'visuals',
+      stageStatus: 'awaiting_review',
+    })
+    const parked = await visualsReviewModel(db, FIXTURE_PROJECT_ID, {
+      phase: 'board',
+      liveRun: true,
+    })
+    expect(parked.backToPlan.offered).toBe(true)
+    expect(parked.backToPlan.blocked).toMatch(/Press Stop first, then Back to plan/)
+    await setProjectStage(db, FIXTURE_PROJECT_ID, { stage: 'visuals', stageStatus: 'cancelled' })
+    expect(
+      (await visualsReviewModel(db, FIXTURE_PROJECT_ID, { phase: 'board' })).backToPlan,
+    ).toEqual({ offered: true, blocked: null })
+    // The plan itself already shows the Direction card.
+    expect(
+      (await visualsReviewModel(db, FIXTURE_PROJECT_ID, { phase: 'plan' })).backToPlan,
+    ).toEqual({ offered: false, blocked: null })
+  })
+
   it('names an invented character with no portrait, and leaves real members alone', async () => {
     const invented = await insertCastMember(db, {
       projectId: FIXTURE_PROJECT_ID,

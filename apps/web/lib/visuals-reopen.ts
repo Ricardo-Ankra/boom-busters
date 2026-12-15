@@ -53,3 +53,37 @@ export function reopenRefusal(project: ReopenProject, liveRun: boolean): string 
   }
   return null
 }
+
+/**
+ * Back to plan (decision 534): the board goes back to the plan checkpoint as
+ * it stands, so the Director's Book can be redrafted and the shot list
+ * re-planned without running the visuals stage again first. Offered on any
+ * board, the open one included, and from every later stage. Like Back to
+ * visuals it never stops a run itself: a live run, the one parked at the
+ * board gate included, is a refusal naming Stop.
+ */
+export function backToPlanOffered(project: ReopenProject): boolean {
+  return (
+    (project.stage === 'visuals' || LATER_STAGES.has(project.stage)) &&
+    project.visualsPhase === 'board'
+  )
+}
+
+/** Why the board cannot go back to the plan now, or null when it can. */
+export function backToPlanRefusal(project: ReopenProject, liveRun: boolean): string | null {
+  if (project.stage !== 'visuals' && !LATER_STAGES.has(project.stage)) {
+    return 'This project has not reached the visuals board yet.'
+  }
+  if (project.visualsPhase === 'plan') return 'The plan is already open.'
+  if (project.visualsPhase !== 'board') {
+    return 'There is no board to take back to the plan. Run the visuals stage instead.'
+  }
+  if (liveRun) {
+    return project.stage === 'visuals'
+      ? 'A visuals run is still going or waiting for your review. Press Stop first, then ' +
+          'Back to plan.'
+      : 'A later stage is still running or waiting for your review. Press Stop first, then ' +
+          'Back to plan.'
+  }
+  return null
+}

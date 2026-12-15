@@ -111,7 +111,7 @@ import {
 } from '@/lib/storage'
 import { hasLiveStretch, liveSlotJob, STRETCH_RUNNING } from '@/lib/stretch-jobs'
 import { isFetching } from '@/lib/visuals-fetching'
-import { reopenRefusal } from '@/lib/visuals-reopen'
+import { backToPlanRefusal, reopenRefusal } from '@/lib/visuals-reopen'
 import { timecode } from '@/lib/visuals-reuse'
 
 /**
@@ -511,6 +511,47 @@ export async function reopenVisualsAction(projectId: string): Promise<ActionResu
         'Start the dev server with `npx inngest-cli@latest dev`, or check INNGEST_EVENT_KEY.',
     }
   }
+  refresh(projectId)
+  return { ok: true }
+}
+
+/**
+ * "Back to plan" (decision 534): the board goes back to the plan checkpoint
+ * as it stands, so the Direction card, Re-plan shot list and Fix are on
+ * screen again without a whole visuals run planning first.
+ *
+ * Nothing is sent: the plan phase with no run behind it is the state a run
+ * that died after planning leaves (decision 279). Redraft and Re-plan start
+ * their own replanner run, and Fetch visuals resumes at the fetch pass,
+ * buying only what the plan still owes. Every slot, pick and upload stays.
+ *
+ * The stage is visuals, stopped: `cancelled`, or `failed` kept as it was. Not
+ * `awaiting_review`, where Fetch visuals would approve a plan no run waits
+ * on. Like Back to visuals it never stops a run itself (`backToPlanRefusal`).
+ */
+export async function backToPlanAction(projectId: string): Promise<ActionResult> {
+  await requireOwner()
+  const invalid = badIds(projectId)
+  if (invalid) return invalid
+
+  const project = await getProject(db, projectId)
+  if (!project) return { ok: false, error: 'This project no longer exists.' }
+  const refusal = backToPlanRefusal(project, await hasLiveRun(db, projectId))
+  if (refusal) return { ok: false, error: refusal }
+  if ((await listShotSlots(db, projectId)).some((row) => liveSlotJob(row.pendingJob))) {
+    return { ok: false, error: 'A shot on the board is still busy. Wait for it to finish.' }
+  }
+  if (await hasLiveStretch(projectId)) return { ok: false, error: STRETCH_RUNNING }
+
+  const failed = project.stage === 'visuals' && project.stageStatus === 'failed'
+  await setProjectStage(db, projectId, {
+    stage: 'visuals',
+    stageStatus: failed ? 'failed' : 'cancelled',
+    inngestRunId: null,
+  })
+  await setVisualsPhase(db, projectId, 'plan')
+  // A board job's stamp would read as a job on the plan screen.
+  await setVisualsJob(db, projectId, null)
   refresh(projectId)
   return { ok: true }
 }

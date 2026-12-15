@@ -49,6 +49,7 @@ const removeSocialImageAction = vi.fn()
 const retypeToSocialAction = vi.fn()
 const replanStretchAction = vi.fn()
 const reopenVisualsAction = vi.fn()
+const backToPlanAction = vi.fn()
 
 vi.mock('./visuals-actions', () => ({
   chooseCandidateAction: (...args: unknown[]) => chooseCandidateAction(...args),
@@ -85,6 +86,7 @@ vi.mock('./visuals-actions', () => ({
   retypeToSocialAction: (...args: unknown[]) => retypeToSocialAction(...args),
   replanStretchAction: (...args: unknown[]) => replanStretchAction(...args),
   reopenVisualsAction: (...args: unknown[]) => reopenVisualsAction(...args),
+  backToPlanAction: (...args: unknown[]) => backToPlanAction(...args),
 }))
 
 /** The shared card is the compositions suite's to test; here it only has to be handed its payload. */
@@ -515,6 +517,7 @@ function model(slots: SlotView[], overrides: Partial<VisualsReviewModel> = {}): 
     timingNotes: [],
     stretchOpen: true,
     reopen: { offered: false, blocked: null },
+    backToPlan: { offered: false, blocked: null },
     respedSincePlan: false,
     liveRun: false,
     decisions: [],
@@ -4660,6 +4663,52 @@ describe('the stretch re-plan on the board', () => {
     )
     expect(screen.getByRole('button', { name: 'Back to visuals' })).toBeDisabled()
     expect(screen.getByText(blocked)).toBeInTheDocument()
+  })
+
+  it('offers Back to plan on the board, behind a confirm (decision 534)', async () => {
+    backToPlanAction.mockResolvedValue({ ok: true })
+    render(
+      <VisualBoard
+        projectId={PROJECT}
+        channelId={CHANNEL}
+        model={model([stockSlot, second], { backToPlan: { offered: true, blocked: null } })}
+        colors={COLORS}
+        brand={BRAND}
+      />,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Back to plan' }))
+    expect(backToPlanAction).not.toHaveBeenCalled()
+    expect(screen.getByText(/Re-plan shot list replaces every shot/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /^Go back to the plan$/ }))
+    expect(backToPlanAction).toHaveBeenCalledWith(PROJECT)
+  })
+
+  it('says why Back to plan cannot be pressed while the board run waits', () => {
+    const blocked = 'A visuals run is still going or waiting for your review.'
+    render(
+      <VisualBoard
+        projectId={PROJECT}
+        channelId={CHANNEL}
+        model={model([stockSlot, second], { backToPlan: { offered: true, blocked } })}
+        colors={COLORS}
+        brand={BRAND}
+      />,
+    )
+    expect(screen.getByRole('button', { name: 'Back to plan' })).toBeDisabled()
+    expect(screen.getByText(blocked)).toBeInTheDocument()
+  })
+
+  it('shows no Back to plan where it is not offered', () => {
+    render(
+      <VisualBoard
+        projectId={PROJECT}
+        channelId={CHANNEL}
+        model={model([stockSlot, second])}
+        colors={COLORS}
+        brand={BRAND}
+      />,
+    )
+    expect(screen.queryByRole('button', { name: 'Back to plan' })).toBeNull()
   })
 
   it('keeps the selection but locks its send while the fetch pass runs', async () => {

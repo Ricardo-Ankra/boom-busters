@@ -79,6 +79,15 @@ test.describe('the visual board', () => {
     await expect(page.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0)
   })
 
+  test('offers Back to plan, asking for a Stop while the board run waits (decision 534)', async ({
+    page,
+  }) => {
+    // The fixture's run is parked at the board gate, so the button says why
+    // it cannot be pressed rather than vanishing.
+    await expect(page.getByRole('button', { name: 'Back to plan' })).toBeDisabled()
+    await expect(page.getByText(/Press Stop first, then Back to plan\./)).toBeVisible()
+  })
+
   test('offers the repairs as labelled buttons on the card', async ({ page }) => {
     await expect(page.getByRole('button', { name: 'Edit brief & re-fetch' }).first()).toBeVisible()
     await expect(page.getByRole('button', { name: /^Regenerate/ }).first()).toBeVisible()
