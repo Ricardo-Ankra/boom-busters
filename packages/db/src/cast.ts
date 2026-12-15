@@ -78,6 +78,39 @@ export async function listDismissedCastNames(db: Database, projectId: string): P
   return rows.map((row) => row.name)
 }
 
+/**
+ * The people the producer removed, for the Director's Book (decision 536):
+ * name, role and kind, each name once, leaving out any name a live member
+ * carries in any case. The book is told these names so a redraft keeps them
+ * for the same people: the seeder matches by exact name, so a renamed
+ * character ("Helen" as "Hannah") was cast beside the removed one. A removed
+ * person the book names again stays removed and is offered for restore.
+ */
+export async function listRemovedCastForBook(
+  db: Database,
+  projectId: string,
+): Promise<{ name: string; role: string; kind: CastKind }[]> {
+  const rows = await db
+    .select({
+      name: castMembers.name,
+      role: castMembers.role,
+      kind: castMembers.kind,
+      dismissedAt: castMembers.dismissedAt,
+    })
+    .from(castMembers)
+    .where(eq(castMembers.projectId, projectId))
+    .orderBy(asc(castMembers.createdAt), asc(castMembers.id))
+  const key = (name: string) => name.trim().toLowerCase()
+  const seen = new Set(rows.filter((row) => row.dismissedAt === null).map((row) => key(row.name)))
+  const removed: { name: string; role: string; kind: CastKind }[] = []
+  for (const row of rows) {
+    if (row.dismissedAt === null || !key(row.name) || seen.has(key(row.name))) continue
+    seen.add(key(row.name))
+    removed.push({ name: row.name.trim(), role: row.role.trim(), kind: row.kind })
+  }
+  return removed
+}
+
 export async function getCastMember(db: Database, id: string): Promise<CastMember | null> {
   const [row] = await db
     .select()

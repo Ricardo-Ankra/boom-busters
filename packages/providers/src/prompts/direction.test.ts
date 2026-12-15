@@ -221,6 +221,103 @@ describe('the book keeps the sets the project holds (decision 535)', () => {
   })
 })
 
+describe('the book names removed people exactly (decision 536)', () => {
+  const invented = {
+    ...FIRST_CHANNEL_IN_USE,
+    bible: { ...FIRST_CHANNEL_IN_USE.bible, castMode: 'invented' as const },
+  }
+  const removedCast = [
+    { name: 'Helen', role: 'the viewer', kind: 'invented' as const },
+    { name: 'Thomas Gilovich', role: 'psychologist', kind: 'real' as const },
+  ]
+
+  it('lists the removed characters after the cast in invented mode, and only them', () => {
+    const request = buildDirectorsBookRequest({
+      bible: invented,
+      caseTitle: 'x',
+      chapters: CHAPTERS,
+      claims: CLAIMS,
+      cast: [{ name: 'Daniel', role: 'friend', identityString: '', kind: 'invented' }],
+      removedCast,
+    })
+    const body = request.messages[1]?.content ?? ''
+    expect(body).toContain(
+      '- Daniel, friend\n\nRemoved from the cast (reuse the exact name if the film still needs this person):\n- Helen, the viewer\n\nChapter 1',
+    )
+    expect(body).not.toContain('Thomas Gilovich')
+    expect(request.system).toMatch(/[^\n]\n- A person listed under "Removed from the cast"/)
+    expect(request.system).toContain('Nobody is brought back only because they\n  are listed.')
+  })
+
+  it('lists the removed real people in real mode, after the photographed cast', () => {
+    const request = buildDirectorsBookRequest({
+      bible: FIRST_CHANNEL_IN_USE,
+      caseTitle: 'x',
+      chapters: CHAPTERS,
+      claims: CLAIMS,
+      removedCast,
+      sets: [{ name: 'The lab', look: '' }],
+    })
+    const body = request.messages[1]?.content ?? ''
+    expect(body).toContain(
+      'Sets, already built (reuse the exact name for the same place):\n- The lab\n\nRemoved from the cast (reuse the exact name if the film still needs this person):\n- Thomas Gilovich, psychologist\n\nChapter 1',
+    )
+    expect(body).not.toContain('Helen')
+    // One rule per line: the cast rule, the removed rule, the sets rule.
+    expect(request.system).toContain(
+      'never drop a cast member.\n- A person listed under "Removed from the cast"',
+    )
+    expect(request.system).toContain('are listed.\n- A place listed under "Sets, already built"')
+  })
+
+  it('says nothing about removed people when there is no one of this mode', () => {
+    const request = buildDirectorsBookRequest({
+      bible: invented,
+      caseTitle: 'x',
+      chapters: CHAPTERS,
+      claims: CLAIMS,
+      removedCast: [removedCast[1]!],
+    })
+    expect(request.messages[1]?.content).not.toContain('Removed from the cast')
+    expect(request.system).not.toContain('Removed from the cast')
+  })
+
+  it('keeps the invented book prompt as it was when nothing is listed', () => {
+    const base = { bible: invented, caseTitle: 'x', chapters: CHAPTERS, claims: CLAIMS }
+    for (const protagonist of [
+      undefined,
+      { name: 'Mara', role: 'the viewer', identityString: '' },
+    ]) {
+      const before = buildDirectorsBookRequest({ ...base, ...(protagonist ? { protagonist } : {}) })
+      const after = buildDirectorsBookRequest({
+        ...base,
+        ...(protagonist ? { protagonist } : {}),
+        removedCast: [],
+        sets: [],
+      })
+      expect(after.system).toBe(before.system)
+      expect(before.system.endsWith('\n')).toBe(true)
+    }
+  })
+
+  it('mocks the removed people back under their exact names, with a new look', () => {
+    const characters = mockDirectorsBook({
+      caseTitle: 'x',
+      chapterCount: 1,
+      castMode: 'invented',
+      removedCast,
+    }).characters
+    expect(characters.map((c) => c.name)).toEqual(['[mock] Maya', 'Helen'])
+    expect(characters[1]?.identityString).toBe('[mock] Helen, the viewer')
+    const principals = mockDirectorsBook({
+      caseTitle: 'x',
+      chapterCount: 1,
+      removedCast,
+    }).principals
+    expect(principals.map((p) => p.name)).toEqual(['Thomas Gilovich', '[mock] The chief executive'])
+  })
+})
+
 describe('parseDirectorsBook', () => {
   it('parses a fenced completion and checks chapter numbers', () => {
     const book = mockDirectorsBook({ caseTitle: 'Wirecard', chapterCount: 2 })

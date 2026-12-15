@@ -1,6 +1,7 @@
 // @vitest-environment node
 
 import {
+  castMembers,
   channelCharacters,
   channelForProject,
   createCase,
@@ -11,6 +12,7 @@ import {
   createScriptVersion,
   deleteCastMember,
   deleteProjectSet,
+  dismissCastMember,
   dismissProjectSet,
   FIXTURE_PROJECT_ID,
   getProject,
@@ -20,6 +22,7 @@ import {
   listProjectSets,
   projectSets,
   requireTestDatabase,
+  restorableCastNames,
   saveChapter,
   seed,
   setCastPhotos,
@@ -160,6 +163,64 @@ describeDb('direction helpers (mock mode)', () => {
         expect(await castNames()).toEqual([{ name: '[mock] Maya', kind: 'invented' }])
       } finally {
         await emptyCast()
+      }
+    })
+
+    it('tells a redraft the removed characters, so it names them exactly (decision 536)', async () => {
+      // Removed members other suites left on the fixture would be listed too:
+      // start from a cast with no rows at all.
+      await db.delete(castMembers).where(eq(castMembers.projectId, FIXTURE_PROJECT_ID))
+      frozenCastMode.value = 'invented'
+      try {
+        await insertCastMember(db, {
+          projectId: FIXTURE_PROJECT_ID,
+          name: 'Daniel',
+          role: 'friend',
+        })
+        const helen = await insertCastMember(db, {
+          projectId: FIXTURE_PROJECT_ID,
+          name: 'Helen',
+          role: 'the viewer',
+        })
+        await db
+          .update(castMembers)
+          .set({ kind: 'invented' })
+          .where(eq(castMembers.projectId, FIXTURE_PROJECT_ID))
+        await dismissCastMember(db, helen.id)
+
+        const inputs = await loadDirectionInputs(FIXTURE_PROJECT_ID)
+        expect(inputs.removedCast).toEqual([
+          { name: 'Helen', role: 'the viewer', kind: 'invented' },
+        ])
+
+        // The live route: Helen is listed by name and role, after the live cast.
+        vi.stubEnv('MOCK_PROVIDERS', '')
+        callLlm.mockReset()
+        callLlm.mockResolvedValueOnce({
+          text: JSON.stringify(
+            mockDirectorsBook({ caseTitle: 'x', chapterCount: 1, castMode: 'invented' }),
+          ),
+        })
+        await draftDirectorsBook(FIXTURE_PROJECT_ID)
+        const request = callLlm.mock.calls[0]?.[0] as { messages: { content: string }[] }
+        expect(request.messages[1]?.content).toContain(
+          '- Daniel, friend\n\nRemoved from the cast (reuse the exact name if the film still needs this person):\n- Helen, the viewer\n\n',
+        )
+
+        // The mock route names her again: she stays removed, nobody new is
+        // cast in her place, and Restore from the book can bring her back.
+        vi.stubEnv('MOCK_PROVIDERS', '1')
+        const book = await draftDirectorsBook(FIXTURE_PROJECT_ID)
+        expect(book.characters.map((c) => c.name)).toContain('Helen')
+        expect(await castNames()).toEqual([
+          { name: 'Daniel', kind: 'invented' },
+          { name: '[mock] Maya', kind: 'invented' },
+        ])
+        expect(await restorableCastNames(db, FIXTURE_PROJECT_ID, book.characters)).toEqual([
+          'Helen',
+        ])
+      } finally {
+        await db.delete(castMembers).where(eq(castMembers.projectId, FIXTURE_PROJECT_ID))
       }
     })
 

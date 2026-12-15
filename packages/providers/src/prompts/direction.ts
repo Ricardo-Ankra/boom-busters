@@ -170,6 +170,47 @@ function setsMessage(sets: readonly DirectionSetInput[]): string {
   )
 }
 
+/**
+ * A cast member the producer removed (decision 536). A redraft that renamed
+ * one ("Helen" as "Hannah") cast a new person beside the removed one, because
+ * the cast is matched by exact name. No look is given: the book writes it
+ * afresh, and Restore from the book takes the book's look.
+ */
+export interface DirectionRemovedCastInput {
+  name: string
+  role: string
+  kind: CastKind
+}
+
+/** The closing rule for removed people, given only when the list has someone in it. */
+const REMOVED_CAST_RULE = `- A person listed under "Removed from the cast" is named exactly so
+  whenever the film still needs them, never under another name or spelling,
+  and their look is written afresh. Nobody is brought back only because they
+  are listed.`
+
+/**
+ * The removed people this mode would cast: invented characters in invented
+ * mode, real people otherwise, as `castMessage` lists the live ones.
+ */
+function removedForMode(
+  mode: CastMode,
+  removed: readonly DirectionRemovedCastInput[],
+): DirectionRemovedCastInput[] {
+  return removed.filter((member) =>
+    mode === 'invented' ? member.kind === 'invented' : member.kind === 'real',
+  )
+}
+
+/** The removed part of the chapter message, after the cast. Empty when there is no one. */
+function removedCastMessage(removed: readonly DirectionRemovedCastInput[]): string {
+  if (removed.length === 0) return ''
+  return (
+    'Removed from the cast (reuse the exact name if the film still needs this person):\n' +
+    removed.map((member) => `- ${member.name}, ${member.role}`).join('\n') +
+    '\n\n'
+  )
+}
+
 export function buildDirectorsBookRequest(input: {
   /** The channel bible the project froze: the house look and the channel's own rules. */
   bible: BibleInUse
@@ -186,15 +227,27 @@ export function buildDirectorsBookRequest(input: {
   protagonist?: { name: string; role: string; identityString: string }
   /** Every set the project holds, live and removed (decision 535): reused by exact name. */
   sets?: readonly DirectionSetInput[]
+  /** The people the producer removed (decision 536): named exactly if the film still needs them. */
+  removedCast?: readonly DirectionRemovedCastInput[]
 }): LLMTaskRequest {
   const mode = input.bible.bible.castMode
   const sets = input.sets ?? []
+  const removed = removedForMode(mode, input.removedCast ?? [])
   const protagonistRule =
     mode === 'invented' && input.protagonist
       ? `- The protagonist is already cast: ${input.protagonist.name}, ${input.protagonist.role.trim().replace(/\.+$/, '')}. Use them for the viewer, the 'you' of the narration. Write zero to two further characters as extras, never a second protagonist.\n`
       : ''
   const cast = input.cast ?? []
-  const castText = castMessage(mode, cast)
+  const castText = castMessage(mode, cast) + removedCastMessage(removed)
+  // The closing rules after the chapter rule, one per line. The invented
+  // block keeps its trailing newline, as it had before these rules existed.
+  const closingRules = [
+    mode === 'invented' ? protagonistRule.trimEnd() : REAL_CAST_RULE,
+    removed.length > 0 ? REMOVED_CAST_RULE : '',
+    sets.length > 0 ? SETS_RULE : '',
+  ].filter((rule) => rule !== '')
+  const closing =
+    closingRules.join('\n') + (mode === 'invented' && closingRules.length > 0 ? '\n' : '')
   const chapterText = input.chapters
     .map((chapter, index) => {
       const head = [`Chapter ${index + 1}: ${chapter.title}`]
@@ -234,7 +287,7 @@ ${mode === 'invented' ? INVENTED_BOOK_RULES : REAL_BOOK_RULES}
   note says in words where the accent belongs in the story, and never
   carries a hex code, grain or grade.
 - One chapter entry per chapter, numbered as given, in order.
-${mode === 'invented' ? protagonistRule : REAL_CAST_RULE}${sets.length > 0 ? `${mode === 'invented' ? '' : '\n'}${SETS_RULE}` : ''}`,
+${closing}`,
     BOOK_PAINTING_SWAPS,
     'director book',
   )
@@ -450,8 +503,17 @@ export function mockDirectorsBook(input: {
   protagonist?: string
   /** The project's sets: reused by exact name, as the prompt asks (decision 535). */
   sets?: readonly DirectionSetInput[]
+  /**
+   * The removed people (decision 536): named again exactly, after the live
+   * cast, as the prompt asks when the film still needs them. Their look is new.
+   */
+  removedCast?: readonly DirectionRemovedCastInput[]
 }): DirectorsBook {
   const invented = input.castMode === 'invented'
+  const removed = removedForMode(input.castMode ?? 'real', input.removedCast ?? []).map(
+    (member) => ({ ...member, identityString: '' }),
+  )
+  const people = [...(input.cast ?? []), ...removed]
   const headquarters = {
     name: '[mock] Headquarters',
     look: '[mock] glass box on a business park, grey sky',
@@ -467,7 +529,7 @@ export function mockDirectorsBook(input: {
       : [headquarters]),
   ].slice(0, BOOK_LIST_MAX)
   const families = ['environment', 'document', 'human', 'data', 'map', 'object'] as const
-  const castPrincipals = (invented ? [] : (input.cast ?? [])).map((member) => ({
+  const castPrincipals = (invented ? [] : people).map((member) => ({
     name: member.name,
     role: member.role,
     depiction: 'likeness' as const,
@@ -489,7 +551,7 @@ export function mockDirectorsBook(input: {
     ],
     anchorObject: '[mock] a bound annual report',
     neverShow: ['[mock] cash in bags'],
-    characters: invented ? mockCharacters(input.cast ?? [], input.protagonist) : [],
+    characters: invented ? mockCharacters(people, input.protagonist) : [],
     principals: [
       ...castPrincipals,
       {

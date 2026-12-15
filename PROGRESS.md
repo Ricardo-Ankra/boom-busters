@@ -15430,3 +15430,32 @@ Decisions made:
   better judge of what is the same place.
 - **Duplicates already made stay.** The fix stops new ones; the owner removes
   the extras with the Sets card's Remove.
+
+## A redraft names removed people exactly (decision 536)
+
+The cast had half of decision 535's gap: live members went to the book by
+exact name, removed ones not at all. A redraft after the producer removed
+Helen could write "Hannah" for the same person, who was then cast beside the
+removed Helen with a new portrait.
+
+- [x] `listRemovedCastForBook` (db): removed members' name, role and kind,
+      each name once, leaving out any name a live member carries.
+- [x] `loadDirectionInputs` returns `removedCast`; the book request lists the
+      ones of the film's cast mode (characters for invented, real people
+      otherwise) under "Removed from the cast" after the cast, with a rule to
+      name them exactly if the film still needs them and write their look
+      afresh. The closing rules are now one list, so the prompt with nothing
+      listed is unchanged.
+- [x] The mock book names the removed people again, after the live cast.
+- [x] Tests: the prompt in both modes, the mode filter, the unchanged prompt,
+      the mock, and a DB test on the live and mock drafts (Helen named again,
+      still removed, nobody cast in her place, offered for restore).
+
+Decisions made:
+
+- **No look for removed people.** Restore from the book takes the book's
+  look, so a fresh one (painted, after a look change) is what Restore brings
+  back; the old look would copy the reason for the removal back in.
+- **Nobody is brought back only because they are listed.** A removal can mean
+  "redraw" or "not in this film"; the book decides whether the film needs the
+  person, and the producer decides with Restore.
