@@ -28,7 +28,7 @@ import { events } from '../events'
 /**
  * link-comment-runner (decision 536): once a Short is public, post a comment
  * on it that links the full documentary. A cron every 30 minutes sweeps the
- * Shorts whose comment is pending; `publish/link-comment.requested` does one
+ * Shorts whose comment is pending; `publish/link_comment.requested` does one
  * Short now (the Publish screen's button).
  *
  * One step per Short, everything computed inside it (a run parked before a
@@ -72,7 +72,7 @@ export const linkCommentRunner = inngest.createFunction(
   async ({ event, step }) => {
     const requestedRecord =
       event.name === events.publishLinkCommentRequested.name
-        ? parseEventData('publish/link-comment.requested', event.data).recordId
+        ? parseEventData('publish/link_comment.requested', event.data).recordId
         : undefined
 
     const recordIds = await step.run('list-due', async () => {

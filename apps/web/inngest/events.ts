@@ -159,7 +159,7 @@ export const events = {
     schema: AnalyticsRefreshRequestedSchema,
   }),
 
-  publishLinkCommentRequested: eventType('publish/link-comment.requested', {
+  publishLinkCommentRequested: eventType('publish/link_comment.requested', {
     schema: PublishLinkCommentRequestedSchema,
   }),
 

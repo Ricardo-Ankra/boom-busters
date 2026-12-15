@@ -84,7 +84,7 @@ pins it in Studio; the UI says so.
 - `apps/web/inngest/functions/link-comment-runner.ts`, registered where every
   function is (`apps/web/inngest/functions/index.ts`; its test lists them):
   triggers on a cron every 30 minutes (`TZ=UTC */30 * * * *`) and on a new
-  event `publish/link-comment.requested` with `{ recordId }` (added to the
+  event `publish/link_comment.requested` with `{ recordId }` (added to the
   events registry the way `analyticsRefreshRequested` is, with its schema in
   `packages/schemas/src/events.ts`). Concurrency limit 1.
 - Each run lists due records (`listDueLinkComments`; the event run narrows
@@ -120,7 +120,7 @@ pins it in Studio; the UI says so.
     with a "Open in Studio" link to `https://studio.youtube.com/video/<id>/comments`.
   - failed: the stored error and a "Try again" button.
 - The action (`requestLinkCommentAction`) calls `requestLinkComment` and
-  sends `publish/link-comment.requested`; it refuses in words when the record
+  sends `publish/link_comment.requested`; it refuses in words when the record
   has no video id. Server action files export only async functions.
 - Tests: the action, and the screen's four states and buttons. Run the
   publish screen e2e spec if one covers Shorts, from the e2e package.

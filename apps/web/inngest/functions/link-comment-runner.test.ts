@@ -76,7 +76,7 @@ describeDb('link-comment-runner (decision 536)', () => {
 
   function requested(recordId: string) {
     return new InngestTestEngine({ function: linkCommentRunner }).execute({
-      events: [{ name: 'publish/link-comment.requested', data: { recordId } }],
+      events: [{ name: 'publish/link_comment.requested', data: { recordId } }],
     })
   }
 

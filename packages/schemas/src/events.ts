@@ -547,7 +547,7 @@ export const EVENT_SCHEMAS = {
   'render/settled': RenderSettledSchema,
 
   'analytics/refresh.requested': AnalyticsRefreshRequestedSchema,
-  'publish/link-comment.requested': PublishLinkCommentRequestedSchema,
+  'publish/link_comment.requested': PublishLinkCommentRequestedSchema,
 
   'bible/research.requested': BibleResearchRequestedSchema,
   'bible/draft.requested': BibleDraftRequestedSchema,
