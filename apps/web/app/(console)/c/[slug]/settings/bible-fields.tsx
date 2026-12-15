@@ -140,6 +140,12 @@ const FIELD_META: Partial<Record<keyof ChannelBible, FieldMeta>> = {
   examples: { label: 'Examples', kind: 'examples' },
   hooks: { label: 'Hooks', kind: 'entries', singular: 'hook' },
   openings: { label: 'Openings', kind: 'entries', singular: 'opening' },
+  shortHooks: {
+    label: 'Short hooks',
+    hint: "Formulas for a Short's first line: the pattern, then a line written for this channel. The Short writers build every hook from these.",
+    kind: 'entries',
+    singular: 'Short hook',
+  },
   titles: { label: 'Titles', kind: 'entries', singular: 'title' },
   language: { label: 'Language', hint: 'A language code such as en.', kind: 'text' },
   country: { label: 'Country', hint: 'A two-letter code such as US.', kind: 'text' },
@@ -781,6 +787,7 @@ export function SectionEditor({
             <legend className="text-[13px] font-medium text-[var(--color-text-secondary)]">
               {meta.label}
             </legend>
+            {meta.hint ? <p className={mutedClass}>{meta.hint}</p> : null}
             {entries.length === 0 ? <p className={mutedClass}>None yet</p> : null}
             {entries.map((entry, i) => (
               <div key={i} className="flex flex-col gap-1.5">

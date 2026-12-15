@@ -87,6 +87,7 @@ export function sectionProgress(bible: ChannelBible, section: BibleSection): str
     return [
       plural(bible.hooks.length, 'hook', 'hooks'),
       plural(bible.openings.length, 'opening', 'openings'),
+      plural(bible.shortHooks.length, 'Short hook', 'Short hooks'),
       plural(bible.titles.length, 'title', 'titles'),
     ].join(', ')
   }
@@ -252,7 +253,7 @@ export function jobIsRunning(job: BibleDraftJob, now: Date = new Date()): boolea
   return job.state === 'running' && now.getTime() - lastSeen < JOB_STALE_MS
 }
 
-/** Flags by field path (`examples.<id>`, `hooks.<i>`, `openings.<i>`, `titles.<i>`). */
+/** Flags by field path (`examples.<id>`, `hooks.<i>`, `openings.<i>`, `shortHooks.<i>`, `titles.<i>`). */
 export const TooCloseSchema = z.record(
   z.string(),
   z.object({ source: z.string(), run: z.string() }),

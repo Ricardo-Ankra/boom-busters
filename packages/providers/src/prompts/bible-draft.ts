@@ -53,6 +53,8 @@ const FIELD_NOTES: Record<keyof ChannelBible, string> = {
     'array of up to 12 entries { text: string, note: string, drawnFrom: [{ videoId, channel, title }] }: opening hook lines for cases this channel could make',
   openings:
     'array of up to 12 entries { text: string, note: string, drawnFrom: [{ videoId, channel, title }] }: the first lines of a film',
+  shortHooks:
+    'array of up to 12 entries { text: string, note: string, drawnFrom: [{ videoId, channel, title }] }: formulas for the first line of a Short',
   titles:
     'array of up to 12 entries { text: string, note: string, drawnFrom: [{ videoId, channel, title }] }: video titles',
   language: 'string: a language code such as "en"',
@@ -237,6 +239,17 @@ function shapeExample(unit: BibleDraftUnit, only?: keyof ChannelBible): string {
 const HOOKS_RULE =
   "Write each entry as this channel's own line for a case it could make. Name the pattern in `note` and list the videos it came from in `drawnFrom`, from the research sources only. Never copy a line from them."
 
+// Decision 535: the Short writers build every hook from this list.
+const SHORT_HOOKS_RULE = `Write six to eight hook formulas for this channel's Shorts. In \`text\`, give the formula's shape and then one first line written for a case this channel could make, 4 to 9 words in its first sentence, with no date, hedge or question in it. In \`note\`, name the formula and why it stops a viewer who is scrolling. List in \`drawnFrom\` only research videos the pattern came from; an empty list is fine. Never copy a line from them.
+
+A starting set to adapt to this channel's subject (keep the shapes, replace the examples):
+- Three-beat contradiction: "X did A. Then B. C still happened."
+- Who got paid: "Staff got nothing. The founder sold first."
+- Number against number: "$47 billion in January. Dead by October."
+- The loser who won: "The company died. Its founder bought a house."
+- Consequence first: "Forty thousand lost their savings. It started with one spreadsheet."
+- Their own words: "'Entirely independent,' he said. Nine months later, his biggest investor hired him."`
+
 function answerBudget(unit: BibleDraftUnit): number {
   if (unit.section === 'examples') {
     const chars = slotsOf(unit).reduce((sum, slot) => sum + slot.maxLength, 0)
@@ -269,7 +282,10 @@ export function buildBibleUnitRequest(input: {
     'An example of shape and level of detail, from another channel. Do not reuse its subjects or words.',
     shapeExample(unit, only),
   )
-  if (unit.section === 'hooks') add('Hooks, openings and titles', HOOKS_RULE)
+  if (unit.section === 'hooks') {
+    if (only !== 'shortHooks') add('Hooks, openings and titles', HOOKS_RULE)
+    if (only === undefined || only === 'shortHooks') add('Short hooks', SHORT_HOOKS_RULE)
+  }
   if (input.steer) add('Steer', `The owner asks: ${input.steer}`)
   if (input.previousError) {
     add('Last answer', `Your last answer was refused: ${input.previousError}`)

@@ -55,7 +55,7 @@ describe('mockBibleUnit', () => {
     const digest = mockResearchDigest(INPUTS)
     const known = new Set(digest.videos.map((v) => `${v.videoId}|${v.channel}|${v.title}`))
     const answer = mockBibleUnit({ section: 'hooks' })
-    for (const list of [answer.hooks, answer.openings, answer.titles]) {
+    for (const list of [answer.hooks, answer.openings, answer.shortHooks, answer.titles]) {
       expect(list).toHaveLength(2)
       for (const entry of list ?? []) {
         expect(entry.drawnFrom.length).toBeGreaterThan(0)
@@ -82,14 +82,19 @@ describe('mockResearchDigest', () => {
     ])
   })
 
-  it('shares no eight-word run with the mock hooks, openings or titles', () => {
+  it('shares no eight-word run with the mock hooks, openings, Short hooks or titles', () => {
     const quotes = new Set<string>()
     for (const pattern of digest.patterns) {
       for (const run of eightWordRuns(pattern.quote ?? '')) quotes.add(run)
     }
     expect(quotes.size).toBeGreaterThan(0)
     const answer = mockBibleUnit({ section: 'hooks' })
-    const lines = [...(answer.hooks ?? []), ...(answer.openings ?? []), ...(answer.titles ?? [])]
+    const lines = [
+      ...(answer.hooks ?? []),
+      ...(answer.openings ?? []),
+      ...(answer.shortHooks ?? []),
+      ...(answer.titles ?? []),
+    ]
     for (const line of lines) {
       for (const run of eightWordRuns(line.text)) expect(quotes.has(run)).toBe(false)
     }

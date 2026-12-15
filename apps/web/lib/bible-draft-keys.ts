@@ -1,8 +1,8 @@
 import { BIBLE_SECTION_ORDER } from '@boom-busters/schemas'
 import type { BibleSection } from '@boom-busters/schemas'
 
-/** The bible's lists of entries; their flags are `hooks.<i>`, `openings.<i>` and `titles.<i>`. */
-export const BIBLE_ENTRY_LISTS = ['hooks', 'openings', 'titles'] as const
+/** The bible's lists of entries; their flags are `hooks.<i>`, `openings.<i>`, `shortHooks.<i>` and `titles.<i>`. */
+export const BIBLE_ENTRY_LISTS = ['hooks', 'openings', 'shortHooks', 'titles'] as const
 
 /** The section a flag's path (`examples.<id>`, `hooks.<i>`) belongs to. */
 export function flagSection(path: string): BibleSection | null {

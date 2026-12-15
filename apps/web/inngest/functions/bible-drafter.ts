@@ -106,7 +106,7 @@ function knownSources(
 
 /**
  * Sections drafted one field per step. The hooks section asked for hooks,
- * openings and titles (up to 36 entries) in one model call, and that call ran
+ * openings and titles (up to 36 entries; decision 535 added Short hooks) in one model call, and that call ran
  * past the server's 300-second limit on every attempt (2026-11-27): the step
  * was killed, retried twice and the whole draft failed. One list per step
  * keeps each call well inside the limit.
@@ -120,6 +120,7 @@ type EntryList = (typeof BIBLE_ENTRY_LISTS)[number]
 const FIELD_LABELS: Record<EntryList, string> = {
   hooks: 'Hooks',
   openings: 'Openings',
+  shortHooks: 'Short hooks',
   titles: 'Titles',
 }
 

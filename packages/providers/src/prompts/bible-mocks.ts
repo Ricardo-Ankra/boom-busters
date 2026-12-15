@@ -127,6 +127,7 @@ export const PSYCHOLOGY_TEST_BIBLE: ChannelBible = {
   },
   hooks: [],
   openings: [],
+  shortHooks: [],
   titles: [],
   language: 'en',
   country: 'US',
@@ -231,6 +232,18 @@ const MOCK_BIBLE: ChannelBible = {
       'Nobody asked the volunteers what they thought the experiment was for.',
       'An overlooked detail as the way in',
       [GM_VIDEO],
+    ),
+  ],
+  shortHooks: [
+    entry(
+      'Three-beat contradiction: "X did A. Then B. C still happened." For example: "Nobody forced them. They stayed anyway."',
+      'Three-beat contradiction, because the first beat promises one outcome and the second breaks it',
+      [AIWA_VIDEO],
+    ),
+    entry(
+      'Consequence first: the cost, then the cause. For example: "Thousands were told to continue. One man refused."',
+      'Consequence first, because the scroll stops on a loss before it knows whose',
+      [DOC_VIDEO],
     ),
   ],
   titles: [
