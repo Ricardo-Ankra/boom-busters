@@ -15429,9 +15429,11 @@ comment the channel posts on the Short.
 
 Decisions made:
 
-- **Posted only when both videos are public.** The runner reads the Short and
-  the documentary from YouTube and waits until both are public, so the comment
-  never points at a private video.
+- **Posted only when both videos are public.** YouTube refuses comments on a
+  private video, and a scheduled Short is private until its publish time. The
+  runner reads both publish records (a video id, a scheduled, uploaded or live
+  status, and a publish time that has passed) and waits until both qualify, so
+  the comment never points at a private video.
 - **The sweep is every 30 minutes.** The event covers the button; the cron
   covers scheduled Shorts and any send that failed. If `inngest.send` fails the
   action still returns ok, because the sweep posts pending rows.
