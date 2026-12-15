@@ -1,4 +1,4 @@
-import { and, asc, count, eq, gte, inArray, isNotNull } from 'drizzle-orm'
+import { and, asc, count, eq, gte, inArray, isNotNull, isNull, lte, ne, or } from 'drizzle-orm'
 import type { Database } from './client'
 import { projects, publishRecords, shorts } from './schema'
 import type { PublishRecordRow } from './schema'
@@ -294,4 +294,72 @@ export async function countUploadsSince(
     .from(publishRecords)
     .where(and(eq(publishRecords.channelId, channelId), gte(publishRecords.uploadStartedAt, since)))
   return row?.value ?? 0
+}
+
+/**
+ * Decision 536: Short records whose documentary link comment is waiting and
+ * whose Short is public now: a video on YouTube, a status that holds one
+ * (never draft, uploading or failed), and a publish moment that has passed.
+ */
+export async function listDueLinkComments(db: Database, now: Date): Promise<PublishRecordRow[]> {
+  return db
+    .select()
+    .from(publishRecords)
+    .where(
+      and(
+        eq(publishRecords.targetType, 'short'),
+        eq(publishRecords.linkCommentStatus, 'pending'),
+        isNotNull(publishRecords.youtubeVideoId),
+        inArray(publishRecords.status, ['scheduled', 'uploaded', 'live']),
+        lte(publishRecords.publishAt, now),
+      ),
+    )
+    .orderBy(asc(publishRecords.publishAt))
+}
+
+/** Decision 536: record how the link comment went. */
+export async function setLinkComment(
+  db: Database,
+  id: string,
+  patch: Partial<{
+    status: NonNullable<PublishRecordRow['linkCommentStatus']> | null
+    commentId: string | null
+    error: string | null
+    postedAt: Date | null
+  }>,
+): Promise<void> {
+  const set: Partial<typeof publishRecords.$inferInsert> = { updatedAt: new Date() }
+  if (patch.status !== undefined) set.linkCommentStatus = patch.status
+  if (patch.commentId !== undefined) set.linkCommentId = patch.commentId
+  if (patch.error !== undefined) set.linkCommentError = patch.error
+  if (patch.postedAt !== undefined) set.linkCommentPostedAt = patch.postedAt
+  await db.update(publishRecords).set(set).where(eq(publishRecords.id, id))
+}
+
+/**
+ * Decision 536: ask for the link comment on a Short. Only a Short record with
+ * a YouTube video whose comment is not already posted; clears the last error.
+ * Returns the row, or undefined when nothing qualified.
+ */
+export async function requestLinkComment(
+  db: Database,
+  id: string,
+): Promise<PublishRecordRow | undefined> {
+  const [row] = await db
+    .update(publishRecords)
+    .set({ linkCommentStatus: 'pending', linkCommentError: null, updatedAt: new Date() })
+    .where(
+      and(
+        eq(publishRecords.id, id),
+        eq(publishRecords.targetType, 'short'),
+        isNotNull(publishRecords.youtubeVideoId),
+        // A null status (never asked) must pass: SQL "<> 'posted'" is null for it.
+        or(
+          isNull(publishRecords.linkCommentStatus),
+          ne(publishRecords.linkCommentStatus, 'posted'),
+        ),
+      ),
+    )
+    .returning()
+  return row
 }
