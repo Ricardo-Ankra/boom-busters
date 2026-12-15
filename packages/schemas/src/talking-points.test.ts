@@ -18,6 +18,7 @@ function point(over: Partial<TalkingPointDraft> = {}): TalkingPointDraft {
     bridgeChapters: [1],
     sourceChapters: [0],
     hook: 'One signature changed everything.',
+    hookFormula: '',
     order: 1,
     ...over,
   }

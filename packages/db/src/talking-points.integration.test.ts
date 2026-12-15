@@ -36,6 +36,7 @@ const point = (n: number): TalkingPoint => ({
   bridgeChapters: [1],
   sourceChapters: [0],
   hook: 'Nobody checked the one number that mattered.',
+  hookFormula: '',
   order: n,
 })
 

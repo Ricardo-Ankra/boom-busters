@@ -29,6 +29,8 @@ const talkingPointFields = {
   bridgeChapters: z.array(z.number().int().min(0)).min(1),
   sourceChapters: z.array(z.number().int().min(0)).min(1),
   hook: z.string().min(5).max(300),
+  /** The name of the Short hook formula the hook draft follows; empty when none. */
+  hookFormula: z.string().max(80).default(''),
   order: z.number().int().min(1),
 }
 
@@ -83,6 +85,37 @@ export function talkingPointSetIssues(
   if (orders.some((order, i) => order !== i + 1)) {
     issues.push(`order values must be exactly 1 to ${n}`)
   }
+  return issues
+}
+
+/** The hook paragraph's first sentence, as the hook rules read it. */
+const firstSentence = (text: string): string => text.trim().split(/(?<=[.!?])\s+/)[0] ?? ''
+
+const HOOK_DATE =
+  /^(?:(?:in|on|by|since|back in)\s+)?(?:january|february|march|april|may|june|july|august|september|october|november|december|\d{4}\b)/i
+const HOOK_HEDGE = /\b(?:reportedly|allegedly|roughly|approximately|according to)\b/i
+
+/**
+ * What is wrong with a Short's hook, by its first sentence (decision 535): too
+ * long to stop a scroll, opening on a date, hedged, or a question. Model
+ * answers only; the owner's own edits are never refused for it.
+ */
+export function hookIssues(hookText: string): string[] {
+  const issues: string[] = []
+  const first = firstSentence(hookText)
+  const words = countWords(first)
+  if (words > 9) {
+    issues.push(`the hook's first sentence runs ${words} words; keep it to 9 or fewer`)
+  }
+  if (HOOK_DATE.test(first)) issues.push('the hook opens on a date; open on the strangest fact')
+  const hedge = HOOK_HEDGE.exec(first)
+  if (hedge) {
+    issues.push(
+      `the hook's first sentence hedges ("${hedge[0]}"); move the source to the subject or the next sentence`,
+    )
+  }
+  if (first.endsWith('?'))
+    issues.push("the hook's first sentence is a question; make it a statement")
   return issues
 }
 

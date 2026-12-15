@@ -25,6 +25,7 @@ const point = (n: number, over: Record<string, unknown> = {}) => ({
   bridgeChapters: [2],
   sourceChapters: [n % 3],
   hook: `Hook line for point ${n}`,
+  hookFormula: '',
   order: n,
   ...over,
 })
@@ -61,6 +62,32 @@ describe('the talking-points request', () => {
     expect(text).toContain('the payoff must be something the script states')
     expect(text).toContain('The shares collapsed in nine days.')
     expect(text).toContain('The auditors could not confirm the balances.')
+  })
+
+  it('carries the hook rules, the formulas and the hookFormula field (decision 535)', () => {
+    const text = flat(build())
+    expect(text).toContain('The first sentence alone has to stop a viewer who is scrolling past.')
+    expect(text).toContain('At most one number in the first sentence, said round.')
+    expect(text).toContain('"hookFormula": string')
+    expect(text).toContain('draft three hooks from three different formulas')
+    expect(text).toContain('Who got paid')
+  })
+
+  it("lists the channel's own Short hook formulas instead of the defaults", () => {
+    const r = buildTalkingPointsRequest({
+      bible: {
+        ...FIRST_CHANNEL_IN_USE,
+        bible: {
+          ...FIRST_CHANNEL_IN_USE.bible,
+          shortHooks: [{ text: 'The pay gap: "Staff got X. He got Y."', note: '', drawnFrom: [] }],
+        },
+      },
+      caseTitle: 'Wirecard',
+      chapters,
+      claims,
+    })
+    expect(r.system).toContain('The pay gap')
+    expect(r.system).not.toContain('Three-beat contradiction')
   })
 
   it('carries the note and the current points in all mode', () => {
@@ -136,6 +163,18 @@ describe('parseTalkingPoints', () => {
   it('still refuses a chapter past the end in single mode', () => {
     const one = JSON.stringify({ points: [point(1, { sourceChapters: [9] })] })
     expect(() => parseTalkingPoints(one, 3, 'single')).toThrow(/past the last chapter/)
+  })
+})
+
+describe('hookFormula', () => {
+  it('is kept when the model names it and defaults to empty when it does not', () => {
+    const named = JSON.stringify({
+      points: [point(1, { hookFormula: 'Who got paid' }), point(2), point(3)],
+    })
+    expect(parseTalkingPoints(named, 3, 'set')[0]!.hookFormula).toBe('Who got paid')
+    const { hookFormula: _omit, ...bare } = point(1)
+    const missing = JSON.stringify({ points: [bare, point(2), point(3)] })
+    expect(parseTalkingPoints(missing, 3, 'set')[0]!.hookFormula).toBe('')
   })
 })
 

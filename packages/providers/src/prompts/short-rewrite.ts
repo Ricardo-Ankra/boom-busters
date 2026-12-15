@@ -10,6 +10,7 @@ import { parsePointScript } from './point-script'
 import { ignoreRepairs } from './repair'
 import type { Note } from './repair'
 import { parseTeaser } from './script'
+import { SHORT_HOOK_RULES, SHORT_LOOP_RULE } from './short-hooks'
 
 /**
  * A Short's script rewritten by the model on the owner's note (decision 478).
@@ -61,6 +62,14 @@ export function buildShortRewriteRequest(input: {
         ? `Rewrite the words of every paragraph. Keep exactly ${count} paragraphs, in this order, each with its chapterIndex unchanged.`
         : 'Rewrite the whole script. You may change how the paragraphs are divided, within the rules above.'
 
+  const targetPhase = target !== null ? current.paragraphs[target]?.phase : undefined
+  const phaseRule =
+    targetPhase === 'hook'
+      ? `The hook rules hold for the rewritten paragraph:\n${SHORT_HOOK_RULES}`
+      : targetPhase === 'bridge'
+        ? `The rewritten paragraph is the loop: ${SHORT_LOOP_RULE}`
+        : null
+
   return {
     ...input.base,
     messages: [
@@ -74,8 +83,11 @@ export function buildShortRewriteRequest(input: {
             ? "The owner's note: none. Write it again, sharper, in a different way."
             : `The owner's note: ${note}`,
           scope,
+          phaseRule,
           'Return the same JSON shape as before, title included.',
-        ].join('\n\n'),
+        ]
+          .filter((part): part is string => part !== null)
+          .join('\n\n'),
       },
     ],
   }
@@ -141,7 +153,14 @@ export function parsePointRewrite(
   note: Note = ignoreRepairs,
 ): PointScript['paragraphs'] {
   checkTarget(input.target, input.current.length)
-  const script = parsePointScript(text, input.chapterCount, note, { checkLength: false })
+  // The hook and the loop rules bind only the paragraph the owner asked to
+  // rewrite; a whole rewrite is held to both.
+  const phase = input.target === null ? null : input.current[input.target]?.phase
+  const script = parsePointScript(text, input.chapterCount, note, {
+    checkLength: false,
+    checkHook: input.target === null || phase === 'hook',
+    checkLoop: input.target === null || phase === 'bridge',
+  })
   const issue = rewriteShapeIssue(input.current, script.paragraphs, input.target, false)
   if (issue) throw new ValidationError(issue, { field: 'point rewrite' })
   const spliced = spliceRewrite(input.current, script.paragraphs, input.target, false)
@@ -168,7 +187,7 @@ export function tightenNote(paragraphs: readonly { text: string }[]): string {
     `Tighten this script to ${SHORT_RULES.wordsMin} to ${SHORT_RULES.wordsMax} words, so it runs ` +
     `about ${Math.round(SHORT_RULES.runtimeTargetMs / 1000)} seconds; it is ${words} words now. ` +
     'Cut a whole beat from the delivery rather than trimming every sentence. Keep the hook, ' +
-    'the payoff and the one-sentence ask, and keep every fact as the chapters give it.'
+    'the payoff and the loop line, and keep every fact as the chapters give it.'
   )
 }
 
