@@ -154,12 +154,19 @@ export function parsePointRewrite(
 ): PointScript['paragraphs'] {
   checkTarget(input.target, input.current.length)
   // The hook and the loop rules bind only the paragraph the owner asked to
-  // rewrite; a whole rewrite is held to both.
+  // rewrite; a whole rewrite is held to both, except a hook or loop paragraph
+  // it leaves word for word, which the owner may have written.
   const phase = input.target === null ? null : input.current[input.target]?.phase
   const script = parsePointScript(text, input.chapterCount, note, {
     checkLength: false,
     checkHook: input.target === null || phase === 'hook',
     checkLoop: input.target === null || phase === 'bridge',
+    ...(input.target === null
+      ? {
+          keptHook: input.current.find((p) => p.phase === 'hook')?.text,
+          keptLoop: input.current.find((p) => p.phase === 'bridge')?.text,
+        }
+      : {}),
   })
   const issue = rewriteShapeIssue(input.current, script.paragraphs, input.target, false)
   if (issue) throw new ValidationError(issue, { field: 'point rewrite' })

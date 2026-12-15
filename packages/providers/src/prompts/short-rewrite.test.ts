@@ -177,6 +177,59 @@ describe('parsePointRewrite', () => {
       )
     })
 
+    describe('a whole rewrite keeps what the owner wrote', () => {
+      const badHook = 'In 2023 the auditors found no money at all in the accounts.'
+      const badLoop = 'The full story is on the channel, so tap the linked video.'
+      const owned = pointParagraphs('old').map((p) =>
+        p.phase === 'hook'
+          ? { ...p, text: badHook }
+          : p.phase === 'bridge'
+            ? { ...p, text: badLoop }
+            : p,
+      )
+
+      it('does not refuse a hook or loop it left word for word', () => {
+        const given = pointParagraphs('new').map((p) =>
+          p.phase === 'hook'
+            ? { ...p, text: ` ${badHook} ` }
+            : p.phase === 'bridge'
+              ? { ...p, text: badLoop }
+              : p,
+        )
+        const result = parsePointRewrite(answer(given), {
+          current: owned,
+          target: null,
+          chapterCount: 3,
+        })
+        expect(result[0]!.text.trim()).toBe(badHook)
+        expect(result[4]!.text).toBe(badLoop)
+      })
+
+      it('still refuses a hook or loop it changed into a bad one', () => {
+        const changedHook = pointParagraphs('new').map((p) =>
+          p.phase === 'hook' ? { ...p, text: 'In 2024 the auditors found nothing at all.' } : p,
+        )
+        expect(() =>
+          parsePointRewrite(answer(changedHook), { current: owned, target: null, chapterCount: 3 }),
+        ).toThrow(/the hook opens on a date/)
+        const changedLoop = pointParagraphs('new').map((p) =>
+          p.phase === 'bridge' ? { ...p, text: 'Watch the full video on the channel.' } : p,
+        )
+        expect(() =>
+          parsePointRewrite(answer(changedLoop), { current: owned, target: null, chapterCount: 3 }),
+        ).toThrow(/the loop points away from the Short/)
+      })
+
+      it('still checks a one-paragraph rewrite of that paragraph', () => {
+        const same = pointParagraphs('new').map((p) =>
+          p.phase === 'hook' ? { ...p, text: badHook } : p,
+        )
+        expect(() =>
+          parsePointRewrite(answer(same), { current: owned, target: 0, chapterCount: 3 }),
+        ).toThrow(/the hook opens on a date/)
+      })
+    })
+
     it('carries the hook rules into a hook rewrite and the loop rule into a bridge rewrite', () => {
       const ask = (target: number) =>
         buildShortRewriteRequest({

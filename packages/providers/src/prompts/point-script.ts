@@ -130,13 +130,21 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  * measures the script it splices, not the model's whole answer.
  * The hook rules (decision 535) check the hook's first sentence and the loop
  * rule checks the last paragraph; `checkHook` and `checkLoop` are false when a
- * rewrite changed some other paragraph.
+ * rewrite changed some other paragraph. `keptHook` and `keptLoop` are the
+ * stored paragraphs a whole rewrite started from: an answer that leaves one
+ * word for word is not refused for rules it was written before.
  */
 export function parsePointScript(
   text: string,
   chapterCount: number,
   note: Note = ignoreRepairs,
-  options: { checkLength?: boolean; checkHook?: boolean; checkLoop?: boolean } = {},
+  options: {
+    checkLength?: boolean
+    checkHook?: boolean
+    checkLoop?: boolean
+    keptHook?: string
+    keptLoop?: string
+  } = {},
 ): PointScript {
   const raw = parseJsonCompletion(text, z.looseObject({}), 'point script')
   const paragraphs = capList(raw['paragraphs'], PARAGRAPHS_MAX, 'paragraphs', note)
@@ -169,9 +177,11 @@ export function parsePointScript(
   const issues = pointScriptIssues(parsed.data, chapterCount)
   // The model's answer only: an owner's own edit is theirs to word.
   const hook = parsed.data.paragraphs.find((p) => p.phase === 'hook')
-  if (hook && options.checkHook !== false) issues.push(...hookIssues(hook.text))
+  const hookKept = hook !== undefined && hook.text.trim() === options.keptHook?.trim()
+  if (hook && options.checkHook !== false && !hookKept) issues.push(...hookIssues(hook.text))
   const loop = parsed.data.paragraphs.find((p) => p.phase === 'bridge')
-  if (loop && options.checkLoop !== false) {
+  const loopKept = loop !== undefined && loop.text.trim() === options.keptLoop?.trim()
+  if (loop && options.checkLoop !== false && !loopKept) {
     if (fullVideoSentences(loop.text) > 0 || LOOP_POINTER.test(loop.text)) {
       issues.push('the loop points away from the Short; end on a line that runs back into the hook')
     }
