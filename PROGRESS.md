@@ -15401,7 +15401,7 @@ Decisions made:
   closes every live run on the project; stopping inside the action could
   catch the replanner run a quick Redraft starts and wedge it.
 
-## Short hooks that stop the scroll and a loop ending (decision 535)
+## Short hooks that stop the scroll and a loop ending (decision 537)
 
 The Short "The $650 Million Deal That Took Mustafa Suleyman to Microsoft"
 (13 Dec 2026) got 1,331 views in one Shorts-feed burst. It opens "Investors

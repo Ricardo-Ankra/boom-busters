@@ -117,7 +117,7 @@ describe('TalkingPointsScreen', () => {
     expect(within(cards[1]!).getByText('Contrarian thesis')).toBeTruthy()
   })
 
-  it('shows the hook, and the formula beside it only when one is set (decision 535)', () => {
+  it('shows the hook, and the formula beside it only when one is set (decision 537)', () => {
     render(
       <TalkingPointsScreen
         projectId={PROJECT}

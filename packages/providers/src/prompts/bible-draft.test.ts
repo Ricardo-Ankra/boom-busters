@@ -169,7 +169,7 @@ describe('buildBibleUnitRequest', () => {
     expect([...order].sort((a, b) => a - b)).toEqual(order)
   })
 
-  it('carries the Short hooks rule when the list is asked for, decision 535', () => {
+  it('carries the Short hooks rule when the list is asked for, decision 537', () => {
     const alone = buildBibleUnitRequest({ ...base, unit: { section: 'hooks' }, only: 'shortHooks' })
     const content = alone.messages[0]!.content
     expect(content).toContain('- shortHooks: array of up to 12 entries')

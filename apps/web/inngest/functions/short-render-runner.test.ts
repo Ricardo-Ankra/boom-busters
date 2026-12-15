@@ -326,7 +326,7 @@ describeDb('short-render-runner', () => {
           (storage.putObject.mock.calls[0]?.[1] as Buffer).toString(),
         ) as Timeline
         expect([uploaded.width, uploaded.height]).toEqual([1080, 1920])
-        // Decision 535: no end card, and the bridge's arrow and badge are dropped
+        // Decision 537: no end card, and the bridge's arrow and badge are dropped
         // too, so the Short ends on its own pictures and the loop line.
         expect(uploaded.overlays).toEqual([])
         const narrationEnd = Math.max(...own.narration.map((n) => n.startMs + n.durationMs))

@@ -110,7 +110,7 @@ export const ChannelBibleSchema = z
     examples: z.record(z.string().regex(SLOT_ID_PATTERN), z.string().max(6000)).default({}),
     hooks: z.array(BibleExampleEntrySchema).max(12).default([]),
     openings: z.array(BibleExampleEntrySchema).max(12).default([]),
-    // Decision 535: formulas for a Short's first line, read by the Short writers.
+    // Decision 537: formulas for a Short's first line, read by the Short writers.
     shortHooks: z.array(BibleExampleEntrySchema).max(12).default([]),
     titles: z.array(BibleExampleEntrySchema).max(12).default([]),
     language: BibleLanguageSchema.default(''),

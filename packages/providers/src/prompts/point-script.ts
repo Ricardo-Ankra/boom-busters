@@ -128,7 +128,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  * So is a script too long to voice inside the rule book's longest runtime
  * (decision 500), unless `checkLength` is false: a one-paragraph rewrite
  * measures the script it splices, not the model's whole answer.
- * The hook rules (decision 535) check the hook's first sentence and the loop
+ * The hook rules (decision 537) check the hook's first sentence and the loop
  * rule checks the last paragraph; `checkHook` and `checkLoop` are false when a
  * rewrite changed some other paragraph. `keptHook` and `keptLoop` are the
  * stored paragraphs a whole rewrite started from: an answer that leaves one

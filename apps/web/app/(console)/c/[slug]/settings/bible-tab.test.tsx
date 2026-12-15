@@ -1188,7 +1188,7 @@ describe('BibleTab', () => {
       expect((patch as { openings: unknown[] }).openings).toEqual([])
     })
 
-    it('shows the Short hooks help and edits that list, decision 535', async () => {
+    it('shows the Short hooks help and edits that list, decision 537', async () => {
       editBibleSectionAction.mockResolvedValue({ ok: true, draft: draftOf() })
       renderTab(
         draftOf({

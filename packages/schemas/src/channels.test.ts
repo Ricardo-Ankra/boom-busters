@@ -109,7 +109,7 @@ describe('channels', () => {
   })
 })
 
-describe('Short hooks (decision 535)', () => {
+describe('Short hooks (decision 537)', () => {
   it('defaults to an empty list and round trips', () => {
     expect(ChannelBibleSchema.parse({}).shortHooks).toEqual([])
     const entries = [{ text: 'Shape. A line.', note: 'Why it stops a scroll', drawnFrom: [] }]

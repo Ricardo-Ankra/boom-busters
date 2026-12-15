@@ -1,4 +1,4 @@
-# Short hooks that stop the scroll, and a loop ending (decision 535)
+# Short hooks that stop the scroll, and a loop ending (decision 537)
 
 Spec: this plan is the spec. It records what the owner approved on 2026-12-15.
 
@@ -31,8 +31,8 @@ breaks the loop.
 
 - Work in `C:/Users/ricar/OneDrive/Desktop/Boom & Busters/boom-busters/.claude/worktrees/short-hooks`
   on branch `short-hooks`. Never touch the main checkout or another worktree.
-- The decision number is 535. Comments, test names and PROGRESS.md say
-  "decision 535".
+- The decision number is 537 (renumbered from 535, taken on master). Comments, test names and PROGRESS.md say
+  "decision 537".
 - The internal phase id stays `bridge` (schemas, stored scripts, timelines and
   the render broker read it). Only prompt rules and user-facing labels change:
   the UI calls that phase "Loop".
@@ -193,11 +193,11 @@ A Settings form test mocks every tab's actions (see
 
 ### Task 4: PROGRESS.md
 
-Append a "## Short hooks that stop the scroll and a loop ending (decision 535)"
+Append a "## Short hooks that stop the scroll and a loop ending (decision 537)"
 section at the end of PROGRESS.md in the style of the last sections: a
 checklist of what shipped, and "Decisions made" covering: the formulas live in
 the Bible per channel (the psych channel needs its own); the first-sentence
 check refuses model answers only; the phase id stays `bridge`; the end card is
 dropped; `ctaLine` no longer reaches Short scripts; the hook evidence (1,331
-views against 10 and 6). Add decision 535 to the numbered decisions list the
+views against 10 and 6). Add decision 537 to the numbered decisions list the
 way decision 534 was added (keep Markdown list numbering valid for Prettier).

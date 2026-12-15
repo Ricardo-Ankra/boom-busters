@@ -95,7 +95,7 @@ describe('the point script request', () => {
     expect(text).toContain('The court heard the accounts were falsified.')
   })
 
-  it('carries the hook rules and the six default formulas when the channel has none (decision 535)', () => {
+  it('carries the hook rules and the six default formulas when the channel has none (decision 537)', () => {
     const text = flat()
     expect(text).toContain('The first sentence alone has to stop a viewer who is scrolling past.')
     expect(text).toContain('The first sentence is 4 to 9 words')
@@ -133,7 +133,7 @@ describe('the point script request', () => {
     expect(r.system).not.toContain('Three-beat contradiction')
   })
 
-  it('states the loop rule, with no call to action or link (decision 535)', () => {
+  it('states the loop rule, with no call to action or link (decision 537)', () => {
     const text = flat()
     expect(text).toContain('its last words lead straight into the hook')
     expect(text).toContain(
@@ -159,7 +159,7 @@ describe('parsePointScript', () => {
     expect(() => parsePointScript(script(noBridge), 3)).toThrow(ValidationError)
   })
 
-  it('refuses a loop that names the full video, a link or a comment (decision 535)', () => {
+  it('refuses a loop that names the full video, a link or a comment (decision 537)', () => {
     const loopWith = (text: string) =>
       script(paragraphs().map((p) => (p.phase === 'bridge' ? { ...p, text } : p)))
     for (const text of [
@@ -257,7 +257,7 @@ describe('parsePointScript', () => {
   })
 })
 
-describe('hookIssues (decision 535)', () => {
+describe('hookIssues (decision 537)', () => {
   it('passes the 1,331-view opener', () => {
     expect(
       hookIssues(

@@ -144,7 +144,7 @@ describe('parsePointRewrite', () => {
     ).toThrow(ValidationError)
   })
 
-  describe('the hook and the loop rules (decision 535)', () => {
+  describe('the hook and the loop rules (decision 537)', () => {
     const withText = (phase: string, text: string) =>
       pointParagraphs('new').map((p) => (p.phase === phase ? { ...p, text } : p))
 

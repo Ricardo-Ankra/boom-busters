@@ -64,7 +64,7 @@ describe('the talking-points request', () => {
     expect(text).toContain('The auditors could not confirm the balances.')
   })
 
-  it('carries the hook rules, the formulas and the hookFormula field (decision 535)', () => {
+  it('carries the hook rules, the formulas and the hookFormula field (decision 537)', () => {
     const text = flat(build())
     expect(text).toContain('The first sentence alone has to stop a viewer who is scrolling past.')
     expect(text).toContain('At most one number in the first sentence, said round.')

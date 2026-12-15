@@ -196,7 +196,7 @@ describe('pointScriptLengthIssue (decision 500)', () => {
   })
 })
 
-describe('hookIssues, date and quote edges (decision 535)', () => {
+describe('hookIssues, date and quote edges (decision 537)', () => {
   it.each(['Mayer', 'Maybe', 'Mayor', 'Marchetti', 'Augustine', 'Junebug'])(
     'does not read %s as a month',
     (word) => {

@@ -141,7 +141,7 @@ export const shortRenderRunner = inngest.createFunction(
       // The frozen bible's call to action, read here and not carried from an
       // earlier step; a blank line keeps the house default.
       const { bible, settings } = await channelForProject(db, projectId)
-      // A point Short has no end card (decision 535): it ends on its own
+      // A point Short has no end card (decision 537): it ends on its own
       // pictures and the loop line, so the loop runs back into the hook.
       let timeline: Timeline
       try {
@@ -157,7 +157,7 @@ export const shortRenderRunner = inngest.createFunction(
                   toParagraph: Math.max(master.narration.length - 1, 0),
                 }
               : short.segmentRef,
-          // A point Short ends with no overlay at all (decision 535): neither
+          // A point Short ends with no overlay at all (decision 537): neither
           // the CTA card, nor the end card, nor the master's bridge arrow and
           // badge, which point at the full video and break the loop.
           ending: short.kind === 'point' ? 'loop' : short.ending,

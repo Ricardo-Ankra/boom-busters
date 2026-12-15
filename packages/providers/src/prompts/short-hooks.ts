@@ -2,7 +2,7 @@ import type { BibleInUse } from '@boom-busters/schemas'
 import { exampleEntriesBlock } from './bible'
 
 /**
- * The rules a Short's first sentence is written to (decision 535): the first
+ * The rules a Short's first sentence is written to (decision 537): the first
  * sentence alone has to stop a viewer who is scrolling past. Shared by the
  * talking-points prompt (the `hook` field), the point-script prompt (the HOOK
  * phase) and the one-paragraph rewrite. `hookIssues` in the schemas package

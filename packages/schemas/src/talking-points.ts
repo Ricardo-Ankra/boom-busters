@@ -97,7 +97,7 @@ const HOOK_DATE =
 const HOOK_HEDGE = /\b(?:reportedly|allegedly|roughly|approximately|according to)\b/i
 
 /**
- * What is wrong with a Short's hook, by its first sentence (decision 535): too
+ * What is wrong with a Short's hook, by its first sentence (decision 537): too
  * long to stop a scroll, opening on a date, hedged, or a question. Model
  * answers only; the owner's own edits are never refused for it.
  */

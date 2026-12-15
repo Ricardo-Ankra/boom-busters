@@ -240,7 +240,7 @@ function shapeExample(unit: BibleDraftUnit, only?: keyof ChannelBible): string {
 const HOOKS_RULE =
   "Write each entry as this channel's own line for a case it could make. Name the pattern in `note` and list the videos it came from in `drawnFrom`, from the research sources only. Never copy a line from them."
 
-// Decision 535: the Short writers build every hook from this list.
+// Decision 537: the Short writers build every hook from this list.
 const SHORT_HOOKS_RULE = `Write six to eight hook formulas for this channel's Shorts. In \`text\`, give the formula's shape and then one first line written for a case this channel could make, 4 to 9 words in its first sentence, with no date, hedge or question in it. In \`note\`, name the formula and why it stops a viewer who is scrolling. List in \`drawnFrom\` only research videos the pattern came from; an empty list is fine. Never copy a line from them.
 
 A starting set to adapt to this channel's subject (keep the shapes, replace the examples):
