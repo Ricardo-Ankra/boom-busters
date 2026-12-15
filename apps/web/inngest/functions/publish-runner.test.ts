@@ -247,6 +247,52 @@ describeDb('publish-runner', () => {
     },
   )
 
+  describe('the link comment waits only for a Short that goes public by itself (decision 536)', () => {
+    async function readyShort(overrides: Partial<typeof publishRecords.$inferInsert>) {
+      const short = await insertShort(db, {
+        projectId: FIXTURE_PROJECT_ID,
+        title: 'x',
+        segmentRef: { chapterId: CHAPTER, fromParagraph: 0, toParagraph: 0 },
+      })
+      const render = await insertRender(db, {
+        projectId: FIXTURE_PROJECT_ID,
+        timelineVersion: 1,
+        kind: 'short',
+        shortId: short.id,
+      })
+      await updateRender(db, render.id, { status: 'done', outputS3Key: 'renders/short.mp4' })
+      await updateShort(db, short.id, { renderId: render.id })
+      await draftRecord('short', short.id, overrides)
+      return short
+    }
+
+    it('a publish-now private Short stays null: the owner uses the button once it is public', async () => {
+      const short = await readyShort({
+        privacyStatus: 'private',
+        publishAt: new Date(Date.now() - 1000),
+      })
+      await engine.execute({ events: requestedEvent('short', short.id) })
+      const stored = await getPublishRecord(db, 'short', short.id)
+      expect(stored?.status).toBe('scheduled')
+      expect(stored?.linkCommentStatus).toBeNull()
+    })
+
+    it('a publish-now public Short is queued', async () => {
+      const short = await readyShort({
+        privacyStatus: 'public',
+        publishAt: new Date(Date.now() - 1000),
+      })
+      await engine.execute({ events: requestedEvent('short', short.id) })
+      expect((await getPublishRecord(db, 'short', short.id))?.linkCommentStatus).toBe('pending')
+    })
+
+    it('a scheduled-ahead private Short is queued', async () => {
+      const short = await readyShort({ privacyStatus: 'private' })
+      await engine.execute({ events: requestedEvent('short', short.id) })
+      expect((await getPublishRecord(db, 'short', short.id))?.linkCommentStatus).toBe('pending')
+    })
+  })
+
   it('a record already past draft is left exactly alone', async () => {
     await doneMasterRender()
     await draftRecord('master', FIXTURE_PROJECT_ID, {

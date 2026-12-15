@@ -351,9 +351,16 @@ export const publishRunner = inngest.createFunction(
           youtubeVideoId: `mock-${targetId.slice(-8)}`,
           error: null,
         })
-        // Decision 536: a scheduled Short earns the documentary link comment
-        // once it is public. Masters never get one.
-        if (targetType === 'short') await requestLinkComment(db, preflight.recordId)
+        // Decision 536: a Short that goes public by itself (public now, or
+        // scheduled ahead) earns the documentary link comment. A private
+        // publish-now Short stays null: the owner uses the button once it is
+        // public. Masters never get one.
+        if (
+          targetType === 'short' &&
+          (preflight.privacyStatus === 'public' || preflight.scheduledAhead)
+        ) {
+          await requestLinkComment(db, preflight.recordId)
+        }
         await notify({
           kind: 'publish-success',
           title: `Scheduled (mock): ${preflight.metadata.title}`,
@@ -652,7 +659,12 @@ export const publishRunner = inngest.createFunction(
     await step.run('scheduled', async () => {
       await updatePublishRecord(db, preflight.recordId, { status: 'scheduled', error: null })
       // Decision 536: as on the mock path above.
-      if (targetType === 'short') await requestLinkComment(db, preflight.recordId)
+      if (
+        targetType === 'short' &&
+        (preflight.privacyStatus === 'public' || preflight.scheduledAhead)
+      ) {
+        await requestLinkComment(db, preflight.recordId)
+      }
       await notify({
         kind: 'publish-success',
         title: `Scheduled: ${preflight.metadata.title}`,
