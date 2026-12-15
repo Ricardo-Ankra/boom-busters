@@ -401,6 +401,16 @@ export const AnalyticsRefreshRequestedSchema = z.object({
   channelId: UlidSchema.optional(),
 })
 
+/**
+ * Decision 536: post the documentary link comment on one Short now, rather
+ * than at the next half-hourly sweep. The poster still posts only when the
+ * Short and the documentary are both public.
+ */
+export const PublishLinkCommentRequestedSchema = z.object({
+  /** The Short's publish record. */
+  recordId: UlidSchema,
+})
+
 // ---------------------------------------------------------------------------
 // The registry
 // ---------------------------------------------------------------------------
@@ -537,6 +547,7 @@ export const EVENT_SCHEMAS = {
   'render/settled': RenderSettledSchema,
 
   'analytics/refresh.requested': AnalyticsRefreshRequestedSchema,
+  'publish/link-comment.requested': PublishLinkCommentRequestedSchema,
 
   'bible/research.requested': BibleResearchRequestedSchema,
   'bible/draft.requested': BibleDraftRequestedSchema,

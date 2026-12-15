@@ -177,6 +177,8 @@ describeDb('publish-runner', () => {
       // The quota-day counter was stamped by the atomic claim.
       expect(stored?.uploadStartedAt).not.toBeNull()
       expect(broker.submitMediaJob).not.toHaveBeenCalled()
+      // Decision 536: a master never gets a link comment.
+      expect(stored?.linkCommentStatus).toBeNull()
     },
   )
 
@@ -238,7 +240,10 @@ describeDb('publish-runner', () => {
       const { result } = await engine.execute({ events: requestedEvent('short', short.id) })
 
       expect(result).toMatchObject({ outcome: 'mock-scheduled' })
-      expect((await getPublishRecord(db, 'short', short.id))?.status).toBe('scheduled')
+      const scheduled = await getPublishRecord(db, 'short', short.id)
+      expect(scheduled?.status).toBe('scheduled')
+      // Decision 536: a scheduled Short is waiting to post its link comment.
+      expect(scheduled?.linkCommentStatus).toBe('pending')
     },
   )
 

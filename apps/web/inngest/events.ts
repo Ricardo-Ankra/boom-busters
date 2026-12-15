@@ -1,5 +1,6 @@
 import {
   AnalyticsRefreshRequestedSchema,
+  PublishLinkCommentRequestedSchema,
   BibleDraftRequestedSchema,
   BibleResearchRequestedSchema,
   BudgetApprovedSchema,
@@ -156,6 +157,10 @@ export const events = {
 
   analyticsRefreshRequested: eventType('analytics/refresh.requested', {
     schema: AnalyticsRefreshRequestedSchema,
+  }),
+
+  publishLinkCommentRequested: eventType('publish/link-comment.requested', {
+    schema: PublishLinkCommentRequestedSchema,
   }),
 
   bibleResearchRequested: eventType('bible/research.requested', {
