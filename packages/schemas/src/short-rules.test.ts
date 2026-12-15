@@ -19,7 +19,7 @@ describe('short rules', () => {
       wpmMin: 150,
       wpmMax: 170,
       phaseEndMs: {
-        hook: 3_000,
+        hook: 3_600,
         stakes: 10_000,
         delivery: 32_000,
         resolution: 41_000,
@@ -56,8 +56,8 @@ describe('short rules', () => {
 
   it('says each phase window from the phase ends', () => {
     expect(SHORT_PHASE_WINDOWS).toEqual({
-      hook: '0 to 3 s',
-      stakes: '3 to 10 s',
+      hook: '0 to 3.6 s',
+      stakes: '3.6 to 10 s',
       delivery: '10 to 32 s',
       resolution: '32 to 41 s',
       bridge: '41 to 45 s',

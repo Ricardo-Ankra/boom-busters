@@ -4,6 +4,7 @@ import {
   SHORT_PHASES,
   SHORT_RULES,
   ValidationError,
+  hookIssues,
   pointScriptIssues,
   pointScriptLengthIssue,
 } from '@boom-busters/schemas'
@@ -14,12 +15,13 @@ import { formatIssues, parseJsonCompletion } from './json'
 import { capList, ignoreRepairs, trimField } from './repair'
 import type { Note } from './repair'
 import { scriptRules } from './script'
+import { SHORT_LOOP_RULE, shortHookBlock } from './short-hooks'
 import { outputBudget, SCRIPT_THINKING_TOKENS } from '../llm/types'
 import type { LLMTaskRequest } from '../llm/types'
 
 /**
  * One point Short's narration, written to the five-phase rule book (spec
- * 4.1). It pays off the point's small question and bridges to the long form.
+ * 4.1). It pays off the point's small question and ends on a line that loops back into its hook.
  */
 
 const TITLE_MAX = 90
@@ -34,7 +36,6 @@ export function buildPointScriptRequest(input: {
   caseTitle: string
   point: TalkingPoint
   chapters: readonly { index: number; title: string; contentMd: string }[]
-  ctaLine: string | null
 }): LLMTaskRequest {
   const { point } = input
   const bridgeTitles = point.bridgeChapters
@@ -47,29 +48,31 @@ export function buildPointScriptRequest(input: {
     task: 'scripting',
     system: fillSlots(
       `Write the narration for one vertical Short of about ${seconds(SHORT_RULES.runtimeTargetMs)} seconds, ${SHORT_RULES.wordsMin} to ${SHORT_RULES.wordsMax} words in all,
-about the talking point below. It pays off its own question and then points
-at the deeper material only the full video has. A Short this length holds one
+about the talking point below. It pays off its own question and ends on a line
+that loops back into the hook. A Short this length holds one
 point and one turn: when the material runs long, leave a beat out of the
 delivery rather than squeezing every sentence.
 
 One paragraph per phase, in this order:
-1. HOOK (${SHORT_PHASE_WINDOWS.hook}): the question or the most arresting fact, mid-action, with the name and the number that make it concrete. No greeting, no channel name, no "in this video".
-2. STAKES (${SHORT_PHASE_WINDOWS.stakes}): why it matters: the cost, the paradox, who stood to lose.
+1. HOOK (${SHORT_PHASE_WINDOWS.hook}): one sentence, the hook formula's first beat only; open on the point's hook draft below unless it breaks a hook rule. No greeting, no channel name, no "in this video".
+2. STAKES (${SHORT_PHASE_WINDOWS.stakes}): opens with the hook formula's later beats, then why it matters: the cost, the paradox, who stood to lose.
 3. DELIVERY (${SHORT_PHASE_WINDOWS.delivery}): the substance, at speed, with "but" and "then" turns rather than "and".
-4. RESOLUTION (${SHORT_PHASE_WINDOWS.resolution}): the answer to the hook's question, in plain words. Pay it off; do not withhold it.
-5. BRIDGE (${SHORT_PHASE_WINDOWS.bridge}): one sentence, the only ask: what is still untold, said as the story itself, and where to find it ("Why the losses never stopped is in the linked video below."). Never "the full video shows" or "the long version shows"; it is the only sentence that names the full video, the full story or the channel.
+4. RESOLUTION (${SHORT_PHASE_WINDOWS.resolution}): the answer to the hook's promise, in plain words. Pay it off; do not withhold it.
+5. LOOP (${SHORT_PHASE_WINDOWS.bridge}): ${SHORT_LOOP_RULE}
+
+The hook rules and formulas, which the HOOK paragraph follows:
+${shortHookBlock(input.bible)}
 
 Rules:
 - Every fact comes from the chapters below. Invent nothing: no leaks, no documents, no sources the chapters do not name.
-- The bridge promises only what the chapters listed as bridge chapters contain, and asks once.
-- The words never ask for a subscribe, a like or a comment, and never ask for a click more than once.
+- The words never ask for a subscribe, a like, a comment or a click, and never name the full video, the channel, a link or the description.
 - Spoken register: short sentences, concrete nouns, numbers said plainly.
-- Each paragraph carries the chapterIndex whose part of the story it draws from, so the edit can show that chapter's visuals behind it. The bridge paragraph cites a bridge chapter.
-${input.ctaLine ? `- The channel call to action, which the bridge's ask follows in wording: ${input.ctaLine}. It is that one sentence; no other sentence in the bridge points at the full video or the channel.\n` : ''}
+- Each paragraph carries the chapterIndex whose part of the story it draws from, so the edit can show that chapter's visuals behind it. The loop paragraph (phase "bridge") carries the same chapterIndex as the hook paragraph, so the picture behind the last line flows into the opening shot.
+
 Limits (the app checks them): title 3 to ${TITLE_MAX} characters; each paragraph 10 to ${PARAGRAPH_MAX} characters; chapterIndex is the number of a chapter below, 0 to ${input.chapters.length - 1}.
 
 Return exactly:
-{"title": string, "paragraphs": [{"phase": "hook" | "stakes" | "delivery" | "resolution" | "bridge", "text": string, "chapterIndex": number}]}${scriptRules(input.bible)}`,
+{"title": string, "paragraphs": [{"phase": "hook" | "stakes" | "delivery" | "resolution" | "bridge" (the loop), "text": string, "chapterIndex": number}]}${scriptRules(input.bible)}`,
       input.bible,
     ),
     messages: [
@@ -83,9 +86,9 @@ Return exactly:
             `Question: ${point.question}`,
             `Hook draft: ${point.hook}`,
             `Payoff: ${point.payoff}`,
-            `Bridge: ${point.bridge}`,
+            `What the full video adds (background only; the Short never mentions it): ${point.bridge}`,
             `Source chapters: ${point.sourceChapters.join(', ')}`,
-            `Bridge chapters: ${bridgeTitles || point.bridgeChapters.join(', ')}`,
+            `Chapters behind that (background only): ${bridgeTitles || point.bridgeChapters.join(', ')}`,
           ].join('\n'),
           input.chapters
             .map((c) => `## Chapter ${c.index} - ${c.title}\n\n${c.contentMd}`)
@@ -110,6 +113,10 @@ export function fullVideoSentences(text: string): number {
   return text.split(/(?<=[.!?])\s+/).filter((sentence) => FULL_VIDEO.test(sentence)).length
 }
 
+/** Words that send a viewer away from the Short: the loop never says them. */
+const LOOP_POINTER =
+  /\b(?:link(?:ed)?\s+(?:below|in|video)|in the (?:comments?|description)|comments? below|description|subscribe|pinned comments?|check the comments)\b/i
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -121,12 +128,23 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  * So is a script too long to voice inside the rule book's longest runtime
  * (decision 500), unless `checkLength` is false: a one-paragraph rewrite
  * measures the script it splices, not the model's whole answer.
+ * The hook rules (decision 537) check the hook's first sentence and the loop
+ * rule checks the last paragraph; `checkHook` and `checkLoop` are false when a
+ * rewrite changed some other paragraph. `keptHook` and `keptLoop` are the
+ * stored paragraphs a whole rewrite started from: an answer that leaves one
+ * word for word is not refused for rules it was written before.
  */
 export function parsePointScript(
   text: string,
   chapterCount: number,
   note: Note = ignoreRepairs,
-  options: { checkLength?: boolean } = {},
+  options: {
+    checkLength?: boolean
+    checkHook?: boolean
+    checkLoop?: boolean
+    keptHook?: string
+    keptLoop?: string
+  } = {},
 ): PointScript {
   const raw = parseJsonCompletion(text, z.looseObject({}), 'point script')
   const paragraphs = capList(raw['paragraphs'], PARAGRAPHS_MAX, 'paragraphs', note)
@@ -158,12 +176,15 @@ export function parsePointScript(
   }
   const issues = pointScriptIssues(parsed.data, chapterCount)
   // The model's answer only: an owner's own edit is theirs to word.
-  const bridge = parsed.data.paragraphs.find((p) => p.phase === 'bridge')
-  const pointers = bridge ? fullVideoSentences(bridge.text) : 0
-  if (pointers > 1) {
-    issues.push(
-      `the bridge points at the full video in ${pointers} sentences; say what is untold as the story, and name the full video or the channel only in the one ask`,
-    )
+  const hook = parsed.data.paragraphs.find((p) => p.phase === 'hook')
+  const hookKept = hook !== undefined && hook.text.trim() === options.keptHook?.trim()
+  if (hook && options.checkHook !== false && !hookKept) issues.push(...hookIssues(hook.text))
+  const loop = parsed.data.paragraphs.find((p) => p.phase === 'bridge')
+  const loopKept = loop !== undefined && loop.text.trim() === options.keptLoop?.trim()
+  if (loop && options.checkLoop !== false && !loopKept) {
+    if (fullVideoSentences(loop.text) > 0 || LOOP_POINTER.test(loop.text)) {
+      issues.push('the loop points away from the Short; end on a line that runs back into the hook')
+    }
   }
   const tooLong =
     options.checkLength === false ? null : pointScriptLengthIssue(parsed.data.paragraphs)
@@ -196,15 +217,14 @@ export function mockPointScript(point: TalkingPoint): PointScript {
     'MOCK stakes:',
     'MOCK delivery:',
     'MOCK resolution:',
-    'MOCK bridge: tap the linked video below.',
+    'MOCK loop: and that is where it began.',
   ]
   return {
     title: `MOCK SHORT: ${point.title}`.slice(0, TITLE_MAX),
     paragraphs: SHORT_PHASES.map((phase, i) => ({
       phase,
       text: paragraph(leads[i]!, MOCK_PHASE_WORDS[i]!),
-      chapterIndex:
-        phase === 'bridge' ? (point.bridgeChapters[0] ?? 0) : (point.sourceChapters[0] ?? 0),
+      chapterIndex: point.sourceChapters[0] ?? 0,
     })),
   }
 }

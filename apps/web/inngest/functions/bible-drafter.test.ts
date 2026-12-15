@@ -269,23 +269,25 @@ describeDb('bible-drafter (mock mode)', () => {
     expect(draft.job).toMatchObject({ state: 'done' })
   })
 
-  it('drafts hooks, openings and titles in a call each, every call asking for its one list', async () => {
+  it('drafts hooks, openings, Short hooks and titles in a call each, every call asking for its one list', async () => {
     await prepare(channelId, mockResearchDigest(INPUTS))
     await engine.execute(request(channelId, [{ section: 'hooks' }]))
 
-    expect(seams.requests.map((r) => r.only)).toEqual(['hooks', 'openings', 'titles'])
+    expect(seams.requests.map((r) => r.only)).toEqual(['hooks', 'openings', 'shortHooks', 'titles'])
     for (const { only, text } of seams.requests) {
-      for (const list of ['hooks', 'openings', 'titles']) {
+      for (const list of ['hooks', 'openings', 'shortHooks', 'titles']) {
         const asked = text.includes(`- ${list}: array of up to 12 entries`)
         expect(asked).toBe(list === only)
       }
     }
     // Titles are drafted seeing the hooks and openings just written.
-    expect(seams.requests[2]?.text).toContain('"openings"')
+    expect(seams.requests[3]?.text).toContain('"openings"')
+    expect(seams.requests[3]?.text).toContain('"shortHooks"')
 
     const draft = await draftOf()
     expect(draft.bible.hooks.length).toBeGreaterThan(0)
     expect(draft.bible.openings.length).toBeGreaterThan(0)
+    expect(draft.bible.shortHooks.length).toBeGreaterThan(0)
     expect(draft.bible.titles.length).toBeGreaterThan(0)
     expect(draft.statuses.hooks).toBe('drafted')
     expect(draft.errors).toEqual({})

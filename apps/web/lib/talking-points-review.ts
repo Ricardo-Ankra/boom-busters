@@ -54,6 +54,8 @@ export interface TalkingPointCard {
   payoff: string
   bridge: string
   hook: string
+  /** The Short hook formula the hook follows; empty when none was named. */
+  hookFormula: string
   order: number
   sourceChapters: ChapterRef[]
   bridgeChapters: ChapterRef[]
@@ -93,6 +95,7 @@ export function talkingPointCards(
       payoff: point.payoff,
       bridge: point.bridge,
       hook: point.hook,
+      hookFormula: point.hookFormula,
       order: point.order,
       sourceChapters: named(point.sourceChapters),
       bridgeChapters: named(point.bridgeChapters),

@@ -301,7 +301,7 @@ describe('ShortsScreen', () => {
       renderScreen([pointCard()])
 
       expect(screen.getByText('Forensic breakdown')).toBeInTheDocument()
-      expect(screen.getByText('Promises: The audit, The collapse')).toBeInTheDocument()
+      expect(screen.getByText('Full video covers: The audit, The collapse')).toBeInTheDocument()
       expect(screen.getByText('2 rule book findings')).toBeInTheDocument()
       expect(
         screen.getByText('Point Short · its own narration, cut from the long form · 0:52'),
@@ -320,7 +320,7 @@ describe('ShortsScreen', () => {
 
       expect(screen.queryByRole('button', { name: 'Loop' })).not.toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'CTA' })).not.toBeInTheDocument()
-      expect(screen.getByText('Ends with a bridge to the full video')).toBeInTheDocument()
+      expect(screen.getByText('Ends on a loop back to the hook')).toBeInTheDocument()
     })
 
     describe('notices', () => {

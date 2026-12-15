@@ -109,6 +109,25 @@ describe('channels', () => {
   })
 })
 
+describe('Short hooks (decision 537)', () => {
+  it('defaults to an empty list and round trips', () => {
+    expect(ChannelBibleSchema.parse({}).shortHooks).toEqual([])
+    const entries = [{ text: 'Shape. A line.', note: 'Why it stops a scroll', drawnFrom: [] }]
+    const parsed = ChannelBibleSchema.parse({ ...FIRST_CHANNEL_BIBLE, shortHooks: entries })
+    expect(parsed.shortHooks).toEqual(entries)
+    expect(ChannelBibleSchema.parse(JSON.parse(JSON.stringify(parsed)))).toEqual(parsed)
+  })
+
+  it('holds at most twelve entries and sits in the hooks section', () => {
+    const entry = { text: 'a', note: '', drawnFrom: [] }
+    expect(
+      ChannelBibleSchema.safeParse({ shortHooks: Array.from({ length: 13 }, () => entry) }).success,
+    ).toBe(false)
+    expect(BIBLE_SECTIONS.hooks).toEqual(['hooks', 'openings', 'shortHooks', 'titles'])
+    expect(FIRST_CHANNEL_BIBLE.shortHooks).toEqual([])
+  })
+})
+
 describe('research profile', () => {
   it('reads a stored bible without a research profile as investigation', () => {
     const { researchProfile: _drop, ...stored } = FIRST_CHANNEL_BIBLE

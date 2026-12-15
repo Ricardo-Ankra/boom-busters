@@ -169,6 +169,19 @@ describe('buildBibleUnitRequest', () => {
     expect([...order].sort((a, b) => a - b)).toEqual(order)
   })
 
+  it('carries the Short hooks rule when the list is asked for, decision 537', () => {
+    const alone = buildBibleUnitRequest({ ...base, unit: { section: 'hooks' }, only: 'shortHooks' })
+    const content = alone.messages[0]!.content
+    expect(content).toContain('- shortHooks: array of up to 12 entries')
+    expect(content).toContain("Write six to eight hook formulas for this channel's Shorts.")
+    expect(content).toContain('4 to 9 words in its first sentence, with no date, hedge or question')
+    expect(content).toContain('Three-beat contradiction: "X did A. Then B. C still happened."')
+    expect(content).not.toContain(HOOKS_RULE)
+    const titles = buildBibleUnitRequest({ ...base, unit: { section: 'hooks' }, only: 'titles' })
+    expect(titles.messages[0]!.content).not.toContain('six to eight hook formulas')
+    expect(titles.messages[0]!.content).toContain(HOOKS_RULE)
+  })
+
   it('asks for one list alone, showing the section’s other drafted lists but not its own', () => {
     const entry = { text: 'An earlier line', note: 'n', drawnFrom: [] }
     const request = buildBibleUnitRequest({

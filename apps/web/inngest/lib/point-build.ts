@@ -215,7 +215,6 @@ export async function writePointScript(
         caseTitle: project?.title ?? '',
         point,
         chapters,
-        ctaLine: bible.bible.ctaLine || null,
       },
       chapters.length,
     )

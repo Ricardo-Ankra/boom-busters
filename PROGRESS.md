@@ -15459,3 +15459,60 @@ Decisions made:
 - **Nobody is brought back only because they are listed.** A removal can mean
   "redraw" or "not in this film"; the book decides whether the film needs the
   person, and the producer decides with Restore.
+
+## Short hooks that stop the scroll and a loop ending (decision 537)
+
+The Short "The $650 Million Deal That Took Mustafa Suleyman to Microsoft"
+(13 Dec 2026) got 1,331 views in one Shorts-feed burst. It opens "Investors
+put $1.5 billion into Inflection AI. The staff left for Microsoft. The
+investors still got paid." Two Shorts from the same film and week got 10 and 6,
+opening on a date and on regulator framing. Hook research on 2026-12-15 found
+no platform data on the first three seconds, so the formulas are working
+hypotheses to test against stayed-to-watch.
+
+- [x] Bible: a "Short hooks" list (`shortHooks`) in the Hooks, openings and
+      titles section, drafted by the Bible drafter with its own rule.
+- [x] Talking points and point scripts carry the hook rules and the channel's
+      Short hooks (six defaults when the channel has none). Talking points
+      return `hookFormula`, shown on the talking-points screen.
+- [x] `hookIssues` refuses a model's first sentence over 9 words, opening on a
+      year or month, holding "reportedly", "allegedly", "roughly",
+      "approximately" or "according to", or ending in a question mark.
+- [x] The closing paragraph (phase id `bridge`) is a loop line, refused when
+      it points at the video, the comments, the description or a subscribe.
+- [x] `ctaLine` no longer reaches Short scripts.
+- [x] The point Short's end card is dropped. The render compiles with the
+      timeline's existing `loop` ending, so `packages/timeline` is unchanged.
+      That ending also drops the related-video arrow and the subscribe badge,
+      so nothing on screen points away from the loop.
+      Labels read "Loop" and "What the full video adds".
+      `apps/web/lib/point-end-card.ts` is deleted.
+- [x] Tests with each change, and a review fix round.
+
+Decisions made:
+
+- **Formulas live in the Bible, per channel.** The psych channel needs its own
+  list, so nothing is hard coded to Boom & Busters. Six defaults cover a
+  channel with none.
+- **The checks refuse model answers only.** The owner's edits are never
+  checked. A one-paragraph rewrite checks the hook only when it rewrites the
+  hook, and the loop only when it rewrites the closing line.
+- **The phase id stays `bridge`.** Renaming it would break stored scripts and
+  parked runs; only the role changed.
+- **The year pattern matches 18xx to 20xx**, so "2500 staff" is not a date.
+- **The loop check matches pointer phrases**, not the bare words "link" or
+  "comment".
+- **Hedges move, they do not go.** A hedge leaves the first sentence and stays
+  in the Short.
+- **The hook paragraph is the formula's first beat only**, one sentence. The
+  formula's later beats open the stakes. `SHORT_RULES.phaseEndMs.hook` rises
+  from 3 s to 3.6 s, because a 9-word sentence at 150 words a minute takes
+  3.6 s. Stakes still end at 10 s. Nothing in the render broker reads the
+  phase windows, so no broker redeploy is needed.
+- **A whole rewrite keeps what it kept.** Tighten skips the hook and loop
+  checks on a paragraph it left word for word, so an owner's line it never
+  touched is not refused.
+- **The documentary link moves to a YouTube comment** (decision 538, branch
+  `short-link-comment`), which is why the end card and `ctaLine` go here.
+- **Open for the owner, after the merge:** draft the Boom & Busters Short
+  hooks list in the Bible tab. Until then the six defaults apply.

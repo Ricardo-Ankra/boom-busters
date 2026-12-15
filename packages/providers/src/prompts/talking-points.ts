@@ -12,6 +12,7 @@ import { capList, ignoreRepairs, trimField } from './repair'
 import type { Note } from './repair'
 import { scriptRules } from './script'
 import type { ShortsTension } from './script'
+import { shortHookBlock } from './short-hooks'
 import { outputBudget, SCRIPT_THINKING_TOKENS } from '../llm/types'
 import type { LLMTaskRequest } from '../llm/types'
 
@@ -29,7 +30,14 @@ export type TalkingPointsRedo =
   | { mode: 'one'; pointId: string; note: string | null; current: readonly TalkingPoint[] }
   | { mode: 'add'; note: string | null; current: readonly TalkingPoint[] }
 
-const FIELD_LIMITS = { title: 90, question: 300, payoff: 400, bridge: 400, hook: 300 } as const
+const FIELD_LIMITS = {
+  title: 90,
+  question: 300,
+  payoff: 400,
+  bridge: 400,
+  hook: 300,
+  hookFormula: 80,
+} as const
 
 const redoBlock = (redo: TalkingPointsRedo | undefined): string | null => {
   if (!redo) return null
@@ -77,7 +85,7 @@ export function buildTalkingPointsRequest(input: {
     system: fillSlots(
       `Read the approved script below and propose talking points: questions the
 script already answers, each one the seed of a single vertical Short of about
-${Math.round(SHORT_RULES.runtimeTargetMs / 1000)} seconds that funnels viewers into the full video. A Short
+${Math.round(SHORT_RULES.runtimeTargetMs / 1000)} seconds. A Short
 that length answers one question with one turn, so pick questions narrow
 enough to pay off in it.
 
@@ -90,12 +98,13 @@ Pick each point's type from these four:
 Each point is:
 {"type": one of the four above, "title": string, "question": string,
  "payoff": string, "bridge": string, "bridgeChapters": [number],
- "sourceChapters": [number], "hook": string, "order": number}
-- question: the one question the Short opens with and answers.
+ "sourceChapters": [number], "hook": string, "hookFormula": string, "order": number}
+- question: the one question the Short answers; its hook states a fact.
 - payoff: the answer the Short gives, in a sentence. Every fact in it must come from the script below, so the payoff must be something the script states.
 - bridge: the deeper thing the long form has that the Short does not, in a sentence. It names only what the chapters in bridgeChapters contain.
 - sourceChapters: the chapters the Short's facts come from; bridgeChapters: the chapters that hold the bridge's material. Both are chapter numbers from below, 0 to ${input.chapters.length - 1}.
-- hook: a draft of the Short's first line.
+- hook: a draft of the Short's first sentence only: the formula's first beat, 4 to 9 words; its later beats come after it in the script. For each point draft three hooks from three different formulas below, and return the strongest as hook.
+- hookFormula: the name of the formula the strongest hook follows, as the list below names it (for example "Who got paid").
 - order: the suggested publishing order, 1 first. The strongest standalone hook goes first.
 
 Rules:
@@ -104,6 +113,9 @@ Rules:
 - Use at least two different types across the set.
 - Limits (the app checks them): title ${FIELD_LIMITS.title} characters, question ${FIELD_LIMITS.question}, payoff ${FIELD_LIMITS.payoff}, bridge ${FIELD_LIMITS.bridge}, hook ${FIELD_LIMITS.hook}.
 - Spoken register: concrete nouns, numbers said plainly. No greetings, no channel talk.
+
+The hook rules and formulas, which each hook follows:
+${shortHookBlock(input.bible)}
 
 ${answerShape}${scriptRules(input.bible)}`,
       input.bible,
@@ -202,6 +214,7 @@ export function mockTalkingPoints(chapters: readonly Chapter[]): TalkingPointDra
     bridgeChapters: [bridge],
     sourceChapters: [at(i)],
     hook: `MOCK HOOK ${i + 1}: a stand-in first line.`,
+    hookFormula: 'Who got paid',
     order: i + 1,
   }))
 }

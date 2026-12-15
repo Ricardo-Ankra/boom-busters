@@ -98,11 +98,15 @@ describe('checkShortRules', () => {
   it('flags a phase that runs past its done-by time', () => {
     const base = clean()
     const finding = only(
-      checkShortRules({ ...base, timeline: stretch(base.timeline, 0, 500) }),
+      checkShortRules({
+        ...base,
+        // The hook runs long; the stakes give the time back, so only the hook is late.
+        timeline: stretch(stretch(base.timeline, 0, 1100), 1, -1100),
+      }),
       'phase-timing',
     )
     expect(finding.phase).toBe('hook')
-    expect(finding.message).toBe('The hook runs 3.1 s; the rule book wants it done by 3 s')
+    expect(finding.message).toBe('The hook runs 3.7 s; the rule book wants it done by 3.6 s')
   })
 
   it('flags a shot that holds too long', () => {

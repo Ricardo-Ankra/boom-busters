@@ -12,6 +12,7 @@ describe('errorSection', () => {
   it('maps one field of a section drafted by field to that section', () => {
     expect(errorSection('hooks:openings')).toBe('hooks')
     expect(errorSection('hooks:titles')).toBe('hooks')
+    expect(errorSection('hooks:shortHooks')).toBe('hooks')
   })
 
   it('knows no section for an unknown key', () => {
@@ -23,6 +24,7 @@ describe('errorSection', () => {
 describe('flagSection', () => {
   it('maps list and example paths to their section', () => {
     expect(flagSection('titles.3')).toBe('hooks')
+    expect(flagSection('shortHooks.1')).toBe('hooks')
     expect(flagSection('examples.script-foreshadow')).toBe('examples')
     expect(flagSection('voiceDos.0')).toBeNull()
   })

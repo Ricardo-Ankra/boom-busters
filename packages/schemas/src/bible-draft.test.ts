@@ -255,8 +255,11 @@ describe('sectionProgress', () => {
       '0 of 44 examples written',
     )
     expect(
-      sectionProgress({ ...FIRST_CHANNEL_BIBLE, hooks: [], openings: [], titles: [] }, 'hooks'),
-    ).toBe('0 hooks, 0 openings, 0 titles')
+      sectionProgress(
+        { ...FIRST_CHANNEL_BIBLE, hooks: [], openings: [], shortHooks: [], titles: [] },
+        'hooks',
+      ),
+    ).toBe('0 hooks, 0 openings, 0 Short hooks, 0 titles')
     expect(sectionProgress({ ...FIRST_CHANNEL_BIBLE, channelTags: [] }, 'search')).toBe(
       '2 of 4 filled',
     )

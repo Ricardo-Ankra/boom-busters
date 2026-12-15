@@ -27,13 +27,17 @@ const point: TalkingPoint = {
   bridgeChapters: [2],
   sourceChapters: [0, 1],
   hook: 'A billion euros, and no trace of it.',
+  hookFormula: '',
   order: 1,
 }
 
 const pointParagraphs = (word: string): PointScript['paragraphs'] =>
   SHORT_PHASES.map((phase, i) => ({
     phase,
-    text: `This is the ${word} ${phase} paragraph of the Short, said plainly.`,
+    text:
+      phase === 'hook'
+        ? `A ${word} billion vanished. Nobody could say where.`
+        : `This is the ${word} ${phase} paragraph of the Short, said plainly.`,
     chapterIndex: phase === 'bridge' ? 2 : i % 2,
   }))
 
@@ -51,7 +55,6 @@ const base = buildPointScriptRequest({
   caseTitle: 'The case',
   point,
   chapters,
-  ctaLine: null,
 })
 
 describe('buildShortRewriteRequest', () => {
@@ -67,7 +70,7 @@ describe('buildShortRewriteRequest', () => {
     expect(request.maxTokens).toBe(base.maxTokens)
     expect(request.messages).toHaveLength(base.messages.length + 1)
     const last = request.messages.at(-1)!.content as string
-    expect(last).toContain('This is the old hook paragraph')
+    expect(last).toContain('A old billion vanished.')
     expect(last).toContain("The owner's note: open on the billion")
     expect(last).toContain('Rewrite only paragraph 2 (the stakes paragraph)')
     expect(last).toContain('every other paragraph exactly as it is')
@@ -141,10 +144,119 @@ describe('parsePointRewrite', () => {
     ).toThrow(ValidationError)
   })
 
+  describe('the hook and the loop rules (decision 537)', () => {
+    const withText = (phase: string, text: string) =>
+      pointParagraphs('new').map((p) => (p.phase === phase ? { ...p, text } : p))
+
+    it('checks the hook when the hook paragraph is the target', () => {
+      expect(() =>
+        parsePointRewrite(answer(withText('hook', 'Where did the billion go? Nobody knew.')), {
+          current,
+          target: 0,
+          chapterCount: 3,
+        }),
+      ).toThrow(/is a question/)
+    })
+
+    it('does not check the hook when another paragraph is the target', () => {
+      const given = withText(
+        'hook',
+        'In June 2023 the auditors found no money at all in the accounts.',
+      )
+      const result = parsePointRewrite(answer(given), { current, target: 2, chapterCount: 3 })
+      expect(result[0]).toEqual(current[0])
+    })
+
+    it('checks the loop when the bridge paragraph is the target, and not otherwise', () => {
+      const given = withText('bridge', 'The full story is on the channel, so tap the linked video.')
+      expect(() =>
+        parsePointRewrite(answer(given), { current, target: 4, chapterCount: 3 }),
+      ).toThrow(/the loop points away from the Short/)
+      expect(parsePointRewrite(answer(given), { current, target: 2, chapterCount: 3 })[4]).toEqual(
+        current[4],
+      )
+    })
+
+    describe('a whole rewrite keeps what the owner wrote', () => {
+      const badHook = 'In 2023 the auditors found no money at all in the accounts.'
+      const badLoop = 'The full story is on the channel, so tap the linked video.'
+      const owned = pointParagraphs('old').map((p) =>
+        p.phase === 'hook'
+          ? { ...p, text: badHook }
+          : p.phase === 'bridge'
+            ? { ...p, text: badLoop }
+            : p,
+      )
+
+      it('does not refuse a hook or loop it left word for word', () => {
+        const given = pointParagraphs('new').map((p) =>
+          p.phase === 'hook'
+            ? { ...p, text: ` ${badHook} ` }
+            : p.phase === 'bridge'
+              ? { ...p, text: badLoop }
+              : p,
+        )
+        const result = parsePointRewrite(answer(given), {
+          current: owned,
+          target: null,
+          chapterCount: 3,
+        })
+        expect(result[0]!.text.trim()).toBe(badHook)
+        expect(result[4]!.text).toBe(badLoop)
+      })
+
+      it('still refuses a hook or loop it changed into a bad one', () => {
+        const changedHook = pointParagraphs('new').map((p) =>
+          p.phase === 'hook' ? { ...p, text: 'In 2024 the auditors found nothing at all.' } : p,
+        )
+        expect(() =>
+          parsePointRewrite(answer(changedHook), { current: owned, target: null, chapterCount: 3 }),
+        ).toThrow(/the hook opens on a date/)
+        const changedLoop = pointParagraphs('new').map((p) =>
+          p.phase === 'bridge' ? { ...p, text: 'Watch the full video on the channel.' } : p,
+        )
+        expect(() =>
+          parsePointRewrite(answer(changedLoop), { current: owned, target: null, chapterCount: 3 }),
+        ).toThrow(/the loop points away from the Short/)
+      })
+
+      it('still checks a one-paragraph rewrite of that paragraph', () => {
+        const same = pointParagraphs('new').map((p) =>
+          p.phase === 'hook' ? { ...p, text: badHook } : p,
+        )
+        expect(() =>
+          parsePointRewrite(answer(same), { current: owned, target: 0, chapterCount: 3 }),
+        ).toThrow(/the hook opens on a date/)
+      })
+    })
+
+    it('carries the hook rules into a hook rewrite and the loop rule into a bridge rewrite', () => {
+      const ask = (target: number) =>
+        buildShortRewriteRequest({
+          base,
+          current: { title: 'Old title', paragraphs: current },
+          note: '',
+          target,
+          keepShape: false,
+        }).messages.at(-1)!.content as string
+      expect(ask(0)).toContain('The first sentence is 4 to 9 words')
+      expect(ask(4)).toContain('its last words lead straight into the hook')
+      expect(ask(2)).not.toContain('The first sentence is 4 to 9 words')
+    })
+  })
+
   describe('length (decision 500)', () => {
     /** Every paragraph `n` words long: 5n words in all. */
     const sized = (n: number): PointScript['paragraphs'] =>
-      pointParagraphs('x').map((p) => ({ ...p, text: Array(n).fill('word').join(' ') }))
+      pointParagraphs('x').map((p) => ({
+        ...p,
+        text:
+          p.phase === 'hook'
+            ? `Words came first. ${Array(n - 3)
+                .fill('word')
+                .join(' ')}`
+            : Array(n).fill('word').join(' '),
+      }))
 
     it('refuses a whole rewrite over the ceiling', () => {
       expect(() =>
@@ -191,7 +303,7 @@ describe('tightenNote (decision 500)', () => {
     expect(note).toBe(
       'Tighten this script to 95 to 125 words, so it runs about 45 seconds; it is 4 words now. ' +
         'Cut a whole beat from the delivery rather than trimming every sentence. Keep the hook, ' +
-        'the payoff and the one-sentence ask, and keep every fact as the chapters give it.',
+        'the payoff and the loop line, and keep every fact as the chapters give it.',
     )
     expect(note.length).toBeLessThanOrEqual(REWRITE_NOTE_MAX)
   })

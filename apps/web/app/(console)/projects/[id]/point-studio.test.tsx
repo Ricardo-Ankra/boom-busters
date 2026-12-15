@@ -212,13 +212,13 @@ describe('PointStudio', () => {
   it('shows the script as five labelled phase blocks with the words against the window', () => {
     renderStudio()
 
-    for (const label of ['Hook', 'Stakes', 'Delivery', 'Resolution', 'Bridge']) {
+    for (const label of ['Hook', 'Stakes', 'Delivery', 'Resolution', 'Loop']) {
       expect(screen.getByRole('group', { name: `${label} phase` })).toBeInTheDocument()
     }
     expect(screen.getByText('112 words, about 43 s; aim for 45 s, 35 to 55 s')).toBeInTheDocument()
     // The phase windows are the rule book's (decision 500).
     const stakes = screen.getByRole('group', { name: 'Stakes phase' })
-    expect(within(stakes).getByText('3 to 10 s')).toBeInTheDocument()
+    expect(within(stakes).getByText('3.6 to 10 s')).toBeInTheDocument()
     const hook = screen.getByRole('group', { name: 'Hook phase' })
     expect(
       within(hook).getByDisplayValue('Nobody checked the one number that mattered.'),

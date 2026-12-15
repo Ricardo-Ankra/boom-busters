@@ -1188,6 +1188,33 @@ describe('BibleTab', () => {
       expect((patch as { openings: unknown[] }).openings).toEqual([])
     })
 
+    it('shows the Short hooks help and edits that list, decision 537', async () => {
+      editBibleSectionAction.mockResolvedValue({ ok: true, draft: draftOf() })
+      renderTab(
+        draftOf({
+          bible: { ...FIRST_CHANNEL_BIBLE, shortHooks: [entry('Shape. First line.')] },
+        }),
+      )
+      await userEvent.click(screen.getByRole('button', { name: 'Edit Hooks, openings and titles' }))
+      expect(
+        screen.getByText(
+          "Formulas for a Short's first line: the pattern, then a line written for this channel. The Short writers build every hook from these.",
+        ),
+      ).toBeInTheDocument()
+
+      await userEvent.click(screen.getByRole('button', { name: 'Add Short hook' }))
+      await userEvent.type(screen.getByLabelText('Short hooks 2 text'), 'Second formula')
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Done editing Hooks, openings and titles' }),
+      )
+
+      const [, , patch] = editBibleSectionAction.mock.calls[0]!
+      expect((patch as { shortHooks: { text: string }[] }).shortHooks.map((h) => h.text)).toEqual([
+        'Shape. First line.',
+        'Second formula',
+      ])
+    })
+
     it('disables Add at twelve entries and nowhere else', async () => {
       renderTab(withLists(12, 2))
       await userEvent.click(screen.getByRole('button', { name: 'Edit Hooks, openings and titles' }))

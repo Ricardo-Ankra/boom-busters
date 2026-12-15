@@ -4,6 +4,7 @@ import {
   SHORT_RULES,
   ValidationError,
   countWords,
+  hookIssues,
   pointScriptIssues,
 } from '@boom-busters/schemas'
 import type { TalkingPoint } from '@boom-busters/schemas'
@@ -31,12 +32,16 @@ const point: TalkingPoint = {
   bridgeChapters: [2],
   sourceChapters: [0, 1],
   hook: 'A billion euros, and no trace of it.',
+  hookFormula: '',
   order: 1,
 }
 const paragraphs = (over: Record<string, unknown> = {}) =>
   SHORT_PHASES.map((phase, i) => ({
     phase,
-    text: `This is the ${phase} paragraph of the Short, said plainly.`,
+    text:
+      phase === 'hook'
+        ? 'A billion euros vanished. Nobody could say where.'
+        : `This is the ${phase} paragraph of the Short, said plainly.`,
     chapterIndex: i % 3,
     ...over,
   }))
@@ -49,60 +54,94 @@ const collect = () => {
   }
   return { notes, note }
 }
-const flat = (ctaLine: string | null) => {
+const flat = () => {
   const r = buildPointScriptRequest({
     bible: FIRST_CHANNEL_IN_USE,
     caseTitle: 'Wirecard',
     point,
     chapters,
-    ctaLine,
   })
   return [r.system, ...r.messages.map((m) => m.content)].join('\n').replace(/\s+/g, ' ')
 }
 
 describe('the point script request', () => {
   it('states the phases, the limits and the rules', () => {
-    const text = flat(null)
-    for (const phase of SHORT_PHASES) expect(text).toContain(phase.toUpperCase())
+    const text = flat()
+    for (const phase of SHORT_PHASES) {
+      expect(text).toContain(phase === 'bridge' ? 'LOOP' : phase.toUpperCase())
+    }
     expect(text).toContain(`${SHORT_RULES.wordsMin} to ${SHORT_RULES.wordsMax} words`)
     expect(text).toContain('Every fact')
-    expect(text).toContain('only what')
     expect(text).toContain('never ask')
-    expect(text).toContain('is in the linked video below')
+    expect(text).toContain('never ask for a subscribe')
   })
 
   it('aims at a 45 s Short with the phase windows the checks use (decision 500)', () => {
-    const text = flat(null)
+    const text = flat()
     expect(text).toContain('vertical Short of about 45 seconds')
     expect(text).toContain('leave a beat out of the delivery')
-    expect(text).toContain('HOOK (0 to 3 s)')
-    expect(text).toContain('STAKES (3 to 10 s)')
+    expect(text).toContain('HOOK (0 to 3.6 s)')
+    expect(text).toContain('STAKES (3.6 to 10 s)')
     expect(text).toContain('DELIVERY (10 to 32 s)')
     expect(text).toContain('RESOLUTION (32 to 41 s)')
-    expect(text).toContain('BRIDGE (41 to 45 s): one sentence, the only ask')
+    expect(text).toContain('LOOP (41 to 45 s): one sentence, the last thing heard.')
     expect(text).not.toContain('60 second')
   })
 
   it('carries the point and its chapters', () => {
-    const text = flat(null)
+    const text = flat()
     expect(text).toContain('Where did the billion go?')
     expect(text).toContain('It never existed in the first place.')
     expect(text).toContain('The court heard the accounts were falsified.')
   })
 
-  it('carries the CTA line when given and no CTA sentence when null', () => {
-    expect(flat('Watch the full case below')).toContain('Watch the full case below')
-    expect(flat(null)).not.toContain('The channel call to action')
-    expect(flat('Watch the full case below')).toContain('The channel call to action')
+  it('carries the hook rules and the six default formulas when the channel has none (decision 537)', () => {
+    const text = flat()
+    expect(text).toContain('The first sentence alone has to stop a viewer who is scrolling past.')
+    expect(text).toContain('The first sentence is 4 to 9 words')
+    expect(text).toContain('The first sentence is a statement, never a question.')
+    expect(text).toContain('Three-beat contradiction')
+    expect(text).toContain('A hedge moves out of the first sentence, never out of the Short.')
+    expect(text).not.toContain('hedging rules')
+    expect(text).toContain('loops back into the hook')
+    expect(text).toContain(
+      'What the full video adds (background only; the Short never mentions it)',
+    )
+    expect(text).not.toContain('only the full video has')
+    expect(text).toContain('Their own words')
+    expect(text).toContain("open on the point's hook draft below unless it breaks a hook rule")
+    expect(text).toContain("one sentence, the hook formula's first beat only")
+    expect(text).toContain("opens with the hook formula's later beats")
   })
 
-  it('asks the bridge to point at the full video once only (decision 475)', () => {
-    const text = flat('The full story is on the channel')
-    expect(text).toContain('it is the only sentence that names the full video')
-    expect(text).toContain('Never "the full video shows"')
+  it("lists the channel's own Short hook formulas instead of the defaults", () => {
+    const r = buildPointScriptRequest({
+      bible: {
+        ...FIRST_CHANNEL_IN_USE,
+        bible: {
+          ...FIRST_CHANNEL_IN_USE.bible,
+          shortHooks: [
+            { text: 'The pay gap: "Staff got X. He got Y."', note: 'who profited', drawnFrom: [] },
+          ],
+        },
+      },
+      caseTitle: 'Wirecard',
+      point,
+      chapters,
+    })
+    expect(r.system).toContain('The pay gap')
+    expect(r.system).not.toContain('Three-beat contradiction')
+  })
+
+  it('states the loop rule, with no call to action or link (decision 537)', () => {
+    const text = flat()
+    expect(text).toContain('its last words lead straight into the hook')
     expect(text).toContain(
-      'no other sentence in the bridge points at the full video or the channel',
+      'It never names the full video, the channel, a link, a comment or the description, and asks for nothing.',
     )
+    expect(text).toContain('carries the same chapterIndex as the hook paragraph')
+    expect(text).not.toContain('The channel call to action')
+    expect(text).not.toContain('linked video below')
   })
 })
 
@@ -120,49 +159,69 @@ describe('parsePointScript', () => {
     expect(() => parsePointScript(script(noBridge), 3)).toThrow(ValidationError)
   })
 
-  it('refuses a bridge that points at the full video twice (decision 475)', () => {
-    // The WeWork bridges as the model wrote them.
-    const twice = paragraphs().map((p) =>
-      p.phase === 'bridge'
-        ? {
-            ...p,
-            text: 'The full video shows why the losses never stopped: decades of fixed rent, paid for with month-to-month desk fees. The full story is on the channel, so tap the linked video below.',
-          }
-        : p,
-    )
-    expect(() => parsePointScript(script(twice), 3)).toThrow(
-      /points at the full video in 2 sentences/,
-    )
-    const longVersion = paragraphs().map((p) =>
-      p.phase === 'bridge'
-        ? {
-            ...p,
-            text: 'The long version shows the plan that died before Christmas. The full story is on the channel. Tap the linked video below.',
-          }
-        : p,
-    )
-    expect(() => parsePointScript(script(longVersion), 3)).toThrow(ValidationError)
+  it('refuses a loop that names the full video, a link or a comment (decision 537)', () => {
+    const loopWith = (text: string) =>
+      script(paragraphs().map((p) => (p.phase === 'bridge' ? { ...p, text } : p)))
+    for (const text of [
+      'The full story is on the channel, so tap the linked video below.',
+      'Why the losses never stopped is in the longer version.',
+      'Tell us in the comments where the money went.',
+      'The details are in the description.',
+      'See the link in the comments.',
+      'Subscribe to see how it ended.',
+      'The answer is in the pinned comment.',
+      'It is in the pinned comments.',
+      'Check the comments for what happened next.',
+    ]) {
+      expect(() => parsePointScript(loopWith(text), 3)).toThrow(
+        /the loop points away from the Short/,
+      )
+    }
+    for (const text of [
+      'The link between the two firms was never explained.',
+      'His comment was the last thing anyone heard.',
+    ]) {
+      expect(parsePointScript(loopWith(text), 3).paragraphs.at(-1)!.text).toBe(text)
+    }
+    expect(
+      parsePointScript(loopWith('And a billion euros vanished.'), 3).paragraphs.at(-1)!.text,
+    ).toBe('And a billion euros vanished.')
   })
 
-  it('accepts a bridge that names the full video once, in its ask', () => {
-    const once = paragraphs().map((p) =>
-      p.phase === 'bridge'
-        ? {
-            ...p,
-            text: 'Why the losses never stopped comes down to decades of fixed rent, paid for with month-to-month desk fees. The full story is on the channel, so tap the linked video below.',
-          }
-        : p,
+  it('counts the sentences that name the full video', () => {
+    expect(fullVideoSentences('The full story is on the channel. Then a second line.')).toBe(1)
+    expect(fullVideoSentences('And a billion euros vanished.')).toBe(0)
+  })
+
+  it('refuses a hook that breaks the first-sentence rules, and not when told not to check it', () => {
+    const hookWith = (text: string) =>
+      script(paragraphs().map((p) => (p.phase === 'hook' ? { ...p, text } : p)))
+    expect(() =>
+      parsePointScript(
+        hookWith('In June 2023 the auditors found no money at all in the accounts.'),
+        3,
+      ),
+    ).toThrow(/the hook opens on a date/)
+    expect(() => parsePointScript(hookWith('Where did the billion go? Nobody knew.'), 3)).toThrow(
+      /is a question/,
     )
-    expect(parsePointScript(script(once), 3).paragraphs.at(-1)!.text).toContain('fixed rent')
     expect(
-      fullVideoSentences('The full story is on the channel. Tap the linked video below.'),
-    ).toBe(1)
-    expect(fullVideoSentences('Tap the linked video below.')).toBe(0)
+      parsePointScript(hookWith('Where did the billion go? Nobody knew.'), 3, undefined, {
+        checkHook: false,
+      }).paragraphs,
+    ).toHaveLength(5)
   })
 
   it('refuses a script too long to voice in 55 s, unless told not to measure it (decision 500)', () => {
     // 5 phases of 29 words: 145 in all, over the 140-word ceiling.
-    const long = paragraphs().map((p) => ({ ...p, text: Array(29).fill('word').join(' ') }))
+    const long = paragraphs().map((p) => ({
+      ...p,
+      text: `${p.phase === 'hook' ? 'Words came first. ' : ''}${Array(
+        p.phase === 'hook' ? 29 - 3 : 29,
+      )
+        .fill('word')
+        .join(' ')}`,
+    }))
     expect(() => parsePointScript(script(long), 3)).toThrow(
       /the script is 145 words, too long for a Short of about 45 s/,
     )
@@ -170,7 +229,14 @@ describe('parsePointScript', () => {
       parsePointScript(script(long), 3, undefined, { checkLength: false }).paragraphs,
     ).toHaveLength(5)
     // 28 a phase is 140: on the ceiling, so kept.
-    const edge = paragraphs().map((p) => ({ ...p, text: Array(28).fill('word').join(' ') }))
+    const edge = paragraphs().map((p) => ({
+      ...p,
+      text: `${p.phase === 'hook' ? 'Words came first. ' : ''}${Array(
+        p.phase === 'hook' ? 28 - 3 : 28,
+      )
+        .fill('word')
+        .join(' ')}`,
+    }))
     expect(parsePointScript(script(edge), 3).paragraphs).toHaveLength(5)
   })
 
@@ -191,6 +257,54 @@ describe('parsePointScript', () => {
   })
 })
 
+describe('hookIssues (decision 537)', () => {
+  it('passes the 1,331-view opener', () => {
+    expect(
+      hookIssues(
+        'Investors put $1.5 billion into Inflection AI. The staff left for Microsoft. The investors still got paid.',
+      ),
+    ).toEqual([])
+  })
+
+  it('fails a long, dated opener on both counts', () => {
+    expect(
+      hookIssues(
+        'June 2023 Inflection CEO Mustafa Suleyman said his company was entirely independent.',
+      ),
+    ).toEqual([
+      "the hook's first sentence runs 12 words; keep it to 9 or fewer",
+      'the hook opens on a date; open on the strangest fact',
+    ])
+  })
+
+  it('does not read a plain number as a date, and passes a quotation opener', () => {
+    expect(hookIssues('2500 staff lost their jobs.')).toEqual([])
+    expect(hookIssues('2023 was the year it fell apart.')).toEqual([
+      'the hook opens on a date; open on the strangest fact',
+    ])
+    expect(
+      hookIssues(
+        "'Entirely independent,' he said. Nine months later, his biggest investor hired him.",
+      ),
+    ).toEqual([])
+  })
+
+  it('fails a hedge, naming the word', () => {
+    expect(hookIssues('Staff reportedly left for Microsoft.')).toEqual([
+      `the hook's first sentence hedges ("reportedly"); move the source to the subject or the next sentence`,
+    ])
+  })
+
+  it('fails a question, and reads only the first sentence', () => {
+    expect(hookIssues('Who got paid? The investors did.')).toEqual([
+      "the hook's first sentence is a question; make it a statement",
+    ])
+    expect(
+      hookIssues('Staff got nothing. Roughly nine hundred people, according to filings.'),
+    ).toEqual([])
+  })
+})
+
 describe('mockPointScript', () => {
   it('has one paragraph per phase, 110 words, starting MOCK SHORT', () => {
     const mock = mockPointScript(point)
@@ -206,7 +320,7 @@ describe('mockPointScript', () => {
     expect(parsePointScript(JSON.stringify(mock), 3)).toEqual(mock)
   })
 
-  it('cites the bridge chapter on the bridge paragraph', () => {
-    expect(mockPointScript(point).paragraphs[4]!.chapterIndex).toBe(2)
+  it("puts the loop paragraph on the hook's chapter", () => {
+    expect(mockPointScript(point).paragraphs[4]!.chapterIndex).toBe(0)
   })
 })

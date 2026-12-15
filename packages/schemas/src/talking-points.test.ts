@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   PointPlanShotSchema,
+  hookIssues,
   pointScriptIssues,
   pointScriptLengthIssue,
   pointScriptWords,
@@ -18,6 +19,7 @@ function point(over: Partial<TalkingPointDraft> = {}): TalkingPointDraft {
     bridgeChapters: [1],
     sourceChapters: [0],
     hook: 'One signature changed everything.',
+    hookFormula: '',
     order: 1,
     ...over,
   }
@@ -191,5 +193,40 @@ describe('pointScriptLengthIssue (decision 500)', () => {
 
   it('counts words across paragraphs as the rule book does', () => {
     expect(pointScriptWords([{ text: 'One two three.' }, { text: '  four   five ' }])).toBe(5)
+  })
+})
+
+describe('hookIssues, date and quote edges (decision 537)', () => {
+  it.each(['Mayer', 'Maybe', 'Mayor', 'Marchetti', 'Augustine', 'Junebug'])(
+    'does not read %s as a month',
+    (word) => {
+      expect(hookIssues(`${word} paid the staff nothing at all.`)).toEqual([])
+    },
+  )
+
+  it('still refuses a month or a year as the opener', () => {
+    const date = 'the hook opens on a date; open on the strangest fact'
+    expect(hookIssues('May 2023, Uber paid the drivers nothing.')).toEqual([date])
+    expect(hookIssues('In March, the founder sold his shares.')).toEqual([date])
+    expect(hookIssues('In 2023 the founder sold his shares.')).toEqual([date])
+  })
+
+  it('ends the first sentence after a closing quote', () => {
+    expect(
+      hookIssues(
+        "'We are entirely independent.' Nine months later, his biggest investor hired him.",
+      ),
+    ).toEqual([])
+    expect(
+      hookIssues(
+        '\u201cWe are entirely independent and always have been, said he.\u201d Nine months later it ended.',
+      ),
+    ).toEqual(["the hook's first sentence runs 10 words; keep it to 9 or fewer"])
+  })
+
+  it('refuses a quoted question', () => {
+    const question = "the hook's first sentence is a question; make it a statement"
+    expect(hookIssues('"Who got paid?" Nobody said.')).toEqual([question])
+    expect(hookIssues("'Who paid?' he asked. Nobody answered.")).toEqual([question])
   })
 })
