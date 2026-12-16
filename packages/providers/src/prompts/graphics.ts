@@ -60,9 +60,11 @@ export const GRAPHIC_ANSWER_TOKENS = 12_000
 export const GRAPHIC_THINKING_TOKENS = 20_000
 
 /**
- * The most a designer's cut-off retry may ask for (decision 541). The first
- * answer stays at the shared `MAX_OUTPUT_TOKENS`, so a design that fits costs
- * what it did; one cut off there asks again at double. On 16 December Opus
+ * The designer's retry budget (decision 541): a cut-off asks again at double,
+ * and since decision 542 the retry after a refusal asks this too, since the
+ * reason and the refused design make Opus think longer. The first answer
+ * stays at the shared `MAX_OUTPUT_TOKENS`, so a design that fits costs what
+ * it did. On 16 December Opus
  * thought past 32,000 on three Redesigns of one slot in a row, and with the
  * first answer already at the shared cap a cut-off had no retry at all. Opus
  * 5.5 writes up to 128,000; at about 5 minutes per 32,000 through the bridge,
