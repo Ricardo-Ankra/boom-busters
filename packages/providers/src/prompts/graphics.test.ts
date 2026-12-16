@@ -160,6 +160,15 @@ describe('the designer prompt (decision 295)', () => {
     expect(rules).toContain("A chart's digits read off props.data need no entry.")
   })
 
+  it('lets a phrase the narration speaks stand without its claim wording it (decision 539)', () => {
+    expect(rules).toContain(
+      '"facts": every number the graphic shows and every phrase it quotes, each with the NUMBER of the claim it comes from.',
+    )
+    expect(rules).toContain(
+      "A quoted phrase is the claim's own words or the narration's: words this slot's narration speaks pass as they are spoken, under the claim the line rests on, and need no entry when the slot rests on none.",
+    )
+  })
+
   it('names every banned identifier and colour literal', () => {
     expect(rules).toContain(
       'Never write import, require, window, document, fetch, setTimeout, setInterval, requestAnimationFrame, Date, Math.random, eval, Function, globalThis, process, useState, useEffect or useLayoutEffect, React.Suspense, React.lazy, a # colour, or rgb(), rgba(), hsl() or hsla(); and assign to nothing under React or Remotion. A scan refuses them.',

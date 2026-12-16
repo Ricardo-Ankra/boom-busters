@@ -438,6 +438,21 @@ describe('graphicCodeIssue (decision 295)', () => {
     expect(graphicCodeIssue(answer({ facts }), CONTEXT, slot(GRAPHIC))).toHaveProperty('issue')
   })
 
+  it("keeps a quoted phrase the slot's narration speaks, though its claim words it otherwise (decision 539)", () => {
+    const facts = [
+      { text: '$4bn', claim: 1 },
+      { text: 'four billion', claim: 1 },
+    ]
+    expect(graphicCodeIssue(answer({ facts }), CONTEXT, slot(GRAPHIC))).toHaveProperty('code')
+    const unspoken = [
+      { text: '$4bn', claim: 1 },
+      { text: 'four billion in cash', claim: 1 },
+    ]
+    expect(graphicCodeIssue(answer({ facts: unspoken }), CONTEXT, slot(GRAPHIC))).toEqual({
+      issue: 'fact "four billion in cash" is not in claim 1',
+    })
+  })
+
   it('stores the compiled code with the house motion preamble first, and says which version (decision 301)', () => {
     const result = graphicCodeIssue(answer(), CONTEXT, slot(GRAPHIC))
     expect(result).toHaveProperty('code')

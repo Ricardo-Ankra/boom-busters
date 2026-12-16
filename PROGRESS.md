@@ -15586,3 +15586,33 @@ Decisions made:
   every other event.
 - **Mock mode never calls YouTube.** It records `mock-comment-` plus the last
   8 characters of the publish record's id.
+
+## A graphic may quote its own narration (decision 539)
+
+Chapter 7 of "Why Do We Remember Embarrassing Moments for Years?" ("A Signal
+Built to Sting") kept no graphic. The designer put the narration's sentence
+"most researchers believe embarrassment exists to make you feel bad about a
+social mistake" on screen and listed it as a fact citing claim 1, as the prompt
+asked for every quoted phrase. The facts check wants a worded fact word for word
+in its claim, and the script paraphrases its claims, so both tries were refused:
+`fact "..." is not in claim 1`. Rule 1 of the same prompt already allowed words
+the narration says.
+
+- [x] `graphicFactsIssue` takes the slot's `narration`: a fact without digits
+      passes when its claim or the narration holds it. A figure stays its
+      claim's alone.
+- [x] `graphicCodeIssue` passes the slot's spoken words as the narration.
+- [x] The designer prompt's `facts` line: a quoted phrase is the claim's own
+      words or the narration's, and needs no entry when the slot rests on no
+      claim. The 25 captured graphics prompts are re-captured.
+- [x] Tests: the schemas check, the web check and the prompt line.
+
+Decisions made:
+
+- **Narration words only, not any text.** The phrase must be in the words this
+  slot covers, compared as claims are (quote marks, case and spacing aside), so
+  a line from another chapter or an invented summary is still refused.
+- **The claim number still has to exist.** A fact citing a claim outside the
+  list is a broken manifest and stays refused.
+- **Nothing is redesigned by itself.** The refused slot keeps its
+  `designIssue` until the owner presses Redesign on the board after the deploy.

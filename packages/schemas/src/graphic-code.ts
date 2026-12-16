@@ -241,12 +241,17 @@ function phraseKey(text: string): string {
  * Whether a fact is in its claim. A fact with digits is a figure and is
  * checked as one (`figureCitesClaim`: the digits are the fact, the multiplier
  * is a rendering choice). A fact without digits is a quoted phrase and must
- * appear in the claim's text, its own quote marks, case and spacing aside.
+ * appear in the claim's text or in the slot's narration, its own quote marks,
+ * case and spacing aside. A figure stays the claim's alone.
  */
-function factInClaim(fact: string, claimText: string): boolean {
+function factInClaim(fact: string, claimText: string, narration: string): boolean {
   if (figureDigitGroups(fact).length > 0) return figureCitesClaim(fact, claimText)
   const phrase = phraseKey(fact.trim().replace(OUTER_QUOTE_MARKS, ''))
-  return phrase !== '' && phraseKey(claimText).includes(phrase)
+  if (phrase === '') return false
+  // A phrase may also be the slot's own narration (decision 539): words on
+  // screen may say what the narration says, and a script paraphrases its
+  // claims, so a spoken line is rarely its claim word for word.
+  return phraseKey(claimText).includes(phrase) || phraseKey(narration).includes(phrase)
 }
 
 /**
@@ -270,6 +275,8 @@ export function graphicFactsIssue(input: {
   facts: readonly { text: string; claim: number }[]
   claims: readonly { text: string }[]
   extraTexts?: readonly string[]
+  /** The words the slot's narration speaks: a worded fact may come from them (decision 539). */
+  narration?: string
 }): string | null {
   const cited: string[] = []
   for (const fact of input.facts) {
@@ -277,7 +284,7 @@ export function graphicFactsIssue(input: {
     if (claim === undefined) {
       return `fact "${fact.text}" cites claim ${fact.claim}, which does not exist`
     }
-    if (!factInClaim(fact.text, claim.text)) {
+    if (!factInClaim(fact.text, claim.text, input.narration ?? '')) {
       return `fact "${fact.text}" is not in claim ${fact.claim}`
     }
     cited.push(claim.text)

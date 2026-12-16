@@ -218,6 +218,8 @@ export function graphicCodeIssue(
       shown: shownFigures(run.figureSamples[orientation], SHOWN_MIN_SAMPLES, cited),
       facts: answer.facts,
       claims: context.claims,
+      // A quoted phrase may be the slot's own narration (decision 539).
+      narration: slot.words.map((word) => word.text).join(' '),
       // After the real claims, so the claim numbers still index them alone.
       ...(brief.type === 'chart' ? { extraTexts: [seriesText(brief)] } : {}),
     })
