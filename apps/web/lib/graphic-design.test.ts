@@ -411,6 +411,17 @@ describe('designGraphic (decisions 289, 295)', () => {
     expect(callLlm.mock.calls[1]![0].messages.at(-1).content).toContain(issueOf(BROKEN))
   })
 
+  it('asks the retry after a refusal at 64,000 too (decision 542)', async () => {
+    // 16 December: a first answer refused for its layout was retried at
+    // 32,000 with the reason, and Opus thought past it.
+    callLlm
+      .mockResolvedValueOnce({ text: JSON.stringify(BROKEN) })
+      .mockResolvedValueOnce(answer('$4bn'))
+    await designGraphic(CONTEXT, SLOT)
+    expect(callLlm.mock.calls[0]![0].maxTokens).toBe(32_000)
+    expect(callLlm.mock.calls[1]![0].maxTokens).toBe(64_000)
+  })
+
   it('retries an answer cut off mid-JSON at the larger budget, not with a reason (decisions 473 and 541)', async () => {
     callLlm.mockResolvedValueOnce(HALF).mockResolvedValueOnce(answer('$4bn'))
     expect((await designGraphic(CONTEXT, SLOT)).ok).toBe(true)

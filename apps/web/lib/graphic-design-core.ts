@@ -576,7 +576,12 @@ export async function designGraphicWith(
       complete: call,
       // The designer's request carries the reason before the producer's
       // steer, which stays the last thing the model reads.
-      retryWithReason: (reason) => buildGraphicRequest({ ...base, rejection: reason }),
+      // At the designer's own ceiling (decision 542): the reason and the
+      // refused design make Opus think longer than the first answer did.
+      retryWithReason: (reason) => ({
+        ...buildGraphicRequest({ ...base, rejection: reason }),
+        maxTokens: GRAPHIC_MAX_OUTPUT_TOKENS,
+      }),
       cutOffIssue: CUT_OFF_ISSUE,
       // A cut-off asks again at double, past the shared cap (decision 541).
       maxOutputTokens: GRAPHIC_MAX_OUTPUT_TOKENS,
