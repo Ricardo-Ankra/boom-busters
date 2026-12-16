@@ -288,9 +288,11 @@ before the code is written:
 - "mechanisms": the moves the design is built on, as keys from the list below and no other,
   at most ${MECHANISMS_PER_DESIGN_MAX}; leave it out when none fits. The critic checks that each one is on the frames.
 - "title": the slot card's name for the graphic, one line of at most ${GRAPHIC_TITLE_MAX} characters.
-- "facts": every number and every quoted phrase the graphic shows, each with the NUMBER
-  of the claim it comes from. A year is a number. At most 40 entries: more is refused, not
-  cut. A chart's digits read off props.data need no entry.
+- "facts": every number the graphic shows and every phrase it quotes, each with the NUMBER
+  of the claim it comes from. A year is a number. A quoted phrase is the claim's own words
+  or the narration's: words this slot's narration speaks pass as they are spoken, under the
+  claim the line rests on, and need no entry when the slot rests on none. At most 40
+  entries: more is refused, not cut. A chart's digits read off props.data need no entry.
 - "source": the component, at most ${GRAPHIC_SOURCE_MAX} characters, as one JSON string. Escape
   its double quotes and line breaks as JSON requires.
 
