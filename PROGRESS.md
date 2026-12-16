@@ -15616,3 +15616,27 @@ Decisions made:
   list is a broken manifest and stays refused.
 - **Nothing is redesigned by itself.** The refused slot keeps its
   `designIssue` until the owner presses Redesign on the board after the deploy.
+
+## A graphic for any beat it can illustrate (decision 540)
+
+The owner ruled on 2026-12-16 that a graphic needs no number and no claim:
+narration text, a flow diagram or a list are graphics too. The checks already
+allowed this (a graphic with no figure cites nothing, and `intentRefs` may be
+empty), but the planner's rule named only figures, comparisons, timelines,
+who-did-what diagrams and a kinetic restatement, and called the claims the
+source of "its figures or names".
+
+- [x] `GRAPHIC_INTENT_RULES` (the shot list and the retype share it): any beat
+      a motion designer could illustrate, adding a flow or cycle of steps, a
+      list, a contrast of two ideas and a simple diagram of what the narration
+      describes; "A graphic needs no number and no claim"; `intentRefs` are the
+      claims the beat rests on and empty when it rests on none.
+- [x] The 16 captured prompts that carry the rule are re-captured.
+- [x] Tests: the new wording and the reworded scope test.
+
+Decisions made:
+
+- **The planner only.** The designer and its checks are unchanged; decision
+  539 already lets a graphic quote its own narration.
+- **Existing shot lists are not re-planned.** The rule applies to the next
+  plan or retype.
