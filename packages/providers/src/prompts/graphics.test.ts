@@ -12,6 +12,7 @@ import {
   buildGraphicRequest,
   estimatedWords,
   GRAPHIC_ANSWER_TOKENS,
+  GRAPHIC_MAX_OUTPUT_TOKENS,
   GRAPHIC_CODE_FIXTURE_SOURCE,
   GRAPHIC_TEXT_MIN_PX,
   mockGraphicCode,
@@ -503,6 +504,8 @@ describe('buildGraphicRequest (decision 295)', () => {
     // Room to think as Opus does on a design (decision 473): the whole ceiling.
     expect(request.maxTokens).toBe(outputBudget(12_000, 20_000))
     expect(request.maxTokens).toBe(32_000)
+    // A cut-off's retry may double past the shared cap (decision 541).
+    expect(GRAPHIC_MAX_OUTPUT_TOKENS).toBe(64_000)
   })
 
   it('keeps the film message identical across two slots of one film', () => {

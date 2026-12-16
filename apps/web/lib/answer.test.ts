@@ -96,6 +96,41 @@ describe('callForAnswer (decision 292)', () => {
     expect(atCap).toHaveBeenCalledTimes(1)
   })
 
+  it("doubles a cut-off past the shared cap up to the caller's own ceiling (decision 541)", async () => {
+    const complete = answers('cut', 'good')
+    expect(
+      await callForAnswer({
+        request: { ...request, maxTokens: MAX_OUTPUT_TOKENS },
+        parse,
+        complete,
+        maxOutputTokens: 64_000,
+      }),
+    ).toMatchObject({ ok: true, calls: 2 })
+    expect(complete.mock.calls[1]).toEqual([{ ...request, maxTokens: 64_000 }, 'retry: cut off'])
+
+    const atOwnCap = answers('cut')
+    expect(
+      await callForAnswer({
+        request: { ...request, maxTokens: 64_000 },
+        parse,
+        complete: atOwnCap,
+        maxOutputTokens: 64_000,
+      }),
+    ).toEqual({ ok: false, issue: ANSWER_CUT_OFF, calls: 1 })
+  })
+
+  it("resumes a cut-off at the caller's own ceiling too (decision 541)", async () => {
+    const complete = answers('good')
+    await callForAnswer({
+      request: { ...request, maxTokens: MAX_OUTPUT_TOKENS },
+      parse,
+      complete,
+      maxOutputTokens: 64_000,
+      resume: { call: 'retry: cut off', issue: 'cut off mid-answer' },
+    })
+    expect(complete.mock.calls[0]![0].maxTokens).toBe(64_000)
+  })
+
   it('counts a refused reply the provider flagged as truncated as a cut-off', async () => {
     const complete = vi
       .fn()

@@ -12,6 +12,7 @@ import {
   buildGraphicRequest,
   estimatedWords,
   exemplarFor,
+  GRAPHIC_MAX_OUTPUT_TOKENS,
   parseCriticReport,
   parseGraphicCode,
   techniqueFor,
@@ -577,6 +578,8 @@ export async function designGraphicWith(
       // steer, which stays the last thing the model reads.
       retryWithReason: (reason) => buildGraphicRequest({ ...base, rejection: reason }),
       cutOffIssue: CUT_OFF_ISSUE,
+      // A cut-off asks again at double, past the shared cap (decision 541).
+      maxOutputTokens: GRAPHIC_MAX_OUTPUT_TOKENS,
       ...(options.firstOnly ? { firstOnly: true } : {}),
       ...(options.resume ? { resume: options.resume } : {}),
     })
