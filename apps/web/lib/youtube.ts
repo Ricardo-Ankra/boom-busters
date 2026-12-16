@@ -16,6 +16,9 @@ export const YOUTUBE_SCOPES = [
   'https://www.googleapis.com/auth/youtube.upload',
   'https://www.googleapis.com/auth/youtube',
   'https://www.googleapis.com/auth/yt-analytics.readonly',
+  // commentThreads.insert takes only this scope; `youtube` alone is refused
+  // with "insufficient authentication scopes" (decision 538, the link comment).
+  'https://www.googleapis.com/auth/youtube.force-ssl',
 ] as const
 
 const AUTH_ENDPOINT = 'https://accounts.google.com/o/oauth2/v2/auth'
@@ -311,6 +314,14 @@ export async function insertComment(
   if (response.status === 403 && (reason === 'commentsDisabled' || reason === 'forbidden')) {
     throw new YoutubeCommentError(
       reason === 'commentsDisabled' ? 'Comments are turned off on this Short.' : detail,
+      'permanent',
+    )
+  }
+  if (response.status === 403 && reason === 'insufficientPermissions') {
+    // The stored connection predates the comment scope: only a reconnect
+    // fixes it, so retrying would only spend quota.
+    throw new YoutubeCommentError(
+      'YouTube has not allowed this app to post comments. Reconnect YouTube in Settings, Connections, then press Try again.',
       'permanent',
     )
   }

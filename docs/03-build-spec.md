@@ -244,7 +244,7 @@ TimelineSchema = {
 
 ## 9. YouTube integration
 
-- OAuth once in Settings, requesting exactly these scopes: `youtube.upload`, `youtube` (metadata/thumbnails), `yt-analytics.readonly`. Store the refresh token encrypted (AES-GCM, key in env); surface connection health (a daily `channels.list` ping) as a status chip.
+- OAuth once in Settings, requesting exactly these scopes: `youtube.upload`, `youtube` (metadata/thumbnails), `yt-analytics.readonly`, `youtube.force-ssl` (the link comment on each Short, decision 538). Store the refresh token encrypted (AES-GCM, key in env); surface connection health (a daily `channels.list` ping) as a status chip.
 - **Token flow to media-utils:** the Lambda never sees the refresh token. The publish-runner (web side) exchanges it for a short-lived access token and passes that token in the job payload; if the upload outlives the token, media-utils calls back to a token-refresh endpoint on the web app.
 - Upload runs **in media-utils Lambda**, streaming from S3 with resumable uploads (256 KB-aligned chunks, resume on 5xx/308, max 6h). Metadata: title, description (hook paragraph + chapter timestamps + sources from dossier + disclaimer), tags, `privacyStatus:'private'` + `publishAt`, `selfDeclaredMadeForKids:false`, AI-disclosure flag when settings say so.
 - Thumbnails: `thumbnails.set` with variant 1's thumbnail for a master: generated in the app or uploaded from Canva (an upload is validated at 1280×720 min, ≤2 MB, JPEG/PNG; a bigger file is shrunk to a JPEG covering 1280×720 in the browser first, decision 526); see `docs/superpowers/specs/2026-11-24-generated-thumbnails-and-title-sets-design.md`. Shorts get no thumbnail call.

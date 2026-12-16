@@ -15586,6 +15586,12 @@ Decisions made:
   every other event.
 - **Mock mode never calls YouTube.** It records `mock-comment-` plus the last
   8 characters of the publish record's id.
+- **Posting a comment needs its own scope (2026-12-16).** The first backfill
+  of 24 Shorts was refused with "insufficient authentication scopes":
+  `commentThreads.insert` takes only `youtube.force-ssl`, which `youtube`
+  does not cover, and the mocks could not show it. The scope is added, and a
+  403 `insufficientPermissions` now fails the comment at once with a
+  reconnect message instead of retrying. The owner reconnects YouTube once.
 
 ## A graphic may quote its own narration (decision 539)
 

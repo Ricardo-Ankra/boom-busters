@@ -41,11 +41,13 @@ function jsonResponse(status: number, body: unknown): Response {
 }
 
 describe('youtubeAuthUrl', () => {
-  it('asks for exactly the three spec scopes, offline, with forced consent', () => {
+  it('asks for exactly the four scopes, offline, with forced consent', () => {
     const url = new URL(youtubeAuthUrl('state-123'))
     expect(url.origin + url.pathname).toBe('https://accounts.google.com/o/oauth2/v2/auth')
     expect(url.searchParams.get('scope')?.split(' ')).toEqual([...YOUTUBE_SCOPES])
-    expect(YOUTUBE_SCOPES).toHaveLength(3)
+    expect(YOUTUBE_SCOPES).toHaveLength(4)
+    // commentThreads.insert takes only youtube.force-ssl, not youtube (decision 538).
+    expect(YOUTUBE_SCOPES).toContain('https://www.googleapis.com/auth/youtube.force-ssl')
     // Together these guarantee the refresh token comes back — Google omits
     // it on a repeat consent otherwise.
     expect(url.searchParams.get('access_type')).toBe('offline')
@@ -272,6 +274,18 @@ describe('insertComment (decision 538)', () => {
     const bad = await insertComment('tok', 'v', 't').catch((e: unknown) => e)
     expect((bad as YoutubeCommentError).kind).toBe('permanent')
     expect((bad as Error).message).toBe('Bad text')
+  })
+
+  it('asks for a reconnect when the connection lacks the comment permission, permanent', async () => {
+    fetchMock.mockResolvedValueOnce(
+      failure(403, 'insufficientPermissions', 'Request had insufficient authentication scopes.'),
+    )
+    const error = await insertComment('tok', 'v', 't').catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(YoutubeCommentError)
+    expect((error as YoutubeCommentError).kind).toBe('permanent')
+    expect((error as Error).message).toBe(
+      'YouTube has not allowed this app to post comments. Reconnect YouTube in Settings, Connections, then press Try again.',
+    )
   })
 
   it('treats a 400 processingFailure as retryable', async () => {
