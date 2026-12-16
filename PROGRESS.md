@@ -15622,3 +15622,59 @@ Decisions made:
   list is a broken manifest and stays refused.
 - **Nothing is redesigned by itself.** The refused slot keeps its
   `designIssue` until the owner presses Redesign on the board after the deploy.
+
+## A graphic for any beat it can illustrate (decision 540)
+
+The owner ruled on 2026-12-16 that a graphic needs no number and no claim:
+narration text, a flow diagram or a list are graphics too. The checks already
+allowed this (a graphic with no figure cites nothing, and `intentRefs` may be
+empty), but the planner's rule named only figures, comparisons, timelines,
+who-did-what diagrams and a kinetic restatement, and called the claims the
+source of "its figures or names".
+
+- [x] `GRAPHIC_INTENT_RULES` (the shot list and the retype share it): any beat
+      a motion designer could illustrate, adding a flow or cycle of steps, a
+      list, a contrast of two ideas and a simple diagram of what the narration
+      describes; "A graphic needs no number and no claim"; `intentRefs` are the
+      claims the beat rests on and empty when it rests on none.
+- [x] The 16 captured prompts that carry the rule are re-captured.
+- [x] Tests: the new wording and the reworded scope test.
+
+Decisions made:
+
+- **The planner only.** The designer and its checks are unchanged; decision
+  539 already lets a graphic quote its own narration.
+- **Existing shot lists are not re-planned.** The rule applies to the next
+  plan or retype.
+
+## The designer's cut-off retries at 64,000 (decision 541)
+
+Three Redesigns of chapter 7's graphic in "Why Do We Remember Embarrassing
+Moments for Years?" on 2026-12-16 (19:06, 19:44 and 19:54 UTC) each ended
+"the designer's answer was cut off at its length limit": Opus 5.5 thought past
+the designer's 32,000 tokens (32,497 to 34,548 out, 569 to 5,076 characters of
+answer). The ledger's 69,263 input tokens were the bridge summing Claude
+Code's continuation turns; the request rebuilt from production was about
+46,000 characters, as the morning's designs (18,000 to 24,000 tokens in, and
+10,000 to 30,000 out). Decision 473 had given the first answer the whole
+shared `MAX_OUTPUT_TOKENS`, so a cut-off had no bigger budget and ended the
+design. The owner chose 64,000 for the designer.
+
+- [x] `GRAPHIC_MAX_OUTPUT_TOKENS = 64_000` in the graphics prompt module.
+- [x] `callForAnswer` takes `maxOutputTokens` (the shared cap by default): the
+      cap a cut-off's doubled retry, and its resume, may reach.
+- [x] The designer passes it: the first answer stays at 32,000, a cut-off
+      asks once more at 64,000, then the design stops.
+- [x] Tests: the answer loop (retry and resume at the caller's ceiling, a stop
+      at it), the designer (first at 32,000, retry at 64,000, two cut-offs
+      stop) and the constant.
+
+Decisions made:
+
+- **Only the cut-off's retry is larger.** A design that fits costs what it
+  did; the reason-retry after a refusal stays at 32,000.
+- **The designer only.** The critic's fix, the exemplar derive and every other
+  task keep the shared cap.
+- **No bridge change.** The bridge passes `maxTokens` to Claude Code as
+  `CLAUDE_CODE_MAX_OUTPUT_TOKENS`; a 64,000 answer at about 5 minutes per
+  32,000 fits the bridge's 15-minute job and the app's 4 collects.

@@ -300,11 +300,22 @@ describe('the graphic shot (decision 268, Plan B)', () => {
     expect(request.system).not.toMatch(/six elements at most/i)
   })
 
-  it('scopes a graphic to what a motion designer would build (decision 295)', () => {
+  it('plans a graphic for any beat it can illustrate, with no number or claim needed (decision 540)', () => {
     const rules = GRAPHIC_INTENT_RULES.replace(/\s+/g, ' ')
     expect(rules).toContain(
-      "a figure, a comparison, a timeline of dated moments, a diagram of who did what to whom, or a kinetic restatement of the narration's key phrase",
+      'a flow or cycle of steps, a list, a contrast of two ideas, a simple diagram that illustrates what the narration describes',
     )
+    expect(rules).toContain('A graphic needs no number and no claim.')
+    expect(rules).toContain('empty when the beat rests on none')
+    expect(rules).not.toContain('the claims its figures or names come from')
+  })
+
+  it('scopes a graphic to what a motion designer could illustrate (decisions 295 and 540)', () => {
+    const rules = GRAPHIC_INTENT_RULES.replace(/\s+/g, ' ')
+    expect(rules).toContain(
+      'a figure, a comparison, a timeline of dated moments, a diagram of who did what to whom,',
+    )
+    expect(rules).toContain("or the narration's own words set as kinetic type.")
     expect(rules).toContain('a designer writes it afterwards')
     expect(rules).not.toContain('one or two cited figures')
   })

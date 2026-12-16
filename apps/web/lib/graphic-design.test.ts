@@ -383,15 +383,22 @@ describe('designGraphic (decisions 289, 295)', () => {
     expect(callLlm).toHaveBeenCalledTimes(2)
   })
 
-  it('asks with the whole output ceiling, and ends at once on a cut-off (decision 473)', async () => {
-    // Thinking took 8,000 to 25,000 tokens on 18 November: the first answer
-    // gets the whole 32,000, so a cut-off has no bigger budget to try.
+  it('asks with the shared ceiling, and retries a cut-off once at 64,000 (decisions 473 and 541)', async () => {
+    // Thinking took 8,000 to 25,000 tokens on 18 November, and past 32,000 on
+    // 16 December: the first answer gets the shared 32,000, a cut-off double.
     callLlm
       .mockRejectedValueOnce(new ValidationError('cut off', { field: 'maxTokens' }))
       .mockResolvedValueOnce(answer('$4bn'))
-    expect(await designGraphic(CONTEXT, SLOT)).toEqual({ ok: false, issue: CUT_OFF })
-    expect(callLlm).toHaveBeenCalledTimes(1)
+    expect((await designGraphic(CONTEXT, SLOT)).ok).toBe(true)
+    expect(callLlm).toHaveBeenCalledTimes(2)
     expect(callLlm.mock.calls[0]![0].maxTokens).toBe(32_000)
+    expect(callLlm.mock.calls[1]![0].maxTokens).toBe(64_000)
+  })
+
+  it('ends the design when the retry at 64,000 is cut off too (decision 541)', async () => {
+    callLlm.mockResolvedValueOnce(HALF).mockResolvedValueOnce(HALF)
+    expect(await designGraphic(CONTEXT, SLOT)).toEqual({ ok: false, issue: CUT_OFF })
+    expect(callLlm).toHaveBeenCalledTimes(2)
   })
 
   it('refuses code that does not compile, and retries with the reason (decision 295)', async () => {
@@ -404,19 +411,21 @@ describe('designGraphic (decisions 289, 295)', () => {
     expect(callLlm.mock.calls[1]![0].messages.at(-1).content).toContain(issueOf(BROKEN))
   })
 
-  it('ends the design at once on an answer cut off mid-JSON, without a reason-retry (decision 473)', async () => {
+  it('retries an answer cut off mid-JSON at the larger budget, not with a reason (decisions 473 and 541)', async () => {
     callLlm.mockResolvedValueOnce(HALF).mockResolvedValueOnce(answer('$4bn'))
-    expect(await designGraphic(CONTEXT, SLOT)).toEqual({ ok: false, issue: CUT_OFF })
-    expect(callLlm).toHaveBeenCalledTimes(1)
+    expect((await designGraphic(CONTEXT, SLOT)).ok).toBe(true)
+    expect(callLlm).toHaveBeenCalledTimes(2)
+    expect(callLlm.mock.calls[1]![0].maxTokens).toBe(64_000)
+    expect(JSON.stringify(callLlm.mock.calls[1]![0].messages)).not.toContain('was refused')
   })
 
-  it('takes a reply the bridge marks cut off for a cut-off, whatever its text (decision 473)', async () => {
+  it('takes a reply the bridge marks cut off for a cut-off, whatever its text (decisions 473 and 541)', async () => {
     // The bridge's tail of a continued answer: no parse could make it whole.
     callLlm
       .mockResolvedValueOnce({ text: '4000), c, 1, unit)}\n  </span>"}', truncated: true })
       .mockResolvedValueOnce(answer('$4bn'))
-    expect(await designGraphic(CONTEXT, SLOT)).toEqual({ ok: false, issue: CUT_OFF })
-    expect(callLlm).toHaveBeenCalledTimes(1)
+    expect((await designGraphic(CONTEXT, SLOT)).ok).toBe(true)
+    expect(callLlm.mock.calls[1]![0].maxTokens).toBe(64_000)
   })
 
   it('stops at two calls when the retry after a refusal is cut off (decision 292)', async () => {
@@ -984,14 +993,14 @@ describe('designGraphicWith (the model call is injected)', () => {
     expect(callLlm).not.toHaveBeenCalled()
   })
 
-  it('ends the app path at once on a cut-off at the ceiling (decision 473)', async () => {
+  it('retries a cut-off on the app path once at 64,000 (decisions 473 and 541)', async () => {
     const complete = vi
       .fn()
       .mockRejectedValueOnce(new ValidationError('cut off', { field: 'maxTokens' }))
       .mockResolvedValueOnce(answer('$4bn'))
     const result = await designGraphicWith(complete, CONTEXT, SLOT, { bible: FIRST_CHANNEL_IN_USE })
-    expect(result).toEqual({ ok: false, issue: CUT_OFF })
-    expect(complete).toHaveBeenCalledTimes(1)
+    expect(result.ok).toBe(true)
+    expect(complete.mock.calls[1]![0].maxTokens).toBe(64_000)
   })
 
   it('keeps the reason-retry of the app path', async () => {

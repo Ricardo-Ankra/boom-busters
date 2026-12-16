@@ -65,12 +65,14 @@ export const GRAPHIC_INTENT_SHAPE = `{"type": "graphic", "coversText", "descript
    "intent": what the graphic must get across, in one or two sentences,
    "intentRefs": [claim numbers the beat rests on]}`
 
-export const GRAPHIC_INTENT_RULES = `A "graphic" is for a beat a motion designer would build: a figure, a comparison, a
-  timeline of dated moments, a diagram of who did what to whom, or a kinetic restatement of
-  the narration's key phrase. You do not design it: a designer writes it afterwards from your
-  "intent" (what the viewer must take away, not how it looks) and the claims you list in
-  "intentRefs". "intentRefs" lists at most ${GRAPHIC_INTENT_REFS_MAX} claim numbers: the claims its figures or names
-  come from, most important first. "intent" is at most ${GRAPHIC_INTENT_MAX} characters.`
+export const GRAPHIC_INTENT_RULES = `A "graphic" is for any beat a motion designer could illustrate: a figure, a comparison, a
+  timeline of dated moments, a diagram of who did what to whom, a flow or cycle of steps, a
+  list, a contrast of two ideas, a simple diagram that illustrates what the narration describes,
+  or the narration's own words set as kinetic type. A graphic needs no number and no claim.
+  You do not design it: a designer writes it afterwards from your "intent" (what the viewer
+  must take away, not how it looks) and the claims you list in "intentRefs".
+  "intentRefs" lists at most ${GRAPHIC_INTENT_REFS_MAX} claim numbers: the claims the beat rests on, most important
+  first, and is empty when the beat rests on none. "intent" is at most ${GRAPHIC_INTENT_MAX} characters.`
 
 /**
  * The planner's own line between a graphic and a chart (decision 470). The

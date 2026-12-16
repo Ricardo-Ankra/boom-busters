@@ -100,6 +100,12 @@ type AnswerInput<T> = {
   firstOnly?: boolean
   /** Make only this retry, the first answer having been made and failed in an earlier step. */
   resume?: AnswerRetry
+  /**
+   * The most a cut-off's doubled retry may ask for; `MAX_OUTPUT_TOKENS` by
+   * default. The graphics designer asks more (decision 541): its first answer
+   * already sits at the shared cap, so without its own a cut-off had no retry.
+   */
+  maxOutputTokens?: number
 }
 
 const refused = (issue: string, cutOff = false): Attempt<never> => ({
@@ -161,6 +167,7 @@ function stopped(issue: string, calls: 1 | 2, declined: boolean): Answer<never> 
 
 export async function callForAnswer<T>(input: AnswerInput<T>): Promise<Answer<T>> {
   const cutOffIssue = input.cutOffIssue ?? ANSWER_CUT_OFF
+  const ceiling = input.maxOutputTokens ?? MAX_OUTPUT_TOKENS
 
   let due: AnswerRetry
   if (input.resume) {
@@ -170,7 +177,7 @@ export async function callForAnswer<T>(input: AnswerInput<T>): Promise<Answer<T>
     if (first.ok) return landed(first, 1)
     if (first.final) return stopped(first.issue, 1, first.declined)
     // The same budget is cut off at the same place; only a bigger one can help.
-    if (first.cutOff && input.request.maxTokens >= MAX_OUTPUT_TOKENS) {
+    if (first.cutOff && input.request.maxTokens >= ceiling) {
       return stopped(cutOffIssue, 1, false)
     }
     due = first.cutOff
@@ -183,7 +190,7 @@ export async function callForAnswer<T>(input: AnswerInput<T>): Promise<Answer<T>
 
   const retry: LLMTaskRequest =
     due.call === 'retry: cut off'
-      ? { ...input.request, maxTokens: Math.min(MAX_OUTPUT_TOKENS, input.request.maxTokens * 2) }
+      ? { ...input.request, maxTokens: Math.min(ceiling, input.request.maxTokens * 2) }
       : input.retryWithReason
         ? input.retryWithReason(due.issue)
         : withRefusal(input.request, due.issue)
