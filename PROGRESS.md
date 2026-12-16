@@ -15678,3 +15678,22 @@ Decisions made:
 - **No bridge change.** The bridge passes `maxTokens` to Claude Code as
   `CLAUDE_CODE_MAX_OUTPUT_TOKENS`; a 64,000 answer at about 5 minutes per
   32,000 fits the bridge's 15-minute job and the app's 4 collects.
+
+## The designer's refusal retry asks 64,000 too (decision 542)
+
+The first Redesign of chapter 7's graphic after decision 541 (2026-12-16,
+about 21:05 UTC) still ended "cut off". Its first answer finished inside
+32,000 (30,746 out) and was refused by the layout check ("at 5.1 s in
+portrait, "entry" runs 40 px past the safe area at the right"); the retry with
+that reason ran at 32,000, as decision 541 left it, and Opus thought past it
+(38,498 out, 69,414 in from the continuation turns).
+
+- [x] The designer's `retryWithReason` asks `GRAPHIC_MAX_OUTPUT_TOKENS`
+      (64,000); a resumed refusal retry goes through it too.
+- [x] Tests: the first answer at 32,000 and its refusal retry at 64,000.
+
+Decisions made:
+
+- **Both second tries at 64,000, the first at 32,000.** A design that passes
+  first time costs what it did; any second try has room for the reason and
+  the refused design on top of the thinking.
