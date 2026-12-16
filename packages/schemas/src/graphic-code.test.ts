@@ -244,6 +244,30 @@ describe('graphicFactsIssue', () => {
     ).toBeNull()
   })
 
+  it('passes a phrase the narration speaks though its claim words it otherwise (decision 539)', () => {
+    const narration =
+      'According to it, most researchers believe embarrassment exists to make you feel bad about a social mistake.'
+    const fact = {
+      text: 'most researchers believe embarrassment exists to make you feel bad about a social mistake',
+      claim: 2,
+    }
+    expect(graphicFactsIssue({ shown: [], facts: [fact], claims, narration })).toBeNull()
+    expect(graphicFactsIssue({ shown: [], facts: [fact], claims })).toBe(
+      `fact "${fact.text}" is not in claim 2`,
+    )
+  })
+
+  it('still holds a figure to its claim when the narration says it (decision 539)', () => {
+    expect(
+      graphicFactsIssue({
+        shown: [],
+        facts: [{ text: '$5bn', claim: 1 }],
+        claims,
+        narration: 'Some say it was worth $5 billion.',
+      }),
+    ).toBe('fact "$5bn" is not in claim 1')
+  })
+
   it('refuses a fact that is nothing but quote marks', () => {
     expect(graphicFactsIssue({ shown: [], facts: [{ text: '""', claim: 2 }], claims })).toBe(
       'fact """" is not in claim 2',
