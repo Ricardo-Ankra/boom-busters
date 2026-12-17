@@ -15874,3 +15874,59 @@ roles), Redraft the book, check that Ricardo is first and that his partner,
 if the book gives him one, is his wife, then Re-plan the shot list and fetch
 the stills again. The research shots name
 neither person.
+
+## Narration with no shot is noted, and a re-plan keeps a chapter it would leave uncovered (decision 545)
+
+The owner found no shot under the opening of chapter 2 of the
+embarrassing-moments film ("Picture a student at Cornell University ...").
+Read from production on 2026-12-17: the 18:15 Re-plan shot list left the
+chapter two shots, a graphic 30 words in and a chart over its last paragraph,
+so four of its six paragraphs had no shot and the render held chapter 1's last
+shot across them. Chapters 7 and 9 also came back graphics only. The re-plan's
+notice, read from the Vercel log before it expired, said "14 dropped as
+malformed"; on 14 and 15 December the same film's chapters had failed whole
+with "brief.prompt: expected string, received undefined", which only a still
+requires. The shot list drops a malformed slot and keeps its chapter, the
+re-planner saved what was left, nothing checked coverage, and the count went
+only to a notification production logs and keeps for an hour. No stretch could
+reach narration before a chapter's first shot either.
+
+- [x] `narrationGaps`: narration of two seconds or more inside no shot's
+      anchored span, per chapter, with the shots on either side and the first
+      words heard. A stretch with timed words but none inside it is a pause.
+- [x] The board lists each gap with the timing notes, on the card after it
+      (or before it at a chapter's end), selecting that card; a chapter with
+      no shots at all is a decision line asking for Re-plan shot list. The
+      plan-ready summary and the re-plan notice count the gaps.
+- [x] `cutStretch` starts a stretch where the shot before it stops covering,
+      or at the chapter's first word, so Re-plan this stretch on the first
+      shot after a gap fills the gap. With no gap it cuts exactly as before.
+- [x] Re-plan shot list keeps a chapter on its old shots when the new plan
+      leaves more of its narration uncovered than the old one did, decided and
+      written inside `replace-plan` (`chaptersKeepingOldShots`). Kept chapters
+      are not designed, the notice names them, and the re-sped flag stays
+      while any chapter is kept, since those shots carry the old timings.
+- [x] `replaceShotList` takes `keepChapterIds`, and locks the project row
+      before it deletes, so two writers queue instead of both deleting before
+      either inserts (the test engine's repeated step bodies hit that).
+- [x] The re-plan records a `plan.dropped` run event ("Shots dropped" in the
+      Activity drawer): each chapter's count and up to two distinct reasons,
+      all of them in the event's data. `planChapterSlots` returns the reasons.
+
+Decisions made:
+
+- **Calls made without the owner (correct any).** The gap floor is two
+  seconds, the shortest shot. "Keep" compares uncovered time, old against new,
+  per chapter; a chapter whose old plan was just as bad takes the new one.
+  The first visuals run keeps its gate message with the dropped count and gets
+  no new step, because a new step would replay into runs parked at the plan.
+  The automatic timing repair at plan time does not treat a gap as a finding,
+  so planning spends nothing more; that would be the next step if gaps recur.
+
+**Ships with the Vercel deploy.** No migration, no stack deploy.
+
+**Open for the owner, on the embarrassing-moments film:** it sits at assembly,
+so press Stop, then Back to visuals. On chapter 2, select the graphic alone
+and press Re-plan this stretch: the stretch now runs from "Picture a student"
+to the chart, which covers all four uncovered paragraphs. Check chapters 7
+and 9 for gap notes the same way.
