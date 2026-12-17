@@ -15,6 +15,7 @@ import {
   replaceNotices,
   replaceShotList,
   requireTestDatabase,
+  runEvents,
   saveChapter,
   seed,
   setCastPhotos,
@@ -30,6 +31,7 @@ import {
   updateSlotBrief,
 } from '@boom-busters/db'
 import { mockDirectorsBook } from '@boom-busters/providers'
+import { eq } from 'drizzle-orm'
 import { BridgeAnswerPending, BudgetExceededError, newId, noticesFor } from '@boom-busters/schemas'
 import type { ShotBrief } from '@boom-busters/schemas'
 import type * as Notices from '@/lib/notices'
@@ -478,6 +480,58 @@ describeDb('visuals-replanner (mock mode)', () => {
 
     expect(peak).toBeGreaterThan(1)
     expect(await descriptions()).toEqual(['s0-0', 's1-0', 's2-0', 's3-0', 's4-0', 's5-0'])
+  })
+
+  it('keeps a chapter on its old shots when its new plan leaves narration uncovered, and says what was dropped (2026-12-17)', async () => {
+    vi.stubEnv('MOCK_PROVIDERS', '')
+    await replanFilm({
+      chapters: 2,
+      paragraphs: 3,
+      plan: (chapter) => Promise.resolve(planOf(chapter, ['stock', 'stock', 'stock'])),
+    })
+    await engine.executeStep('replace-plan', { events: replanEvent('shots') })
+    expect(await descriptions()).toEqual(['s0-0', 's0-1', 's0-2', 's1-0', 's1-1', 's1-2'])
+
+    // The second re-plan: chapter 2's first two shots come back as stills with
+    // no prompt, as the embarrassing-moments film's did, and are dropped.
+    const shotlist = callLlm.getMockImplementation()!
+    callLlm.mockImplementation(async (request: { task: string }) => {
+      if (request.task !== 'shotlist') return shotlist(request)
+      const chapter = JSON.stringify(request).includes('Part-1-title') ? 1 : 0
+      const slots = [0, 1, 2].map((n) => {
+        const slot = slotOf(chapter, n, 'stock')
+        const brief = { ...slot.brief, description: `n${chapter}-${n}` }
+        return chapter === 1 && n < 2
+          ? {
+              ...slot,
+              brief: {
+                type: 'still',
+                coversText: brief.coversText,
+                description: brief.description,
+              },
+            }
+          : { ...slot, brief }
+      })
+      return { text: JSON.stringify({ slots }) }
+    })
+    vi.mocked(notify).mockClear()
+
+    const { result } = await new InngestTestEngine({ function: visualsReplanner }).execute({
+      events: replanEvent('shots'),
+    })
+
+    expect(result).toMatchObject({ outcome: 'replanned' })
+    expect(await descriptions()).toEqual(['n0-0', 'n0-1', 'n0-2', 's1-0', 's1-1', 's1-2'])
+    expect(notified().at(-1)).toContain('2 dropped as malformed')
+    expect(notified().at(-1)).toMatch(
+      /chapter 2 kept its old shots, since the new plan left \d+\.\d s of its narration with no shot/,
+    )
+    // The test engine may run a step body more than once; every copy says the same.
+    const dropped = await db.select().from(runEvents).where(eq(runEvents.kind, 'plan.dropped'))
+    expect(dropped.length).toBeGreaterThan(0)
+    for (const event of dropped) {
+      expect(event.message).toMatch(/^2 planned shots dropped .*: chapter 2, 2 \(brief\./)
+    }
   })
 
   it("a budget gate in one chapter's shot list keeps the old plan and designs nothing (decision 529)", async () => {

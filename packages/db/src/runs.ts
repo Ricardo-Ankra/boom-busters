@@ -37,6 +37,12 @@ export const RUN_EVENT_KINDS = [
    * run it affects.
    */
   'step.skipped',
+  /**
+   * Planned shots the shot list threw away (2026-12-17), each chapter's count
+   * and why. A re-plan said this only in a notification that production logs
+   * and keeps for an hour.
+   */
+  'plan.dropped',
   'gate.opened',
   'gate.closed',
   'model.fallback',

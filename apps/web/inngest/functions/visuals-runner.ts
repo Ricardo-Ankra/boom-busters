@@ -54,7 +54,7 @@ import { runLanes, SHOT_LIST_LANES } from '../lib/lanes'
 import { withinFailureTolerance } from '../lib/narration'
 import { timedParagraphs } from '../lib/shot-list'
 import { perSlotStepsFit, rowAnswers, stepSlots, visualsOtherSteps } from '../lib/slot-steps'
-import { timingFindings } from '../lib/timing-findings'
+import { narrationGaps, timingFindings } from '../lib/timing-findings'
 import { toScriptClaim } from '@/lib/script-claim'
 
 /**
@@ -424,6 +424,8 @@ export const visualsRunner = inngest.createFunction(
           planFormat.shotHold,
           openingPaceOf(planFormat),
         ).length
+        // Narration no shot covers (2026-12-17): the board notes each one.
+        const gaps = narrationGaps(allRows, setup.paragraphs).length
         return openReviewGate(ctx, {
           stage: 'visuals',
           projectStage: 'visuals',
@@ -440,6 +442,7 @@ export const visualsRunner = inngest.createFunction(
             (warnings.length > 0
               ? ` · ${warnings.length} craft note${warnings.length === 1 ? '' : 's'}`
               : '') +
+            (gaps > 0 ? ` · ${gaps} narration gap${gaps === 1 ? '' : 's'} with no shot` : '') +
             (timingNotes > 0
               ? ` · ${timingNotes} timing note${timingNotes === 1 ? '' : 's'}`
               : '') +

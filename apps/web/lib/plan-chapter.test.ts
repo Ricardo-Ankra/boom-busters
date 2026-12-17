@@ -48,6 +48,20 @@ const oneStill = JSON.stringify({
 })
 
 describe('planChapterWith', () => {
+  it('drops a still with no prompt and says why, keeping the rest of the chapter (2026-12-17)', async () => {
+    const parsed = JSON.parse(oneStill) as { slots: { brief: Record<string, unknown> }[] }
+    const promptless = structuredClone(parsed.slots[0]!)
+    delete promptless.brief['prompt']
+    const complete = vi
+      .fn()
+      .mockResolvedValue({ text: JSON.stringify({ slots: [promptless, parsed.slots[0]] }) })
+    const result = await planChapterWith(complete, input)
+    expect(result?.slots).toHaveLength(1)
+    expect(result?.malformed).toBe(1)
+    expect(result?.dropped).toHaveLength(1)
+    expect(result?.dropped[0]).toMatch(/brief\.prompt/)
+  })
+
   it('plans a chapter through the injected completion', async () => {
     const complete = vi.fn().mockResolvedValue({ text: oneStill })
     const result = await planChapterWith(complete, input)

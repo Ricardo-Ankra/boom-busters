@@ -137,6 +137,104 @@ export function timingFindings(
   return found
 }
 
+/**
+ * Narration this long or longer with no shot of its own is a gap worth a note.
+ * The same floor as a shot: anything shorter is a breath before the first
+ * word, or the seam between two paragraphs.
+ */
+export const MIN_GAP_MS = 2_000
+
+export interface NarrationGap {
+  chapterId: string
+  startMs: number
+  endMs: number
+  /** Input index of the chapter's shot before the gap, or null at the chapter's start. */
+  before: number | null
+  /** Input index of the chapter's shot after the gap, or null at the chapter's end. */
+  after: number | null
+  /** The first words heard in the gap. */
+  opening: string
+  message: string
+}
+
+/** Six words at most, without the stop the quote's ellipsis replaces. */
+const openingOf = (words: readonly string[]): string =>
+  words
+    .flatMap((word) => word.split(/\s+/))
+    .filter(Boolean)
+    .slice(0, 6)
+    .join(' ')
+    .replace(/[.,;:!?]+$/, '')
+
+/**
+ * Narration that no shot covers (2026-12-17). A shot holds from its anchored
+ * start for its anchored duration, which never runs past its paragraph, so a
+ * chapter can carry long stretches no shot of its own covers: a re-plan that
+ * dropped a chapter's malformed stills left chapter 2 of the embarrassing-
+ * moments film opening on a graphic 30 words in, and the render held the last
+ * shot of chapter 1 over all of them (the compiler closes every seam by
+ * stretching the shot before it). Slots are the anchored times, in any order;
+ * a gap with timed words but none inside it is a pause and is skipped.
+ */
+export function narrationGaps(
+  slots: readonly { chapterId: string; startMs: number; durationMs: number }[],
+  paragraphs: readonly TimedParagraph[],
+): NarrationGap[] {
+  const chapterIds = [...new Set(paragraphs.map((paragraph) => paragraph.chapterId))]
+  const gaps: NarrationGap[] = []
+  for (const chapterId of chapterIds) {
+    const own = paragraphs.filter((paragraph) => paragraph.chapterId === chapterId)
+    const first = own[0]!
+    const last = own[own.length - 1]!
+    const words = own.flatMap((paragraph) => paragraph.words)
+    const shots = slots
+      .map((slot, at) => ({ slot, at }))
+      .filter(({ slot }) => slot.chapterId === chapterId)
+      .sort((a, b) => a.slot.startMs - b.slot.startMs)
+
+    const consider = (
+      startMs: number,
+      endMs: number,
+      before: number | null,
+      after: number | null,
+    ) => {
+      if (endMs - startMs < MIN_GAP_MS) return
+      let opening: string
+      if (words.length > 0) {
+        const inside = words.filter((word) => word.startMs >= startMs && word.startMs < endMs)
+        if (inside.length === 0) return
+        opening = openingOf(inside.map((word) => word.text))
+      } else {
+        const home =
+          own.find(
+            (paragraph) =>
+              startMs >= paragraph.startMs && startMs < paragraph.startMs + paragraph.durationMs,
+          ) ?? first
+        opening = openingOf([home.text])
+      }
+      gaps.push({
+        chapterId,
+        startMs,
+        endMs,
+        before,
+        after,
+        opening,
+        message: `${((endMs - startMs) / 1000).toFixed(1)} s of narration from "${opening}…" has no shot of its own; the shot before it stays on screen`,
+      })
+    }
+
+    let coveredTo = first.startMs
+    let previous: number | null = null
+    for (const { slot, at } of shots) {
+      consider(coveredTo, slot.startMs, previous, at)
+      coveredTo = Math.max(coveredTo, slot.startMs + slot.durationMs)
+      previous = at
+    }
+    consider(coveredTo, last.startMs + last.durationMs, previous, null)
+  }
+  return gaps
+}
+
 /** Stretches merged where they share or touch an index inside one chapter. */
 export function repairStretches(findings: readonly TimingFinding[]): number[][] {
   const merged: { chapterId: string; indexes: number[] }[] = []

@@ -476,7 +476,12 @@ export async function planChapterSlots(input: {
    * (the board's replan, which runs synchronously).
    */
   bridgeJob?: StepBridgeJob
-}): Promise<{ rows: NewShotSlot[]; rejected: number }> {
+}): Promise<{
+  rows: NewShotSlot[]
+  rejected: number
+  /** Why each dropped slot went, malformed ones first (2026-12-17). */
+  dropped: string[]
+}> {
   // One read for the chapter, before any mock branch: every request this step builds shares it.
   const frozen = await channelForProject(db, input.projectId)
   const bible = requireCompleteBible(frozen)
@@ -486,13 +491,13 @@ export async function planChapterSlots(input: {
   const opening = openingPaceOf(frozen.format)
   const bodyShotSeconds = frozen.format.bodyShotSeconds
   const paragraphs = promptParagraphs(input.paragraphs, input.chapter.id)
-  if (paragraphs.length === 0) return { rows: [], rejected: 0 }
+  if (paragraphs.length === 0) return { rows: [], rejected: 0, dropped: [] }
 
   let slots: PlannedSlot[]
   // Slots the model planned but that could not be used (malformed shapes,
   // charts citing claims that do not exist) are dropped and counted rather
   // than fatal: a gap on the board is repairable from a card.
-  let dropped = 0
+  let dropped: string[] = []
   if (mockProvidersEnabled()) {
     slots = mockShotList({
       paragraphs,
@@ -532,8 +537,8 @@ export async function planChapterSlots(input: {
         }),
       { ...input, bible, shotHold, opening, bodyShotSeconds },
     )
-    if (!planned) return { rows: [], rejected: 0 }
-    dropped = planned.malformed
+    if (!planned) return { rows: [], rejected: 0, dropped: [] }
+    dropped = planned.dropped
     slots = planned.slots
   }
 
@@ -545,7 +550,11 @@ export async function planChapterSlots(input: {
     logos: input.logos,
     medium: bible.bible.medium,
   })
-  return { rows: conversion.rows, rejected: dropped + conversion.rejected.length }
+  return {
+    rows: conversion.rows,
+    rejected: dropped.length + conversion.rejected.length,
+    dropped: [...dropped, ...conversion.rejected.map((entry) => entry.reason)],
+  }
 }
 
 /**

@@ -33,6 +33,7 @@ import {
   rewriteStoredBriefs,
 } from '../lib/direction'
 import { answeredSteps } from '../lib/bridge-jobs'
+import { recordDroppedShots, type ChapterDrops } from '../lib/dropped-shots'
 import { budgetGateData, markSideJobFailed, type GateContext } from '../lib/gates'
 import { castPortraitSteps } from '../lib/cast-portraits'
 import { DESIGN_NOT_REACHED_ISSUE } from '../lib/graphic-steps'
@@ -40,7 +41,9 @@ import { sweepPlannedGraphics } from '../lib/graphics-sweep'
 import { releaseFailedVisualsJob } from '../lib/jobs'
 import { runLanes, SHOT_LIST_LANES } from '../lib/lanes'
 import { loadPlanInputs } from '../lib/plan-inputs'
+import { chaptersKeepingOldShots, type KeptChapter } from '../lib/replan-coverage'
 import { perSlotStepsFit, replanOtherSteps } from '../lib/slot-steps'
+import { narrationGaps } from '../lib/timing-findings'
 
 /**
  * visuals-replanner (decision 252). The plan screen's two model-backed
@@ -360,7 +363,7 @@ export const visualsReplanner = inngest.createFunction(
       // chapter. A budget gate stops only its own lane, and each lane's path
       // depends on its own step results alone, so a replay agrees.
       type ShotListResult =
-        | { ok: true; rows: NewShotSlot[]; rejected: number }
+        | { ok: true; rows: NewShotSlot[]; rejected: number; dropped?: string[] }
         | { ok: false; gate: Record<string, unknown> }
         | { skipped: true }
       const answered = answeredSteps((id, fn) => step.run(id, fn) as never, runId)
@@ -416,13 +419,27 @@ export const visualsReplanner = inngest.createFunction(
 
       // With no gate no lane skipped, so the lists are in chapter order.
       const plannedByChapter: NewShotSlot[][] = []
+      const drops: ChapterDrops[] = []
       let rejected = 0
-      for (const planned of listed) {
+      for (const [index, planned] of listed.entries()) {
         if (!('ok' in planned) || !planned.ok) continue
         plannedByChapter.push(planned.rows)
         rejected += planned.rejected
+        // A result stored before 2026-12-17 has the count and no reasons.
+        drops.push({
+          chapter: index + 1,
+          reasons:
+            planned.dropped ??
+            Array.from({ length: planned.rejected }, () => 'reason not recorded'),
+        })
       }
       const planned = plannedByChapter.flat()
+
+      // What the shot lists threw away, where the Activity drawer shows it
+      // (2026-12-17); the notification alone went to a log kept for an hour.
+      if (rejected > 0) {
+        await step.run('replan-dropped', () => recordDroppedShots(ctx, drops))
+      }
 
       if (planned.length === 0) {
         await step.run('replan-empty', () =>
@@ -439,29 +456,59 @@ export const visualsReplanner = inngest.createFunction(
       // them with it. No route is stored (decision 264): a re-plan replaces
       // the slot rows and with them every override, and the derived route is
       // re-computed wherever it is needed rather than frozen onto a row here.
-      await step.run('replace-plan', () => replaceShotList(db, projectId, planned))
+      // A chapter whose new plan leaves more narration uncovered than its old
+      // one did keeps its old shots (2026-12-17): chapter 2 of the
+      // embarrassing-moments film lost every still as malformed, and the two
+      // shots left were saved over a board that had covered it. Decided and
+      // written inside the step, so a replay reads the same choice.
+      const replaced = await step.run('replace-plan', async () => {
+        const kept = chaptersKeepingOldShots({
+          planned,
+          stored: await listShotSlots(db, projectId),
+          paragraphs: setup.paragraphs,
+        })
+        const keepChapterIds = kept.map((chapter) => chapter.chapterId)
+        await replaceShotList(
+          db,
+          projectId,
+          planned.filter((row) => !keepChapterIds.includes(row.chapterId)),
+          { keepChapterIds },
+        )
+        return { kept }
+      })
+      // A run that saved its plan before 2026-12-17 replays a step that returned nothing.
+      const kept: KeptChapter[] = replaced?.kept ?? []
+      const keptIds = new Set(kept.map((chapter) => chapter.chapterId))
 
       // The new plan was timed against the narration as it now stands, so a
       // re-speed since the old plan no longer makes its timings stale. A step
       // of its own, read and written inside it: a parked run replays step
-      // results, never code outside a step.
-      await step.run('clear-resped', () => clearVoiceResped(db, projectId))
+      // results, never code outside a step. A chapter on its old shots still
+      // carries the old timings, so the flag stays while any chapter is kept.
+      await step.run('clear-resped', () =>
+        keptIds.size > 0 ? Promise.resolve() : clearVoiceResped(db, projectId),
+      )
+
+      // The kept chapters' shots were thrown away, so nothing of theirs is designed.
+      const designedByChapter = plannedByChapter.map((rows) =>
+        rows.filter((row) => !keptIds.has(row.chapterId)),
+      )
 
       // The graphics sweep the visuals run uses (decision 529): four lanes,
       // each graphic stored as soon as it is designed, a stop keeping the
       // stopped lane's briefs with the reason for Redesign to finish. Whether
       // each graphic gets its own store step is read from the memoised plan
       // only, so a replay decides the same.
-      const designedSlots = planned.filter(
-        (row) => row.type === 'chart' || row.type === 'graphic',
-      ).length
+      const designedSlots = designedByChapter
+        .flat()
+        .filter((row) => row.type === 'chart' || row.type === 'graphic').length
       const storeEach = perSlotStepsFit(
         designedSlots,
         replanOtherSteps({ chapters: setup.chapters.length, designedSlots, storeEach: true }),
       )
       const sweep = await sweepPlannedGraphics((id, fn) => step.run(id, fn) as never, {
         prefix: 'replan-graphic',
-        plannedByChapter,
+        plannedByChapter: designedByChapter,
         chapterTitles: setup.chapters.map((chapter) => chapter.title),
         context: {
           projectId,
@@ -485,17 +532,30 @@ export const visualsReplanner = inngest.createFunction(
           sets: setup.sets,
           medium: setup.medium,
         }).findings
+        // Gaps in the chapters that took the new plan; a kept chapter's are the old plan's.
+        const gaps = narrationGaps(
+          rows,
+          setup.paragraphs.filter((paragraph) => !keptIds.has(paragraph.chapterId)),
+        ).length
+        const chapterNumber = new Map(setup.chapters.map((chapter, at) => [chapter.id, at + 1]))
+        const keptSaid = kept.map(
+          (chapter) =>
+            `chapter ${chapterNumber.get(chapter.chapterId) ?? '?'} kept its old shots, since the new plan left ` +
+            `${(chapter.newGapMs / 1000).toFixed(1)} s of its narration with no shot`,
+        )
         await notify({
           kind: 'heads-up',
           title: 'Shot plan re-planned',
           body:
             `${rows.length} slots planned from the saved direction` +
             (rejected > 0 ? `, ${rejected} dropped as malformed` : '') +
+            keptSaid.map((said) => `, ${said}`).join('') +
             (sweep.undesigned > 0
               ? `, ${sweep.undesigned} graphic${sweep.undesigned === 1 ? '' : 's'} not designed` +
                 (sweep.stop ? ' (the designer stopped part-way)' : '')
               : '') +
             (warnings.length > 0 ? `, ${warnings.length} craft notes` : '') +
+            (gaps > 0 ? `, ${gaps} narration gap${gaps === 1 ? '' : 's'} with no shot` : '') +
             '.',
           href: `/projects/${projectId}`,
         })

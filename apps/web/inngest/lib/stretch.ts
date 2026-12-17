@@ -73,11 +73,17 @@ export function cutStretch(input: {
   const lastParagraph = chapterParagraphs[chapterParagraphs.length - 1]
   if (!lastParagraph) return refuse(NO_TIMINGS)
   const endMs = after ? after.startMs : lastParagraph.startMs + lastParagraph.durationMs
+  // Narration no shot covers belongs to the stretch after it (2026-12-17):
+  // the stretch starts where the shot before it stops covering, or at the
+  // chapter's start, so a chapter whose first shot starts late can be filled.
+  // With no gap this is the first selected shot's own start, as before.
+  const coveredTo = before ? before.startMs + before.durationMs : chapterParagraphs[0]!.startMs
+  const fromMs = Math.min(first.startMs, coveredTo)
 
   // One entry per word of the flat array, so word indexes agree with the
   // ones `anchorWordRanges` and `timingFindings` use.
   const flat = paragraphs.flatMap((paragraph, at) => paragraph.words.map((word) => ({ word, at })))
-  const firstWord = flat.findIndex((entry) => entry.word.startMs >= first.startMs)
+  const firstWord = flat.findIndex((entry) => entry.word.startMs >= fromMs)
   let lastWord = -1
   flat.forEach((entry, i) => {
     if (entry.word.startMs < endMs) lastWord = i

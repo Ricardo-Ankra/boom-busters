@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { and, asc, eq, gte, inArray, isNotNull, sql } from 'drizzle-orm'
+import { and, asc, eq, gte, inArray, isNotNull, notInArray, sql } from 'drizzle-orm'
 import type {
   ShotBrief,
   ShotSlotStatus,
@@ -121,9 +121,31 @@ export async function replaceShotList(
   db: Database,
   projectId: string,
   slots: readonly NewShotSlot[],
+  /**
+   * Chapters whose stored slots stay exactly as they are (2026-12-17): a
+   * re-plan that left a chapter's narration uncovered keeps that chapter's
+   * old shots. The caller leaves those chapters out of `slots`.
+   */
+  options: { keepChapterIds?: readonly string[] } = {},
 ): Promise<void> {
+  const keep = options.keepChapterIds ?? []
   await db.transaction(async (tx) => {
-    await tx.delete(shotSlots).where(eq(shotSlots.projectId, projectId))
+    // Two writers of one board queue on the project row rather than both
+    // deleting before either inserts, which ends in a duplicate (chapter,
+    // index) for the second. The delete after the lock reads what the first
+    // writer committed.
+    await tx
+      .select({ id: projects.id })
+      .from(projects)
+      .where(eq(projects.id, projectId))
+      .for('update')
+    await tx
+      .delete(shotSlots)
+      .where(
+        keep.length === 0
+          ? eq(shotSlots.projectId, projectId)
+          : and(eq(shotSlots.projectId, projectId), notInArray(shotSlots.chapterId, [...keep])),
+      )
     if (slots.length === 0) return
     await tx.insert(shotSlots).values(
       slots.map((slot) => ({

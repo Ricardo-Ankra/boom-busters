@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { TimedParagraph } from './shot-list'
-import { bodyPaceWarnings, repairStretches, timingFindings } from './timing-findings'
+import { bodyPaceWarnings, narrationGaps, repairStretches, timingFindings } from './timing-findings'
 import type { TimingFinding, TimingSlot } from './timing-findings'
 
 const TEXT =
@@ -223,5 +223,95 @@ describe('bodyPaceWarnings', () => {
   it('counts a separated run separately', () => {
     const slots = [...bodySlots, at(111_400, 1_800), at(113_200, 1_800), at(115_000, 1_800)]
     expect(bodyPaceWarnings(slots, { bodyShotSeconds: 4, opening: pace90 })).toHaveLength(2)
+  })
+})
+
+describe('narrationGaps', () => {
+  // Chapter 2 of the embarrassing-moments film (2026-12-17): the re-plan
+  // dropped every still, and the chapter opened on a graphic 30 words in.
+  const OPEN = 'Picture a student at Cornell University pulling on a Barry Manilow t-shirt.'
+  const STUDY =
+    "That's the t-shirt study, run around the year two thousand. The three had already named it."
+  const p0 = paragraphOf(OPEN, { chapterId: 'c2', index: 0, startMs: 60_000 })
+  const p1 = paragraphOf(STUDY, {
+    chapterId: 'c2',
+    index: 1,
+    startMs: p0.startMs + p0.durationMs,
+  })
+  const threeAt = p1.words.findIndex((word) => word.text === 'three')
+  const graphicStart = p1.words[threeAt - 1]!.startMs
+  const p1End = p1.startMs + p1.durationMs
+  const at = (chapterId: string, startMs: number, endMs: number) => ({
+    chapterId,
+    startMs,
+    durationMs: endMs - startMs,
+  })
+
+  it('finds the narration before a chapter’s first shot and quotes its opening words', () => {
+    const gaps = narrationGaps([at('c2', graphicStart, p1End)], [p0, p1])
+    expect(gaps).toHaveLength(1)
+    expect(gaps[0]).toMatchObject({
+      chapterId: 'c2',
+      startMs: p0.startMs,
+      endMs: graphicStart,
+      before: null,
+      after: 0,
+      opening: 'Picture a student at Cornell University',
+    })
+    expect(gaps[0]!.message).toBe(
+      `${((graphicStart - p0.startMs) / 1000).toFixed(1)} s of narration from "Picture a student at Cornell University…" has no shot of its own; the shot before it stays on screen`,
+    )
+  })
+
+  it('finds a paragraph between two shots that no shot covers, naming both neighbours', () => {
+    const gaps = narrationGaps(
+      [at('c2', p0.startMs, p0.startMs + 3_000), at('c2', graphicStart, p1End)],
+      [p0, p1],
+    )
+    expect(gaps.map((gap) => [gap.startMs, gap.endMs, gap.before, gap.after])).toEqual([
+      [p0.startMs + 3_000, graphicStart, 0, 1],
+    ])
+  })
+
+  it('finds narration after a chapter’s last shot', () => {
+    const gaps = narrationGaps([at('c2', p0.startMs, p0.startMs + p0.durationMs)], [p0, p1])
+    expect(gaps.map((gap) => [gap.startMs, gap.endMs, gap.before, gap.after])).toEqual([
+      [p1.startMs, p1End, 0, null],
+    ])
+  })
+
+  it('finds a whole chapter with no shots at all', () => {
+    const gaps = narrationGaps([], [p0, p1])
+    expect(gaps.map((gap) => [gap.startMs, gap.endMs, gap.before, gap.after])).toEqual([
+      [p0.startMs, p1End, null, null],
+    ])
+  })
+
+  it('ignores a breath shorter than two seconds before a shot', () => {
+    const late = p0.startMs + 1_500
+    expect(narrationGaps([at('c2', late, p1End)], [p0, p1])).toEqual([])
+  })
+
+  it('ignores a long stretch with no words in it', () => {
+    // A pause recorded into the take: time with nothing said is not narration.
+    const quiet = paragraphOf(OPEN, { chapterId: 'c2', index: 0, startMs: 0 })
+    const padded = { ...quiet, durationMs: quiet.durationMs + 5_000 }
+    const end = quiet.words[quiet.words.length - 1]!.startMs + 500
+    expect(narrationGaps([at('c2', 0, end)], [padded])).toEqual([])
+  })
+
+  it('never lets one chapter’s shot cover the next chapter', () => {
+    const c1 = paragraphOf(OPEN, { chapterId: 'c1', index: 0, startMs: 0 })
+    const c2 = paragraphOf(OPEN, { chapterId: 'c2', index: 0, startMs: c1.durationMs })
+    const gaps = narrationGaps([at('c1', 0, c1.durationMs + c2.durationMs)], [c1, c2])
+    expect(gaps.map((gap) => [gap.chapterId, gap.before, gap.after])).toEqual([['c2', null, null]])
+  })
+
+  it('reports untimed narration by time, quoting the paragraph it starts in', () => {
+    const bare = [p0, p1].map((p) => ({ ...p, words: [] }))
+    const gaps = narrationGaps([at('c2', p1.startMs, p1End)], bare)
+    expect(gaps.map((gap) => [gap.startMs, gap.endMs, gap.opening])).toEqual([
+      [p0.startMs, p1.startMs, 'Picture a student at Cornell University'],
+    ])
   })
 })
