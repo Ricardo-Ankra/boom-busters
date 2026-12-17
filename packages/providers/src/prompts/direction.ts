@@ -1,5 +1,6 @@
 import {
   BOOK_CHARACTERS_MAX,
+  BOOK_CHARACTERS_WITH_PROTAGONIST_MAX,
   BOOK_ERA_LOCKS_MAX,
   BOOK_LIST_MAX,
   BOOK_MOTIFS,
@@ -58,7 +59,7 @@ export interface DirectionChapterInput {
   withhold?: string | undefined
 }
 
-const bookShape = (mode: CastMode) => `Return JSON of this exact shape:
+const bookShape = (mode: CastMode, protagonist?: string) => `Return JSON of this exact shape:
 {
   "visualThesis": string (one or two sentences: what this film looks like, including its people, and why),
   "eraLocks": [{"span": "1995 to 2008", "rules": "period-correct objects, named"}],
@@ -77,7 +78,14 @@ ${mode === 'invented' ? '  "characters": [{"name", "role", "identityString", "gu
 
 Limits (the app checks them): every text value at most ${BOOK_TEXT_MAX} characters;
 1 to ${BOOK_ERA_LOCKS_MAX} era locks; exactly ${BOOK_MOTIFS} motifs; at most ${BOOK_LIST_MAX} never-shows,
-${BOOK_LIST_MAX} principals and ${BOOK_LIST_MAX} locations${mode === 'invented' ? `, at most ${BOOK_CHARACTERS_MAX} characters` : ''}; one chapter entry per chapter, numbered as given.`
+${BOOK_LIST_MAX} principals and ${BOOK_LIST_MAX} locations${mode === 'invented' ? characterLimit(protagonist) : ''}; one chapter entry per chapter, numbered as given.`
+
+/** The character cap as the limits line says it: the cast protagonist does not count (decision 544). */
+function characterLimit(protagonist?: string): string {
+  return protagonist
+    ? `, at most ${BOOK_CHARACTERS_WITH_PROTAGONIST_MAX} characters (${protagonist} and up to ${BOOK_CHARACTERS_MAX} others)`
+    : `, at most ${BOOK_CHARACTERS_MAX} characters`
+}
 
 /** The leading rules of the book in real mode: the people are the real ones the claims name. */
 const REAL_BOOK_RULES = `- Principals are the real people the claims name, and every one of them is
@@ -94,12 +102,24 @@ const REAL_BOOK_RULES = `- Principals are the real people the claims name, and e
   [[example:direction-guardrail-book]]; re-created scenes in ordinary settings are the
   point of the film.`
 
-/** The same slot in invented mode: the recurring people are characters made up for the film. */
-const INVENTED_BOOK_RULES = `- "characters" are the film's recurring invented people: one to ${BOOK_CHARACTERS_MAX}, the
+/**
+ * The same slot in invented mode: the recurring people are characters made up
+ * for the film. With the channel's recurring character cast (decision 544) the
+ * first rule names them, so no other character can read as the viewer by
+ * position, and they do not count toward the cap.
+ */
+const inventedBookRules = (protagonist?: string) => `${
+  protagonist
+    ? `- "characters" are the film's recurring invented people: ${protagonist} first, the protagonist already cast, who stands for "you" in the narration, then up to ${BOOK_CHARACTERS_MAX} others. No other character stands for the viewer. Each
+  other character has an ordinary invented first name, never a real or public person's
+  name, unique within the film.
+`
+    : `- "characters" are the film's recurring invented people: one to ${BOOK_CHARACTERS_MAX}, the
   first always the protagonist, who stands for "you" in the narration. Each
   has an ordinary invented first name, never a real or public person's
   name, unique within the film.
-- A character's "identityString" is the look: age range, build, hair, skin
+`
+}- A character's "identityString" is the look: age range, build, hair, skin
   tone and everyday clothing, as an image model reads it to draw a
   portrait. Never compared to a named real person, and never a generic
   description that could be anyone.
@@ -112,7 +132,11 @@ const INVENTED_BOOK_RULES = `- "characters" are the film's recurring invented pe
 - Every member listed under "Characters, already cast" is kept as a
   character with that exact name and its look copied verbatim where one is
   given. Add characters the cast does not cover only up to the limit; never
-  drop a cast member.`
+  drop a cast member.
+- A character close to the protagonist is the one their look makes
+  realistic: a man's partner is his wife, a woman's partner is her husband.
+  The role names the relation in those words ("Sam's wife", "Sam's
+  husband"), never "partner" or "spouse", and the look matches it.`
 
 /** The closing cast rule of the real-mode book. */
 const REAL_CAST_RULE = `- Every person listed under "Cast, already photographed" is a principal with
@@ -235,8 +259,10 @@ export function buildDirectorsBookRequest(input: {
   const removed = removedForMode(mode, input.removedCast ?? [])
   const protagonistRule =
     mode === 'invented' && input.protagonist
-      ? `- The protagonist is already cast: ${input.protagonist.name}, ${input.protagonist.role.trim().replace(/\.+$/, '')}. Use them for the viewer, the 'you' of the narration. Write zero to two further characters as extras, never a second protagonist.\n`
+      ? `- The protagonist is already cast: ${input.protagonist.name}, ${input.protagonist.role.trim().replace(/\.+$/, '')}. Use them for the viewer, the 'you' of the narration, and list them first under "characters" with that exact name and their look copied verbatim. Any other cast member whose role calls them the protagonist or the viewer is an extra now: keep them with a new role that says who they are to ${input.protagonist.name}. Never a second protagonist.\n`
       : ''
+  const protagonistName =
+    mode === 'invented' ? input.protagonist?.name.trim() || undefined : undefined
   const cast = input.cast ?? []
   const castText = castMessage(mode, cast) + removedCastMessage(removed)
   // The closing rules after the chapter rule, one per line. The invented
@@ -262,7 +288,7 @@ export function buildDirectorsBookRequest(input: {
   const bookRules = forMedium(
     input.bible.bible.medium,
     `Rules for the book:
-${mode === 'invented' ? INVENTED_BOOK_RULES : REAL_BOOK_RULES}
+${mode === 'invented' ? inventedBookRules(protagonistName) : REAL_BOOK_RULES}
 - "neverShow" is for this story's factual honesty: [[example:direction-never-show-examples]]. It is not a list of settings the principals may not appear in.
 - Era locks name objects, not adjectives.
 - Era locks constrain what a frame may contain; they are never the subject
@@ -302,7 +328,7 @@ everything that does not.
 
 ${directionCraft(input.bible.bible)}${directionRules(input.bible)}
 
-${bookShape(mode)}
+${bookShape(mode, protagonistName)}
 
 ${bookRules}`,
       input.bible,
@@ -344,12 +370,15 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  *
  * Characters belong to invented mode: a real-mode book drops any a model
  * volunteers, and an invented-mode book trims their text and keeps the first
- * `BOOK_CHARACTERS_MAX`.
+ * `BOOK_CHARACTERS_MAX`. With the channel's recurring character cast
+ * (decision 544) that character is placed first and one more is kept, so
+ * the cap never cuts them.
  */
 export function repairDirectorsBook(
   raw: unknown,
   note: Note = ignoreRepairs,
   castMode: CastMode = 'real',
+  protagonist?: BookProtagonist,
 ): unknown {
   if (!isRecord(raw)) return raw
   const text = (value: unknown, field: string) => trimField(value, BOOK_TEXT_MAX, field, note)
@@ -384,16 +413,23 @@ export function repairDirectorsBook(
     ),
     characters:
       castMode === 'invented'
-        ? list(raw['characters'], BOOK_CHARACTERS_MAX, 'characters', (person, at) => {
-            if (!isRecord(person)) return person
-            const who = called(person, `character ${at + 1}`)
-            return {
-              ...person,
-              role: text(person['role'], `${who}'s role`),
-              identityString: text(person['identityString'], `${who}'s look`),
-              guardrail: text(person['guardrail'], `${who}'s guardrail`),
-            }
-          })
+        ? list(
+            protagonist
+              ? placeProtagonist(raw['characters'], protagonist, note)
+              : raw['characters'],
+            protagonist ? BOOK_CHARACTERS_WITH_PROTAGONIST_MAX : BOOK_CHARACTERS_MAX,
+            'characters',
+            (person, at) => {
+              if (!isRecord(person)) return person
+              const who = called(person, `character ${at + 1}`)
+              return {
+                ...person,
+                role: text(person['role'], `${who}'s role`),
+                identityString: text(person['identityString'], `${who}'s look`),
+                guardrail: text(person['guardrail'], `${who}'s guardrail`),
+              }
+            },
+          )
         : [],
     principals: list(raw['principals'], BOOK_LIST_MAX, 'principals', (person, at) => {
       if (!isRecord(person)) return person
@@ -431,11 +467,15 @@ export function parseDirectorsBook(
   chapterCount: number,
   note: Note = ignoreRepairs,
   castMode: CastMode = 'real',
+  /** The channel's recurring character, already cast (decision 544): placed first, never cut. */
+  protagonist?: BookProtagonist,
 ): DirectorsBook {
   // Cast coverage is reported by `castWarnings` on the plan screen rather
   // than enforced here: a book that covers four of five people plans four.
   const raw = parseJsonCompletion(text, Envelope, "director's book")
-  const parsed = DirectorsBookSchema.safeParse(repairDirectorsBook(raw, note, castMode))
+  const parsed = DirectorsBookSchema.safeParse(
+    repairDirectorsBook(raw, note, castMode, castMode === 'invented' ? protagonist : undefined),
+  )
   if (!parsed.success) {
     throw new ValidationError(`The director's book is malformed: ${formatIssues(parsed.error)}`, {
       field: "director's book",
@@ -449,7 +489,169 @@ export function parseDirectorsBook(
       { field: "director's book" },
     )
   }
-  return parsed.data
+  if (castMode !== 'invented') return parsed.data
+  return { ...parsed.data, characters: checkCharacters(parsed.data.characters, note) }
+}
+
+/**
+ * The channel's recurring character as the parser needs it (decision 544):
+ * the cast's name, role, look and guardrail.
+ */
+export interface BookProtagonist {
+  name: string
+  role: string
+  identityString: string
+  guardrail?: string
+}
+
+/** A character's guardrail when neither the book nor the cast wrote one. */
+const PROTAGONIST_GUARDRAIL = "Nothing beyond the bible's own people rules."
+
+const nonEmpty = (value: unknown): value is string =>
+  typeof value === 'string' && value.trim() !== ''
+
+/**
+ * The characters with the cast protagonist first (decision 544): moved there
+ * when the book listed them later, added when it left them out, so the cap
+ * after this never cuts them and no other character takes first place, the
+ * place the craft reads as "you". The look is the cast's, verbatim: the
+ * portrait was drawn from it. Anything but a list is left for the schema.
+ */
+function placeProtagonist(value: unknown, protagonist: BookProtagonist, note: Note): unknown {
+  if (value !== undefined && !Array.isArray(value)) return value
+  const list: unknown[] = Array.isArray(value) ? value : []
+  const name = protagonist.name.trim()
+  const key = name.toLowerCase()
+  const at = list.findIndex(
+    (item) => isRecord(item) && nonEmpty(item['name']) && item['name'].trim().toLowerCase() === key,
+  )
+  const found = at >= 0 && isRecord(list[at]) ? list[at] : {}
+  const placed = {
+    ...found,
+    name,
+    role: nonEmpty(found['role']) ? found['role'] : protagonist.role.trim() || 'the viewer',
+    identityString: protagonist.identityString.trim() || found['identityString'],
+    guardrail: nonEmpty(found['guardrail'])
+      ? found['guardrail']
+      : protagonist.guardrail?.trim() || PROTAGONIST_GUARDRAIL,
+  }
+  if (at !== 0) {
+    note({
+      action: 'noted',
+      field: name,
+      reason:
+        at < 0
+          ? 'added first under characters, as the protagonist already cast'
+          : 'moved first under characters, as the protagonist already cast',
+    })
+  }
+  return [placed, ...list.filter((_, index) => index !== at)]
+}
+
+/**
+ * Whether a role says its character stands for the viewer: "the protagonist",
+ * "the viewer", "the 'you' of the narration". "The viewer's sister" is a
+ * relation to the viewer, not a claim.
+ */
+export function claimsTheViewer(role: string): boolean {
+  return /\bprotagonist\b|\bthe viewer\b(?!['’]s)|\bthe\s+['"‘’“”]?you['"‘’“”]?\s+of the narration\b/i.test(
+    role,
+  )
+}
+
+type LookSex = 'man' | 'woman'
+
+/** A man or a woman, as the look's first word for either says; null when it says neither. */
+export function sexOfLook(look: string): LookSex | null {
+  const match = /\b(man|male|gentleman|boy|woman|female|lady|girl)\b/i.exec(look)
+  if (!match) return null
+  return /^(man|male|gentleman|boy)$/i.test(match[1]!) ? 'man' : 'woman'
+}
+
+const PARTNER_WORDS = 'partner|spouse|wife|husband|girlfriend|boyfriend'
+
+/** What the owner asked for (decision 544): a man's partner is his wife, a woman's her husband. */
+const PARTNER_OF: Record<LookSex, { word: string; pronoun: string; looks: LookSex }> = {
+  man: { word: 'wife', pronoun: 'his', looks: 'woman' },
+  woman: { word: 'husband', pronoun: 'her', looks: 'man' },
+}
+
+/** The sex a relation word names; null for the neutral words, which are corrected. */
+const PARTNER_SEX: Record<string, LookSex | null> = {
+  partner: null,
+  spouse: null,
+  wife: 'woman',
+  girlfriend: 'woman',
+  husband: 'man',
+  boyfriend: 'man',
+}
+
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/**
+ * The characters checked against the protagonist, the first of them
+ * (decision 544). Refused, so the book is asked once more with the reason: a
+ * second character whose role claims the viewer, and a partner of the
+ * protagonist who is not a man's wife or a woman's husband, or whose look
+ * does not match. Corrected in place: "partner" or "spouse" in a role becomes
+ * "wife" or "husband". Nothing is decided about a partner when the
+ * protagonist's look says neither man nor woman.
+ */
+function checkCharacters(
+  characters: DirectorsBook['characters'],
+  note: Note,
+): DirectorsBook['characters'] {
+  const [protagonist, ...others] = characters
+  if (!protagonist) return characters
+  const name = protagonist.name.trim()
+  for (const other of others) {
+    if (claimsTheViewer(other.role)) {
+      throw new ValidationError(
+        `${other.name}'s role ("${other.role}") claims the viewer, but ${name} is the protagonist: give ${other.name} a role that says who they are to ${name}.`,
+        { field: "director's book" },
+      )
+    }
+  }
+  const sex = sexOfLook(protagonist.identityString)
+  if (!sex) return characters
+  const expected = PARTNER_OF[sex]
+  const who = escapeRegExp(name)
+  const relation = new RegExp(
+    `(\\b${who}['’]s\\s+)(${PARTNER_WORDS})\\b|\\b(${PARTNER_WORDS})(\\s+of\\s+${who})\\b`,
+    'i',
+  )
+  return [
+    protagonist,
+    ...others.map((other) => {
+      const match = relation.exec(other.role)
+      if (!match) return other
+      const word = (match[2] ?? match[3]!).toLowerCase()
+      const wordSex = PARTNER_SEX[word] ?? null
+      if (wordSex === sex) {
+        throw new ValidationError(
+          `${other.name} is written as ${name}'s ${word}, but ${name} is a ${sex}: cast ${expected.pronoun} ${expected.word}, with a ${expected.looks}'s look.`,
+          { field: "director's book" },
+        )
+      }
+      const relationWord = wordSex === null ? expected.word : word
+      const role =
+        wordSex !== null
+          ? other.role
+          : match[2] !== undefined
+            ? other.role.replace(relation, `$1${expected.word}`)
+            : other.role.replace(relation, `${expected.word}$4`)
+      if (role !== other.role) {
+        note({ action: 'corrected', field: `${other.name}'s role`, from: other.role, to: role })
+      }
+      if (sexOfLook(other.identityString) === sex) {
+        throw new ValidationError(
+          `${other.name}, ${name}'s ${relationWord}, has a ${sex}'s look: write a ${expected.looks}'s look for ${name}'s ${relationWord}.`,
+          { field: "director's book" },
+        )
+      }
+      return role === other.role ? other : { ...other, role }
+    }),
+  ]
 }
 
 // ---------------------------------------------------------------------------

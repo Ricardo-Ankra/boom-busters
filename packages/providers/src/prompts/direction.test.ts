@@ -691,7 +691,9 @@ describe('invented cast mode', () => {
 
   it('keeps the first three characters and says so', () => {
     const notes: Repair[] = []
-    const four = ['A', 'B', 'C', 'D'].map((name) => ({ ...maya, name }))
+    const four = ['A', 'B', 'C', 'D'].map((name, at) =>
+      at === 0 ? { ...maya, name } : { ...maya, name, role: 'a friend' },
+    )
     const book = parseDirectorsBook(
       JSON.stringify({ ...validBook, characters: four }),
       validBook.chapters.length,
@@ -734,10 +736,10 @@ describe('the channel protagonist in the book', () => {
   }
   const base = { bible: invented, caseTitle: 'Wirecard', chapters: CHAPTERS, claims: CLAIMS }
 
-  it('tells the book the protagonist is already cast and allows at most two extras', () => {
+  it('tells the book the protagonist is already cast and goes first (decision 544)', () => {
     const { system } = buildDirectorsBookRequest({ ...base, protagonist: mara })
     expect(system).toContain(
-      "The protagonist is already cast: Mara, the viewer, painted. Use them for the viewer, the 'you' of the narration. Write zero to two further characters as extras, never a second protagonist.",
+      `The protagonist is already cast: Mara, the viewer, painted. Use them for the viewer, the 'you' of the narration, and list them first under "characters" with that exact name and their look copied verbatim. Any other cast member whose role calls them the protagonist or the viewer is an extra now: keep them with a new role that says who they are to Mara. Never a second protagonist.`,
     )
   })
 
@@ -775,5 +777,155 @@ describe('the channel protagonist in the book', () => {
       cast: [{ name: 'Mara', role: 'the viewer', identityString: 'coat', kind: 'invented' }],
     })
     expect(book.characters.map((c) => c.name)).toEqual(['Mara'])
+  })
+})
+
+describe('the protagonist and the people around them (decision 544)', () => {
+  const invented = {
+    ...FIRST_CHANNEL_IN_USE,
+    bible: { ...FIRST_CHANNEL_IN_USE.bible, castMode: 'invented' as const },
+  }
+  const ricardo = {
+    name: 'Ricardo',
+    role: 'the viewer',
+    identityString: 'A man aged about 35 to 45, round tortoiseshell glasses, dark green cardigan',
+    guardrail: '',
+  }
+  const helen = {
+    name: 'Helen',
+    role: "The protagonist, the 'you' of the narration",
+    identityString: 'Woman in her mid forties, mustard cardigan over a cream blouse',
+    guardrail: 'never mocked',
+  }
+  const daniel = {
+    name: 'Daniel',
+    role: "Helen's husband, across the table",
+    identityString: 'Man in his late forties, navy button-down shirt',
+    guardrail: 'never mocked',
+  }
+  const priya = {
+    name: 'Priya',
+    role: 'A colleague at the board meeting',
+    identityString: 'Woman in her late thirties, navy blazer',
+    guardrail: 'never mocked',
+  }
+  const base = { bible: invented, caseTitle: 'Embarrassment', chapters: CHAPTERS, claims: CLAIMS }
+  const validBook = mockDirectorsBook({ caseTitle: 'Embarrassment', chapterCount: 2 })
+  const parse = (characters: unknown[], protagonist?: typeof ricardo) => {
+    const notes: Repair[] = []
+    const book = parseDirectorsBook(
+      JSON.stringify({ ...validBook, characters }),
+      validBook.chapters.length,
+      (repair) => notes.push(repair),
+      'invented',
+      protagonist,
+    )
+    return { book, notes }
+  }
+
+  it('tells the book to list the cast protagonist first, by name, beside three others at most', () => {
+    const { system } = buildDirectorsBookRequest({ ...base, protagonist: ricardo })
+    expect(system).toContain(
+      '"characters" are the film\'s recurring invented people: Ricardo first, the protagonist already cast, who stands for "you" in the narration, then up to 3 others.',
+    )
+    expect(system).toContain('at most 4 characters (Ricardo and up to 3 others)')
+    expect(system).toContain(
+      'Any other cast member whose role calls them the protagonist or the viewer is an extra now',
+    )
+    expect(system).not.toContain('the first always the protagonist')
+  })
+
+  it('asks for a partner the protagonist would realistically have, by the word wife or husband', () => {
+    for (const protagonist of [undefined, ricardo]) {
+      const { system } = buildDirectorsBookRequest({
+        ...base,
+        ...(protagonist ? { protagonist } : {}),
+      })
+      expect(system).toContain("a man's partner is his wife, a woman's partner is her husband")
+    }
+    const real = buildDirectorsBookRequest({ ...base, bible: FIRST_CHANNEL_IN_USE })
+    expect(real.system).not.toContain('his wife')
+  })
+
+  it('puts the protagonist first when the book left them out, with the cast look', () => {
+    const { book, notes } = parse(
+      [helen, daniel, priya].map((c, at) => (at === 0 ? { ...c, role: 'A friend' } : c)),
+      ricardo,
+    )
+    expect(book.characters.map((c) => c.name)).toEqual(['Ricardo', 'Helen', 'Daniel', 'Priya'])
+    expect(book.characters[0]!.identityString).toBe(ricardo.identityString)
+    expect(describeRepairs(notes)).toContain('Ricardo')
+  })
+
+  it('moves the protagonist to the front and keeps the cast look verbatim', () => {
+    const { book } = parse(
+      [{ ...priya }, { ...ricardo, identityString: 'a man in a coat' }],
+      ricardo,
+    )
+    expect(book.characters.map((c) => c.name)).toEqual(['Ricardo', 'Priya'])
+    expect(book.characters[0]!.identityString).toBe(ricardo.identityString)
+  })
+
+  it('never cuts the protagonist when the book writes too many', () => {
+    const others = ['A', 'B', 'C', 'D'].map((name) => ({ ...priya, name }))
+    const { book } = parse([...others, ricardo], ricardo)
+    expect(book.characters.map((c) => c.name)).toEqual(['Ricardo', 'A', 'B', 'C'])
+  })
+
+  it('refuses a second character who claims the viewer, naming both', () => {
+    expect(() => parse([ricardo, helen, priya], ricardo)).toThrow(/Helen.*Ricardo/)
+  })
+
+  it('reads "the viewer\'s sister" as a relation, not a claim', () => {
+    const { book } = parse([ricardo, { ...priya, role: "the viewer's sister" }], ricardo)
+    expect(book.characters).toHaveLength(2)
+  })
+
+  it("corrects a man's partner to his wife", () => {
+    const wife = { ...helen, role: "Ricardo's partner, across the table" }
+    const { book, notes } = parse([ricardo, wife], ricardo)
+    expect(book.characters[1]!.role).toBe("Ricardo's wife, across the table")
+    expect(notes).toContainEqual({
+      action: 'corrected',
+      field: "Helen's role",
+      from: "Ricardo's partner, across the table",
+      to: "Ricardo's wife, across the table",
+    })
+  })
+
+  it("corrects a woman's spouse to her husband when she is the book's own protagonist", () => {
+    const { book } = parse([
+      { ...helen, role: 'the viewer' },
+      { ...daniel, role: "Helen's spouse" },
+    ])
+    expect(book.characters[1]!.role).toBe("Helen's husband")
+  })
+
+  it('refuses a husband for a man, saying what to cast instead', () => {
+    const husband = { ...daniel, role: "Ricardo's husband" }
+    expect(() => parse([ricardo, husband], ricardo)).toThrow(
+      /Daniel is written as Ricardo's husband, but Ricardo is a man: cast his wife, with a woman's look/,
+    )
+  })
+
+  it("refuses a wife written with a man's look", () => {
+    const wife = { ...daniel, role: "Ricardo's wife" }
+    expect(() => parse([ricardo, wife], ricardo)).toThrow(
+      /Daniel, Ricardo's wife, has a man's look/,
+    )
+  })
+
+  it('leaves a partner alone when the protagonist look does not say man or woman', () => {
+    const vague = { ...ricardo, identityString: 'round glasses, green cardigan' }
+    const { book } = parse([vague, { ...daniel, role: "Ricardo's partner" }], vague)
+    expect(book.characters[1]!.role).toBe("Ricardo's partner")
+  })
+
+  it("leaves another character's partner alone", () => {
+    const { book } = parse(
+      [ricardo, { ...daniel, role: "Priya's husband" }, { ...priya, role: 'a colleague' }],
+      ricardo,
+    )
+    expect(book.characters[1]!.role).toBe("Priya's husband")
   })
 })
