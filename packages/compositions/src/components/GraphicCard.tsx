@@ -126,7 +126,7 @@ export function GraphicCard({
   const { colors, typography } = brand
 
   return (
-    <GraphicBackdrop colors={colors}>
+    <GraphicBackdrop colors={colors} ground={brand.look.graphicGround}>
       {/*
         The camera (decision 290) wraps the drift: it reframes the composition, and the
         drift keeps running inside it so the frame is never dead still.

@@ -88,6 +88,9 @@ const CASES: SnapshotCase[] = [
   // it is a little past half its sweep, and the second line (in at 4 s) is up.
   { id: 'GraphicCodeWide', frame: 150, maxDiffRatio: 0.06 },
   { id: 'GraphicCodeTall', frame: 150, maxDiffRatio: 0.06 },
+  // A painted channel's graphic on the paper ground (graphicGround 'paper'), a
+  // light palette: fibre visible but quiet, the edges softly darker.
+  { id: 'GraphicCodePaper', frame: 150, maxDiffRatio: 0.06 },
   // Frame 45 is 1.5 s in: the card has settled and the highlight's sweep has
   // finished (decision 284).
   { id: 'SocialPostWide', frame: 45, maxDiffRatio: 0.06 },
