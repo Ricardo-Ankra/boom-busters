@@ -204,7 +204,7 @@ export function peopleRules(inUse: BibleInUse, protagonist?: string): string {
   // The channel's recurring character: shown for the viewer, nowhere else.
   const name = protagonist?.trim()
   if (!invented || !name) return rules
-  return `${rules}  Show ${name} only where the sentence addresses or describes the viewer; shots about other people, rooms, apparatus, a metaphor without a person, graphics and archive do not carry them.\n`
+  return `${rules}  Show ${name} only where the sentence addresses or describes the viewer; shots about other people, rooms, apparatus, a metaphor without a person, graphics and archive do not carry them. Where the sentence speaks of the viewer's partner, wife or husband, show the character the book makes ${name}'s wife or husband. Never show another character in ${name}'s place.\n`
 }
 
 const PEOPLE_RULES_TEMPLATE = `  People come in three kinds and they never mix:

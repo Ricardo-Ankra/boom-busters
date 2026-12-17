@@ -1521,6 +1521,13 @@ describe('the protagonist in the shot list', () => {
     )
   })
 
+  it("shows the viewer's partner as the book's wife or husband for the protagonist (decision 544)", () => {
+    const { system } = buildShotListRequest({ ...base, protagonist: 'Mara' })
+    expect(system).toContain(
+      "Where the sentence speaks of the viewer's partner, wife or husband, show the character the book makes Mara's wife or husband. Never show another character in Mara's place.",
+    )
+  })
+
   it('leaves the request unchanged without a protagonist', () => {
     expect(buildShotListRequest(base)).toEqual(
       buildShotListRequest({ ...base, protagonist: undefined }),
