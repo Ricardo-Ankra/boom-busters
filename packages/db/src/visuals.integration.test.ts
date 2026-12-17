@@ -337,6 +337,43 @@ suite('shot slots', () => {
     expect(board[0]?.type).toBe('still')
   })
 
+  it('lets two writers of one board finish one after the other (2026-12-17)', async () => {
+    await replaceShotList(db, projectId, slots())
+    await Promise.all([
+      replaceShotList(db, projectId, slots()),
+      replaceShotList(db, projectId, slots()),
+    ])
+    expect(await listShotSlots(db, projectId)).toHaveLength(slots().length)
+  })
+
+  it('leaves the chapters it is told to keep exactly as they were (2026-12-17)', async () => {
+    await replaceShotList(db, projectId, slots())
+    const keptBefore = (await listShotSlots(db, projectId)).filter(
+      (slot) => slot.chapterId === chapterA,
+    )
+    await replaceShotList(
+      db,
+      projectId,
+      [
+        {
+          chapterId: chapterB,
+          index: 0,
+          type: 'still',
+          brief: stockBrief,
+          startMs: 0,
+          durationMs: 4000,
+        },
+      ],
+      { keepChapterIds: [chapterA] },
+    )
+
+    const board = await listShotSlots(db, projectId)
+    expect(board.filter((slot) => slot.chapterId === chapterA)).toEqual(keptBefore)
+    expect(board.filter((slot) => slot.chapterId === chapterB).map((slot) => slot.type)).toEqual([
+      'still',
+    ])
+  })
+
   it('round-trips a graphic slot, scene and all (decision 268)', async () => {
     await replaceShotList(db, projectId, [
       {
