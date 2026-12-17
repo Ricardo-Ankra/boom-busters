@@ -83,7 +83,7 @@ import type {
   VisualsJobOp,
 } from '@boom-busters/schemas'
 import { anchoredTimes, timedParagraphs } from '@/inngest/lib/shot-list'
-import { bodyPaceWarnings, timingFindings } from '@/inngest/lib/timing-findings'
+import { bodyPaceWarnings, narrationGaps, timingFindings } from '@/inngest/lib/timing-findings'
 import { stillCatalogue, stillModelOptions } from './model-catalogue'
 import type { StillModelOption } from './model-catalogue'
 import { presignGet, storageConfigured } from './storage'
@@ -1313,6 +1313,31 @@ export async function visualsReviewModel(
     }
   })
 
+  // Narration no shot covers (2026-12-17), on the card after the gap and
+  // selecting it: Re-plan this stretch reaches back over the gap. A chapter
+  // with no shots at all has no card, so it is a decision instead.
+  const gaps = narrationGaps(
+    rows.map((row, at) => ({ chapterId: row.chapterId, ...times[at]! })),
+    paragraphs,
+  )
+  const chapterNumbers = new Map(sources.chapters.map((chapter, index) => [chapter.id, index + 1]))
+  const emptyChapters: string[] = []
+  for (const gap of gaps) {
+    const anchor = gap.after ?? gap.before
+    if (anchor === null) {
+      emptyChapters.push(
+        `Chapter ${chapterNumbers.get(gap.chapterId) ?? '?'} has no shots; press Re-plan shot list.`,
+      )
+      continue
+    }
+    timingNotes.push({
+      slotIds: [rows[anchor]!.id],
+      stretch: [rows[anchor]!.id],
+      message: gap.message,
+      listed: `${gap.message} (ch ${rows[anchor]!.chapterIndex + 1} · ${timecode(gap.startMs)})`,
+    })
+  }
+
   return {
     chapters,
     coverage,
@@ -1371,6 +1396,8 @@ export async function visualsReviewModel(
           (member) => `${member.name} has no portrait yet, so stills of this character will vary.`,
         ),
       ...sharedShotWarnings(reusable),
+      // A chapter the plan left with no shot at all (2026-12-17).
+      ...emptyChapters,
       // Shots running well under the body pace; a note, never a blocker.
       ...bodyPaceWarnings(
         rows.map((_, at) => times[at]!),

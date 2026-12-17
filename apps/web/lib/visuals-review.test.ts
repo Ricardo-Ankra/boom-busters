@@ -589,14 +589,35 @@ describeDb('timing notes on the board model (the stretch re-plan design, 3.1)', 
   it('lists the Theranos pair as two timing notes with one stretch', async () => {
     const ids = (await listShotSlots(db, FIXTURE_PROJECT_ID)).map((row) => row.id)
     const { timingNotes } = await visualsReviewModel(db, FIXTURE_PROJECT_ID)
-    expect(timingNotes).toHaveLength(2)
-    expect(timingNotes[0]).toMatchObject({ slotIds: [ids[0]], stretch: ids })
-    expect(timingNotes[1]).toMatchObject({ slotIds: ids, stretch: ids })
-    for (const note of timingNotes) {
+    const pair = timingNotes.slice(0, 2)
+    expect(pair[0]).toMatchObject({ slotIds: [ids[0]], stretch: ids })
+    expect(pair[1]).toMatchObject({ slotIds: ids, stretch: ids })
+    for (const note of pair) {
       // The anchored start (on the words quoted), as the cards show it.
       expect(note.listed).toBe(`${note.message} (ch 1 · 0:03)`)
     }
-    expect(timingNotes[1]!.message).toContain('one sentence needs one shot')
+    expect(pair[1]!.message).toContain('one sentence needs one shot')
+  })
+
+  it('notes the first sentence, which neither shot covers, on the card after it (2026-12-17)', async () => {
+    const ids = (await listShotSlots(db, FIXTURE_PROJECT_ID)).map((row) => row.id)
+    const { timingNotes } = await visualsReviewModel(db, FIXTURE_PROJECT_ID)
+    expect(timingNotes).toHaveLength(3)
+    const message =
+      '3.5 s of narration from "The auditors arrived in June…" has no shot of its own; the shot before it stays on screen'
+    expect(timingNotes[2]).toEqual({
+      slotIds: [ids[0]],
+      stretch: [ids[0]],
+      message,
+      listed: `${message} (ch 1 · 0:00)`,
+    })
+  })
+
+  it('asks for a re-plan when a chapter has no shots at all', async () => {
+    await db.delete(shotSlots)
+    const { decisions, timingNotes } = await visualsReviewModel(db, FIXTURE_PROJECT_ID)
+    expect(decisions).toContain('Chapter 1 has no shots; press Re-plan shot list.')
+    expect(timingNotes).toEqual([])
   })
 
   it('opens the stretch re-plan only while the project sits at the visuals stage', async () => {
