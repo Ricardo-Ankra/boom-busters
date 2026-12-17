@@ -141,7 +141,11 @@ export function mockPaintedTheme(current: {
       semantic: { collapse: '#b23a2e', recovery: '#3f7d4e' },
     },
     fonts: { heading: 'Fraunces', title: 'Fraunces', body: 'Nunito' },
-    styleGuideMd: `${current.styleGuideMd}\n\n[mock] Shapes are drawn with a dry brush: lines have a slightly uneven edge, fills are laid in flat washes and the paper grain shows through.`,
+    styleGuideMd:
+      `${current.styleGuideMd}\n\n[mock] Shapes are drawn with a dry brush: lines have a slightly uneven edge, fills are laid in flat washes and the paper grain shows through.`.slice(
+        0,
+        STYLE_GUIDE_MAX,
+      ),
     why: '[mock] A warm paper palette with earth inks, in a serif and a rounded sans.',
   }
 }

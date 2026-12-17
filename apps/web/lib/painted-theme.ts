@@ -6,6 +6,7 @@ import { currentBible, getActiveChannelCharacter, getChannelSettings } from '@bo
 import {
   buildPaintedThemeRequest,
   mockPaintedTheme,
+  MAX_OUTPUT_TOKENS,
   mockProvidersEnabled,
   parsePaintedTheme,
 } from '@boom-busters/providers'
@@ -97,23 +98,47 @@ export async function proposePaintedTheme(channelId: string): Promise<PaintedThe
 
   const picture = await imageForModel(await getObjectBytes(source.r2Key))
   const input = { picture, styleLine: look.styleLine, ...current }
-  const ask = async (rejection?: string) => {
-    const request = buildPaintedThemeRequest(
-      rejection === undefined ? input : { ...input, rejection },
+  // The same two calls callForAnswer makes, kept as two plain calls because
+  // the second must see the first's parse: a reply cut off at its length
+  // limit is asked again at double the budget (never past the ceiling), and
+  // a reply that was refused is asked again with its reason. Either way the
+  // ledger row says it was a retry (decision 292).
+  type Ask = { proposal: PaintedThemeProposal } | { error: string; cutOff: boolean }
+  type Retry = { cutOff: true } | { cutOff: false; rejection: string }
+  const ask = async (retry?: Retry): Promise<Ask> => {
+    const base = buildPaintedThemeRequest(
+      retry !== undefined && !retry.cutOff ? { ...input, rejection: retry.rejection } : input,
     )
-    const { text } = await callLlm(request, { channelId })
-    return tryParse(text)
+    const request = retry?.cutOff
+      ? { ...base, maxTokens: Math.min(MAX_OUTPUT_TOKENS, base.maxTokens * 2) }
+      : base
+    const purpose =
+      retry === undefined ? undefined : retry.cutOff ? 'retry: cut off' : 'retry: refused'
+    let reply: { text: string; truncated?: boolean }
+    try {
+      reply = await callLlm(request, { channelId, ...(purpose ? { purpose } : {}) })
+    } catch (error) {
+      if (error instanceof ValidationError && error.field === 'maxTokens') {
+        return { error: error.message, cutOff: true }
+      }
+      throw error
+    }
+    const parsed = tryParse(reply.text)
+    if ('error' in parsed) return { error: parsed.error, cutOff: reply.truncated === true }
+    return parsed
   }
 
   const notes: string[] = []
   let answer = await ask()
   if ('error' in answer) {
-    answer = await ask(answer.error)
+    answer = await ask(
+      answer.cutOff ? { cutOff: true } : { cutOff: false, rejection: answer.error },
+    )
   } else {
     const first = answer.proposal
     const problems = contentProblems(first)
     if (problems.length > 0) {
-      answer = await ask(problems.join('\n'))
+      answer = await ask({ cutOff: false, rejection: problems.join('\n') })
       if ('error' in answer) {
         answer = { proposal: first }
         notes.push('The second answer could not be read, so the first is shown.')

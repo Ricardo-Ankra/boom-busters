@@ -20,7 +20,9 @@ const state = vi.hoisted(() => ({
   settings: null as unknown,
   mock: false,
   answers: [] as string[],
-  requests: [] as { messages: { content: string }[] }[],
+  requests: [] as { messages: { content: string }[]; maxTokens: number }[],
+  options: [] as { purpose?: string }[],
+  truncated: [] as boolean[],
 }))
 
 vi.mock('server-only', () => ({}))
@@ -42,12 +44,18 @@ vi.mock('@/lib/reference-images', () => ({
   imageForModel: async () => ({ mimeType: 'image/jpeg', data: 'AA==' }),
 }))
 vi.mock('@/lib/llm', () => ({
-  callLlm: vi.fn(async (request: { messages: { content: string }[] }) => {
-    state.requests.push(request)
-    const text = state.answers.shift()
-    if (text === undefined) throw new Error('no answer queued')
-    return { text }
-  }),
+  callLlm: vi.fn(
+    async (
+      request: { messages: { content: string }[]; maxTokens: number },
+      options: { purpose?: string },
+    ) => {
+      state.requests.push(request)
+      state.options.push(options)
+      const text = state.answers.shift()
+      if (text === undefined) throw new Error('no answer queued')
+      return { text, truncated: state.truncated.shift() ?? false }
+    },
+  ),
 }))
 
 const CHANNEL = '01HZZZZZZZZZZZZZZZZZZZZZZZ'
@@ -115,6 +123,8 @@ beforeEach(async () => {
   state.mock = false
   state.answers = []
   state.requests = []
+  state.options = []
+  state.truncated = []
 })
 
 describe('proposePaintedTheme', () => {
@@ -188,6 +198,26 @@ describe('proposePaintedTheme', () => {
     expect(await llmCalls()).toBe(2)
     expect(result.proposal.styleGuideMd).toBeNull()
     expect(result.notes).toContain('The style guide came back too long, so it was left out.')
+  })
+
+  it('doubles the budget and says why when the first reply was cut off', async () => {
+    state.answers = ['{"colors": {"primary": "#3b2', answer()]
+    state.truncated = [true, false]
+    const result = await proposePaintedTheme(CHANNEL)
+    expect(await llmCalls()).toBe(2)
+    expect(state.requests[1]!.maxTokens).toBe(state.requests[0]!.maxTokens * 2)
+    expect(state.options[0]!.purpose).toBeUndefined()
+    expect(state.options[1]!.purpose).toBe('retry: cut off')
+    // A cut-off is asked again as it was; no refusal note is added.
+    expect(state.requests[1]!.messages).toHaveLength(1)
+    expect(result.issues).toEqual([])
+  })
+
+  it('marks a retry after a refusal with its purpose and keeps the budget', async () => {
+    state.answers = ['not json', answer()]
+    await proposePaintedTheme(CHANNEL)
+    expect(state.requests[1]!.maxTokens).toBe(state.requests[0]!.maxTokens)
+    expect(state.options[1]!.purpose).toBe('retry: refused')
   })
 
   it('asks again after an unparseable first answer, and throws if the second is too', async () => {
