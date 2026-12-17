@@ -120,7 +120,12 @@ async function repairChapterTiming(
 export async function planChapterWith(
   complete: CompleteFn,
   input: PlanChapterInput,
-): Promise<{ slots: PlannedSlot[]; malformed: number } | null> {
+): Promise<{
+  slots: PlannedSlot[]
+  malformed: number
+  /** Why each malformed slot was dropped, for the run's Activity entry (2026-12-17). */
+  dropped: string[]
+} | null> {
   const request = chapterShotListRequest(input)
   if (!request) return null
   // At most two calls (decision 292): a cut-off asked once more at double the
@@ -144,5 +149,6 @@ export async function planChapterWith(
   return {
     slots: await repairChapterTiming(complete, input, slots),
     malformed: parsed.malformed.length,
+    dropped: parsed.malformed.map((slot) => slot.reason),
   }
 }

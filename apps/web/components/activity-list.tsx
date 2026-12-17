@@ -33,6 +33,7 @@ const KIND_META: Record<
   'step.completed': { icon: Check, label: 'Step completed', tone: 'good' },
   'step.failed': { icon: AlertCircle, label: 'Step failed', tone: 'bad' },
   'step.retry': { icon: RefreshCw, label: 'Retrying', tone: 'warn' },
+  'plan.dropped': { icon: AlertCircle, label: 'Shots dropped', tone: 'warn' },
   'gate.opened': { icon: Flag, label: 'Gate opened', tone: 'warn' },
   'gate.closed': { icon: Unlock, label: 'Gate closed', tone: 'good' },
   'model.fallback': { icon: Shuffle, label: 'Fallback model', tone: 'warn' },
