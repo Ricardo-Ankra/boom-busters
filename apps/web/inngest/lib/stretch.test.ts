@@ -98,6 +98,37 @@ describe('cutStretch', () => {
     })
   })
 
+  it("reaches back to the chapter's first word when its first shot starts late", () => {
+    // Chapter 2 of the embarrassing-moments film (2026-12-17): the chapter's
+    // first shot was a graphic 30 words in, and no stretch could reach the
+    // narration before it.
+    const late = row('late', 0, 8500, 8000, 'Then the board stepped in and the founder')
+    const cut = cutStretch({ chapterRows: [late], selectedIds: [late.id], paragraphs })
+    expect(cut).toMatchObject({
+      ok: true,
+      before: null,
+      after: null,
+      stretch: {
+        firstWord: 0,
+        lastWord: P0_WORDS.length + P1_WORDS.length - 1,
+        startMs: 0,
+        endMs: 16500,
+        opening: 'In 2021 CNBC reported that the',
+      },
+    })
+  })
+
+  it('reaches back over narration the shot before leaves uncovered', () => {
+    // A ends at 2 s; nothing covers "that the company had lied..." until C.
+    const short = row('a', 0, 0, 2000, 'In 2021 CNBC reported that the company')
+    const cut = cutStretch({ chapterRows: [short, C], selectedIds: [C.id], paragraphs })
+    expect(cut).toMatchObject({
+      ok: true,
+      before: { id: short.id },
+      stretch: { firstWord: 4, startMs: 2000, opening: 'that the company had lied to' },
+    })
+  })
+
   it('refuses narration without word timings', () => {
     const bare = paragraphs.map((p) => ({ ...p, words: [] }))
     expect(cutStretch({ chapterRows: [A, B, C], selectedIds: [A.id], paragraphs: bare })).toEqual({
