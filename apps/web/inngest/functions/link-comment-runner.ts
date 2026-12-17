@@ -63,9 +63,13 @@ type LinkCommentWrite =
 /** What the posting step hands the saving step, and the sweep's report. */
 type PostResult = { outcome: LinkCommentOutcome; write?: LinkCommentWrite }
 
-/** The exact comment: the documentary's title, then its watch link. */
-export function linkCommentText(title: string, masterVideoId: string): string {
-  return `Watch the full documentary: ${title}\nhttps://www.youtube.com/watch?v=${masterVideoId}`
+/**
+ * The exact comment: the documentary's title, then where to find it. No URL:
+ * YouTube shows links in Shorts comments as plain text, so the comment points
+ * at the Short's related video link (set by hand in Studio) and the channel.
+ */
+export function linkCommentText(title: string): string {
+  return `Full documentary: ${title}\nTap the related video link on this Short, or find it on our channel.`
 }
 
 export const linkCommentRunner = inngest.createFunction(
@@ -144,7 +148,7 @@ export const linkCommentRunner = inngest.createFunction(
           typeof draftTitle === 'string' && draftTitle.trim() !== ''
             ? draftTitle
             : ((await getProject(db, short.projectId))?.title ?? 'the full documentary')
-        const text = linkCommentText(title, master.youtubeVideoId)
+        const text = linkCommentText(title)
 
         if (mockProvidersEnabled()) {
           return {

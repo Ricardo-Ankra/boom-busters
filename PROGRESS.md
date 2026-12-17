@@ -15566,8 +15566,13 @@ Decisions made:
   action still returns ok, because the sweep posts pending rows.
 - **The cron is idle in mock mode.** A local mock run against a real database
   never marks real Shorts posted. The button still records a mock comment.
-- **The text is exact.** `Watch the full documentary: <title>` on one line and
-  `https://www.youtube.com/watch?v=<id>` on the next.
+- **The text is exact.** `Full documentary: <title>` on one line and
+  `Tap the related video link on this Short, or find it on our channel.` on
+  the next. Until 2026-12-17 the second line was the documentary's watch URL,
+  but YouTube shows links in Shorts comments as plain text (since 2023-08-31),
+  so the owner chose a pointer to the Short's related video link, which they
+  set by hand in Studio. The 20 comments already posted were edited to
+  the new text with `comments.update`.
 - **Failures.** `permanent` marks the row failed. `not_yet` and `retryable`
   both wait, and both fail once the Short's publish time is 48 hours old
   (`YouTube cannot find this Short.` for `not_yet`). A 400 `processingFailure`

@@ -176,8 +176,8 @@ describeDb('link-comment-runner (decision 538)', () => {
   })
 
   it('builds the exact comment text', () => {
-    expect(linkCommentText('The Title', 'abc123')).toBe(
-      'Watch the full documentary: The Title\nhttps://www.youtube.com/watch?v=abc123',
+    expect(linkCommentText('The Title')).toBe(
+      'Full documentary: The Title\nTap the related video link on this Short, or find it on our channel.',
     )
   })
 
@@ -242,7 +242,7 @@ describeDb('link-comment-runner (decision 538)', () => {
       expect(google.insertComment).toHaveBeenCalledWith(
         'ya29.comment',
         short.youtubeVideoId,
-        'Watch the full documentary: Wirecard: The Audit That Lied\nhttps://www.youtube.com/watch?v=MASTERvid01',
+        'Full documentary: Wirecard: The Audit That Lied\nTap the related video link on this Short, or find it on our channel.',
       )
       const row = await stored(short.id)
       expect(row.linkCommentStatus).toBe('posted')
@@ -261,7 +261,7 @@ describeDb('link-comment-runner (decision 538)', () => {
       expect(google.insertComment).toHaveBeenCalledWith(
         'ya29.comment',
         short.youtubeVideoId,
-        'Watch the full documentary: The project title\nhttps://www.youtube.com/watch?v=MASTERvid01',
+        'Full documentary: The project title\nTap the related video link on this Short, or find it on our channel.',
       )
     })
 
