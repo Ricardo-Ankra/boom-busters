@@ -33,6 +33,7 @@ export { KaraokeCaptions } from './components/KaraokeCaptions'
 export { MusicBed } from './components/MusicBed'
 
 export { loadBrandFonts } from './fonts/load'
+export { googleFont, nearestWeight } from './fonts/catalog'
 
 export * from './geo'
 export { msToFrames } from './lib/motion'
