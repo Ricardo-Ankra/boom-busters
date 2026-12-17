@@ -776,9 +776,10 @@ describe('book characters', () => {
   it('parses a stored book without characters', () => {
     expect(DirectorsBookSchema.parse(book).characters).toEqual([])
   })
-  it('refuses a fourth character', () => {
-    const four = Array.from({ length: 4 }, (_, i) => ({ ...maya, name: `C${i}` }))
-    expect(DirectorsBookSchema.safeParse({ ...book, characters: four }).success).toBe(false)
+  it('keeps a fourth character, the channel protagonist beside three (decision 544), and refuses a fifth', () => {
+    const many = (n: number) => Array.from({ length: n }, (_, i) => ({ ...maya, name: `C${i}` }))
+    expect(DirectorsBookSchema.safeParse({ ...book, characters: many(4) }).success).toBe(true)
+    expect(DirectorsBookSchema.safeParse({ ...book, characters: many(5) }).success).toBe(false)
   })
   it('renders a Characters block after the principals', () => {
     const text = renderDirectorsBook(DirectorsBookSchema.parse({ ...book, characters: [maya] }))
