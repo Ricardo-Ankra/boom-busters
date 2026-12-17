@@ -85,7 +85,7 @@ describe('PaintedThemeCard', () => {
 
   it('names the price on the Propose button', () => {
     render(card(settingsWith('')))
-    expect(screen.getByRole('button', { name: 'Propose (about $0.04)' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Propose (from about $0.04)' })).toBeEnabled()
   })
 
   it('shows a swatch row per colour role and the fonts', async () => {
@@ -184,6 +184,19 @@ describe('PaintedThemeCard', () => {
     const [patch] = commit.mock.calls[0] as unknown as [{ brandKit: Settings['brandKit'] }]
     expect(patch.brandKit.look.grainPreset).toBe('heavy')
     expect(patch.brandKit.colors.background).toBe('#f1e6d0')
+  })
+
+  it('keeps the proposal on screen when the save fails, and drops it when the save works', async () => {
+    render(card(settingsWith('')))
+    await propose()
+    commit.mockResolvedValueOnce(false as never)
+    await userEvent.click(screen.getByRole('button', { name: 'Apply' }))
+    expect(commit).toHaveBeenCalledTimes(1)
+    expect(screen.getByText('The paper is warm.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Apply' })).toBeEnabled()
+    commit.mockResolvedValueOnce(true as never)
+    await userEvent.click(screen.getByRole('button', { name: 'Apply' }))
+    await waitFor(() => expect(screen.queryByText('The paper is warm.')).not.toBeInTheDocument())
   })
 
   it('discards without saving anything', async () => {

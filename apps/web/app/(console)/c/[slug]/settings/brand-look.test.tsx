@@ -98,6 +98,7 @@ vi.mock('./font-previews', () => ({
   previewFamily: (family: string) => `preview ${family}`,
 }))
 
+vi.mock('./painted-theme-actions', () => ({ proposePaintedThemeAction: vi.fn() }))
 const toast = vi.fn()
 vi.mock('@/components/ui/toast', () => ({ useToast: () => ({ toast }) }))
 
@@ -388,5 +389,29 @@ describe('the Colours card', () => {
     fireEvent.change(text, { target: { value: '#0f172a' } })
     fireEvent.blur(text)
     await waitFor(() => expect(screen.queryByText(/hard to read/)).toBeNull())
+  })
+})
+
+describe('the Graphic ground select', () => {
+  it('is hidden on a channel that is not painted and has no paper', async () => {
+    await openBrandKitTab()
+    expect(screen.queryByLabelText('Graphic ground')).toBeNull()
+  })
+
+  it('stays offered when paper is on, so it can be turned off after the medium changes', async () => {
+    const settings = structuredClone(DEFAULT_SETTINGS)
+    settings.brandKit.look.graphicGround = 'paper'
+    await openBrandKitTab({ initialSettings: settings })
+    const select = screen.getByLabelText('Graphic ground') as HTMLSelectElement
+    expect(select.value).toBe('paper')
+    await userEvent.selectOptions(select, 'flat')
+    expect(saveSettings).toHaveBeenCalledWith(
+      '01J00000000000000000000001',
+      expect.objectContaining({
+        brandKit: expect.objectContaining({
+          look: expect.objectContaining({ graphicGround: 'flat' }),
+        }),
+      }),
+    )
   })
 })

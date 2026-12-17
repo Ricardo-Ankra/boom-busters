@@ -82,7 +82,7 @@ export function PaintedThemeCard({
   channelId: string
   settings: Settings
   saving: boolean
-  commit: (patch: SettingsPatch, optimistic: Settings) => Promise<void>
+  commit: (patch: SettingsPatch, optimistic: Settings) => Promise<unknown>
   estimateUsd: number
   painted?: boolean
 }) {
@@ -118,7 +118,7 @@ export function PaintedThemeCard({
     }
   }
 
-  const apply = () => {
+  const apply = async () => {
     if (!proposal || proposal.issues.length > 0) return
     const next = structuredClone(settings)
     const { colors, fonts, styleGuideMd } = proposal.proposal
@@ -137,8 +137,13 @@ export function PaintedThemeCard({
     next.brandKit.look.graphicGround = 'paper'
     const writeGuide = styleGuideMd !== null && replaceGuide
     if (writeGuide) next.motion.styleGuideMd = styleGuideMd
-    void commit({ brandKit: next.brandKit, ...(writeGuide ? { motion: next.motion } : {}) }, next)
-    setProposal(null)
+    // A failed save keeps the proposal on screen: it cost a model call, and
+    // the settings are rolled back, so Apply can be pressed again.
+    const saved = await commit(
+      { brandKit: next.brandKit, ...(writeGuide ? { motion: next.motion } : {}) },
+      next,
+    )
+    if (saved !== false) setProposal(null)
   }
 
   const current = settings.brandKit
@@ -156,7 +161,7 @@ export function PaintedThemeCard({
       <CardContent className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-3">
           <Button variant="outline" disabled={busy || saving} onClick={() => void propose()}>
-            {busy ? 'Proposing...' : `Propose (about $${estimateUsd.toFixed(2)})`}
+            {busy ? 'Proposing...' : `Propose (from about $${estimateUsd.toFixed(2)})`}
           </Button>
         </div>
         {error ? (
@@ -320,7 +325,7 @@ export function PaintedThemeCard({
               <Button
                 variant="primary"
                 disabled={saving || proposal.issues.length > 0}
-                onClick={apply}
+                onClick={() => void apply()}
               >
                 Apply
               </Button>

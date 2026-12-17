@@ -40,7 +40,7 @@ interface MotionTabProps {
   archived: boolean
   settings: Settings
   saving: boolean
-  commit: (patch: SettingsPatch, optimistic: Settings) => Promise<void>
+  commit: (patch: SettingsPatch, optimistic: Settings) => Promise<unknown>
   techniqueOptions: readonly TechniqueOption[]
   /** The channel's reference pack, in order (spec 2026-11-04, section 11.2). */
   references: readonly ReferenceView[]
@@ -388,7 +388,9 @@ export function MotionTab({
         current={motion}
         draftEstimateUsd={draftEstimateUsd}
         disabled={archived || saving}
-        onApply={(identity) => commit({ motion: identity }, { ...settings, motion: identity })}
+        onApply={async (identity) => {
+          await commit({ motion: identity }, { ...settings, motion: identity })
+        }}
       />
 
       <Card>

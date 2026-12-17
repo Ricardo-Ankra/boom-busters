@@ -235,9 +235,10 @@ export function SettingsForm({
       if (!result.ok) {
         setSettings(previous)
         toast({ title: 'Could not save', description: result.error, variant: 'error' })
-      } else {
-        toast({ title: 'Saved' })
+        return false
       }
+      toast({ title: 'Saved' })
+      return true
     },
     [settings, toast, channelId],
   )
@@ -532,7 +533,7 @@ const BASE_COLOURS: { key: BaseColourKey; label: string; hint: string }[] = [
 interface TabProps {
   settings: Settings
   saving: boolean
-  commit: (patch: SettingsPatch, optimistic: Settings) => Promise<void>
+  commit: (patch: SettingsPatch, optimistic: Settings) => Promise<unknown>
 }
 
 function BrandKitTab({
@@ -672,7 +673,7 @@ function BrandKitTab({
               <option value="heavy">Heavy</option>
             </Select>
           </div>
-          {painted ? (
+          {painted || settings.brandKit.look.graphicGround === 'paper' ? (
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="look-graphic-ground">Graphic ground</Label>
               <Select
