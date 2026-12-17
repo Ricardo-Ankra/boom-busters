@@ -34,6 +34,7 @@ import {
   BudgetExceededError,
   DEFAULT_MOTION_IDENTITY,
   graphicIntentOf,
+  paintedGraphicsOf,
   ValidationError,
   type ChannelTechnique,
   type TechniqueKey,
@@ -46,13 +47,14 @@ import type {
   ChartBrief,
   DesignableBrief,
   GraphicCode,
+  GraphicGround,
   LogoIndex,
   PlannedGraphicCode,
 } from '@boom-busters/schemas'
 import type { GraphicProps } from '@boom-busters/compositions/graphic-code-pure'
 import { NonRetriableError } from 'inngest'
 import { callForAnswer, type AnswerCall, type AnswerComplete, type AnswerRetry } from '@/lib/answer'
-import { dryRunProps, graphicCodeIssue } from '@/lib/graphic-code/check'
+import { DRY_RUN_BRAND, dryRunProps, graphicCodeIssue } from '@/lib/graphic-code/check'
 import {
   denseMoments,
   FramesUnavailable,
@@ -341,7 +343,8 @@ function designInput(
     redesign?: boolean
     /** The exemplar to show: given, used as is (null for none); absent, the house one for the slot's technique. */
     exemplar?: Exemplar | null
-  } & ShortDesignOptions,
+  } & Pick<FramesOptions, 'brand' | 'brandLook'> &
+    ShortDesignOptions,
 ): {
   base: GraphicDesignInput
   checkSlot: { brief: DesignableBrief; durationMs: number; words: { text: string; atMs: number }[] }
@@ -360,6 +363,14 @@ function designInput(
     options.exemplar !== undefined
       ? (options.exemplar ?? undefined)
       : exemplarFor(slotTechnique(context, slot, motion, options.guidance))
+
+  // A painted film, or a paper ground: the designer and the critic are told.
+  // The project's brand when given, the house Brand Kit otherwise.
+  const painted = paintedGraphicsOf(
+    options.bible.bible,
+    options.brandLook ?? {},
+    (options.brand ?? DRY_RUN_BRAND).colors,
+  )
 
   const base: GraphicDesignInput = {
     ...(options.frame === 'short'
@@ -385,6 +396,7 @@ function designInput(
     // from the intent, and the scene stays on the brief untouched.
     ...(options.redesign && brief.code ? { current: currentDesign(brief.code) } : {}),
     ...(options.guidance ? { guidance: options.guidance } : {}),
+    ...(painted ? { painted } : {}),
   }
   return { base, checkSlot: { brief, durationMs: slot.durationMs, words } }
 }
@@ -399,6 +411,12 @@ interface FramesOptions {
   frames?: GraphicFrames
   /** The project's brand, so the browser measures the type in the film's faces; the house brand otherwise. */
   brand?: GraphicProps['brand']
+  /**
+   * The project's brand look (its paper ground), which `brand` does not carry:
+   * with the bible it decides whether the designer and critic are told the film
+   * is painted. A flat ground when absent.
+   */
+  brandLook?: { graphicGround?: GraphicGround }
   /**
    * Told each refusal, review outcome, skip and failure, one line each, so the
    * app's logs say what the designer did (decision 389's follow-up).
@@ -773,6 +791,7 @@ export async function reviewGraphicWith(
         CRITIC_EFFORT,
         buildCriticRequest({
           motion,
+          ...(base.painted ? { painted: base.painted } : {}),
           plan,
           slot: { durationMs: slot.durationMs, intent: base.intent, words: base.words },
           metrics,

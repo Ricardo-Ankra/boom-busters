@@ -396,3 +396,43 @@ describe('the previous version, verify and pairwise (spec 9.2, steps 4 and 7)', 
     expect(mockPairwise().engagement).toBe('same')
   })
 })
+
+describe('the painted block for the critic', () => {
+  const GOUACHE = {
+    styleLine: 'A gouache painting.',
+    paperGround: true,
+    strokeRole: 'textPrimary' as const,
+  }
+  const pair = () => ({
+    motion: INPUT.motion,
+    plan: INPUT.plan,
+    a: { landscape: SHEET_L, portrait: SHEET_P },
+    b: { landscape: image('EEEE'), portrait: image('FFFF') },
+  })
+
+  it('absent, the head and the pairwise head are as they always were', () => {
+    expect(buildCriticRequest({ ...INPUT, painted: undefined }).messages[0]!.content).toBe(
+      buildCriticRequest(INPUT).messages[0]!.content,
+    )
+    expect(buildPairwiseRequest({ ...pair(), painted: undefined }).messages[0]!.content).toBe(
+      buildPairwiseRequest(pair()).messages[0]!.content,
+    )
+  })
+
+  it('the critic hears the same block, after the motion identity', () => {
+    const head = buildCriticRequest({ ...INPUT, painted: GOUACHE }).messages[0]!.content
+    expect(head).toContain('"A gouache painting."')
+    expect(head).toContain('paper ground')
+    expect(head).toContain('glossy vector chart')
+    expect(head.indexOf('"A gouache painting."')).toBeGreaterThan(
+      head.indexOf("This channel's motion"),
+    )
+  })
+
+  it('the pairwise head carries it too', () => {
+    const request = buildPairwiseRequest({ ...pair(), painted: GOUACHE })
+    expect(request.messages[0]!.content).toBe(
+      buildCriticRequest({ ...INPUT, painted: GOUACHE }).messages[0]!.content,
+    )
+  })
+})

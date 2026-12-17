@@ -161,6 +161,7 @@ export async function designGraphic(
     // and colours. The review is a step of its own: `reviewGraphic`.
     ...(framesOn() ? { frames: browserFrames() } : {}),
     brand: graphicBrand(resolveBrandKit(channel.settings)),
+    brandLook: resolveBrandKit(channel.settings).look,
     log: graphicsLog(context, slot),
   })
 }
@@ -229,6 +230,7 @@ export async function reviewGraphic(
       references: await criticReferencesFor(inUse.channelId),
       frames: browserFrames(),
       brand: graphicBrand(resolveBrandKit(channel.settings)),
+      brandLook: resolveBrandKit(channel.settings).look,
       log,
     },
   )

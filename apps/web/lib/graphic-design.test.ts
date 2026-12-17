@@ -1804,3 +1804,58 @@ describe("the critic's effort (decision 518)", () => {
     expect(criticRequestWith('medium', request)).toEqual({ ...request, effort: 'medium' })
   })
 })
+
+describe('designGraphicWith tells the designer a film is painted', () => {
+  const PAINTED_BIBLE = {
+    ...FIRST_CHANNEL_IN_USE,
+    bible: {
+      ...FIRST_CHANNEL_IN_USE.bible,
+      medium: 'painting' as const,
+      paintedStyleLine: 'A gouache painting.',
+    },
+  }
+  const systemOf = (complete: ReturnType<typeof vi.fn>) =>
+    complete.mock.calls[0]![0].system as string
+
+  it('a painted bible and a paper brand put the style line and the paper sentence in the system', async () => {
+    const complete = vi.fn().mockResolvedValue(answer('$4bn'))
+    await designGraphicWith(complete, CONTEXT, SLOT, {
+      bible: PAINTED_BIBLE,
+      brandLook: { graphicGround: 'paper' },
+    })
+    const system = systemOf(complete)
+    expect(system).toContain('"A gouache painting."')
+    expect(system).toContain('paper ground')
+  })
+
+  it('a painted bible on a flat ground is told the style and not the paper', async () => {
+    const complete = vi.fn().mockResolvedValue(answer('$4bn'))
+    await designGraphicWith(complete, CONTEXT, SLOT, { bible: PAINTED_BIBLE })
+    const system = systemOf(complete)
+    expect(system).toContain('"A gouache painting."')
+    expect(system).not.toContain('paper ground')
+  })
+
+  it('a photograph bible with no brand leaves the request as it was', async () => {
+    const plain = vi.fn().mockResolvedValue(answer('$4bn'))
+    await designGraphicWith(plain, CONTEXT, SLOT, { bible: FIRST_CHANNEL_IN_USE })
+    const flat = vi.fn().mockResolvedValue(answer('$4bn'))
+    await designGraphicWith(flat, CONTEXT, SLOT, {
+      bible: FIRST_CHANNEL_IN_USE,
+      brandLook: {},
+    })
+    expect(systemOf(plain)).not.toContain("This channel's painted look")
+    expect(systemOf(flat)).toBe(systemOf(plain))
+  })
+
+  it('a photograph bible on paper is told the paper only', async () => {
+    const complete = vi.fn().mockResolvedValue(answer('$4bn'))
+    await designGraphicWith(complete, CONTEXT, SLOT, {
+      bible: FIRST_CHANNEL_IN_USE,
+      brandLook: { graphicGround: 'paper' },
+    })
+    const system = systemOf(complete)
+    expect(system).toContain('paper ground')
+    expect(system).not.toContain('outline treatment')
+  })
+})

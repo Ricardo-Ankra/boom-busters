@@ -16,6 +16,7 @@ import {
   GRAPHIC_CODE_FIXTURE_SOURCE,
   GRAPHIC_TEXT_MIN_PX,
   mockGraphicCode,
+  paintedGraphicsBlock,
   parseGraphicCode,
   wordsInSlot,
   type GraphicDesignInput,
@@ -840,5 +841,39 @@ describe('mockGraphicCode (decision 295)', () => {
     expect(
       mockGraphicCode({ claimTexts, intentRefs: [1], durationMs: 6000, data: CHART_DATA }).source,
     ).toBe(mockGraphicCode({ claimTexts, intentRefs: [1], durationMs: 6000 }).source)
+  })
+})
+
+describe('the painted block (painted graphics theme)', () => {
+  const GOUACHE = {
+    styleLine: 'A gouache painting.',
+    paperGround: false,
+    strokeRole: 'textPrimary' as const,
+  }
+  const PAPER = { styleLine: null, paperGround: true, strokeRole: null }
+
+  it('a film with no painted block reads as it always did', () => {
+    expect(buildGraphicRequest({ ...input(), painted: undefined }).system).toBe(
+      buildGraphicRequest(input()).system,
+    )
+  })
+
+  it('a painted film quotes its style line and names the stroke role', () => {
+    const system = buildGraphicRequest(input({ painted: GOUACHE })).system
+    expect(system).toContain('"A gouache painting."')
+    expect(system).toContain('props.brand.colors.textPrimary')
+    expect(system).not.toContain('paper ground')
+  })
+
+  it('paper tells the designer not to paint a full-frame background', () => {
+    const system = buildGraphicRequest(input({ painted: PAPER })).system
+    expect(system).toContain('paper ground')
+    expect(system).toContain('full-frame')
+    expect(system).not.toContain('outline treatment')
+  })
+
+  it('the block is the same text the exported builder returns', () => {
+    const system = buildGraphicRequest(input({ painted: GOUACHE })).system
+    expect(system).toContain(paintedGraphicsBlock(GOUACHE, 'designer'))
   })
 })

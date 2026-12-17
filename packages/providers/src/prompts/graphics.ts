@@ -20,6 +20,7 @@ import type {
   ChannelBible,
   ChartSeries,
   MotionIdentity,
+  PaintedGraphics,
   PlannedGraphicCode,
 } from '@boom-busters/schemas'
 import { z } from 'zod'
@@ -139,6 +140,8 @@ export interface GraphicDesignInput {
   rejection?: string
   /** The channel's motion identity (spec 2026-11-04); the house identity when absent. */
   motion?: MotionIdentity
+  /** A painted film, or one on the house paper ground: its graphics are told. Absent adds nothing. */
+  painted?: PaintedGraphics
 }
 
 /** A millisecond count as the prompt says it: "1.5 seconds", "6 seconds", "900 ms". */
@@ -277,11 +280,47 @@ const RUN_IN: Record<GraphicFrame, string> = {
   short: 'in the 9:16 frame',
 }
 
+/**
+ * What a painted film, or one drawn on the house paper ground, asks of its
+ * graphics. The designer's system prompt carries it after the channel motion;
+ * the critic's head carries it after the motion identity, with what to flag.
+ * Each part stands alone: the style sentences need a style line, the paper
+ * sentence needs the paper ground.
+ */
+export function paintedGraphicsBlock(
+  painted: PaintedGraphics,
+  reader: 'designer' | 'critic',
+): string {
+  const lines: string[] = []
+  if (painted.styleLine !== null) {
+    const stroke = painted.strokeRole
+      ? `props.brand.colors.${painted.strokeRole}`
+      : 'a brand colour'
+    lines.push(
+      `- The film's stills are described as: "${painted.styleLine}"`,
+      `- A graphic here looks like it belongs among those pictures: shapes take the stills' outline treatment, with the stroke in ${stroke}.`,
+      '- Fills are flat brand colours, with no glossy gradients, glows or drop shadows.',
+    )
+  }
+  if (painted.paperGround) {
+    lines.push(
+      '- The house paints a paper ground behind the graphic. The graphic never paints a full-frame background or a full-frame opaque panel over it; panels sit on the paper like cut card.',
+    )
+  }
+  if (reader === 'critic') {
+    lines.push(
+      '- Flag a graphic that hides the paper, or that reads as a glossy vector chart among painted stills.',
+    )
+  }
+  return `This channel's painted look:\n${lines.join('\n')}`
+}
+
 const systemTemplate = (
   bible: ChannelBible,
   motion: MotionIdentity,
   frame: GraphicFrame = 'film',
   numbers = motionNumbers(motion),
+  painted?: PaintedGraphics,
 ): string => `You write ONE motion graphic for a documentary about [[example:direction-premise]], as a React
 component. The narration is recorded; your graphic plays over it ${PLAYS_IN[frame]}, and it lands the beat the narrator is speaking.
 
@@ -446,7 +485,7 @@ ${craftFromIdentity(motion)}
 - A logo earns its place when the ${literalBibleText(noun(bible, 'singular'))} or person is the subject, not because they
   are mentioned.
 - A chart draws every point of props.data, labels each value as its claim states it, and
-  says its takeaway.${channelMotion(motion)}
+  says its takeaway.${channelMotion(motion)}${painted ? `\n\n${paintedGraphicsBlock(painted, 'designer')}` : ''}
 
 The house motion. The scan holds the curve and the spring config: every interpolate names
 a motion.ease, every spring a motion.spring. Which curve, which preset, hero once per beat
@@ -508,6 +547,8 @@ export function buildGraphicRequest(input: GraphicDesignInput): LLMTaskRequest {
         input.bible.bible,
         input.motion ?? DEFAULT_MOTION_IDENTITY,
         input.frame ?? 'film',
+        undefined,
+        input.painted,
       ),
       input.bible,
     ),
