@@ -1,6 +1,6 @@
 import type { BrandKitTokens } from '@boom-busters/schemas'
 import { contrast, inkOn, inkOnFootage } from '../components/brand'
-import { paperEdgeTone } from './paper'
+import { paperEdgeTone } from './paper-layers'
 
 type Colors = BrandKitTokens['colors']
 
@@ -34,18 +34,25 @@ function distance(a: string, b: string): number {
 export function paletteIssues(colors: Colors): string[] {
   const issues: string[] = []
 
-  const grounds: [string, string][] = [
+  // The designer writes words in textPrimary, so it must read on the background
+  // and on the paper's darkest edge itself; a fallback ink is not enough.
+  const direct: [string, string][] = [
     ['background', colors.background],
-    ['surface', colors.surface],
-    ['the paper edge', paperEdgeTone(colors)],
+    ['paper edge', paperEdgeTone(colors)],
   ]
-  for (const [name, ground] of grounds) {
-    const ratio = contrast(inkOn(ground, colors), ground)
+  for (const [name, ground] of direct) {
+    const ratio = contrast(colors.textPrimary, ground)
     if (ratio < BODY_CONTRAST) {
       issues.push(
-        `Text on the ${name} (${ground}) reaches only ${ratio.toFixed(1)}:1; none of textPrimary, background or surface gets to ${BODY_CONTRAST}:1 on it.`,
+        `textPrimary (${colors.textPrimary}) on the ${name} (${ground}) reaches only ${ratio.toFixed(1)}:1; it needs ${BODY_CONTRAST}:1.`,
       )
     }
+  }
+  const surface = contrast(inkOn(colors.surface, colors), colors.surface)
+  if (surface < BODY_CONTRAST) {
+    issues.push(
+      `Text on the surface (${colors.surface}) reaches only ${surface.toFixed(1)}:1; none of textPrimary, background or surface gets to ${BODY_CONTRAST}:1 on it.`,
+    )
   }
 
   const footage = contrast(inkOnFootage(colors), '#000000')
@@ -54,6 +61,18 @@ export function paletteIssues(colors: Colors): string[] {
     issues.push(
       `Text over footage reaches only ${best}:1 against black; textPrimary, background or surface must reach ${FOOTAGE_CONTRAST}:1.`,
     )
+  }
+
+  for (const [role, colour] of [
+    ['semantic.collapse', colors.semantic.collapse],
+    ['semantic.recovery', colors.semantic.recovery],
+  ] as const) {
+    const ratio = contrast(colour, colors.background)
+    if (ratio < SERIES_CONTRAST) {
+      issues.push(
+        `${role} (${colour}) reaches only ${ratio.toFixed(1)}:1 against the background; it needs ${SERIES_CONTRAST}:1.`,
+      )
+    }
   }
 
   for (const series of colors.chartSeries) {

@@ -43,7 +43,31 @@ describe('paletteIssues', () => {
       textPrimary: '#2b2118',
       textSecondary: '#5c4d3c',
       chartSeries: ['#c8553d', '#2a7f8f', '#6b8f3a', '#8a5a9a'],
+      semantic: { collapse: '#b3261e', recovery: '#1f6f64' },
     }
     expect(paletteIssues(colors)).toEqual([])
+  })
+
+  it('flags textPrimary that does not read on the background even when another ink would', () => {
+    const colors = { ...house, background: '#f4efe4', surface: '#ffffff', textPrimary: '#b0a89a' }
+    expect(paletteIssues(colors).join(' ')).toMatch(/textPrimary \(#b0a89a\) on the background/)
+  })
+
+  it('flags textPrimary that reads on the background but not on the darker paper edge', () => {
+    const colors = { ...house, background: '#808080', surface: '#808080', textPrimary: '#000000' }
+    const issues = paletteIssues(colors).join(' ')
+    expect(issues).not.toMatch(/textPrimary \(#000000\) on the background/)
+    expect(issues).toMatch(/textPrimary \(#000000\) on the paper edge/)
+  })
+
+  it('flags a semantic colour that is faint on the background', () => {
+    const colors = {
+      ...house,
+      background: '#f4efe4',
+      semantic: { collapse: '#f0e0d0', recovery: '#1f6f64' },
+    }
+    const issues = paletteIssues(colors).join(' ')
+    expect(issues).toMatch(/semantic\.collapse \(#f0e0d0\)/)
+    expect(issues).not.toMatch(/semantic\.recovery/)
   })
 })
