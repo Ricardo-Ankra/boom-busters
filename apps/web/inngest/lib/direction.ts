@@ -14,12 +14,14 @@ import {
   seedCastFromPrincipals,
   seedSetsFromLocations,
   setProjectDirection,
+  updateCastMember,
   updateSlotBrief,
 } from '@boom-busters/db'
 import type { NewShotSlot } from '@boom-busters/db'
 import {
   bannedWordsFor,
   buildDirectorsBookRequest,
+  claimsTheViewer,
   buildShotRepairRequest,
   mockDirectorsBook,
   mockProvidersEnabled,
@@ -29,6 +31,7 @@ import {
   withoutBannedWords,
 } from '@boom-busters/providers'
 import type {
+  BookProtagonist,
   DirectionCastInput,
   DirectionChapterInput,
   DirectionRemovedCastInput,
@@ -235,8 +238,31 @@ async function seedCast(
   castMode: 'real' | 'invented' | undefined,
   book: DirectorsBook,
 ): Promise<void> {
-  if (castMode === 'invented') await seedCastFromCharacters(db, projectId, book.characters)
-  else await seedCastFromPrincipals(db, projectId, book.principals)
+  if (castMode === 'invented') {
+    await seedCastFromCharacters(db, projectId, book.characters)
+    await reroleFormerProtagonists(projectId, book)
+  } else await seedCastFromPrincipals(db, projectId, book.principals)
+}
+
+/**
+ * Cast members whose stored role still claims the viewer while the book has
+ * given them another (decision 544): Helen kept "The protagonist, the 'you' of
+ * the narration" after a redraft made the channel's character the viewer. The
+ * Cast card and the next draft read the stored role, so it takes the book's.
+ * Every other role is the producer's and is left as it is.
+ */
+async function reroleFormerProtagonists(projectId: string, book: DirectorsBook): Promise<void> {
+  const roles = new Map(
+    book.characters.map((character) => [character.name.trim().toLowerCase(), character.role]),
+  )
+  for (const member of await listCastMembers(db, projectId)) {
+    if (member.kind !== 'invented' || member.channelCharacterId) continue
+    const role = roles.get(member.name.trim().toLowerCase())
+    if (!role || role === member.role) continue
+    if (claimsTheViewer(member.role) && !claimsTheViewer(role)) {
+      await updateCastMember(db, member.id, { role })
+    }
+  }
 }
 
 /**
@@ -304,7 +330,7 @@ export async function draftDirectorsBook(
   // An invented film opens with the channel's recurring character already cast,
   // so the book is told the protagonist and the cast it reads carries them.
   let cast = inputs.cast
-  let protagonist: { name: string; role: string; identityString: string } | undefined
+  let protagonist: BookProtagonist | undefined
   if (frozen.bible.castMode === 'invented') {
     await seedChannelCharacter(projectId, frozen.channelId)
     const members = await listCastMembers(db, projectId)
@@ -314,6 +340,7 @@ export async function draftDirectorsBook(
         name: channelMember.name,
         role: channelMember.role,
         identityString: channelMember.identityString,
+        guardrail: channelMember.guardrail,
       }
       cast = members.map((member) => ({
         name: member.name,
@@ -346,8 +373,9 @@ export async function draftDirectorsBook(
         bible: frozen,
         ...(protagonist ? { protagonist } : {}),
       }),
+      // The channel's character is placed first and never cut (decision 544).
       parse: (text, note) =>
-        parseDirectorsBook(text, inputs.chapters.length, note, frozen.bible.castMode),
+        parseDirectorsBook(text, inputs.chapters.length, note, frozen.bible.castMode, protagonist),
       complete: completeForProject(projectId, {}, bridgeJob),
     })
     book = answerOrStop(answer, "The director's book could not be drafted")

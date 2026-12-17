@@ -430,6 +430,58 @@ describeDb('direction helpers (mock mode)', () => {
           expect(request?.system).toContain('The protagonist is already cast: Mara')
         })
       })
+
+      it('a redraft over an older protagonist puts the character first and re-roles the old one (decision 544)', async () => {
+        await emptyCast()
+        frozenCastMode.value = 'invented'
+        vi.stubEnv('MOCK_PROVIDERS', '')
+        callLlm.mockReset()
+        // The embarrassing-moments film: a book drafted before the channel
+        // character existed made Helen the viewer and filled the three places.
+        for (const [name, role] of [
+          ['Helen', "The protagonist, the 'you' of the narration"],
+          ['Daniel', "Helen's husband, across the table"],
+          ['Priya', 'A colleague at the board meeting'],
+        ] as const) {
+          await insertCastMember(db, {
+            projectId: FIXTURE_PROJECT_ID,
+            name,
+            role,
+            kind: 'invented',
+          })
+        }
+        const person = (name: string, role: string) => ({
+          name,
+          role,
+          identityString: `${name}'s look`,
+          guardrail: 'never mocked',
+        })
+        const answer = (helenRole: string) => ({
+          text: JSON.stringify({
+            ...mockDirectorsBook({ caseTitle: 'T', chapterCount: 1 }),
+            characters: [
+              person('Helen', helenRole),
+              person('Daniel', "Helen's husband, across the table"),
+              person('Priya', 'A colleague at the board meeting'),
+            ],
+          }),
+        })
+        callLlm
+          .mockResolvedValueOnce(answer("The protagonist, the 'you' of the narration"))
+          .mockResolvedValueOnce(answer("Mara's sister, at the dinner table"))
+        await withCharacter([front('f1')], async () => {
+          const book = await draftDirectorsBook(FIXTURE_PROJECT_ID)
+          expect(callLlm).toHaveBeenCalledTimes(2)
+          const retry = callLlm.mock.calls[1]?.[0] as { messages: { content: string }[] }
+          expect(JSON.stringify(retry.messages)).toContain('claims the viewer')
+          expect(book.characters.map((c) => c.name)).toEqual(['Mara', 'Helen', 'Daniel', 'Priya'])
+          expect(book.characters[0]!.identityString).toBe('a quiet figure in a grey coat')
+          const helen = (await listCastMembers(db, FIXTURE_PROJECT_ID)).find(
+            (m) => m.name === 'Helen',
+          )
+          expect(helen!.role).toBe("Mara's sister, at the dinner table")
+        })
+      })
     })
 
     it('seeds principals as today when the frozen bible is real', async () => {
