@@ -128,6 +128,34 @@ describe('GraphicCodeStill (decision 295)', () => {
     expect(still.textContent?.trim()).not.toBe('')
   })
 
+  it('draws the paper ground under the graphic when the Brand Kit asks for it', () => {
+    const paper = { ...BRAND, look: { ...BRAND.look, graphicGround: 'paper' as const } }
+    const { container } = render(<GraphicCodeStill code={code(PROBE)} brand={paper} logos={{}} />)
+    const frame = container.querySelector('div[style*="overflow: hidden"]') as HTMLElement
+    expect(frame.style.position).toBe('absolute')
+    // Paper first in DOM order, so the graphic paints over it.
+    expect(frame.firstElementChild?.querySelector('feTurbulence')).not.toBeNull()
+    expect(screen.getByText('at 108 of 180 in 1920x1080 at 30')).toBeInTheDocument()
+  })
+
+  it('draws no paper when the Brand Kit has no graphicGround', () => {
+    const { container } = render(<GraphicCodeStill code={code(PROBE)} brand={BRAND} logos={{}} />)
+    expect(container.querySelector('feTurbulence')).toBeNull()
+  })
+
+  it('keeps the error fallback flat on a paper Brand Kit', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const paper = { ...BRAND, look: { ...BRAND.look, graphicGround: 'paper' as const } }
+    const { container } = render(
+      <GraphicCodeStill
+        code={code('function Graphic() { throw new Error("boom") }')}
+        brand={paper}
+        logos={{}}
+      />,
+    )
+    expect(container.querySelector('feTurbulence')).toBeNull()
+  })
+
   it('shows the title when the code throws', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     render(

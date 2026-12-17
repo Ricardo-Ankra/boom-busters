@@ -5,6 +5,7 @@ import {
   graphicPropsFor,
   loadBrandFonts,
   msToFrames,
+  PaperGround,
   type GraphicProps,
   type GraphicScope,
 } from '@boom-busters/compositions'
@@ -151,6 +152,7 @@ export function GraphicCodeStill({
             fontFamily: `"${tokens.typography.body.family}", sans-serif`,
           }}
         >
+          {tokens.look.graphicGround === 'paper' ? <PaperGround colors={tokens.colors} /> : null}
           <FrameContext.Provider value={frame}>
             <StillGraphic compiled={code.compiled} scope={scope} props={props} />
           </FrameContext.Provider>
