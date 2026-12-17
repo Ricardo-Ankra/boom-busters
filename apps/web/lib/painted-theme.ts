@@ -104,17 +104,24 @@ export async function proposePaintedTheme(channelId: string): Promise<PaintedThe
     return tryParse(text)
   }
 
+  const notes: string[] = []
   let answer = await ask()
   if ('error' in answer) {
     answer = await ask(answer.error)
   } else {
-    const problems = contentProblems(answer.proposal)
-    if (problems.length > 0) answer = await ask(problems.join('\n'))
+    const first = answer.proposal
+    const problems = contentProblems(first)
+    if (problems.length > 0) {
+      answer = await ask(problems.join('\n'))
+      if ('error' in answer) {
+        answer = { proposal: first }
+        notes.push('The second answer could not be read, so the first is shown.')
+      }
+    }
   }
   if ('error' in answer) throw new ValidationError(answer.error, { field: 'paintedTheme' })
 
   const final = answer.proposal
-  const notes: string[] = []
   const fonts = { ...final.fonts }
   for (const role of FONT_ROLES) {
     if (!googleFont(fonts[role])) {

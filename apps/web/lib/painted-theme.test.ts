@@ -196,6 +196,15 @@ describe('proposePaintedTheme', () => {
     expect(await llmCalls()).toBe(2)
   })
 
+  it('falls back to the first proposal when the second cannot be read', async () => {
+    const bad = { ...mockPaintedTheme(CURRENT).colors, textPrimary: '#f4efe4' }
+    state.answers = [answer({ colors: bad }), 'not json']
+    const result = await proposePaintedTheme(CHANNEL)
+    expect(await llmCalls()).toBe(2)
+    expect(result.issues.length).toBeGreaterThan(0)
+    expect(result.notes).toContain('The second answer could not be read, so the first is shown.')
+  })
+
   it('recovers when only the first answer is unparseable', async () => {
     state.answers = ['not json', answer()]
     const result = await proposePaintedTheme(CHANNEL)
