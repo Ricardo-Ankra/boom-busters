@@ -5,6 +5,7 @@ import { defaultFormat, FormatsSchema } from './formats'
 import { UlidSchema } from './ids'
 import { PUBLISH_DISCLAIMER } from './publish'
 import { ResearchProfileKeySchema } from './research-profiles'
+import type { BrandColors, GraphicGround } from './settings'
 
 /** A channel slug: lower-case letters, digits and inner dashes, 1 to 40 characters. */
 export const CHANNEL_SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/
@@ -194,6 +195,61 @@ export function imageLookOf(bible: ChannelBible): ImageLook {
     medium: 'painting',
     styleLine: bible.paintedStyleLine.trim() || DEFAULT_PAINTED_STYLE_LINE,
   }
+}
+
+export type StrokeRole = 'primary' | 'accent' | 'textPrimary' | 'textSecondary'
+
+/** What a painted channel's motion graphics are drawn to match. */
+export interface PaintedGraphics {
+  styleLine: string | null
+  paperGround: boolean
+  strokeRole: StrokeRole | null
+}
+
+const STROKE_ROLES: readonly StrokeRole[] = ['textPrimary', 'textSecondary', 'primary', 'accent']
+
+/** WCAG 2.1 relative luminance of a #rgb or #rrggbb colour. */
+function luminanceOf(hex: string): number {
+  let h = hex.replace('#', '')
+  if (h.length === 3) h = [...h].map((c) => c + c).join('')
+  const channel = (i: number): number => {
+    const v = parseInt(h.slice(i, i + 2), 16) / 255
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
+  }
+  return 0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4)
+}
+
+function contrastBetween(a: string, b: string): number {
+  const [hi, lo] = [luminanceOf(a), luminanceOf(b)].sort((x, y) => y - x) as [number, number]
+  return (hi + 0.05) / (lo + 0.05)
+}
+
+/**
+ * How a painted channel's graphics should look: its style line, a paper
+ * ground, and the Brand Kit role to draw strokes in (the one that reads best on
+ * the background). Null for a photographic channel on a flat ground.
+ */
+export function paintedGraphicsOf(
+  bible: ChannelBible,
+  look: { graphicGround?: GraphicGround },
+  colors: BrandColors,
+): PaintedGraphics | null {
+  const image = imageLookOf(bible)
+  const styleLine = image.medium === 'painting' ? image.styleLine : null
+  const paperGround = look.graphicGround === 'paper'
+  if (styleLine === null && !paperGround) return null
+  let strokeRole: StrokeRole | null = null
+  if (styleLine !== null) {
+    let best = -1
+    for (const role of STROKE_ROLES) {
+      const c = contrastBetween(colors[role], colors.background)
+      if (c > best) {
+        best = c
+        strokeRole = role
+      }
+    }
+  }
+  return { styleLine, paperGround, strokeRole }
 }
 
 export const EMPTY_BIBLE: ChannelBible = ChannelBibleSchema.parse({})

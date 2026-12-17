@@ -584,3 +584,16 @@ describe('music licences', () => {
     expect(MUSIC_LICENCE_LABELS.pixabay).toBe('Pixabay')
   })
 })
+
+describe('graphicGround', () => {
+  it('reads a stored look without graphicGround as undefined', () => {
+    expect(BrandLookSchema.parse({}).graphicGround).toBeUndefined()
+  })
+  it('accepts paper and refuses an unknown ground', () => {
+    expect(BrandLookSchema.parse({ graphicGround: 'paper' }).graphicGround).toBe('paper')
+    expect(() => BrandLookSchema.parse({ graphicGround: 'canvas' })).toThrow()
+  })
+  it('resolveBrandKit keeps graphicGround absent on DEFAULT_SETTINGS', () => {
+    expect(resolveBrandKit(DEFAULT_SETTINGS).look.graphicGround).toBeUndefined()
+  })
+})

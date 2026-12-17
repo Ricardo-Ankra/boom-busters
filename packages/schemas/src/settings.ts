@@ -437,6 +437,7 @@ export const BrandColorsSchema = z.object({
   captionHighlight: HexColor,
   semantic: z.object({ collapse: HexColor, recovery: HexColor }),
 })
+export type BrandColors = z.infer<typeof BrandColorsSchema>
 
 /**
  * The compositor's colour grade on photographic slots (decision 287). Image
@@ -448,8 +449,16 @@ export const BrandColorsSchema = z.object({
 export const GRADE_PRESETS = ['none', 'muted', 'strong'] as const
 export type GradePreset = (typeof GRADE_PRESETS)[number]
 
+/**
+ * The ground the motion graphics sit on: the film's flat colour, or a paper
+ * texture. Optional on purpose: a look stored before the field reads as flat.
+ */
+export const GRAPHIC_GROUNDS = ['flat', 'paper'] as const
+export type GraphicGround = (typeof GRAPHIC_GROUNDS)[number]
+
 export const BrandLookSchema = z.object({
   logoR2Key: z.string().nullable().default(null),
+  graphicGround: z.enum(GRAPHIC_GROUNDS).optional(),
   watermarkPlacement: z.enum(['none', 'tl', 'tr', 'bl', 'br']).default('br'),
   grainPreset: z.enum(['none', 'subtle', 'film', 'heavy']).default('subtle'),
   gradePreset: z.enum(GRADE_PRESETS).optional(),

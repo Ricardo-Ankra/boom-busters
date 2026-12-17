@@ -8,6 +8,7 @@ import {
   DEFAULT_SETTINGS,
   resolveBrandKit,
   timelineDurationMs,
+  TimelineSchema,
 } from '@boom-busters/schemas'
 import { describe, expect, it } from 'vitest'
 import {
@@ -1091,5 +1092,17 @@ describe('the reading pause', () => {
     const withRoom = goldenInput()
     withRoom.slots = withRoom.slots.map((slot) => ({ ...slot, holdMs: 2000 }))
     expect(compileTimeline(withRoom)).toEqual(compileTimeline(input))
+  })
+})
+
+describe('brand look graphicGround', () => {
+  it('parses a timeline whose brand look carries paper, and one without it', () => {
+    const timeline = compileTimeline(goldenInput())
+    expect(TimelineSchema.safeParse(timeline).success).toBe(true)
+    const paper = {
+      ...timeline,
+      brand: { ...timeline.brand, look: { ...timeline.brand.look, graphicGround: 'paper' } },
+    }
+    expect(TimelineSchema.safeParse(paper).success).toBe(true)
   })
 })

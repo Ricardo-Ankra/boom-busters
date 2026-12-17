@@ -3,6 +3,7 @@ import {
   BIBLE_SECTIONS,
   DEFAULT_PAINTED_STYLE_LINE,
   imageLookOf,
+  paintedGraphicsOf,
   ChannelBibleReadSchema,
   ChannelBibleSchema,
   ChannelSlugSchema,
@@ -16,6 +17,7 @@ import {
   upgradeStoredBible,
 } from './channels'
 import { defaultFormat } from './formats'
+import { DEFAULT_SETTINGS } from './settings'
 import { UlidSchema } from './ids'
 import { PUBLISH_DISCLAIMER } from './publish'
 
@@ -285,5 +287,36 @@ describe('medium', () => {
       'paintedStyleLine',
       'directionRulesMd',
     ])
+  })
+})
+
+describe('paintedGraphicsOf', () => {
+  const colors = DEFAULT_SETTINGS.brandKit.colors // dark house: textPrimary contrasts most
+  it('is null for a photograph without paper', () => {
+    expect(paintedGraphicsOf(EMPTY_BIBLE, {}, colors)).toBeNull()
+  })
+  it('gives a painted bible its style line and stroke role', () => {
+    const bible = {
+      ...EMPTY_BIBLE,
+      medium: 'painting' as const,
+      paintedStyleLine: 'A gouache painting.',
+    }
+    expect(paintedGraphicsOf(bible, {}, colors)).toEqual({
+      styleLine: 'A gouache painting.',
+      paperGround: false,
+      strokeRole: 'textPrimary',
+    })
+  })
+  it('on a light background the darkest role is the stroke', () => {
+    const light = { ...colors, background: '#f3ead8', textPrimary: '#2b2118', primary: '#c8553d' }
+    const bible = { ...EMPTY_BIBLE, medium: 'painting' as const }
+    expect(paintedGraphicsOf(bible, {}, light)?.strokeRole).toBe('textPrimary')
+  })
+  it('paper on a photograph bible still says paper', () => {
+    expect(paintedGraphicsOf(EMPTY_BIBLE, { graphicGround: 'paper' }, colors)).toEqual({
+      styleLine: null,
+      paperGround: true,
+      strokeRole: null,
+    })
   })
 })
