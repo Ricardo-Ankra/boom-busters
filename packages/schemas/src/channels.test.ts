@@ -312,6 +312,45 @@ describe('paintedGraphicsOf', () => {
     const bible = { ...EMPTY_BIBLE, medium: 'painting' as const }
     expect(paintedGraphicsOf(bible, {}, light)?.strokeRole).toBe('textPrimary')
   })
+  it('picks another role when it contrasts most with a dark background', () => {
+    const dim = {
+      ...colors,
+      background: '#101010',
+      textPrimary: '#6b6b6b',
+      textSecondary: '#2a2a2a',
+      primary: '#303030',
+      accent: '#ffe08a',
+    }
+    const bible = { ...EMPTY_BIBLE, medium: 'painting' as const }
+    expect(paintedGraphicsOf(bible, {}, dim)?.strokeRole).toBe('accent')
+  })
+  it('breaks a tie in the order textPrimary, textSecondary, primary, accent', () => {
+    const bible = { ...EMPTY_BIBLE, medium: 'painting' as const }
+    const tied = (over: object) => ({
+      ...colors,
+      background: '#000000',
+      textPrimary: '#808080',
+      textSecondary: '#808080',
+      primary: '#808080',
+      accent: '#808080',
+      ...over,
+    })
+    expect(paintedGraphicsOf(bible, {}, tied({}))?.strokeRole).toBe('textPrimary')
+    expect(paintedGraphicsOf(bible, {}, tied({ textPrimary: '#101010' }))?.strokeRole).toBe(
+      'textSecondary',
+    )
+    expect(
+      paintedGraphicsOf(bible, {}, tied({ textPrimary: '#101010', textSecondary: '#101010' }))
+        ?.strokeRole,
+    ).toBe('primary')
+    expect(
+      paintedGraphicsOf(
+        bible,
+        {},
+        tied({ textPrimary: '#101010', textSecondary: '#101010', primary: '#101010' }),
+      )?.strokeRole,
+    ).toBe('accent')
+  })
   it('paper on a photograph bible still says paper', () => {
     expect(paintedGraphicsOf(EMPTY_BIBLE, { graphicGround: 'paper' }, colors)).toEqual({
       styleLine: null,

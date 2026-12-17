@@ -1096,13 +1096,16 @@ describe('the reading pause', () => {
 })
 
 describe('brand look graphicGround', () => {
-  it('parses a timeline whose brand look carries paper, and one without it', () => {
+  it('keeps graphicGround through the parse, and leaves it undefined when absent', () => {
     const timeline = compileTimeline(goldenInput())
-    expect(TimelineSchema.safeParse(timeline).success).toBe(true)
-    const paper = {
+    const plain = TimelineSchema.safeParse(timeline)
+    expect(plain.success).toBe(true)
+    expect(plain.data?.brand.look.graphicGround).toBeUndefined()
+    const paper = TimelineSchema.safeParse({
       ...timeline,
       brand: { ...timeline.brand, look: { ...timeline.brand.look, graphicGround: 'paper' } },
-    }
-    expect(TimelineSchema.safeParse(paper).success).toBe(true)
+    })
+    expect(paper.success).toBe(true)
+    expect(paper.data?.brand.look.graphicGround).toBe('paper')
   })
 })
