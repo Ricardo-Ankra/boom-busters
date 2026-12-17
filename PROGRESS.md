@@ -15782,6 +15782,22 @@ Decisions made:
   but no `look`, so the ground was unreachable without it.
 - **The exemplar loop and `translate-exemplars` are unchanged** and pass no
   `painted`, so their prompts stay as they were.
+- **The critic's frames draw the paper.** `FramesInput.graphicGround` puts a
+  static paper layer under `#frame` in `frameDocument` (`paperHtml`, built
+  from the same `paperLayers` as `PaperGround`, imported through the new
+  `./paper-layers` subpath, never the package index), so the critic sees what
+  the film shows. The contrast check still measures against the ancestor's
+  background, unchanged.
+- **`textPrimary` is checked directly.** `paletteIssues` tests textPrimary on
+  the background and on the paper edge (the designer writes words in it, so a
+  fallback ink does not count), and the two semantic colours at 3:1 against
+  the background.
+- **The SVG scene previews in `slot-previews.tsx` do not draw the paper, on
+  purpose.** They are the pre-decision-295 scene graphics, which new painted
+  channels do not have.
+- **Propose calls `callLlm` directly** to hold the two-call limit, and keeps
+  what `callForAnswer` does: a cut-off first reply is retried at double the
+  budget (up to the ceiling), and the retry carries the ledger purpose.
 
 **Ships with the deploy.** Vercel, then `deploy:remotion` (the paper in
 `GraphicBackdrop` and the new `GraphicCodePaper` fixture composition) and
