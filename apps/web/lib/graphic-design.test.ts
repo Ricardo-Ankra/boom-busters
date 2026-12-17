@@ -792,6 +792,23 @@ describe('the exemplar handed in, and the photograph for the critic (plan 4)', (
       dense: [100, 200],
       sheets: true,
     })
+    expect(inspect.mock.calls[0]![0]).not.toHaveProperty('graphicGround')
+    inspect.mockClear()
+    inspect.mockResolvedValueOnce({
+      layoutIssue: null,
+      shots: [shot],
+      findings: [],
+      dense: [],
+      sheets: {},
+    })
+    await photographForCritic(CONTEXT, SLOT, code.code, {
+      frames: { inspect },
+      motion: DEFAULT_MOTION_IDENTITY,
+      brandLook: { graphicGround: 'paper' },
+      dense: [],
+      deadline: Date.now() + 240_000,
+    })
+    expect(inspect.mock.calls[0]![0]).toMatchObject({ graphicGround: 'paper' })
     const none = await photographForCritic(CONTEXT, SLOT, code.code, {
       motion: DEFAULT_MOTION_IDENTITY,
       dense: [],

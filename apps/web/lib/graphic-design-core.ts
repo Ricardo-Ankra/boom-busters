@@ -466,6 +466,9 @@ function inspector(
         compiled: code.compiled,
         props: dryRunProps(context, checkSlot, options.brand),
         durationMs: slot.durationMs,
+        ...(options.brandLook?.graphicGround === 'paper'
+          ? { graphicGround: 'paper' as const }
+          : {}),
         ...(frames === 'both' ? {} : { frames }),
         ...mode,
         timeoutMs: Math.min(INSPECT_MAX_MS, left),

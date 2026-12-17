@@ -212,6 +212,15 @@ describe('the page (decision 389)', () => {
     expect(page).toContain(`background:${DRY_RUN_BRAND.colors.background}`)
     expect(page).toContain('#frame{position:relative;width:1920px;height:1080px')
   })
+
+  it('draws the paper under the frame for a paper ground, and nothing for a flat one', () => {
+    const paper = frameDocument(LANDSCAPE, DRY_RUN_BRAND, 'paper')
+    expect(paper).toContain('<feTurbulence')
+    expect(paper).toContain(`background-color:${DRY_RUN_BRAND.colors.background}`)
+    expect(paper.indexOf('<feTurbulence')).toBeLessThan(paper.indexOf('<div id="frame">'))
+    expect(frameDocument(LANDSCAPE, DRY_RUN_BRAND)).not.toContain('feTurbulence')
+    expect(frameDocument(LANDSCAPE, DRY_RUN_BRAND, 'flat')).not.toContain('feTurbulence')
+  })
 })
 
 /** A design in the sandbox's terms, compiled and under the preamble, as one is stored. */

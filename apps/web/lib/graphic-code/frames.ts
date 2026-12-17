@@ -1,4 +1,5 @@
 import { safeInsets } from '@boom-busters/compositions/graphic-code-pure'
+import { paperHtml } from '@boom-busters/compositions/paper-layers'
 import type { GraphicProps } from '@boom-busters/compositions/graphic-code-pure'
 import { GRAPHIC_TEXT_MIN_PX } from '@boom-busters/providers'
 import type { Browser, Page } from 'playwright-core'
@@ -73,6 +74,12 @@ export interface FramesInput {
   compiled: string
   props: Omit<GraphicProps, 'safeArea'>
   durationMs: number
+  /**
+   * The channel's graphic ground. On `'paper'` the page the frames are
+   * photographed on draws the paper under the graphic, so the critic sees what
+   * the film shows; flat when absent.
+   */
+  graphicGround?: 'flat' | 'paper'
   /** The frames the design plays in: both by default, the 9:16 alone for a Short's own (decision 476). */
   frames?: GraphicFrameSet
   /** Photograph the review's moments. */
@@ -346,15 +353,21 @@ const BLANK_IMAGE =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
 
 /** The page a moment's markup is set in: the frame's size, Remotion's reset, the brand's faces and background. */
-export function frameDocument(size: FrameSize, brand: GraphicProps['brand']): string {
+export function frameDocument(
+  size: FrameSize,
+  brand: GraphicProps['brand'],
+  ground: 'flat' | 'paper' = 'flat',
+): string {
   const href = fontsHref(brand.fonts)
   return [
     '<!doctype html><html><head><meta charset="utf-8">',
     href ? `<link rel="stylesheet" href="${href}">` : '',
     '<style>*{box-sizing:border-box}html,body{margin:0;padding:0;overflow:hidden}',
-    `body{width:${size.width}px;height:${size.height}px;background:${brand.colors.background}}`,
+    `body{position:relative;width:${size.width}px;height:${size.height}px;background:${brand.colors.background}}`,
     `#frame{position:relative;width:${size.width}px;height:${size.height}px;overflow:hidden}</style>`,
-    '</head><body><div id="frame"></div></body></html>',
+    // The paper is a sibling under #frame, so the measuring walk (which reads
+    // #frame's descendants and their ancestors up to #frame) never sees it.
+    `</head><body>${ground === 'paper' ? paperHtml(brand.colors) : ''}<div id="frame"></div></body></html>`,
   ].join('')
 }
 
@@ -587,7 +600,7 @@ async function inspectWith(
   >()
   const showFrame = async (size: FrameSize) => {
     await page.setViewportSize({ width: size.width, height: size.height })
-    await page.setContent(frameDocument(size, input.props.brand), {
+    await page.setContent(frameDocument(size, input.props.brand, input.graphicGround), {
       waitUntil: 'load',
       timeout: 15_000,
     })
