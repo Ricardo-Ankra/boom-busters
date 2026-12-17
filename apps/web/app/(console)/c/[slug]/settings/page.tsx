@@ -37,6 +37,7 @@ import { specimenReel } from '@/lib/specimen-reel'
 import {
   derivationEstimateTable,
   identityDraftEstimateUsd,
+  paintedThemeEstimateUsd,
   readingEstimateUsd,
 } from '@/lib/motion-estimates'
 import { presignGet, storageConfigured } from '@/lib/storage'
@@ -322,6 +323,8 @@ export default async function SettingsPage({
         storageReady={storageConfigured()}
         readingEstimateUsd={readingEstimateUsd(settings, workspace.settings)}
         draftEstimateUsd={identityDraftEstimateUsd(settings, workspace.settings, references.length)}
+        painted={current.bible.medium === 'painting'}
+        paintedThemeEstimateUsd={paintedThemeEstimateUsd(settings, workspace.settings)}
         channelExemplars={channelExemplars}
         derivation={
           derivationRow

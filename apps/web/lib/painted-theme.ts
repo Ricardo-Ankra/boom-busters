@@ -1,6 +1,7 @@
 import 'server-only'
 
-import { googleFont, paletteIssues } from '@boom-busters/compositions'
+import { googleFont } from '@boom-busters/compositions/fonts'
+import { paletteIssues } from '@boom-busters/compositions/palette-checks'
 import { currentBible, getActiveChannelCharacter, getChannelSettings } from '@boom-busters/db'
 import {
   buildPaintedThemeRequest,

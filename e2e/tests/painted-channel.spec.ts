@@ -32,6 +32,7 @@ const SLUG = 'e2e-painted'
 const NAME = 'Painted Channel'
 const PROJECT_TITLE = 'A painted film with no stock (E2E)'
 const bibleTab = channelPath('/settings?tab=bible', SLUG)
+const brandKitTab = channelPath('/settings?tab=brand-kit', SLUG)
 
 async function withDb<T>(work: (db: Database, channelId: string | null) => Promise<T>): Promise<T> {
   const { createDb } = await import('@boom-busters/db')
@@ -211,6 +212,33 @@ test.describe('a painted channel', () => {
     await expect(page.getByText('Could not upload the picture').first()).toBeVisible({
       timeout: 15_000,
     })
+  })
+
+  test('the Brand Kit tab offers the painted theme card and the Graphic ground, and Paper sticks', async ({
+    page,
+  }) => {
+    await page.goto(brandKitTab)
+    await expect(page.getByText('Match the painted look', { exact: true })).toBeVisible()
+    const ground = page.getByLabel('Graphic ground', { exact: true })
+    await expect(ground).toBeVisible()
+    await expect(ground).toHaveValue('flat')
+
+    await ground.selectOption('paper')
+    await expect(page.getByText('Saved', { exact: true }).first()).toBeVisible({ timeout: 15_000 })
+
+    await page.goto(brandKitTab)
+    await expect(page.getByLabel('Graphic ground', { exact: true })).toHaveValue('paper')
+  })
+
+  test('Propose says a picture of the character is needed first, with no storage', async ({
+    page,
+  }) => {
+    await page.goto(brandKitTab)
+    await page.getByRole('button', { name: /^Propose \(about \$/ }).click()
+    await expect(page.getByText('Upload a picture of the recurring character first.')).toBeVisible({
+      timeout: 15_000,
+    })
+    await expect(page.getByRole('button', { name: 'Apply', exact: true })).toHaveCount(0)
   })
 
   test('a board on this channel offers no stock format on any slot', async ({ page }) => {
