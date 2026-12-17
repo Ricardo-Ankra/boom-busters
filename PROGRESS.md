@@ -15809,3 +15809,68 @@ timeline renders flat, never a 422. No migration.
 Settings, then Brand Kit, then Propose (the cost shows on the button). Check
 the colours and fonts, tick or untick the rows, and Apply. Then redesign one
 graphic on a board and compare it with a still.
+
+## The channel character is the only "you", and a partner fits them (decision 544)
+
+The owner found the embarrassing-moments film (Human Psychology Explained)
+showing a woman, Helen, wherever the narration said "you", while the channel's
+recurring character appeared in two stills, one of them wearing Helen's
+clothes. Read from production on 2026-12-17: the book was drafted on 15
+December before the character was cast, with Helen as "The protagonist, the
+'you' of the narration", Daniel and Priya. The redraft that cast the character
+came back with the same three. Three causes: the book allows three characters
+and the cast already held three; two rules pick the protagonist by position
+("the first always the protagonist", the craft's "The first character is the
+protagonist"), against one line that named the character; and nothing checked
+the answer. The shot list read a book in which Helen was the viewer, and
+showed her in 20 stills against 2.
+
+- [x] The book is told to list the cast protagonist first, by name, beside up
+      to three others, and that any other cast member whose role claims the
+      protagonist or the viewer is now an extra with a new role. The limits
+      line says four. Without a channel character the request is unchanged.
+- [x] `BOOK_CHARACTERS_WITH_PROTAGONIST_MAX` (four) in the schema; the repair
+      places the protagonist first (moved, or added from the cast) before the
+      cap, so the cap never cuts them, and copies the cast look verbatim.
+- [x] The parser refuses a second character whose role claims the viewer
+      ("the viewer's sister" is a relation, not a claim), so the book is asked
+      once more with the reason.
+- [x] A partner fits the protagonist (owner, 2026-12-17: "if my character is
+      male ... it should say wife"): the invented book rules say a man's
+      partner is his wife and a woman's her husband, named in those words. The
+      parser corrects "partner" or "spouse" in a role naming the protagonist,
+      and refuses a husband for a man, a wife for a woman, or a partner whose
+      look is the protagonist's sex. It reads the protagonist's sex from the
+      look's first "man" or "woman" word and decides nothing when there is none.
+- [x] The shot list's protagonist line shows the book's wife or husband where
+      the sentence speaks of the viewer's partner, and never another character
+      in the protagonist's place. The single-still rebrief shares the line.
+- [x] A cast row whose stored role still claims the viewer takes the book's
+      new role after a draft (Helen kept "The protagonist" on the Cast card);
+      every other role is the producer's and stays.
+
+Decisions made:
+
+- **Owner calls, 2026-12-17.** The channel character is renamed "Ricardo"
+  (it was "You", which read as second person in every prompt: "You sits
+  alone ... Your posture"). Done in production the same day, in Settings and
+  in this film's copy, in one transaction checked to change one row of each.
+  The partner rule is the owner's: a man's wife, a woman's husband.
+- **Calls made without the owner (correct any).** The rule is about who is
+  shown and how the book names them; the narration still says "your partner",
+  since it speaks to every viewer. A partner with no named relation to the
+  protagonist ("Priya's husband") is left alone. A missing or misplaced
+  protagonist is repaired in code with a note on the Direction card rather
+  than refused, because the cast already says who it is; a wrong partner or a
+  second viewer is refused, because only the book can write the new role and
+  look. The two invented lift fixtures gain the partner rule; no real-cast
+  prompt changes, so Boom & Busters keeps every byte.
+
+**Ships with the Vercel deploy.** No migration, no stack deploy.
+
+**Open for the owner, after the deploy, on the embarrassing-moments film:**
+remove Helen and Daniel in the Cast card (or keep them as extras with new
+roles), Redraft the book, check that Ricardo is first and that his partner,
+if the book gives him one, is his wife, then Re-plan the shot list and fetch
+the stills again. The research shots name
+neither person.
