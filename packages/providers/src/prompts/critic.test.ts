@@ -429,6 +429,22 @@ describe('the painted block for the critic', () => {
     )
   })
 
+  it('flags what hides the paper only on paper, and the glossy chart only with a style line', () => {
+    const head = (painted: Parameters<typeof buildCriticRequest>[0]['painted']) =>
+      buildCriticRequest({ ...INPUT, painted }).messages[0]!.content
+    const flat = head({ ...GOUACHE, paperGround: false })
+    expect(flat).toContain(
+      'Flag a graphic that reads as a glossy vector chart among painted stills.',
+    )
+    expect(flat).not.toContain('paper')
+    const paperOnly = head({ styleLine: null, paperGround: true, strokeRole: null })
+    expect(paperOnly).toContain('Flag a graphic that hides the paper.')
+    expect(paperOnly).not.toContain('glossy vector chart')
+    const both = head(GOUACHE)
+    expect(both).toContain('Flag a graphic that hides the paper.')
+    expect(both).toContain('glossy vector chart')
+  })
+
   it('the pairwise head carries it too', () => {
     const request = buildPairwiseRequest({ ...pair(), painted: GOUACHE })
     expect(request.messages[0]!.content).toBe(

@@ -134,6 +134,7 @@ import {
   CRITIC_EFFORT,
   criticRequestWith,
   photographForCritic,
+  reviewGraphicWith,
   slotIntent,
   slotTechnique,
   STILL_WRITING_ISSUE,
@@ -1379,6 +1380,33 @@ describe('reviewGraphic, the critic in a step of its own (decision 389, spec 202
     const [fix, fixOptions] = callLlm.mock.calls[1]!
     expect(fixOptions).toMatchObject({ purpose: 'fix' })
     expect('effort' in fix).toBe(false)
+  })
+
+  it('tells the critic a film is painted, and on paper, only when it is', async () => {
+    const slot = await stored()
+    const bible = {
+      ...FIRST_CHANNEL_IN_USE,
+      bible: {
+        ...FIRST_CHANNEL_IN_USE.bible,
+        medium: 'painting' as const,
+        paintedStyleLine: 'A gouache painting.',
+      },
+    }
+    const headOf = async (options: Record<string, unknown>) => {
+      inspect.mockResolvedValueOnce(photographed())
+      const complete = vi.fn().mockResolvedValue(report())
+      await reviewGraphicWith(complete, CONTEXT, slot, {
+        frames: { inspect: (input: Frames.FramesInput) => inspect(input) },
+        ...options,
+      } as never)
+      return complete.mock.calls[0]![0].messages[0].content as string
+    }
+    const painted = await headOf({ bible, brandLook: { graphicGround: 'paper' } })
+    expect(painted).toContain('"A gouache painting."')
+    expect(painted).toContain('paper ground')
+    const plain = await headOf({ bible: FIRST_CHANNEL_IN_USE })
+    expect(plain).not.toContain('A gouache painting.')
+    expect(plain).not.toContain('paper ground')
   })
 
   it("hands the critic the channel's look references, before the sheets and the frames", async () => {

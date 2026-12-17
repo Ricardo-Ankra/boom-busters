@@ -307,10 +307,11 @@ export function paintedGraphicsBlock(
       '- The house paints a paper ground behind the graphic. The graphic never paints a full-frame background or a full-frame opaque panel over it; panels sit on the paper like cut card.',
     )
   }
-  if (reader === 'critic') {
-    lines.push(
-      '- Flag a graphic that hides the paper, or that reads as a glossy vector chart among painted stills.',
-    )
+  if (reader === 'critic' && painted.paperGround) {
+    lines.push('- Flag a graphic that hides the paper.')
+  }
+  if (reader === 'critic' && painted.styleLine !== null) {
+    lines.push('- Flag a graphic that reads as a glossy vector chart among painted stills.')
   }
   return `This channel's painted look:\n${lines.join('\n')}`
 }
