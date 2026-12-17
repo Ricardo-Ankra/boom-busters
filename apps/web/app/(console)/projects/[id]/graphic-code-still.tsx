@@ -5,6 +5,7 @@ import {
   graphicPropsFor,
   loadBrandFonts,
   msToFrames,
+  PaperGround,
   type GraphicProps,
   type GraphicScope,
 } from '@boom-busters/compositions'
@@ -137,6 +138,7 @@ export function GraphicCodeStill({
       {/* Keyed on the code and its marks, so a redesign or a new mark gets a fresh boundary. */}
       <StillBoundary key={boundaryKey} fallback={fallback}>
         <div
+          data-testid="graphic-still-frame"
           style={{
             position: 'absolute',
             top: 0,
@@ -151,8 +153,22 @@ export function GraphicCodeStill({
             fontFamily: `"${tokens.typography.body.family}", sans-serif`,
           }}
         >
+          {tokens.look.graphicGround === 'paper' ? <PaperGround colors={tokens.colors} /> : null}
           <FrameContext.Provider value={frame}>
-            <StillGraphic compiled={code.compiled} scope={scope} props={props} />
+            {/* Positioned and isolated like the player's AbsoluteFill: the paper is
+                positioned, so an unpositioned graphic root would paint under it. */}
+            <div
+              data-testid="graphic-still-layer"
+              style={{
+                position: 'absolute',
+                inset: 0,
+                display: 'flex',
+                flexDirection: 'column',
+                isolation: 'isolate',
+              }}
+            >
+              <StillGraphic compiled={code.compiled} scope={scope} props={props} />
+            </div>
           </FrameContext.Provider>
         </div>
       </StillBoundary>

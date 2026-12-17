@@ -24,6 +24,7 @@ import type { MeasuredPaceView } from './bible-fields'
 import type { SearchSpaceReadings } from './bible-search-space'
 import type { CopySource } from './copy-from-channel'
 import { ModelsTab } from './models-tab'
+import { PaintedThemeCard } from './painted-theme-card'
 import { VoiceTab } from './voice-tab'
 import { LogosTab, type LogoView } from './logos-tab'
 import {
@@ -92,6 +93,8 @@ export function SettingsForm({
   storageReady = false,
   readingEstimateUsd = 0,
   draftEstimateUsd = 0,
+  painted = false,
+  paintedThemeEstimateUsd = 0,
   channelExemplars = [],
   derivation = null,
   jobRunning = false,
@@ -151,6 +154,10 @@ export function SettingsForm({
   readingEstimateUsd?: number
   /** What one identity draft costs on the graphics route, in dollars. */
   draftEstimateUsd?: number
+  /** The channel's medium is painting: the Brand Kit tab offers the painted theme and graphic ground. */
+  painted?: boolean
+  /** What one painted theme proposal costs on the direction route, in dollars. */
+  paintedThemeEstimateUsd?: number
   /** The channel's own exemplar versions, per technique (spec 2026-11-04, section 11.4). */
   channelExemplars?: readonly ChannelExemplarView[]
   /** Live mechanism references that are read (spec 8.5): the Derive dialogue offers the proposal when there is one. */
@@ -228,9 +235,10 @@ export function SettingsForm({
       if (!result.ok) {
         setSettings(previous)
         toast({ title: 'Could not save', description: result.error, variant: 'error' })
-      } else {
-        toast({ title: 'Saved' })
+        return false
       }
+      toast({ title: 'Saved' })
+      return true
     },
     [settings, toast, channelId],
   )
@@ -357,6 +365,9 @@ export function SettingsForm({
           <Lock archived={channel.archived}>
             {' '}
             <BrandKitTab
+              channelId={channelId}
+              painted={painted}
+              paintedThemeEstimateUsd={paintedThemeEstimateUsd}
               settings={settings}
               saving={saving}
               commit={commit}
@@ -522,16 +533,25 @@ const BASE_COLOURS: { key: BaseColourKey; label: string; hint: string }[] = [
 interface TabProps {
   settings: Settings
   saving: boolean
-  commit: (patch: SettingsPatch, optimistic: Settings) => Promise<void>
+  commit: (patch: SettingsPatch, optimistic: Settings) => Promise<unknown>
 }
 
 function BrandKitTab({
+  channelId,
+  painted,
+  paintedThemeEstimateUsd,
   settings,
   saving,
   commit,
   reel,
   musicBeds,
-}: TabProps & { reel: ReelPiece[]; musicBeds: readonly MusicBedOption[] }) {
+}: TabProps & {
+  channelId: string
+  painted: boolean
+  paintedThemeEstimateUsd: number
+  reel: ReelPiece[]
+  musicBeds: readonly MusicBedOption[]
+}) {
   const { colors } = settings.brandKit
 
   const setColor = (key: BaseColourKey, value: string) => {
@@ -550,7 +570,7 @@ function BrandKitTab({
     void commit({ brandKit: { ...next.brandKit } }, next)
   }
 
-  const setLook = <K extends 'gradePreset' | 'grainPreset' | 'chapterMarking'>(
+  const setLook = <K extends 'gradePreset' | 'grainPreset' | 'chapterMarking' | 'graphicGround'>(
     key: K,
     value: Settings['brandKit']['look'][K],
   ) => {
@@ -653,6 +673,23 @@ function BrandKitTab({
               <option value="heavy">Heavy</option>
             </Select>
           </div>
+          {painted || settings.brandKit.look.graphicGround === 'paper' ? (
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="look-graphic-ground">Graphic ground</Label>
+              <Select
+                id="look-graphic-ground"
+                aria-label="Graphic ground"
+                value={settings.brandKit.look.graphicGround ?? 'flat'}
+                disabled={saving}
+                onChange={(event) =>
+                  setLook('graphicGround', event.target.value as 'flat' | 'paper')
+                }
+              >
+                <option value="flat">Flat</option>
+                <option value="paper">Paper</option>
+              </Select>
+            </div>
+          ) : null}
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="look-chapter-marking">Chapter marking</Label>
             <Select
@@ -674,6 +711,16 @@ function BrandKitTab({
           </div>
         </CardContent>
       </Card>
+
+      {painted ? (
+        <PaintedThemeCard
+          channelId={channelId}
+          settings={settings}
+          saving={saving}
+          commit={commit}
+          estimateUsd={paintedThemeEstimateUsd}
+        />
+      ) : null}
 
       <MusicBedCard settings={settings} saving={saving} commit={commit} beds={musicBeds} />
 

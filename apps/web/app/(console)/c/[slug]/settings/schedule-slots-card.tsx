@@ -38,7 +38,7 @@ export function ScheduleSlotsCard({
 }: {
   settings: Settings
   saving: boolean
-  commit: (patch: SettingsPatch, optimistic: Settings) => Promise<void>
+  commit: (patch: SettingsPatch, optimistic: Settings) => Promise<unknown>
 }) {
   const { toast } = useToast()
   const offset = React.useSyncExternalStore(

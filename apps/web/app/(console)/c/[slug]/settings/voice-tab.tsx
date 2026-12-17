@@ -54,7 +54,7 @@ interface TabProps {
   channelId: string
   settings: Settings
   saving: boolean
-  commit: (patch: SettingsPatch, optimistic: Settings) => Promise<void>
+  commit: (patch: SettingsPatch, optimistic: Settings) => Promise<unknown>
 }
 
 // ---------------------------------------------------------------------------

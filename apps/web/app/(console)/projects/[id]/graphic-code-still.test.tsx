@@ -128,6 +128,50 @@ describe('GraphicCodeStill (decision 295)', () => {
     expect(still.textContent?.trim()).not.toBe('')
   })
 
+  it('draws the paper ground under the graphic when the Brand Kit asks for it', () => {
+    const paper = { ...BRAND, look: { ...BRAND.look, graphicGround: 'paper' as const } }
+    render(<GraphicCodeStill code={code(PROBE)} brand={paper} logos={{}} />)
+    const frame = screen.getByTestId('graphic-still-frame')
+    expect(frame.style.position).toBe('absolute')
+    expect(frame.style.overflow).toBe('hidden')
+    // Paper first in DOM order, so the graphic paints over it.
+    expect(frame.firstElementChild?.querySelector('feTurbulence')).not.toBeNull()
+    expect(screen.getByText('at 108 of 180 in 1920x1080 at 30')).toBeInTheDocument()
+  })
+
+  it('puts the graphic in a positioned, isolated layer after the paper', () => {
+    const paper = { ...BRAND, look: { ...BRAND.look, graphicGround: 'paper' as const } }
+    const plain = 'function Graphic() { return React.createElement("div", null, "plain root") }'
+    render(<GraphicCodeStill code={code(plain)} brand={paper} logos={{}} />)
+    const frame = screen.getByTestId('graphic-still-frame')
+    const layer = screen.getByTestId('graphic-still-layer')
+    expect(layer.style.position).toBe('absolute')
+    expect(layer.style.isolation).toBe('isolate')
+    expect(layer.parentElement).toBe(frame)
+    const paperEl = frame.firstElementChild as HTMLElement
+    expect(paperEl.querySelector('feTurbulence')).not.toBeNull()
+    expect(paperEl.compareDocumentPosition(layer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(layer).toHaveTextContent('plain root')
+  })
+
+  it('draws no paper when the Brand Kit has no graphicGround', () => {
+    const { container } = render(<GraphicCodeStill code={code(PROBE)} brand={BRAND} logos={{}} />)
+    expect(container.querySelector('feTurbulence')).toBeNull()
+  })
+
+  it('keeps the error fallback flat on a paper Brand Kit', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const paper = { ...BRAND, look: { ...BRAND.look, graphicGround: 'paper' as const } }
+    const { container } = render(
+      <GraphicCodeStill
+        code={code('function Graphic() { throw new Error("boom") }')}
+        brand={paper}
+        logos={{}}
+      />,
+    )
+    expect(container.querySelector('feTurbulence')).toBeNull()
+  })
+
   it('shows the title when the code throws', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     render(

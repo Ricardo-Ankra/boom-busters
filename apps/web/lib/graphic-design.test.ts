@@ -134,6 +134,7 @@ import {
   CRITIC_EFFORT,
   criticRequestWith,
   photographForCritic,
+  reviewGraphicWith,
   slotIntent,
   slotTechnique,
   STILL_WRITING_ISSUE,
@@ -791,6 +792,23 @@ describe('the exemplar handed in, and the photograph for the critic (plan 4)', (
       dense: [100, 200],
       sheets: true,
     })
+    expect(inspect.mock.calls[0]![0]).not.toHaveProperty('graphicGround')
+    inspect.mockClear()
+    inspect.mockResolvedValueOnce({
+      layoutIssue: null,
+      shots: [shot],
+      findings: [],
+      dense: [],
+      sheets: {},
+    })
+    await photographForCritic(CONTEXT, SLOT, code.code, {
+      frames: { inspect },
+      motion: DEFAULT_MOTION_IDENTITY,
+      brandLook: { graphicGround: 'paper' },
+      dense: [],
+      deadline: Date.now() + 240_000,
+    })
+    expect(inspect.mock.calls[0]![0]).toMatchObject({ graphicGround: 'paper' })
     const none = await photographForCritic(CONTEXT, SLOT, code.code, {
       motion: DEFAULT_MOTION_IDENTITY,
       dense: [],
@@ -1381,6 +1399,33 @@ describe('reviewGraphic, the critic in a step of its own (decision 389, spec 202
     expect('effort' in fix).toBe(false)
   })
 
+  it('tells the critic a film is painted, and on paper, only when it is', async () => {
+    const slot = await stored()
+    const bible = {
+      ...FIRST_CHANNEL_IN_USE,
+      bible: {
+        ...FIRST_CHANNEL_IN_USE.bible,
+        medium: 'painting' as const,
+        paintedStyleLine: 'A gouache painting.',
+      },
+    }
+    const headOf = async (options: Record<string, unknown>) => {
+      inspect.mockResolvedValueOnce(photographed())
+      const complete = vi.fn().mockResolvedValue(report())
+      await reviewGraphicWith(complete, CONTEXT, slot, {
+        frames: { inspect: (input: Frames.FramesInput) => inspect(input) },
+        ...options,
+      } as never)
+      return complete.mock.calls[0]![0].messages[0].content as string
+    }
+    const painted = await headOf({ bible, brandLook: { graphicGround: 'paper' } })
+    expect(painted).toContain('"A gouache painting."')
+    expect(painted).toContain('paper ground')
+    const plain = await headOf({ bible: FIRST_CHANNEL_IN_USE })
+    expect(plain).not.toContain('A gouache painting.')
+    expect(plain).not.toContain('paper ground')
+  })
+
   it("hands the critic the channel's look references, before the sheets and the frames", async () => {
     const slot = await stored()
     const REF: Providers.CriticReference = {
@@ -1802,5 +1847,60 @@ describe("the critic's effort (decision 518)", () => {
 
   it('sets the effort on the request when one is given', () => {
     expect(criticRequestWith('medium', request)).toEqual({ ...request, effort: 'medium' })
+  })
+})
+
+describe('designGraphicWith tells the designer a film is painted', () => {
+  const PAINTED_BIBLE = {
+    ...FIRST_CHANNEL_IN_USE,
+    bible: {
+      ...FIRST_CHANNEL_IN_USE.bible,
+      medium: 'painting' as const,
+      paintedStyleLine: 'A gouache painting.',
+    },
+  }
+  const systemOf = (complete: ReturnType<typeof vi.fn>) =>
+    complete.mock.calls[0]![0].system as string
+
+  it('a painted bible and a paper brand put the style line and the paper sentence in the system', async () => {
+    const complete = vi.fn().mockResolvedValue(answer('$4bn'))
+    await designGraphicWith(complete, CONTEXT, SLOT, {
+      bible: PAINTED_BIBLE,
+      brandLook: { graphicGround: 'paper' },
+    })
+    const system = systemOf(complete)
+    expect(system).toContain('"A gouache painting."')
+    expect(system).toContain('paper ground')
+  })
+
+  it('a painted bible on a flat ground is told the style and not the paper', async () => {
+    const complete = vi.fn().mockResolvedValue(answer('$4bn'))
+    await designGraphicWith(complete, CONTEXT, SLOT, { bible: PAINTED_BIBLE })
+    const system = systemOf(complete)
+    expect(system).toContain('"A gouache painting."')
+    expect(system).not.toContain('paper ground')
+  })
+
+  it('a photograph bible with no brand leaves the request as it was', async () => {
+    const plain = vi.fn().mockResolvedValue(answer('$4bn'))
+    await designGraphicWith(plain, CONTEXT, SLOT, { bible: FIRST_CHANNEL_IN_USE })
+    const flat = vi.fn().mockResolvedValue(answer('$4bn'))
+    await designGraphicWith(flat, CONTEXT, SLOT, {
+      bible: FIRST_CHANNEL_IN_USE,
+      brandLook: {},
+    })
+    expect(systemOf(plain)).not.toContain("This channel's painted look")
+    expect(systemOf(flat)).toBe(systemOf(plain))
+  })
+
+  it('a photograph bible on paper is told the paper only', async () => {
+    const complete = vi.fn().mockResolvedValue(answer('$4bn'))
+    await designGraphicWith(complete, CONTEXT, SLOT, {
+      bible: FIRST_CHANNEL_IN_USE,
+      brandLook: { graphicGround: 'paper' },
+    })
+    const system = systemOf(complete)
+    expect(system).toContain('paper ground')
+    expect(system).not.toContain('outline treatment')
   })
 })

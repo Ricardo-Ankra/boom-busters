@@ -26,7 +26,7 @@ export function MusicBedCard({
 }: {
   settings: Settings
   saving: boolean
-  commit: (patch: SettingsPatch, optimistic: Settings) => Promise<void>
+  commit: (patch: SettingsPatch, optimistic: Settings) => Promise<unknown>
   beds: readonly MusicBedOption[]
 }) {
   const chosen = settings.music.defaultBedId

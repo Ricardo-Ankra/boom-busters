@@ -95,6 +95,7 @@ vi.mock('./model-actions', () => ({
   refreshModelListsAction: (...args: unknown[]) => refreshModelListsAction(...args),
 }))
 const routerRefresh = vi.fn()
+vi.mock('./painted-theme-actions', () => ({ proposePaintedThemeAction: vi.fn() }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: routerRefresh }) }))
 
 const toast = vi.fn()

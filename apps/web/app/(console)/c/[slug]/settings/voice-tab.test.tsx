@@ -103,6 +103,7 @@ vi.mock('./voice-actions', () => ({
 }))
 
 const refreshModelListsAction = vi.fn()
+vi.mock('./painted-theme-actions', () => ({ proposePaintedThemeAction: vi.fn() }))
 vi.mock('./model-actions', () => ({
   refreshModelListsAction: (...args: unknown[]) => refreshModelListsAction(...args),
 }))

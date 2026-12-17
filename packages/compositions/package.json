@@ -16,6 +16,8 @@
     "./social-card": "./src/components/SocialPostCard.tsx",
     "./geo": "./src/geo/index.ts",
     "./fonts": "./src/fonts/catalog.ts",
+    "./paper-layers": "./src/lib/paper-layers.ts",
+    "./palette-checks": "./src/lib/palette-checks.ts",
     "./webpack-override": "./src/webpack-override.ts"
   },
   "scripts": {

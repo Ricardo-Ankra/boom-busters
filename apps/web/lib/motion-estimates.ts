@@ -64,7 +64,7 @@ export const DERIVE_TOKENS = {
 function routeEstimate(
   settings: Settings,
   workspace: WorkspaceSettings,
-  task: 'graphics' | 'critic',
+  task: 'graphics' | 'critic' | 'direction',
   tokens: { in: number; out: number },
 ): number {
   const route = settings.modelRouting[task]
@@ -92,6 +92,13 @@ export function derivationEstimateTable(
     perPairwise: on('critic', DERIVE_TOKENS.pairwise),
     perProposal: on('graphics', DERIVE_TOKENS.propose),
   }
+}
+
+/** The painted theme card's one vision call, priced on the direction route. */
+const PAINTED_THEME_TOKENS = { in: 6000, out: 2500 }
+
+export function paintedThemeEstimateUsd(settings: Settings, workspace: WorkspaceSettings): number {
+  return routeEstimate(settings, workspace, 'direction', PAINTED_THEME_TOKENS)
 }
 
 export function identityDraftEstimateUsd(

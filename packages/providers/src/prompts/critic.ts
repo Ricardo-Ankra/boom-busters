@@ -23,11 +23,12 @@ import type {
   PairwiseAnswer,
   MotionIdentity,
   MotionMetrics,
+  PaintedGraphics,
   ReferencePurpose,
 } from '@boom-busters/schemas'
 import { z } from 'zod'
 import { outputBudget, type LLMTaskRequest, type MsgImage } from '../llm/types'
-import { motionIdentityBlock, type ReviewFrame } from './graphics'
+import { motionIdentityBlock, paintedGraphicsBlock, type ReviewFrame } from './graphics'
 import { formatIssues, parseJsonCompletion } from './json'
 import { capList, dropItems, ignoreRepairs, trimField, type Note } from './repair'
 
@@ -78,6 +79,8 @@ export interface CriticPlan {
 
 export interface CriticInput {
   motion: MotionIdentity
+  /** A painted film, or one on the house paper ground: the critic is told, and flags what hides it. */
+  painted?: PaintedGraphics
   plan: CriticPlan
   slot: {
     durationMs: number
@@ -183,8 +186,14 @@ function findingsLines(findings: readonly string[]): string {
     .join('\n')}`
 }
 
+/** The cached head: the motion identity, the painted block when there is one, the mechanisms. */
+function criticHead(input: { motion: MotionIdentity; painted?: PaintedGraphics }): string {
+  const painted = input.painted ? `\n\n${paintedGraphicsBlock(input.painted, 'critic')}` : ''
+  return `${motionIdentityBlock(input.motion).trim()}${painted}\n\n${MECHANISMS_LIST}`
+}
+
 export function buildCriticRequest(input: CriticInput): LLMTaskRequest {
-  const head = `${motionIdentityBlock(input.motion).trim()}\n\n${MECHANISMS_LIST}`
+  const head = criticHead(input)
   const words = input.slot.words
     .map((word) => `${seconds(word.offsetMs)} "${word.text}"`)
     .join(', ')
@@ -278,11 +287,12 @@ function verifyLines(verify: NonNullable<CriticInput['verify']>): string {
  */
 export function buildPairwiseRequest(input: {
   motion: MotionIdentity
+  painted?: PaintedGraphics
   plan: CriticPlan
   a: CriticInput['sheets']
   b: CriticInput['sheets']
 }): LLMTaskRequest {
-  const head = `${motionIdentityBlock(input.motion).trim()}\n\n${MECHANISMS_LIST}`
+  const head = criticHead(input)
   const images: MsgImage[] = []
   const labels: string[] = []
   for (const [name, sheets] of [

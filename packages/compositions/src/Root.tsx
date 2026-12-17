@@ -536,6 +536,33 @@ export function Root() {
       />
 
       <Composition
+        id="GraphicCodePaper"
+        component={GraphicCode}
+        durationInFrames={240}
+        {...WIDE}
+        defaultProps={{
+          payload: GRAPHIC_CODE_PAYLOAD,
+          brand: {
+            ...FIXTURE_BRAND,
+            colors: {
+              ...FIXTURE_BRAND.colors,
+              primary: '#2b2118',
+              accent: '#b4541a',
+              background: '#f3ead8',
+              surface: '#fbf6ea',
+              textPrimary: '#2b2118',
+              textSecondary: '#6b5a48',
+              captionHighlight: '#b4541a',
+              chartSeries: ['#b4541a', '#2f5d8a', '#4a7c59', '#7a4e8a', '#a63232', '#2e7d7a'],
+              semantic: { collapse: '#a63232', recovery: '#4a7c59' },
+            },
+            look: { ...FIXTURE_BRAND.look, graphicGround: 'paper' },
+          },
+          durationInFrames: 240,
+        }}
+      />
+
+      <Composition
         id="WatermarkLogo"
         component={WatermarkFixture}
         durationInFrames={30}

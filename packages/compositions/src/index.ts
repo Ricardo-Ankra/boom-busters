@@ -33,6 +33,10 @@ export { KaraokeCaptions } from './components/KaraokeCaptions'
 export { MusicBed } from './components/MusicBed'
 
 export { loadBrandFonts } from './fonts/load'
+export { googleFont, nearestWeight } from './fonts/catalog'
 
 export * from './geo'
 export { msToFrames } from './lib/motion'
+export { PaperGround, paperEdgeTone, paperLayers } from './lib/paper'
+export type { PaperLayers } from './lib/paper'
+export { paletteIssues } from './lib/palette-checks'

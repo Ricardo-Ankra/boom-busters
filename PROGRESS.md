@@ -15702,3 +15702,110 @@ Decisions made:
 - **Both second tries at 64,000, the first at 32,000.** A design that passes
   first time costs what it did; any second try has room for the reason and
   the refused design on top of the thinking.
+
+## Graphics that match a painted channel (decision 543)
+
+Design: `docs/superpowers/specs/2026-12-17-painted-graphics-theme-design.md`.
+Plan: `docs/superpowers/plans/2026-12-17-painted-graphics-theme.md`.
+
+Human Psychology Explained has painted stills and a recurring character, but
+its graphics still drew on the house palette, the house fonts and a flat dark
+lift, so they looked like they came from another film. A graphic on a painted
+channel now takes the stills' outline treatment, an optional paper ground and
+a theme proposed from the character picture. Boom & Busters keeps every prompt
+and every golden byte for byte.
+
+- [x] Task 1: `graphicGround` ("paper" or flat) on the Brand Kit look, and
+      `paintedGraphicsOf(bible, look, colors)`, which returns the style line,
+      the stroke role (the colour with the best contrast on the background)
+      and whether paper is set. It returns null on a photograph channel with
+      no paper.
+- [x] Task 2: `PaperGround` and `paperEdgeTone` in the compositions package;
+      `GraphicBackdrop` draws paper when the ground says so. New fixture
+      composition `GraphicCodePaper` with its own golden; no existing golden
+      touched.
+- [x] Task 3: the board's graphic still draws the same paper, under a
+      positioned, isolated layer that mirrors the player's `AbsoluteFill`.
+- [x] Task 4: a painted block in the designer's system prompt and in the
+      critic's head, built by `paintedGraphicsBlock`; wired through
+      `graphic-design-core` with the new `FramesOptions.brandLook`.
+- [x] Task 5: `paletteIssues` (body ink, footage ink, series contrast and
+      series distance) and the painted theme prompt: request builder, parser
+      and mock.
+- [x] Task 6: `proposePaintedTheme` and `proposePaintedThemeAction` on the
+      server, with the cost estimate in `motion-estimates.ts`.
+- [x] Task 7: Settings, Brand Kit: the Match the painted look card (Propose,
+      current against proposed colours, fonts with their own tick, style
+      guide, Apply, Discard) and the Graphic ground select. e2e covers the
+      card, the select and the reload.
+
+Decisions made:
+
+- **Owner calls, 2026-12-17.** Option B, the paper ground, over a flat tint.
+  The fonts get their own tick in the card, so the owner can take the colours
+  and keep the type. The theme is built into the app rather than fixed as a
+  one-off settings change on this channel.
+- **Calls made without the owner (spec, correct any).** The card sits on the
+  Brand Kit tab, not Motion, because most of what it writes is Brand Kit.
+  Apply sets the paper ground on, and the select can turn it off. The
+  `numbers` and `captions` fonts are never changed by a proposal; the other
+  roles change family only. The card and the select show only on painted
+  channels. The paper sits behind graphics only, not chapter or end cards. A
+  hand-written style guide is replaced only when its row is ticked. The
+  full-frame rule is held by the prompt and the critic, not a scan. The
+  palette may turn light, and contrast is checked against the paper's edge
+  tone too.
+- **Paper is keyed on the ground, not the medium.** `paintedGraphicsOf` reads
+  `graphicGround`, so a channel switched back to photograph with paper still
+  set keeps telling the designer not to paint over it.
+- **The series distance is 37, not 60.** The house palette's green #10b981
+  and teal #14b8a6 are 37.2 apart, and the house Brand Kit ships and reads on
+  screen, so the check has to pass it. 37 is the largest whole number it
+  passes.
+- **Propose makes at most two model calls**, calling `callLlm` directly. The
+  second runs only when the first cannot be parsed or fails the palette, font
+  or length checks, and it carries the rejection. When the second answer
+  cannot be read, the card falls back to the first and shows its failures
+  rather than nothing.
+- **The server code imports compositions by subpath** (`./fonts`, the new
+  `./palette-checks`). The package index pulled `DocumentaryMaster` into the
+  react-server graph and the whole Settings page died with a Build Error;
+  unit tests could not see it and e2e caught it.
+- **The board still wraps the graphic in an isolated, positioned layer** that
+  mirrors the player's `AbsoluteFill`, so a graphic with a non-positioned
+  root never paints under the paper.
+- **The critic's paper line appears only with paper, and the glossy-chart
+  line only with a style line.** Without them the critic would flag a flat
+  channel for missing paper, or a chart for a style it was never given.
+- **`FramesOptions.brandLook` carries the look** from the channel's settings,
+  the same source the render uses. `options.brand` holds colours and fonts
+  but no `look`, so the ground was unreachable without it.
+- **The exemplar loop and `translate-exemplars` are unchanged** and pass no
+  `painted`, so their prompts stay as they were.
+- **The critic's frames draw the paper.** `FramesInput.graphicGround` puts a
+  static paper layer under `#frame` in `frameDocument` (`paperHtml`, built
+  from the same `paperLayers` as `PaperGround`, imported through the new
+  `./paper-layers` subpath, never the package index), so the critic sees what
+  the film shows. The contrast check still measures against the ancestor's
+  background, unchanged.
+- **`textPrimary` is checked directly.** `paletteIssues` tests textPrimary on
+  the background and on the paper edge (the designer writes words in it, so a
+  fallback ink does not count), and the two semantic colours at 3:1 against
+  the background.
+- **The SVG scene previews in `slot-previews.tsx` do not draw the paper, on
+  purpose.** They are the pre-decision-295 scene graphics, which new painted
+  channels do not have.
+- **Propose calls `callLlm` directly** to hold the two-call limit, and keeps
+  what `callForAnswer` does: a cut-off first reply is retried at double the
+  budget (up to the ceiling), and the retry carries the ledger purpose.
+
+**Ships with the deploy.** Vercel, then `deploy:remotion` (the paper in
+`GraphicBackdrop` and the new `GraphicCodePaper` fixture composition) and
+`deploy:stacks boom-busters-broker` (the new Brand Kit field in the timeline
+schema), each only when the owner asks. Until both stack deploys run, a paper
+timeline renders flat, never a 422. No migration.
+
+**Open for the owner, after the deploy:** on Human Psychology Explained, open
+Settings, then Brand Kit, then Propose (the cost shows on the button). Check
+the colours and fonts, tick or untick the rows, and Apply. Then redesign one
+graphic on a board and compare it with a still.

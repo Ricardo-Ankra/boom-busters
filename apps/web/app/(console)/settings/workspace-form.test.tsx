@@ -93,6 +93,9 @@ vi.mock('../c/[slug]/settings/voice-actions', () => ({
 }))
 vi.mock('../c/[slug]/settings/model-actions', () => ({ refreshModelListsAction: vi.fn() }))
 
+vi.mock('../c/[slug]/settings/painted-theme-actions', () => ({
+  proposePaintedThemeAction: vi.fn(),
+}))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }))
 vi.mock('@/components/ui/toast', () => ({ useToast: () => ({ toast: vi.fn() }) }))
 

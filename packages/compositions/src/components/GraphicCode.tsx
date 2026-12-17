@@ -65,7 +65,7 @@ export function GraphicCode({
   // order only among themselves; otherwise a raised one paints over every
   // overlay and the captions, and the closing card looks see-through.
   return (
-    <GraphicBackdrop colors={colors}>
+    <GraphicBackdrop colors={colors} ground={brand.look.graphicGround}>
       <AbsoluteFill style={{ isolation: 'isolate' }}>{content}</AbsoluteFill>
     </GraphicBackdrop>
   )
