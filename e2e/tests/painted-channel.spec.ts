@@ -234,7 +234,7 @@ test.describe('a painted channel', () => {
     page,
   }) => {
     await page.goto(brandKitTab)
-    await page.getByRole('button', { name: /^Propose \(about \$/ }).click()
+    await page.getByRole('button', { name: /^Propose \(from about \$/ }).click()
     await expect(page.getByText('Upload a picture of the recurring character first.')).toBeVisible({
       timeout: 15_000,
     })
