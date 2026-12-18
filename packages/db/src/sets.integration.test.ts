@@ -179,6 +179,32 @@ suite('project sets', () => {
     expect(added?.occupiedPlate).toBeNull()
   })
 
+  it("clips a book's over-long occupants so the set still parses and saves", async () => {
+    const long = 'x'.repeat(600)
+    await seedSetsFromLocations(db, projectId, [
+      {
+        name: 'The hall',
+        look: 'a hall',
+        occupants: [
+          { label: 'the father', look: long },
+          { label: 'the mother', look: long },
+          { label: 'the son', look: long },
+          { label: 'the daughter', look: long },
+          { label: 'the dog', look: long },
+        ],
+      },
+    ])
+    const sets = await listProjectSets(db, projectId)
+    const set = sets.find((s) => s.name === 'The hall')!
+    const lines = set.occupants.split('\n')
+    expect(lines).toHaveLength(4)
+    for (const line of lines) expect(line.length).toBeLessThanOrEqual(200)
+    expect(set.occupants.length).toBeLessThanOrEqual(1200)
+    expect(lines[0]!.startsWith('the father: ')).toBe(true)
+    const again = await updateProjectSet(db, set.id, { occupants: set.occupants })
+    expect(again.occupants).toBe(set.occupants)
+  })
+
   it("leaves an existing set's occupants alone on a reseed, even when empty", async () => {
     await seedSetsFromLocations(db, projectId, [{ name: 'Kitchen', look: 'small' }])
     const added = await seedSetsFromLocations(db, projectId, [

@@ -300,7 +300,7 @@ export async function seedSetsFromLocations(
         projectId,
         name,
         look: location.look.trim(),
-        occupants: formatOccupants(location.occupants ?? []),
+        occupants: formatOccupants(fitOccupants(location.occupants ?? [])),
       })
       // Two drafts racing on the same book must not fail the step.
       .onConflictDoNothing()
@@ -308,6 +308,26 @@ export async function seedSetsFromLocations(
     if (row) added.push(toSet(row))
   }
   return added
+}
+
+/**
+ * A book's occupants cut to a set's limits: the first few, each line at most
+ * SET_OCCUPANT_LINE_MAX. The look is clipped and the label kept whole where it
+ * fits, so a long draft never leaves a set that fails to parse.
+ */
+function fitOccupants(
+  list: readonly { label: string; look: string }[],
+): { label: string; look: string }[] {
+  return list
+    .slice(0, SET_OCCUPANTS_MAX)
+    .map((o) => {
+      const label = o.label.replace(/\s+/g, ' ').trim().slice(0, SET_OCCUPANT_LINE_MAX)
+      const look = o.look.replace(/\s+/g, ' ').trim()
+      if (look === '') return { label, look }
+      const room = SET_OCCUPANT_LINE_MAX - label.length - 2
+      return { label, look: room > 0 ? look.slice(0, room).trim() : '' }
+    })
+    .filter((o) => o.label !== '')
 }
 
 /** The removed sets a book still names, each with the location that names it. */
