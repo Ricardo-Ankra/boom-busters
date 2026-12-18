@@ -545,6 +545,17 @@ function ShotRow({
         </Button>
       </div>
 
+      {/* What the voice says while this shot is on screen, so a pick can be
+          judged against its words. */}
+      {shot.narration ? (
+        <p
+          aria-label={`Shot ${n} narration`}
+          className="border-l-2 border-[var(--color-border)] pl-2 text-[13px] text-[var(--color-text-primary)]"
+        >
+          &ldquo;{shot.narration}&rdquo;
+        </p>
+      ) : null}
+
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <div
           className="flex flex-wrap items-center gap-1.5"
