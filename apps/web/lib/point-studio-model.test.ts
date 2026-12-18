@@ -14,7 +14,11 @@ import {
   timelines,
   updateShort,
 } from '@boom-busters/db'
-import { PointScriptRecordSchema, TimelineSchema } from '@boom-busters/schemas'
+import {
+  PointPlanRecordSchema,
+  PointScriptRecordSchema,
+  TimelineSchema,
+} from '@boom-busters/schemas'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@/lib/db'
 import { CHAPTER_IDS, seedPointShort } from './point-studio.fixture'
@@ -132,6 +136,23 @@ describeDb('pointStudioModel', () => {
     expect(model.shots.every((shot) => ['left', 'centre', 'right'].includes(shot.crop))).toBe(true)
     expect(model.shots.map((shot) => shot.source)).toContain('long form')
     expect(model.shots.map((shot) => shot.source)).toContain('new')
+  })
+
+  it("gives each shot the words heard over it, the shots' words together the whole narration", async () => {
+    const row = (await getShort(db, shortId))!
+    const timeline = TimelineSchema.parse(row.sourceTimeline)
+    const plan = PointPlanRecordSchema.parse(row.pointPlan)
+
+    const model = await studioOf()
+
+    expect(model.shots.every((shot) => shot.narration.length > 0)).toBe(true)
+    expect(model.shots.map((shot) => shot.narration).join(' ')).toBe(
+      timeline.captions.words.map((word) => word.text).join(' '),
+    )
+    // A later shot opens on the word its plan entry starts at.
+    expect(model.shots[1]!.narration.split(' ')[0]).toBe(
+      timeline.captions.words[plan.shots[1]!.startWord]!.text,
+    )
   })
 
   it("offers the long form's slots as the library and presigns thumbnails", async () => {

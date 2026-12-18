@@ -94,6 +94,7 @@ function studioModel(overrides: Partial<PointStudioModel> = {}): PointStudioMode
         crop: 'centre',
         motion: 'kenburns-in',
         source: 'long form',
+        narration: 'Nobody checked the one number that mattered.',
       },
       {
         index: 1,
@@ -104,6 +105,7 @@ function studioModel(overrides: Partial<PointStudioModel> = {}): PointStudioMode
         crop: 'left',
         motion: 'static',
         source: 'new',
+        narration: '',
       },
     ],
     library: [
@@ -240,6 +242,17 @@ describe('PointStudio', () => {
       'aria-pressed',
       'true',
     )
+  })
+
+  it('shows the words heard over each shot, and nothing for a shot with none', () => {
+    renderStudio()
+
+    const first = screen.getByRole('group', { name: 'Shot 1' })
+    expect(within(first).getByLabelText('Shot 1 narration')).toHaveTextContent(
+      '“Nobody checked the one number that mattered.”',
+    )
+    const second = screen.getByRole('group', { name: 'Shot 2' })
+    expect(within(second).queryByLabelText('Shot 2 narration')).not.toBeInTheDocument()
   })
 
   it('lists the rule book findings with the shot they concern', () => {

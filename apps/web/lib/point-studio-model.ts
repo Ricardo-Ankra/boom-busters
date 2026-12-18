@@ -91,6 +91,8 @@ export interface PointStudioShot {
   motion: PointShotMotion
   /** A picture from the long form's board, or one fetched for this Short. */
   source: 'long form' | 'new'
+  /** The words heard over this shot, from the same clock as its time; empty when none can be read. */
+  narration: string
 }
 
 export interface PointStudioParagraph {
@@ -266,6 +268,22 @@ export async function pointStudioModel(
         : undefined
     return { startMs: slot?.startMs ?? 0, durationMs: slot?.durationMs ?? 0 }
   }
+  // The words a shot's startWord counts in: the voiced layout's, or else the
+  // stored cut's captions, the same fallback the clock takes.
+  const clockWords: readonly { text: string }[] = layout
+    ? layout.words
+    : stored.success && stored.data.slots.length === planShots.length
+      ? stored.data.captions.words
+      : []
+  const narrationOf = (index: number): string => {
+    const first = index === 0 ? 0 : planShots[index]!.startWord
+    const next = planShots[index + 1]
+    const end = next ? next.startWord : clockWords.length
+    return clockWords
+      .slice(first, end)
+      .map((word) => word.text)
+      .join(' ')
+  }
   const shots: PointStudioShot[] = []
   for (const [index, shot] of planShots.entries()) {
     const slot = shot.slot
@@ -282,6 +300,7 @@ export async function pointStudioModel(
       crop: shot.crop,
       motion: shot.motion,
       source: isNew ? 'new' : 'long form',
+      narration: narrationOf(index),
     })
   }
   const inPlan = (slot: TimelineSlot): boolean =>
