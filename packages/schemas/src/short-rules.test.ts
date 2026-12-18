@@ -39,6 +39,8 @@ describe('short rules', () => {
       tailMaxMs: 100,
       safeArea: { x0: 60, x1: 960, y0: 380, y1: 1540 },
       newImagesMax: 4,
+      newStillsMax: 8,
+      newGraphicsMax: 3,
       pointsMin: 3,
       pointsMax: 5,
       paragraphGapMs: 150,

@@ -62,7 +62,18 @@ export async function planPointShotsWith(
     parse: (text, note) =>
       parsePointPlan(
         text,
-        { wordCount: input.words.length, libraryCount: input.library.length },
+        input.pictures === 'new'
+          ? {
+              wordCount: input.words.length,
+              libraryCount: input.library.length,
+              pictures: 'new',
+              library: input.library,
+              castNames: (input.cast ?? []).map((c) => c.name),
+              setNames: (input.sets ?? []).map((s) => s.name),
+              claimCount: (input.claims ?? []).length,
+              words: input.words.map((w) => w.text),
+            }
+          : { wordCount: input.words.length, libraryCount: input.library.length },
         note,
       ),
     complete,

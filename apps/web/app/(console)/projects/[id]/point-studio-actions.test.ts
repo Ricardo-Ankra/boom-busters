@@ -437,6 +437,32 @@ describeDb('point studio actions', () => {
       expect(after.shots[0]).toMatchObject({ shortDesign: { outcome: 'designed' }, cueEndWord: 9 })
     })
 
+    it('drops the brief of a graphic made for the Short when a library picture replaces it', async () => {
+      const marked = PointPlanRecordSchema.parse((await stored()).pointPlan)
+      const brief = {
+        type: 'graphic' as const,
+        intent: 'The fall',
+        coversText: 'the fall',
+        description: 'The fall',
+        motion: { kind: 'static' as const },
+        transition: 'cut' as const,
+      }
+      marked.shots = marked.shots.map((shot, index) =>
+        index <= 1 ? { ...shot, graphicBrief: brief } : shot,
+      )
+      await updateShort(db, shortId, { pointPlan: marked })
+
+      expect(await savePointShot(shortId, 1, { ref: 3 }, 'right', 'kenburns-out')).toEqual({
+        ok: true,
+      })
+      expect(await savePointShot(shortId, 0, null, 'left', 'punch')).toEqual({ ok: true })
+
+      const after = PointPlanRecordSchema.parse((await stored()).pointPlan)
+      expect(after.shots[1]!.graphicBrief).toBeUndefined()
+      // A crop change keeps the graphic and its brief.
+      expect(after.shots[0]!.graphicBrief).toEqual(brief)
+    })
+
     it('keeps the picture and changes only crop and motion when no choice is given', async () => {
       const before = PointPlanRecordSchema.parse((await stored()).pointPlan)
 

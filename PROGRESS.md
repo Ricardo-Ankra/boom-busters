@@ -16010,3 +16010,65 @@ Decisions made:
   picture to crop and still shows its type.
 
 **Ships with the Vercel deploy.** No migration, no stack deploy.
+
+## New pictures for Shorts (decision 548)
+
+Owner ask (2026-12-18): a Short's stills drawn fresh for 9:16 and its graphics
+designed for the Short, where today it reuses the long film's pictures. Owner's
+calls: mix B (new stills and Short-made graphics, per channel) and approach 1
+(the plan step proposes them, the fetch and the designer make them).
+
+- [x] Task 1: the `shortPictures` setting (`film` default, `new`), the new
+      pending kinds (a still with `depicts` and `set`, a graphic with its
+      claims and a fallback prompt) and the voice speed fields.
+- [x] Task 2: `fetchPendingShot` refuses a pending graphic, which is designed
+      rather than fetched.
+- [x] Task 3: a pending graphic is paced as a graphic from the plan onwards;
+      the rule book's caps by mode (`newStillsMax` 8, `newGraphicsMax` 3).
+- [x] Task 4: the point plan asks for New for the Short in the provider.
+- [x] Task 5: the plan step plans it (refused plans are asked once more), and a
+      new Short still carries its cast and set.
+- [x] Task 6: Short graphics for the Short's own figures, with a new still to
+      fall back on; the code logo library moves to its own module.
+- [x] Task 7: Shorts are voiced at their film's speed, and only a missing voice
+      source is bought again.
+- [x] Task 8: Settings, Models has a "Short pictures" select ("From the film",
+      "New for the Short") beside the graphics review switch. The per Short
+      estimate with New for the Short prices the larger still cap and three
+      graphic designs on the graphics route. The studio shows a pending graphic
+      as a graphic and a pending new still as new with its prompt, and its
+      findings (and the card's count) follow the channel's setting.
+
+Decisions made:
+
+- **Calls made without the owner (correct any).** The setting is per channel,
+  under the feature switches, default "From the film"; Boom & Busters stays on
+  it. Shorts take the film's voice speed on every channel, Boom & Busters
+  included. Figures are listed by the planner and checked for coverage by the
+  code, not found by a code detector. A refused plan is asked once more, in
+  "New for the Short" only. A pending graphic is paced as a graphic from the
+  plan onwards. A new graphic's claims and logos come from all of the point's
+  source chapters. A failed graphic falls back to a new still; a failed
+  fallback is dropped and the shot before holds. An old Short paragraph with no
+  stored source is voiced again rather than stretched from a source that does
+  not exist.
+- Builder's calls: the estimate prices one graphic as the build call of a
+  derivation (`DERIVE_TOKENS.build`) on the graphics route, since the board has
+  no per graphic figure of its own. The estimate counts the cap (8 stills, 3
+  graphics) and, per graphic, the build call only. It leaves out the graphics
+  review (on by default), a retry, and a fallback still bought for a graphic
+  that could not be made, so it is a figure for the stills and builds, not an
+  upper bound on the whole Short.
+- Production data changed the same day with the owner's approval (data, not
+  code): Human Psychology Explained moved to bible v9 (every format: shotHold
+  1, an opening window of 90 s with 2.5 s shots, the body about one shot per
+  5 s; the direction asks for a cut on every beat), its shot list routed to
+  claude-sonnet-5-5, its motion style guide rewritten for the painted paper and
+  ink look, and the embarrassing-moments film moved onto v9. The owner still
+  has to re-speed its narration, re-plan, fetch, assemble and rebuild its four
+  Shorts.
+
+Open for the owner, after the deploy: set Human Psychology Explained to New for
+the Short in Settings, Models; rebuild the embarrassing-moments Shorts.
+
+**Ships with the Vercel deploy.** No migration, no stack or Remotion deploy.

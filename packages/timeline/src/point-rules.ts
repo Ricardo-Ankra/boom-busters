@@ -1,5 +1,5 @@
 import { CARD_SLOT_TYPES, SHORT_PHASES, SHORT_RULES, countWords } from '@boom-busters/schemas'
-import type { ShortPhase, Timeline } from '@boom-busters/schemas'
+import type { ShortPhase, ShortPictures, Timeline } from '@boom-busters/schemas'
 
 /**
  * A compiled point Short measured against the rule book (playbook Shorts spec
@@ -37,8 +37,11 @@ export function checkShortRules(input: {
   timeline: Timeline
   paragraphs: readonly { text: string; phase: ShortPhase }[]
   newImageCount: number
+  /** 'new' counts stills and graphics against their own caps; absent is the film check. */
+  pictures?: ShortPictures
+  newGraphicCount?: number
 }): RuleFinding[] {
-  const { timeline, paragraphs, newImageCount } = input
+  const { timeline, paragraphs, newImageCount, pictures, newGraphicCount = 0 } = input
   const rules = SHORT_RULES
   const findings: RuleFinding[] = []
 
@@ -148,7 +151,14 @@ export function checkShortRules(input: {
     })
   }
 
-  if (newImageCount > rules.newImagesMax) {
+  if (pictures === 'new') {
+    if (newImageCount > rules.newStillsMax || newGraphicCount > rules.newGraphicsMax) {
+      findings.push({
+        rule: 'new-images',
+        message: `The Short asks for ${newImageCount} new stills and ${newGraphicCount} new graphics; the rule book allows ${rules.newStillsMax} and ${rules.newGraphicsMax}`,
+      })
+    }
+  } else if (newImageCount > rules.newImagesMax) {
     findings.push({
       rule: 'new-images',
       message: `The Short asks for ${newImageCount} new images; the rule book allows ${rules.newImagesMax}`,

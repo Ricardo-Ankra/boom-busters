@@ -1,5 +1,5 @@
 import { SHORT_RULES } from '@boom-busters/schemas'
-import { isCuedGraphic, paceGraphicShots } from './point-graphics'
+import { isCuedShot, paceGraphicShots } from './point-graphics'
 import type { GraphicPaceReport, PaceableShot } from './point-graphics'
 import { endsClause } from './reading-hold'
 
@@ -62,10 +62,10 @@ export function pacePictureShots<T extends PaceableShot>(
     let changed = false
     for (let at = 1; at < shots.length; at += 1) {
       const shot = shots[at]!
-      if (isCuedGraphic(shot.slot) || opensPhrase(words, shot.startWord)) continue
+      if (isCuedShot(shot) || opensPhrase(words, shot.startWord)) continue
       const before = shots[at - 1]!
       const after = shots[at + 1]
-      const lo = isCuedGraphic(before.slot) ? shot.startWord : before.startWord + 1
+      const lo = isCuedShot(before) ? shot.startWord : before.startWord + 1
       const hi = (after ? after.startWord : words.length) - 1
       for (let distance = 1; distance <= PHRASE_SNAP_WORDS; distance += 1) {
         const found = [shot.startWord + distance, shot.startWord - distance].find(
@@ -85,7 +85,7 @@ export function pacePictureShots<T extends PaceableShot>(
   const fold = (): boolean => {
     for (let at = 0; at < shots.length; at += 1) {
       const shot = shots[at]!
-      if (isCuedGraphic(shot.slot)) continue
+      if (isCuedShot(shot)) continue
       if (endMsOf(at) - startMsOf(at) >= SHORT_RULES.shotMinMs) continue
       if (at > 0) {
         shots.splice(at, 1)
@@ -93,7 +93,7 @@ export function pacePictureShots<T extends PaceableShot>(
         return true
       }
       const next = shots[1]
-      if (next !== undefined && !isCuedGraphic(next.slot)) {
+      if (next !== undefined && !isCuedShot(next)) {
         shots.splice(1, 1)
         report.folded += 1
         return true

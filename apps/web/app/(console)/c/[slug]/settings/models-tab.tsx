@@ -9,11 +9,13 @@ import {
 import {
   LLM_PROVIDERS,
   LLM_TASKS,
+  SHORT_RULES,
   STILL_PROVIDERS,
   type LlmProvider,
   type LlmTask,
   type Settings,
   type SettingsPatch,
+  type ShortPictures,
   type StillProvider,
 } from '@boom-busters/schemas'
 import Link from 'next/link'
@@ -467,6 +469,30 @@ export function ModelsTab({
                     five axes. What it finds worth fixing goes to the Motion graphics model as one
                     fix. Two calls with pictures per graphic, so each costs about three times a bare
                     design. The layout check in the browser runs either way.
+                  </p>
+                  <div className="mt-3 grid items-center gap-2 sm:grid-cols-[1fr_auto]">
+                    <Label htmlFor="short-pictures">Short pictures</Label>
+                    <Select
+                      id="short-pictures"
+                      aria-label="Short pictures"
+                      value={settings.features.shortPictures}
+                      disabled={saving}
+                      onChange={(event) => {
+                        const shortPictures = event.target.value as ShortPictures
+                        const next = structuredClone(settings)
+                        next.features.shortPictures = shortPictures
+                        void commit({ features: { shortPictures } }, next)
+                      }}
+                      className="sm:w-56"
+                    >
+                      <option value="film">From the film</option>
+                      <option value="new">New for the Short</option>
+                    </Select>
+                  </div>
+                  <p className="text-[12px] text-[var(--color-text-muted)]">
+                    New for the Short draws every still in 9:16 and designs a graphic for each
+                    figure the Short says: up to {SHORT_RULES.newStillsMax} new stills and{' '}
+                    {SHORT_RULES.newGraphicsMax} graphics a Short.
                   </p>
                 </div>
               ) : null}

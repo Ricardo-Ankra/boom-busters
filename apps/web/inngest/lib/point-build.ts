@@ -3,12 +3,27 @@ import {
   getLatestScript,
   getProject,
   insertShort,
+  isMockKey,
+  listCastMembers,
+  listProjectSets,
   MOCK_KEY_PREFIX,
   shortForPoint,
   updateShort,
 } from '@boom-busters/db'
-import { mockPointPlan, mockPointScript, mockProvidersEnabled } from '@boom-busters/providers'
-import type { PlanLibraryEntry, Repair } from '@boom-busters/providers'
+import {
+  encodeWav,
+  mockNarrationPcm,
+  mockPointPlan,
+  mockPointScript,
+  mockProvidersEnabled,
+  NARRATION_SAMPLE_RATE,
+} from '@boom-busters/providers'
+import type {
+  PlanLibraryEntry,
+  PlannedPointShot,
+  PointPlanCast,
+  Repair,
+} from '@boom-busters/providers'
 import {
   BudgetExceededError,
   PAINTED_NO_STOCK_REFUSAL,
@@ -29,11 +44,14 @@ import type {
   PointPlanShot,
   PointScript,
   PointScriptRecord,
+  PointVoiceParagraph,
   PointVoiceRecord,
+  ShortPictures,
   SlotCandidate,
   TalkingPoint,
   Timeline,
   TimelineSlot,
+  WordTiming,
 } from '@boom-busters/schemas'
 import {
   checkShortRules,
@@ -48,10 +66,11 @@ import { NonRetriableError } from 'inngest'
 import { completeForProject } from '@/lib/answer-call'
 import { db } from '@/lib/db'
 import { planPointShotsWith, writePointScriptWith } from '@/lib/point-answers'
-import { putObject, takeStorage } from '@/lib/storage'
+import { getObjectBytes, putObject, takeStorage } from '@/lib/storage'
 import { ingestCandidateBytes } from '@/lib/stock-ingest'
 import { slotFromTeaserCandidate } from '@/lib/teaser-fetch'
 import { synthesise } from '@/lib/tts'
+import { resolveVoiceSpeed } from '@/lib/voice-speed'
 import {
   fetchStockCandidates,
   generateStillCandidates,
@@ -60,7 +79,7 @@ import {
 import type { StepBridgeJob } from './bridge-jobs'
 import { requireCompleteBible } from './channel'
 import { budgetGateData } from './gates'
-import type { TeaserVoiceResult } from './teaser-build'
+import { speedSuffix, stretchPointParagraph } from './point-voice-speed'
 
 /**
  * A point Short's build steps (playbook Shorts design 3.4), shared by the
@@ -268,17 +287,76 @@ export function pointParagraphR2Key(
   return `boom-busters/voice/${projectId}/point/${shortKey}/v${scriptVersion}-${index}-${teaserTextHash(text)}.wav`
 }
 
-/** Synthesise one paragraph and store its audio; budget-gated like all TTS. */
+/**
+ * What a voiced paragraph hands back. The fields after `wordTimings` are the
+ * speed (decision 548) and the source the speed was made from; a result
+ * replayed from before them has none, so a reader copies them only when present.
+ */
+export type PointVoiceResult =
+  | {
+      ok: true
+      r2Key: string
+      durationMs: number
+      wordTimings: WordTiming[] | null
+      speed?: number
+      sourceR2Key?: string
+      sourceDurationMs?: number
+      sourceWordTimings?: WordTiming[] | null
+    }
+  | { ok: false; gate: Record<string, unknown> }
+  | { ok: false; skipped: string }
+
+/** The stored paragraph a voiced result makes, copying the speed fields only when it has them. */
+export function voicedParagraph(
+  text: string,
+  spoken: Extract<PointVoiceResult, { ok: true }>,
+): PointVoiceParagraph {
+  return {
+    textHash: teaserTextHash(text),
+    r2Key: spoken.r2Key,
+    durationMs: spoken.durationMs,
+    wordTimings: spoken.wordTimings,
+    ...(spoken.speed !== undefined ? { speed: spoken.speed } : {}),
+    ...(spoken.sourceR2Key !== undefined ? { sourceR2Key: spoken.sourceR2Key } : {}),
+    ...(spoken.sourceDurationMs !== undefined ? { sourceDurationMs: spoken.sourceDurationMs } : {}),
+    ...(spoken.sourceWordTimings !== undefined
+      ? { sourceWordTimings: spoken.sourceWordTimings }
+      : {}),
+  }
+}
+
+/** The speed a Short is voiced at: the project's own, else its format's, else the vendor's pace. */
+async function pointVoiceSpeed(projectId: string): Promise<number> {
+  const { format } = await channelForProject(db, projectId)
+  const project = await getProject(db, projectId)
+  return resolveVoiceSpeed(project ?? { voiceSpeed: null }, format)
+}
+
+/**
+ * Synthesise one paragraph and store its audio; budget-gated like all TTS. The
+ * vendor's own audio is stored at the plain key as the source, and a speed other
+ * than 1 stores a stretched copy beside it. The speed is read here, inside the
+ * step: a parked run replays old step results.
+ */
 export async function voicePointParagraph(input: {
   projectId: string
   shortKey: string
   scriptVersion: number
   index: number
   text: string
-}): Promise<TeaserVoiceResult> {
+}): Promise<
+  | (Extract<PointVoiceResult, { ok: true }> & {
+      speed: number
+      sourceR2Key: string
+      sourceDurationMs: number
+      sourceWordTimings: WordTiming[] | null
+    })
+  | Exclude<PointVoiceResult, { ok: true }>
+> {
   const { projectId, shortKey, scriptVersion, index, text } = input
   try {
     const { settings } = await channelForProject(db, projectId)
+    const speed = await pointVoiceSpeed(projectId)
     const narration = await synthesise(
       {
         text,
@@ -293,21 +371,35 @@ export async function voicePointParagraph(input: {
       },
       settings,
     )
-    const r2Key =
-      takeStorage() === 'r2'
-        ? (
-            await putObject(
-              pointParagraphR2Key(projectId, shortKey, scriptVersion, index, text),
-              narration.wav,
-              'audio/wav',
-            )
-          ).key
-        : `${MOCK_KEY_PREFIX}voice/point-${projectId}-${shortKey}-${index}.wav`
+    const stored = takeStorage() === 'r2'
+    const mockKey = `${MOCK_KEY_PREFIX}voice/point-${projectId}-${shortKey}-${index}.wav`
+    const sourceKey = stored
+      ? (
+          await putObject(
+            pointParagraphR2Key(projectId, shortKey, scriptVersion, index, text),
+            narration.wav,
+            'audio/wav',
+          )
+        ).key
+      : mockKey
+    const sourceWordTimings = narration.wordTimings ?? null
+    const copy = await stretchPointParagraph({
+      sourceKey: stored ? sourceKey : null,
+      wav: narration.wav,
+      durationMs: narration.durationMs,
+      wordTimings: sourceWordTimings,
+      speed,
+      mockKey: stored ? null : mockKey,
+    })
     return {
       ok: true,
-      r2Key,
-      durationMs: narration.durationMs,
-      wordTimings: narration.wordTimings ?? null,
+      r2Key: copy.r2Key,
+      durationMs: copy.durationMs,
+      wordTimings: copy.wordTimings,
+      speed,
+      sourceR2Key: sourceKey,
+      sourceDurationMs: narration.durationMs,
+      sourceWordTimings,
     }
   } catch (error) {
     if (error instanceof BudgetExceededError) {
@@ -320,12 +412,21 @@ export async function voicePointParagraph(input: {
   }
 }
 
-/** A digest of what was voiced, so a plan can say which voice it was made for. */
+/**
+ * A digest of what was voiced, so a plan can say which voice it was made for.
+ * A speed present and not 1 joins its paragraph's part; a paragraph at 1.00x,
+ * with a `speed` or without, keeps the digest it always had.
+ */
 export function pointVoiceHash(voice: PointVoiceRecord): string {
   return teaserTextHash(
     [
       voice.scriptVersion,
-      ...voice.paragraphs.map((p) => `${p.textHash}:${p.durationMs}:${p.r2Key}`),
+      ...voice.paragraphs.map(
+        (p) =>
+          `${p.textHash}:${p.durationMs}:${p.r2Key}${
+            p.speed !== undefined && p.speed !== 1 ? speedSuffix(p.speed) : ''
+          }`,
+      ),
     ].join('|'),
   )
 }
@@ -367,6 +468,85 @@ export function pointParagraphAudio(
 // Shot plan
 // ---------------------------------------------------------------------------
 
+/** What the planner is told in New for the Short: the cast, the sets and the numbered claims. */
+interface NewPictureContext {
+  cast: PointPlanCast[]
+  sets: { name: string; look: string; layout?: string }[]
+  /** Numbered 1..n, in the order `claimIds` indexes. */
+  claims: { n: number; text: string }[]
+  claimIds: string[]
+  protagonist: string | null
+}
+
+async function newPictureContext(
+  projectId: string,
+  sourceChapters: readonly number[],
+): Promise<NewPictureContext> {
+  // Loaded lazily: point-claims reaches the graphic compiler (esbuild), which the studio
+  // and Shorts review pages, importing this module for its pure helpers, must not bundle.
+  const { pointGraphicContext } = await import('./point-claims')
+  const [members, sets, context] = await Promise.all([
+    listCastMembers(db, projectId),
+    listProjectSets(db, projectId),
+    pointGraphicContext(projectId, sourceChapters),
+  ])
+  return {
+    cast: members.map((m) => ({
+      name: m.name,
+      role: m.role,
+      look: m.identityString,
+      photographed: m.photos.length > 0,
+    })),
+    sets: sets.map((s) => ({ name: s.name, look: s.look, layout: s.layout })),
+    claims: context.claims.map((claim, i) => ({ n: i + 1, text: claim.text })),
+    claimIds: context.claims.map((claim) => claim.id),
+    protagonist: members.find((m) => m.channelCharacterId)?.name ?? null,
+  }
+}
+
+/** The pending picture a planned source asks for, or null for a library reuse. */
+function pendingFor(
+  source: PlannedPointShot['source'],
+  painted: boolean,
+  context: NewPictureContext | null,
+): PointPending | null {
+  switch (source.kind) {
+    case 'stock':
+      return painted
+        ? { kind: 'still', prompt: source.query }
+        : { kind: 'stock', query: source.query }
+    case 'still': {
+      if (!context) return { kind: 'still', prompt: source.prompt }
+      // The parser answers `depicts` as the model wrote it; store each cast member's own name.
+      const norm = (text: string) => text.trim().toLowerCase()
+      const depicts = (source.depicts ?? []).map(
+        (name) => context.cast.find((c) => norm(c.name) === norm(name))?.name ?? name,
+      )
+      return {
+        kind: 'still',
+        prompt: source.prompt,
+        ...(depicts.length > 0 ? { depicts } : {}),
+        ...(source.set
+          ? {
+              set: context.sets.find((s) => norm(s.name) === norm(source.set!))?.name ?? source.set,
+            }
+          : {}),
+      }
+    }
+    case 'graphic': {
+      // The parser checked every number against the claims it was given, so none can miss.
+      const claimIds = source.claims.map((n) => {
+        const id = context?.claimIds[n - 1]
+        if (id === undefined) throw new Error(`the plan cites claim ${n}, which does not exist`)
+        return id
+      })
+      return { kind: 'graphic', idea: source.idea, claimIds, fallback: source.fallback }
+    }
+    default:
+      return null
+  }
+}
+
 export type PointPlanResult =
   | { ok: true; plan: PointPlanRecord; repairs: Repair[] }
   | { ok: false; gate: Record<string, unknown> }
@@ -400,10 +580,17 @@ export async function planPointShots(
 
   // Read here, inside the step, before any mock branch: an incomplete frozen bible sends nothing.
   const frozen = requireCompleteBible(await channelForProject(db, projectId))
+  // The channel's choice, read inside this step so a run parked before the setting existed is not
+  // handed a field outside a step: absent means the film.
+  const fresh = frozen.settings?.features?.shortPictures === 'new'
+  let newContext: NewPictureContext | null = null
+  if (fresh) newContext = await newPictureContext(projectId, input.sourceChapters)
   let planned
   let repairs: Repair[] = []
   if (mockProvidersEnabled()) {
-    planned = mockPointPlan(words, library.entries)
+    planned = newContext
+      ? mockPointPlan(words, library.entries, 'new', newContext.claims.length)
+      : mockPointPlan(words, library.entries)
   } else {
     try {
       const answered = await planPointShotsWith(completeForProject(projectId), {
@@ -413,6 +600,15 @@ export async function planPointShots(
         library: library.entries,
         sourceChapters: input.sourceChapters,
         note: input.note,
+        ...(newContext
+          ? {
+              pictures: 'new' as const,
+              cast: newContext.cast,
+              sets: newContext.sets,
+              claims: newContext.claims,
+              ...(newContext.protagonist ? { protagonist: newContext.protagonist } : {}),
+            }
+          : {}),
       })
       planned = answered.shots
       repairs = answered.repairs
@@ -433,14 +629,7 @@ export async function planPointShots(
     crop: shot.crop,
     motion: shot.motion,
     slot: shot.source.kind === 'library' ? library.slots[shot.source.ref]! : null,
-    pending:
-      shot.source.kind === 'stock'
-        ? painted
-          ? { kind: 'still', prompt: shot.source.query }
-          : { kind: 'stock', query: shot.source.query }
-        : shot.source.kind === 'still'
-          ? { kind: 'still', prompt: shot.source.prompt }
-          : null,
+    pending: pendingFor(shot.source, painted, newContext),
   }))
   // Graphics and pictures are paced now, so the studio shows the cut the render makes.
   const shots = pacePointShots(unpaced, narration.words, narration.narrationEndMs).shots
@@ -482,6 +671,8 @@ export async function fetchPendingShot(
   projectId: string,
   pending: PointPending,
 ): Promise<PendingOutcome> {
+  // A pending graphic is designed, not fetched; the caller skips it before this.
+  if (pending.kind === 'graphic') return { ok: false, reason: 'a graphic is designed, not fetched' }
   const mocked = mockProvidersEnabled()
   try {
     let pool: SlotCandidate[]
@@ -509,6 +700,9 @@ export async function fetchPendingShot(
           coversText: prompt,
           description: prompt,
           prompt,
+          // The cast and set the plan named travel with the still, as a board still's do.
+          ...(pending.depicts && pending.depicts.length > 0 ? { depicts: pending.depicts } : {}),
+          ...(pending.set ? { set: pending.set } : {}),
           motion: { kind: 'static' },
           transition: 'cut',
         },
@@ -560,19 +754,23 @@ export async function fetchPendingShots(
   projectId: string,
   plan: PointPlanRecord,
   run: RunFetch = (_name, fn) => fn(),
+  options: { prefix?: string } = {},
 ): Promise<PointFetchResult> {
+  // The default keeps today's step names: Inngest memoises steps by name.
+  const prefix = options.prefix ?? 'fetch-new'
   const shots: PointPlanShot[] = []
   const candidates: SlotCandidate[] = []
   const repairs: Repair[] = []
   let fetched = 0
 
   for (const [index, shot] of plan.shots.entries()) {
-    if (shot.pending === null) {
+    // A graphic is designed by its own step, so it passes through here unchanged.
+    if (shot.pending === null || shot.pending.kind === 'graphic') {
       shots.push(shot)
       continue
     }
     const pending = shot.pending
-    const outcome = await run(`fetch-new-${index}`, () => fetchPendingShot(projectId, pending))
+    const outcome = await run(`${prefix}-${index}`, () => fetchPendingShot(projectId, pending))
     if ('gate' in outcome) return { ok: false, gate: outcome.gate }
     if (!outcome.ok) {
       repairs.push({
@@ -602,6 +800,38 @@ export async function fetchPendingShots(
   }
 }
 
+/**
+ * The two counts the rule book's New cap reads, from the plan as stored. They follow the
+ * planner's caps (decision 548): a fallback still, which replaces an allowed graphic, is not
+ * counted as a new still, and a library graphic counts toward the graphic cap with a graphic
+ * made for the Short. In film the rule book reads only `newImageCount`, as before.
+ */
+export function pointRuleCounts(
+  plan: PointPlanRecord,
+  fetches: PointFetchesRecord | null,
+  pictures: ShortPictures | undefined,
+): { newImageCount: number; newGraphicCount: number } {
+  if (pictures !== 'new') {
+    return {
+      newImageCount: countNewPictures(plan, fetches),
+      newGraphicCount: plan.shots.filter((shot) => shot.graphicBrief !== undefined).length,
+    }
+  }
+  const fallbacks = {
+    ...plan,
+    shots: plan.shots.filter((shot) => shot.shortDesign?.outcome === 'kept'),
+  }
+  return {
+    newImageCount: countNewPictures(plan, fetches) - countNewPictures(fallbacks, fetches),
+    newGraphicCount: plan.shots.filter(
+      (shot) =>
+        shot.graphicBrief !== undefined ||
+        shot.slot?.payload.kind === 'graphic-code' ||
+        shot.slot?.payload.kind === 'chart',
+    ).length,
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Assemble
 // ---------------------------------------------------------------------------
@@ -618,6 +848,10 @@ export function assemblePointShort(input: {
   plan: PointPlanRecord
   bridge: { label: string; channelName: string; handle: string }
   newImageCount: number
+  /** The channel's picture mode; absent means the film's, as before. */
+  pictures?: ShortPictures
+  /** Shots with a graphic made for the Short, for the rule book's cap in New. */
+  newGraphicCount?: number
 }): { timeline: Timeline; findings: RuleFinding[]; plan: PointPlanRecord } {
   const paragraphs = pointParagraphAudio(input.script, input.voice)
   input.plan.shots.forEach((shot, index) => {
@@ -651,6 +885,8 @@ export function assemblePointShort(input: {
     timeline,
     paragraphs,
     newImageCount: input.newImageCount,
+    ...(input.pictures ? { pictures: input.pictures } : {}),
+    ...(input.newGraphicCount !== undefined ? { newGraphicCount: input.newGraphicCount } : {}),
   })
   return { timeline, findings, plan }
 }
@@ -810,20 +1046,36 @@ export async function voiceOrReusePointParagraph(input: {
   scriptVersion: number
   index: number
   text: string
-}): Promise<TeaserVoiceResult> {
+}): Promise<PointVoiceResult> {
   const { projectId, pointId, scriptVersion, index, text } = input
   const stored = (await storedRecords(projectId, pointId)).voice
   const current = stored && stored.scriptVersion === scriptVersion ? stored : undefined
   const kept = current?.paragraphs[index]
+  let spoken: PointVoiceResult | undefined
+
   if (kept && kept.textHash === teaserTextHash(text)) {
-    return {
-      ok: true,
-      r2Key: kept.r2Key,
-      durationMs: kept.durationMs,
-      wordTimings: kept.wordTimings,
+    // The speed is read here, inside the step: a parked run replays old step results.
+    const speed = await pointVoiceSpeed(projectId)
+    if ((kept.speed ?? 1) === speed) {
+      return {
+        ok: true,
+        r2Key: kept.r2Key,
+        durationMs: kept.durationMs,
+        wordTimings: kept.wordTimings,
+        ...(kept.speed !== undefined ? { speed: kept.speed } : {}),
+        ...(kept.sourceR2Key !== undefined ? { sourceR2Key: kept.sourceR2Key } : {}),
+        ...(kept.sourceDurationMs !== undefined ? { sourceDurationMs: kept.sourceDurationMs } : {}),
+        ...(kept.sourceWordTimings !== undefined
+          ? { sourceWordTimings: kept.sourceWordTimings }
+          : {}),
+      }
+    }
+    // The same words at another speed: restretch the stored source, no vendor call.
+    if (kept.sourceR2Key !== undefined && kept.sourceDurationMs !== undefined) {
+      spoken = await rederivePointParagraph({ kept, text, speed })
     }
   }
-  const spoken = await voicePointParagraph({
+  spoken ??= await voicePointParagraph({
     projectId,
     shortKey: pointId,
     scriptVersion,
@@ -835,15 +1087,77 @@ export async function voiceOrReusePointParagraph(input: {
   const base = current?.paragraphs ?? []
   if (spoken.ok && index <= base.length) {
     const paragraphs = [...base]
-    paragraphs[index] = {
-      textHash: teaserTextHash(text),
-      r2Key: spoken.r2Key,
-      durationMs: spoken.durationMs,
-      wordTimings: spoken.wordTimings,
-    }
+    paragraphs[index] = voicedParagraph(text, spoken)
     await savePointProgress({ projectId, pointId, voice: { scriptVersion, paragraphs } })
   }
   return spoken
+}
+
+/**
+ * A stored paragraph's source, restretched to `speed`. Never calls the vendor.
+ * A source that cannot be read (a deleted object, storage not configured)
+ * answers undefined, so the caller voices the paragraph again; a stretch or put
+ * fault is a skip.
+ */
+async function rederivePointParagraph(input: {
+  kept: PointVoiceParagraph
+  text: string
+  speed: number
+}): Promise<PointVoiceResult | undefined> {
+  const { kept, text, speed } = input
+  const sourceKey = kept.sourceR2Key!
+  const sourceDurationMs = kept.sourceDurationMs!
+  const sourceWordTimings = kept.sourceWordTimings ?? null
+  const source = { sourceR2Key: sourceKey, sourceDurationMs, sourceWordTimings }
+  if (speed === 1) {
+    return {
+      ok: true,
+      r2Key: sourceKey,
+      durationMs: sourceDurationMs,
+      wordTimings: sourceWordTimings,
+      speed,
+      ...source,
+    }
+  }
+  const mocked = isMockKey(sourceKey)
+  let wav: Buffer
+  if (mocked) {
+    wav = encodeWav(mockNarrationPcm(text, `rederive:${sourceKey}`), {
+      sampleRate: NARRATION_SAMPLE_RATE,
+    })
+  } else {
+    try {
+      wav = Buffer.from((await getObjectBytes(sourceKey)).bytes)
+    } catch {
+      // The source is gone: only this case is bought again.
+      return undefined
+    }
+  }
+  // A stretch or put fault is not a missing source: it ends the paragraph as
+  // skipped, as it did before, rather than buying the paragraph again.
+  try {
+    const copy = await stretchPointParagraph({
+      sourceKey: mocked ? null : sourceKey,
+      wav,
+      durationMs: sourceDurationMs,
+      wordTimings: sourceWordTimings,
+      speed,
+      mockKey: mocked ? sourceKey : null,
+    })
+    return {
+      ok: true,
+      r2Key: copy.r2Key,
+      durationMs: copy.durationMs,
+      wordTimings: copy.wordTimings,
+      speed,
+      ...source,
+    }
+  } catch (error) {
+    return {
+      ok: false,
+      skipped: `a paragraph could not be restretched: ${String(serialiseError(error).message ?? 'unknown')}`,
+    }
+  }
 }
 
 export type PointPlanOrReuse =

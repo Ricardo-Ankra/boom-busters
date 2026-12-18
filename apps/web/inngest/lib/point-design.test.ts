@@ -1,7 +1,13 @@
 // @vitest-environment node
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { BridgeAnswerPending, BudgetExceededError, teaserTextHash } from '@boom-busters/schemas'
+import { StepError } from 'inngest'
+import {
+  BridgeAnswerPending,
+  BudgetExceededError,
+  GraphicBriefSchema,
+  teaserTextHash,
+} from '@boom-busters/schemas'
 import type {
   GraphicCodePayload,
   PointPlanRecord,
@@ -23,6 +29,14 @@ vi.mock('@/lib/graphic-design', async (importOriginal) => ({
   reviewGraphic: (...args: unknown[]) => reviewGraphic(...args),
   loadGraphicContext: (...args: unknown[]) => loadGraphicContext(...args),
 }))
+const pointGraphicContext = vi.fn()
+vi.mock('./point-claims', () => ({
+  pointGraphicContext: (...args: unknown[]) => pointGraphicContext(...args),
+}))
+vi.mock('./logo-library', () => ({
+  codeLogoLibraryFor: async () =>
+    new Map([['Acme', { r2Key: 'logos/acme.png', width: 300, height: 100 }]]),
+}))
 const listShotSlots = vi.fn()
 const latestTimeline = vi.fn()
 vi.mock('@boom-busters/db', async (importOriginal) => ({
@@ -33,6 +47,7 @@ vi.mock('@boom-busters/db', async (importOriginal) => ({
 
 import {
   designShortGraphics,
+  keptNotices,
   NO_FILM_BRIEF_ISSUE,
   SHORT_GAVE_UP_ISSUE,
   shortClock,
@@ -155,13 +170,22 @@ const run = async <T>(id: string, fn: () => Promise<T>): Promise<T> => {
   return fn()
 }
 const designOf = (over: Partial<Parameters<typeof designShortGraphics>[1]> = {}) =>
-  designShortGraphics(run, { projectId: 'p', script: SCRIPT, voice: VOICE, plan: PLAN, ...over })
+  designShortGraphics(run, {
+    projectId: 'p',
+    script: SCRIPT,
+    voice: VOICE,
+    plan: PLAN,
+    sourceChapters: [0],
+    ...over,
+  })
 
 beforeEach(() => {
   steps.length = 0
   designGraphic.mockReset()
   reviewGraphic.mockReset()
   reviewGraphic.mockResolvedValue({ outcome: 'skipped', reason: 'switched off in Settings' })
+  pointGraphicContext.mockReset()
+  pointGraphicContext.mockResolvedValue({ ...FILM_CONTEXT, paragraphs: [] })
   loadGraphicContext.mockReset()
   loadGraphicContext.mockResolvedValue(FILM_CONTEXT)
   latestTimeline.mockReset()
@@ -475,5 +499,147 @@ describe('designShortGraphics: one graphic redesigned in the studio (decision 54
     })
     // The Short's design stays in the slot.
     expect(named(result.plan.shots).slot).toEqual(designedSlot)
+  })
+})
+
+describe('designShortGraphics: a graphic made for the Short (New for the Short)', () => {
+  const FALLBACK = 'Vertical 9:16 frame: a stack of cash on a desk'
+  const pendingShot = (startWord: number) =>
+    ({
+      startWord,
+      crop: 'centre' as const,
+      motion: 'static' as const,
+      slot: null,
+      pending: {
+        kind: 'graphic' as const,
+        idea: 'The pile of cash growing to four billion',
+        claimIds: [CLAIM],
+        fallback: FALLBACK,
+      },
+    }) satisfies PointPlanShot
+  const PENDING = plan([shot(0, photo('a')), pendingShot(20), shot(40, photo('b'))])
+  const designedShot = (shots: PointPlanShot[]) => shots.find((s) => s.shortDesign)!
+
+  it('designs a pending graphic from its own brief with no film design', async () => {
+    designGraphic.mockResolvedValue({ ok: true, code: SHORT_CODE })
+    const result = await designOf({ plan: PENDING, runId: 'run-1' })
+    if (!result.ok) throw new Error('unreachable')
+
+    expect(designGraphic).toHaveBeenCalledTimes(1)
+    const [context, slot, options] = designGraphic.mock.calls[0]!
+    expect(pointGraphicContext).toHaveBeenCalledWith('p', [0])
+    expect(loadGraphicContext).not.toHaveBeenCalled()
+    expect(context.paragraphs).toHaveLength(1)
+    expect(context.paragraphs[0].text).toBe(SCRIPT.paragraphs.map((p) => p.text).join('\n\n'))
+    expect(slot.brief).toMatchObject({
+      type: 'graphic',
+      intent: 'The pile of cash growing to four billion',
+      intentClaimIds: [CLAIM],
+    })
+    expect(options).toEqual({
+      firstOnly: true,
+      frame: 'short',
+      bridgeJobScope: 'run-1/short-graphic-0',
+    })
+    expect(options).not.toHaveProperty('filmDesign')
+
+    const shotNow = designedShot(result.plan.shots)
+    expect(shotNow.pending).toBeNull()
+    expect(shotNow.shortDesign).toEqual({ outcome: 'designed' })
+    expect(shotNow.slot).toMatchObject({ type: 'graphic', transition: 'cut' })
+    expect(shotNow.slot!.payload).toMatchObject({
+      kind: 'graphic-code',
+      compiled: SHORT_CODE.compiled,
+      claimIds: [CLAIM],
+      logos: { Acme: { r2Key: 'logos/acme.png', width: 300, height: 100 } },
+    })
+    // The stored brief parses as a graphic brief: a missing required field fails here.
+    expect(GraphicBriefSchema.safeParse(shotNow.graphicBrief).success).toBe(true)
+    expect(shotNow.graphicBrief!.intentClaimIds).toEqual([CLAIM])
+    expect(shotNow.graphicBrief!.coversText.length).toBeGreaterThan(0)
+    expect(result.kept).toEqual([])
+    // The logo read is a step of its own, after the review, so a replay reuses it.
+    expect(steps).toEqual(['short-graphic-0', 'short-graphic-0-review', 'short-graphic-0-logos'])
+  })
+
+  it('turns a graphic that cannot be made into its fallback still', async () => {
+    designGraphic.mockResolvedValue({ ok: false, issue: 'the figure is not cited' })
+    const result = await designOf({ plan: PENDING })
+    if (!result.ok) throw new Error('unreachable')
+    const fell = designedShot(result.plan.shots)
+    expect(fell.pending).toEqual({ kind: 'still', prompt: FALLBACK })
+    expect(fell.slot).toBeNull()
+    expect(fell.shortDesign).toMatchObject({ outcome: 'kept' })
+    expect(result.kept).toHaveLength(1)
+    expect(result.kept[0]).toMatch(/^Shot \d+ is a still: its graphic could not be made: /)
+  })
+
+  it('turns a graphic whose review fails into its fallback still', async () => {
+    designGraphic.mockResolvedValue({ ok: true, code: SHORT_CODE })
+    reviewGraphic.mockRejectedValue(new StepError('short-graphic-0-review', new Error('boom')))
+    const result = await designOf({ plan: PENDING })
+    if (!result.ok) throw new Error('unreachable')
+    expect(designedShot(result.plan.shots).pending).toEqual({ kind: 'still', prompt: FALLBACK })
+  })
+
+  it('does not try a pending graphic again once it has fallen back', async () => {
+    designGraphic.mockResolvedValue({ ok: false, issue: 'no' })
+    const first = await designOf({ plan: PENDING })
+    if (!first.ok) throw new Error('unreachable')
+    designGraphic.mockClear()
+    const again = await designOf({ plan: first.plan })
+    expect(designGraphic).not.toHaveBeenCalled()
+    expect(again).toMatchObject({ ok: true, changed: false })
+  })
+
+  it('redesigns a new graphic from its stored brief', async () => {
+    designGraphic.mockResolvedValue({ ok: true, code: SHORT_CODE })
+    const first = await designOf({ plan: PENDING })
+    if (!first.ok) throw new Error('unreachable')
+    const built = designedShot(first.plan.shots)
+    const payload = built.slot!.payload
+    if (payload.kind !== 'graphic-code') throw new Error('unreachable')
+    designGraphic.mockClear()
+    listShotSlots.mockResolvedValue([])
+    designGraphic.mockResolvedValue({ ok: true, code: { ...SHORT_CODE, title: 'Again' } })
+
+    const result = await designOf({
+      plan: first.plan,
+      only: { startMs: built.slot!.startMs, compiled: payload.compiled },
+      prefix: 'redesign-graphic',
+    })
+    if (!result.ok) throw new Error('unreachable')
+    expect(designGraphic).toHaveBeenCalledTimes(1)
+    expect(designGraphic.mock.calls[0]![1].brief).toMatchObject({ intentClaimIds: [CLAIM] })
+    expect(designGraphic.mock.calls[0]![2]).not.toHaveProperty('filmDesign')
+    const again = designedShot(result.plan.shots)
+    expect(again.shortDesign).toEqual({ outcome: 'designed' })
+    expect(again.slot!.payload).toMatchObject({ title: 'Again' })
+    expect(again.graphicBrief).toBeDefined()
+  })
+})
+
+describe('keptNotices', () => {
+  const kept = { outcome: 'kept' as const, issue: 'no design passed' }
+  const fallbackStill = (startWord: number, name: string) =>
+    shot(startWord, photo(name), { shortDesign: kept })
+
+  it('numbers a fallback still by its place in the final cut', () => {
+    const designed = [shot(0, photo('a')), fallbackStill(10, 'fb')]
+    expect(keptNotices(designed)).toEqual([
+      'Shot 2 is a still: its graphic could not be made: no design passed',
+    ])
+    // Pacing folded the first shot away: the still is now the first shot.
+    expect(keptNotices(designed, [designed[1]!])).toEqual([
+      'Shot 1 is a still: its graphic could not be made: no design passed',
+    ])
+  })
+
+  it('says a fallback that pacing dropped was dropped, not that it is a still', () => {
+    const designed = [shot(0, photo('a')), fallbackStill(10, 'fb')]
+    const notices = keptNotices(designed, [designed[0]!])
+    expect(notices).toHaveLength(1)
+    expect(notices[0]).toMatch(/dropped when the Short was paced: no design passed$/)
+    expect(notices[0]).not.toMatch(/is a still/)
   })
 })

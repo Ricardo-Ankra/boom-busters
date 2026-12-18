@@ -47,9 +47,11 @@ import {
 import type * as Providers from '@boom-busters/providers'
 import type { TalkingPoint, Timeline } from '@boom-busters/schemas'
 import type * as Tts from '@/lib/tts'
+import type * as GraphicDesign from '@/lib/graphic-design'
 import { POINT_CHAPTER_ID } from '@boom-busters/timeline'
+import { createHash } from 'node:crypto'
 import { InngestTestEngine } from '@inngest/test'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FROZEN_BIBLE_INCOMPLETE_MESSAGE } from '@/lib/bible-gate'
 import { db } from '@/lib/db'
 import { env } from '@/lib/env'
@@ -66,6 +68,12 @@ import { pointShortRunner } from './point-short-runner'
  * repeated event each land as the design says.
  */
 
+// The speed the runners see is pinned, so no test depends on the fixture project's voice_speed.
+const speedPin = vi.hoisted(() => ({ value: 1 }))
+vi.mock('@/lib/voice-speed', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  resolveVoiceSpeed: () => speedPin.value,
+}))
 vi.mock('@/lib/storage', () => ({
   storageConfigured: () => false,
   putObject: vi.fn(),
@@ -91,6 +99,29 @@ vi.mock('@/lib/tts', async (importOriginal) => {
   spies.synthesise.mockImplementation(actual.synthesise)
   return { ...actual, synthesise: spies.synthesise }
 })
+// The real designer unless a New for the Short test hands it an answer.
+const designer = vi.hoisted(() => ({ designGraphic: vi.fn(), real: null as unknown }))
+vi.mock('@/lib/graphic-design', async (importOriginal) => {
+  const actual = await importOriginal<typeof GraphicDesign>()
+  designer.real = actual.designGraphic
+  return {
+    ...actual,
+    designGraphic: (...args: unknown[]) => designer.designGraphic(...args),
+  }
+})
+// One claim for the planner to cite, so the mock plan holds a graphic in New.
+vi.mock('../lib/point-claims', () => ({
+  pointGraphicContext: async () => ({
+    projectId: 'p',
+    caseTitle: 'Case',
+    claims: [{ id: '01J00000000000000000000001', text: 'The firm lost $4bn.' }],
+    logos: [],
+    paragraphs: [],
+    chapterTitle: 'Chapter',
+  }),
+}))
+/** How the test engine keys a step in its state. */
+const stepKey = (id: string) => createHash('sha1').update(id).digest('hex')
 const callLlm = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/llm', () => ({ callLlm }))
 vi.mock('@/lib/notify', () => ({ notify: vi.fn() }))
@@ -170,6 +201,7 @@ const builtRow = (pointId: string) =>
 describeDb('point-short-runner', () => {
   let engine: InngestTestEngine
   let send: ReturnType<typeof vi.fn>
+  const realGenerate = mockImageGen.generate.bind(mockImageGen)
   const generate = vi.spyOn(mockImageGen, 'generate')
 
   const buildEvent = (pointId: string): [{ name: string; data: Record<string, unknown> }] => [
@@ -188,8 +220,10 @@ describeDb('point-short-runner', () => {
   }
 
   beforeEach(async () => {
+    speedPin.value = 1
     engine = new InngestTestEngine({ function: pointShortRunner })
     vi.clearAllMocks()
+    designer.designGraphic.mockImplementation(designer.real as never)
     vi.stubEnv('MOCK_PROVIDERS', '1')
     send = vi
       .spyOn(inngest as unknown as { _send: () => unknown }, '_send')
@@ -208,6 +242,8 @@ describeDb('point-short-runner', () => {
     await setCredential(db, 'elevenlabs', 'xi-test-key-0000', env.SECRETS_ENCRYPTION_KEY)
     await updateChannelSettings(db, FIRST_CHANNEL_ID, {
       tts: { provider: 'elevenlabs', voiceId: 'voice-a' },
+      // The channel's own setting, which seeding does not reset: the film unless a test says so.
+      features: { heroSlots: false, graphicReview: true, shortPictures: 'film' },
     })
     await setProjectStage(db, FIXTURE_PROJECT_ID, {
       stage: 'shorts',
@@ -282,6 +318,29 @@ describeDb('point-short-runner', () => {
   })
 
   it(
+    'stores the speed, the source and the stretched key on each voiced paragraph at 1.15x',
+    { timeout: 180_000 },
+    async () => {
+      speedPin.value = 1.15
+      await storeApprovedSet()
+
+      const { result } = await engine.execute({ events: buildEvent(POINT_IDS[0]!) })
+
+      expect(result).toMatchObject({ outcome: 'built' })
+      const row = (await listShorts(db, FIXTURE_PROJECT_ID))[0]!
+      const voice = PointVoiceRecordSchema.parse(row.pointVoice)
+      expect(voice.paragraphs).toHaveLength(5)
+      for (const paragraph of voice.paragraphs) {
+        expect(paragraph.speed).toBe(1.15)
+        expect(paragraph.r2Key.endsWith('@1.15')).toBe(true)
+        expect(paragraph.sourceR2Key).toBeDefined()
+        expect(paragraph.sourceR2Key!.endsWith('@1.15')).toBe(false)
+        expect(paragraph.sourceDurationMs).toBeGreaterThan(paragraph.durationMs)
+      }
+    },
+  )
+
+  it(
     'builds a point row whose master parses, with five phases and both bridge overlays, then asks for one render',
     { timeout: 180_000 },
     async () => {
@@ -335,6 +394,86 @@ describeDb('point-short-runner', () => {
       expect(result).toMatchObject({ renderHeld: false })
     },
   )
+
+  describe('New for the Short: graphics that fall back to a still', () => {
+    const useNew = () =>
+      updateChannelSettings(db, FIRST_CHANNEL_ID, {
+        features: { heroSlots: false, graphicReview: true, shortPictures: 'new' },
+      })
+    // The setting is on the channel, which seeding does not reset.
+    afterEach(() =>
+      updateChannelSettings(db, FIRST_CHANNEL_ID, {
+        features: { heroSlots: false, graphicReview: true, shortPictures: 'film' },
+      }),
+    )
+    /** The designer refuses; images made after it are refused too when `refuseFallback`. */
+    const refusing = (refuseFallback: boolean) => {
+      let designed = false
+      designer.designGraphic.mockImplementation(async () => {
+        designed = true
+        return { ok: false, issue: 'the figure is not cited' }
+      })
+      generate.mockImplementation(async (...args) => {
+        if (designed && refuseFallback) throw new ValidationError('the model refused that picture')
+        return realGenerate(...args)
+      })
+    }
+
+    it('fetches fallback stills after design, before assembly', { timeout: 180_000 }, async () => {
+      await storeApprovedSet()
+      await useNew()
+      refusing(false)
+
+      const { result, state } = await engine.execute({ events: buildEvent(POINT_IDS[0]!) })
+
+      expect(result).toMatchObject({ outcome: 'built' })
+      // The engine keys each step by the hash of its id; the order is the order they ran in.
+      const ran = Object.keys(state)
+      const at = (id: string) => ran.indexOf(stepKey(id))
+      const fallback = Array.from({ length: 12 }, (_, i) => `fetch-fallback-${i}`).filter(
+        (id) => at(id) > -1,
+      )
+      expect(fallback).toHaveLength(1)
+      expect(at('short-graphic-0')).toBeGreaterThan(-1)
+      expect(at(fallback[0]!)).toBeGreaterThan(at('short-graphic-0'))
+      expect(at(fallback[0]!)).toBeLessThan(at('assemble'))
+      const [row] = await listShorts(db, FIXTURE_PROJECT_ID)
+      const plan = PointPlanRecordSchema.parse(row!.pointPlan)
+      expect(plan.shots.every((shot) => shot.slot !== null && shot.pending === null)).toBe(true)
+      expect(plan.shots.some((shot) => shot.graphicBrief !== undefined)).toBe(false)
+    })
+
+    it(
+      'drops a fallback that cannot be fetched and keeps word 0 first',
+      { timeout: 180_000 },
+      async () => {
+        await storeApprovedSet()
+        await useNew()
+        refusing(true)
+
+        const { result } = await engine.execute({ events: buildEvent(POINT_IDS[0]!) })
+
+        expect(result).toMatchObject({ outcome: 'built' })
+        const [row] = await listShorts(db, FIXTURE_PROJECT_ID)
+        const plan = PointPlanRecordSchema.parse(row!.pointPlan)
+        expect(plan.shots.every((shot) => shot.slot !== null)).toBe(true)
+        expect(plan.shots[0]!.startWord).toBe(0)
+        const notes = noticesFor(await listProjectNotices(db, FIXTURE_PROJECT_ID), 'short', row!.id)
+        expect(notes.map((note) => note.message).join(' ')).toMatch(/could not be fetched/)
+      },
+    )
+
+    it("adds no fallback step to the film's build", { timeout: 180_000 }, async () => {
+      await storeApprovedSet()
+
+      const { state } = await engine.execute({ events: buildEvent(POINT_IDS[0]!) })
+
+      for (let i = 0; i < 12; i++) {
+        expect(Object.keys(state)).not.toContain(stepKey(`fetch-fallback-${i}`))
+      }
+      expect(Object.keys(state)).not.toContain(stepKey('save-fallback'))
+    })
+  })
 
   it(
     'builds a Short over 55 s but holds its render for the owner (decision 500)',

@@ -13,7 +13,6 @@ import {
   parseEventData,
   PointScriptRecordSchema,
   serialiseError,
-  teaserTextHash,
   TimelineSchema,
 } from '@boom-busters/schemas'
 import type {
@@ -37,14 +36,16 @@ import {
   BRIDGE_LABEL,
   fetchPendingShots,
   countNewPictures,
+  pointRuleCounts,
   planOrReusePointShots,
   savePointProgress,
   savePointShort,
   voiceOrReusePointParagraph,
+  voicedParagraph,
   writeOrReusePointScript,
 } from '../lib/point-build'
 import type { PendingOutcome, PointWriteResult } from '../lib/point-build'
-import { designShortGraphics } from '../lib/point-design'
+import { designShortGraphics, keptNotices } from '../lib/point-design'
 import {
   asBridgeStep,
   isPending,
@@ -207,12 +208,7 @@ export const pointShortRunner = inngest.createFunction(
       )
       if (!spoken.ok && 'gate' in spoken) return overBudget('tts-over-budget', spoken.gate)
       if (!spoken.ok) return skip(spoken.skipped)
-      voice.paragraphs.push({
-        textHash: teaserTextHash(paragraph.text),
-        r2Key: spoken.r2Key,
-        durationMs: spoken.durationMs,
-        wordTimings: spoken.wordTimings,
-      })
+      voice.paragraphs.push(voicedParagraph(paragraph.text, spoken))
     }
 
     // -----------------------------------------------------------------------
@@ -268,9 +264,39 @@ export const pointShortRunner = inngest.createFunction(
       voice,
       plan: fetched.plan,
       runId,
+      sourceChapters: point.sourceChapters,
       save: (plan) => savePointProgress({ projectId, pointId, plan }),
     })
     if (!designed.ok) return overBudget('design-over-budget', designed.gate)
+
+    // -----------------------------------------------------------------------
+    // A graphic that could not be made is now the still it named: each fetched
+    // in a step of its own, appended after the design steps. A plan with no such
+    // still runs no step here, so the film's build keeps its steps as they were.
+    // -----------------------------------------------------------------------
+    const fallback = await fetchPendingShots(
+      projectId,
+      designed.plan,
+      (name, fn) => step.run(name, fn) as Promise<PendingOutcome>,
+      { prefix: 'fetch-fallback' },
+    )
+    if (!fallback.ok && 'gate' in fallback) {
+      return overBudget('fallback-over-budget', fallback.gate)
+    }
+    if (!fallback.ok) return skip(fallback.skipped)
+    const boughtFallbacks = fallback.fetches.candidates.length > 0
+    const finalPlan = fallback.plan
+    const finalFetches: PointFetchesRecord = boughtFallbacks
+      ? {
+          candidates: [...fetchesUsed.candidates, ...fallback.fetches.candidates].slice(-60),
+          state: null,
+        }
+      : fetchesUsed
+    if (boughtFallbacks || fallback.repairs.length > 0) {
+      await step.run('save-fallback', () =>
+        savePointProgress({ projectId, pointId, plan: finalPlan, fetches: finalFetches }),
+      )
+    }
 
     // -----------------------------------------------------------------------
     // Assemble and store
@@ -285,8 +311,8 @@ export const pointShortRunner = inngest.createFunction(
         scriptVersion: written.scriptVersion,
         pointId,
       })
-      const plan: PointPlanRecord = designed.plan
-      const fetches: PointFetchesRecord = fetchesUsed
+      const plan: PointPlanRecord = finalPlan
+      const fetches: PointFetchesRecord = finalFetches
       const {
         timeline,
         findings,
@@ -301,7 +327,16 @@ export const pointShortRunner = inngest.createFunction(
           channelName: channel.name,
           handle: channel.handle ?? '',
         },
-        newImageCount: hadPending ? fetched.fetched : countNewPictures(plan, fetches),
+        ...(channel.settings?.features?.shortPictures === 'new'
+          ? pointRuleCounts(plan, fetches, 'new')
+          : {
+              newImageCount: hadPending
+                ? fetched.fetched + fallback.fetched
+                : countNewPictures(plan, fetches),
+              newGraphicCount: plan.shots.filter((shot) => shot.graphicBrief !== undefined).length,
+            }),
+        // Read here, inside the step: absent means the film's.
+        pictures: channel.settings?.features?.shortPictures ?? 'film',
       })
       const saved = await savePointShort({
         projectId,
@@ -317,11 +352,20 @@ export const pointShortRunner = inngest.createFunction(
       // What the script's and plan's repairs trimmed, and which new pictures
       // could not be had, on the Short's own card; the skip note an earlier
       // attempt left on the point is retired now there is a row.
-      const repairs: Repair[] = [...written.repairs, ...planned.repairs, ...fetched.repairs]
+      const repairs: Repair[] = [
+        ...written.repairs,
+        ...planned.repairs,
+        ...fetched.repairs,
+        ...fallback.repairs,
+      ]
       await recordRepairs(
         { projectId, subject: 'short', subjectId: saved.shortId },
         repairs,
-        designed.kept.map((message) => ({ kind: 'stopped' as const, message })),
+        // Numbered, or said dropped, against the cut the render makes.
+        keptNotices(plan.shots, pacedPlan.shots).map((message) => ({
+          kind: 'stopped' as const,
+          message,
+        })),
       )
       await recordRepairs(target, [])
       return {

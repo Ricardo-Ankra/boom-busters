@@ -1,6 +1,11 @@
 // @vitest-environment node
 
-import { mockPointPlan, mockPointScript } from '@boom-busters/providers'
+import {
+  encodeWav,
+  mockNarrationPcm,
+  mockPointPlan,
+  mockPointScript,
+} from '@boom-busters/providers'
 import {
   DEFAULT_SETTINGS,
   FIRST_CHANNEL_IN_USE,
@@ -24,13 +29,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type * as PointAnswers from '@/lib/point-answers'
 import {
   assemblePointShort,
+  fetchPendingShot,
   fetchPendingShots,
   planLibrary,
   planPointShots,
   pointParagraphAudio,
   pointParagraphIdempotencyKey,
   pointParagraphR2Key,
+  pointRuleCounts,
   pointVoiceHash,
+  voiceOrReusePointParagraph,
 } from './point-build'
 
 /**
@@ -42,12 +50,41 @@ import {
 const dbMocks = vi.hoisted(() => ({
   channelForProject: vi.fn(async () => ({ bible: { medium: 'photograph' } })),
   getLatestScript: vi.fn(),
+  listCastMembers: vi.fn(),
+  listProjectSets: vi.fn(),
+  getProject: vi.fn(),
+  shortForPoint: vi.fn(),
+  updateShort: vi.fn(),
 }))
 vi.mock('@boom-busters/db', async (importOriginal) => ({
   ...(await importOriginal<typeof Db>()),
   channelForProject: dbMocks.channelForProject,
   getLatestScript: dbMocks.getLatestScript,
+  listCastMembers: dbMocks.listCastMembers,
+  listProjectSets: dbMocks.listProjectSets,
+  getProject: dbMocks.getProject,
+  shortForPoint: dbMocks.shortForPoint,
+  updateShort: dbMocks.updateShort,
 }))
+const voiceMocks = vi.hoisted(() => ({
+  synthesise: vi.fn(),
+  puts: [] as string[],
+  getObjectBytes: vi.fn(),
+  putFails: false,
+}))
+vi.mock('@/lib/tts', () => ({ synthesise: voiceMocks.synthesise }))
+vi.mock('@/lib/storage', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  takeStorage: () => 'regenerated',
+  getObjectBytes: voiceMocks.getObjectBytes,
+  putObject: async (key: string) => {
+    if (voiceMocks.putFails) throw new Error('R2 put refused')
+    voiceMocks.puts.push(key)
+    return { key }
+  },
+}))
+const claimMocks = vi.hoisted(() => ({ pointGraphicContext: vi.fn() }))
+vi.mock('./point-claims', () => claimMocks)
 const answers = vi.hoisted(() => ({ planPointShotsWith: vi.fn() }))
 vi.mock('@/lib/point-answers', async (importOriginal) => ({
   ...(await importOriginal<typeof PointAnswers>()),
@@ -240,6 +277,16 @@ describe('fetchPendingShots', () => {
     vi.stubEnv('MOCK_PROVIDERS', '1')
   })
 
+  it('does not fetch a pending graphic: it is designed, not fetched', async () => {
+    const result = await fetchPendingShot('P', {
+      kind: 'graphic',
+      idea: 'half guessed',
+      claimIds: ['01JABCDEFGHJKMNPQRSTVWXYZ0'],
+      fallback: 'a lecture room',
+    })
+    expect(result).toEqual({ ok: false, reason: 'a graphic is designed, not fetched' })
+  })
+
   it('turns a pending still into a slot and pools its candidates', async () => {
     visualAssets.generateStillCandidates.mockResolvedValue([
       stillCandidate('a'),
@@ -335,6 +382,64 @@ describe('fetchPendingShots', () => {
     })
 
     expect(names).toEqual([`fetch-new-${plan.shots.findIndex((s) => s.pending)}`])
+  })
+
+  it('passes depicts and set to the still generator', async () => {
+    visualAssets.generateStillCandidates.mockResolvedValue([stillCandidate('a')])
+    await fetchPendingShot('P', {
+      kind: 'still',
+      prompt: 'Ricardo at the counter',
+      depicts: ['Ricardo'],
+      set: 'Kitchen',
+    })
+    const [brief] = visualAssets.generateStillCandidates.mock.calls[0]!
+    expect(brief.depicts).toEqual(['Ricardo'])
+    expect(brief.set).toBe('Kitchen')
+    expect(brief.prompt).toMatch(/^Vertical 9:16/)
+  })
+
+  it('leaves a pending graphic for the design step', async () => {
+    visualAssets.generateStillCandidates.mockResolvedValue([stillCandidate('a')])
+    const { plan } = builtInputs()
+    const first = plan.shots.find((s) => s.pending)!
+    const graphicShot: PointPlanRecord['shots'][number] = {
+      ...first,
+      slot: null,
+      pending: {
+        kind: 'graphic',
+        idea: 'half guessed',
+        claimIds: ['01JABCDEFGHJKMNPQRSTVWXYZ0'],
+        fallback: 'a lecture room',
+      },
+    }
+    const withGraphic: PointPlanRecord = { ...plan, shots: [...plan.shots, graphicShot] }
+    const pendingStills = plan.shots.filter((s) => s.pending).length
+
+    const result = await fetchPendingShots('P', withGraphic)
+
+    if (!result.ok || !('plan' in result)) throw new Error('expected a plan')
+    const last = result.plan.shots[result.plan.shots.length - 1]!
+    expect(last.pending?.kind).toBe('graphic')
+    expect(result.fetched).toBe(pendingStills)
+    expect(result.repairs).toEqual([])
+  })
+
+  it('names its steps with the prefix', async () => {
+    visualAssets.generateStillCandidates.mockResolvedValue([stillCandidate('a')])
+    const { plan } = builtInputs()
+    const names: string[] = []
+
+    await fetchPendingShots(
+      'P',
+      plan,
+      async (name, fn) => {
+        names.push(name)
+        return fn()
+      },
+      { prefix: 'fetch-fallback' },
+    )
+
+    expect(names).toEqual([`fetch-fallback-${plan.shots.findIndex((s) => s.pending)}`])
   })
 })
 
@@ -586,5 +691,448 @@ describe('planPointShots on a painted project', () => {
       kind: 'stock',
       query: 'a crowded trading floor',
     })
+  })
+})
+
+describe('planPointShots for New for the Short', () => {
+  const CLAIM_A = '01JABCDEFGHJKMNPQRSTVWXYZ0'
+  const CLAIM_B = '01JABCDEFGHJKMNPQRSTVWXYZ1'
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    dbMocks.getLatestScript.mockResolvedValue(null)
+    dbMocks.listCastMembers.mockResolvedValue([
+      {
+        id: 'M1',
+        name: 'Helen Voss',
+        role: 'the auditor',
+        identityString: 'a woman in her fifties, grey bob',
+        photos: [{ r2Key: 'x' }],
+        channelCharacterId: 'CC1',
+      },
+    ])
+    dbMocks.listProjectSets.mockResolvedValue([
+      { id: 'S1', name: 'The Lecture Room', look: 'tiered seats', layout: 'a long hall' },
+    ])
+    claimMocks.pointGraphicContext.mockResolvedValue({
+      claims: [
+        { id: CLAIM_A, text: 'Shares fell ninety percent.' },
+        { id: CLAIM_B, text: 'Nine days.' },
+      ],
+      logos: [],
+      paragraphs: [],
+    })
+  })
+
+  function newFrozen(shortPictures: 'film' | 'new') {
+    return {
+      ...frozenBible('photograph'),
+      settings: {
+        ...DEFAULT_SETTINGS,
+        features: { ...DEFAULT_SETTINGS.features, shortPictures },
+      },
+    }
+  }
+
+  function planInput() {
+    const { script, voice } = builtInputs()
+    return { script, voice, master: master(), sourceChapters: [0, 1], note: null }
+  }
+
+  it('plans New for the Short with the cast, sets and numbered claims', async () => {
+    vi.stubEnv('MOCK_PROVIDERS', '1')
+    dbMocks.channelForProject.mockResolvedValue(newFrozen('new'))
+
+    const result = await planPointShots('P', planInput())
+
+    if (!result.ok) throw new Error('expected a plan')
+    expect(claimMocks.pointGraphicContext).toHaveBeenCalledWith('P', [0, 1])
+    // The master here has no graphics, so every shot is pending and none carries a film still.
+    expect(result.plan.shots.every((shot) => shot.slot === null && shot.pending !== null)).toBe(
+      true,
+    )
+    const graphics = result.plan.shots.filter((shot) => shot.pending?.kind === 'graphic')
+    expect(graphics).toHaveLength(1)
+    expect(graphics[0]!.pending).toMatchObject({ kind: 'graphic', claimIds: [CLAIM_A] })
+    expect(result.plan.shots.some((shot) => shot.pending?.kind === 'still')).toBe(true)
+  })
+
+  it('hands the planner the cast, sets, numbered claims and protagonist, and stores exact names', async () => {
+    vi.stubEnv('MOCK_PROVIDERS', '')
+    dbMocks.channelForProject.mockResolvedValue(newFrozen('new'))
+    answers.planPointShotsWith.mockResolvedValue({
+      shots: [
+        {
+          startWord: 0,
+          crop: 'centre',
+          motion: 'punch',
+          source: {
+            kind: 'still',
+            prompt: 'a hall',
+            depicts: ['  helen voss '],
+            set: 'the lecture room',
+          },
+        },
+        {
+          startWord: 20,
+          crop: 'centre',
+          motion: 'static',
+          source: {
+            kind: 'graphic',
+            idea: 'the fall',
+            claims: [2, 1],
+            fallback: 'a trading floor',
+          },
+        },
+        {
+          startWord: 40,
+          crop: 'left',
+          motion: 'kenburns-in',
+          source: { kind: 'still', prompt: 'an empty desk', depicts: [], set: null },
+        },
+      ],
+      repairs: [],
+    })
+
+    const result = await planPointShots('P', planInput())
+
+    if (!result.ok) throw new Error('expected a plan')
+    const sent = answers.planPointShotsWith.mock.calls[0]![1]
+    expect(sent).toMatchObject({
+      pictures: 'new',
+      cast: [
+        {
+          name: 'Helen Voss',
+          role: 'the auditor',
+          look: 'a woman in her fifties, grey bob',
+          photographed: true,
+        },
+      ],
+      sets: [{ name: 'The Lecture Room', look: 'tiered seats', layout: 'a long hall' }],
+      claims: [
+        { n: 1, text: 'Shares fell ninety percent.' },
+        { n: 2, text: 'Nine days.' },
+      ],
+      protagonist: 'Helen Voss',
+    })
+    const pendings = result.plan.shots.map((shot) => shot.pending)
+    expect(pendings[0]).toEqual({
+      kind: 'still',
+      prompt: 'a hall',
+      depicts: ['Helen Voss'],
+      set: 'The Lecture Room',
+    })
+    expect(pendings[1]).toEqual({
+      kind: 'graphic',
+      idea: 'the fall',
+      claimIds: [CLAIM_B, CLAIM_A],
+      fallback: 'a trading floor',
+    })
+    expect(pendings[2]).toEqual({ kind: 'still', prompt: 'an empty desk' })
+  })
+
+  it('plans from the film when the setting is film', async () => {
+    vi.stubEnv('MOCK_PROVIDERS', '')
+    dbMocks.channelForProject.mockResolvedValue(newFrozen('film'))
+    answers.planPointShotsWith.mockResolvedValue({
+      shots: [
+        {
+          startWord: 0,
+          crop: 'centre',
+          motion: 'punch',
+          source: { kind: 'stock', query: 'a crowded trading floor' },
+        },
+      ],
+      repairs: [],
+    })
+
+    const result = await planPointShots('P', planInput())
+
+    if (!result.ok) throw new Error('expected a plan')
+    expect(claimMocks.pointGraphicContext).not.toHaveBeenCalled()
+    expect(dbMocks.listCastMembers).not.toHaveBeenCalled()
+    expect(Object.keys(answers.planPointShotsWith.mock.calls[0]![1]).sort()).toEqual([
+      'bible',
+      'library',
+      'note',
+      'script',
+      'sourceChapters',
+      'words',
+    ])
+    expect(result.plan.shots[0]!.pending).toEqual({
+      kind: 'stock',
+      query: 'a crowded trading floor',
+    })
+  })
+})
+
+describe('a Short paragraph at the speed of its film', () => {
+  const TEXT = 'The auditors could not find the money anywhere in the building.'
+  const frozenAt = (voiceSpeed?: number) => ({
+    ...frozenBible('photograph'),
+    settings: DEFAULT_SETTINGS,
+    format: voiceSpeed === undefined ? {} : { voiceSpeed },
+  })
+  const asked = {
+    projectId: 'P',
+    pointId: 'S',
+    scriptVersion: 1,
+    index: 0,
+    text: TEXT,
+  }
+  let row: { id: string; pointVoice: unknown }
+
+  beforeEach(() => {
+    vi.stubEnv('MOCK_PROVIDERS', '1')
+    voiceMocks.synthesise.mockReset()
+    voiceMocks.puts.length = 0
+    voiceMocks.putFails = false
+    voiceMocks.synthesise.mockImplementation(async () => {
+      const pcm = mockNarrationPcm(TEXT, 'seed')
+      return {
+        wav: encodeWav(pcm, { sampleRate: 24000 }),
+        pcm,
+        sampleRate: 24000,
+        durationMs: Math.round((pcm.length / 2 / 24000) * 1000),
+        costUsd: 0.01,
+        waveform: [],
+        provider: 'elevenlabs',
+        voiceId: 'v',
+        wordTimings: [{ text: 'The', startMs: 0, endMs: 300, confidence: 1 }],
+      }
+    })
+    row = { id: 'short-1', pointVoice: null }
+    dbMocks.getProject.mockResolvedValue({ id: 'P', voiceSpeed: null })
+    dbMocks.shortForPoint.mockImplementation(async () => row)
+    dbMocks.updateShort.mockImplementation(
+      async (_db: unknown, _id: string, patch: { pointVoice?: unknown }) => {
+        if (patch.pointVoice) row.pointVoice = patch.pointVoice
+      },
+    )
+  })
+
+  it('stretches a Short paragraph to 1.15x and keeps its source', async () => {
+    dbMocks.channelForProject.mockResolvedValue(frozenAt(1.15))
+    const out = await voiceOrReusePointParagraph(asked)
+    if (!out.ok) throw new Error('expected a voiced paragraph')
+    expect(out.r2Key.endsWith('@1.15')).toBe(true)
+    expect(out.speed).toBe(1.15)
+    expect(out.sourceR2Key).toBe('mock://voice/point-P-S-0.wav')
+    expect(out.sourceDurationMs).toBeGreaterThan(0)
+    expect(Math.abs(out.durationMs - out.sourceDurationMs! / 1.15)).toBeLessThan(
+      (out.sourceDurationMs! / 1.15) * 0.02,
+    )
+    expect(out.wordTimings?.[0]?.endMs).toBe(Math.round(300 / 1.15))
+    expect(out.sourceWordTimings?.[0]?.endMs).toBe(300)
+  })
+
+  it('re-derives a stored paragraph at a new speed without the vendor', async () => {
+    dbMocks.channelForProject.mockResolvedValue(frozenAt())
+    const first = await voiceOrReusePointParagraph(asked)
+    expect(first.ok && first.speed).toBe(1)
+    expect(voiceMocks.synthesise).toHaveBeenCalledTimes(1)
+
+    dbMocks.channelForProject.mockResolvedValue(frozenAt(1.15))
+    const second = await voiceOrReusePointParagraph(asked)
+    if (!second.ok) throw new Error('expected a voiced paragraph')
+    expect(second.speed).toBe(1.15)
+    expect(second.r2Key.endsWith('@1.15')).toBe(true)
+    expect(voiceMocks.synthesise).toHaveBeenCalledTimes(1)
+
+    // And serves the stretched copy again with no further work.
+    const third = await voiceOrReusePointParagraph(asked)
+    expect(third).toEqual(second)
+    expect(voiceMocks.synthesise).toHaveBeenCalledTimes(1)
+  })
+
+  it('voices again a stored paragraph that has no source', async () => {
+    dbMocks.channelForProject.mockResolvedValue(frozenAt(1.15))
+    row.pointVoice = {
+      scriptVersion: 1,
+      paragraphs: [
+        {
+          textHash: teaserTextHash(TEXT),
+          r2Key: 'mock://old.wav',
+          durationMs: 6000,
+          wordTimings: null,
+        },
+      ],
+    }
+    const out = await voiceOrReusePointParagraph(asked)
+    expect(out.ok).toBe(true)
+    expect(voiceMocks.synthesise).toHaveBeenCalledTimes(1)
+  })
+
+  const R2_SOURCE = 'boom-busters/voice/P/point/S/v1-0-abc.wav'
+  const storedWithSource = () => {
+    row.pointVoice = {
+      scriptVersion: 1,
+      paragraphs: [
+        {
+          textHash: teaserTextHash(TEXT),
+          r2Key: R2_SOURCE,
+          durationMs: 6000,
+          wordTimings: null,
+          speed: 1,
+          sourceR2Key: R2_SOURCE,
+          sourceDurationMs: 6000,
+          sourceWordTimings: null,
+        },
+      ],
+    }
+  }
+
+  it('re-derives a real stored source by reading it, stretching it and putting the copy', async () => {
+    dbMocks.channelForProject.mockResolvedValue(frozenAt(1.15))
+    storedWithSource()
+    const pcm = mockNarrationPcm(TEXT, 'seed')
+    voiceMocks.getObjectBytes.mockReset()
+    voiceMocks.getObjectBytes.mockResolvedValue({
+      bytes: Uint8Array.from(encodeWav(pcm, { sampleRate: 24000 })),
+      contentType: 'audio/wav',
+    })
+    const out = await voiceOrReusePointParagraph(asked)
+    if (!out.ok) throw new Error('expected a voiced paragraph')
+    expect(voiceMocks.getObjectBytes).toHaveBeenCalledWith(R2_SOURCE)
+    expect(voiceMocks.puts).toEqual(['boom-busters/voice/P/point/S/v1-0-abc@1.15.wav'])
+    expect(out.r2Key).toBe('boom-busters/voice/P/point/S/v1-0-abc@1.15.wav')
+    expect(out.sourceR2Key).toBe(R2_SOURCE)
+    expect(out.speed).toBe(1.15)
+    expect(voiceMocks.synthesise).not.toHaveBeenCalled()
+  })
+
+  it('voices again when the stored source cannot be read, and does not skip', async () => {
+    dbMocks.channelForProject.mockResolvedValue(frozenAt(1.15))
+    storedWithSource()
+    voiceMocks.getObjectBytes.mockReset()
+    voiceMocks.getObjectBytes.mockRejectedValue(new Error('NoSuchKey'))
+    const out = await voiceOrReusePointParagraph(asked)
+    expect(out.ok).toBe(true)
+    expect(voiceMocks.getObjectBytes).toHaveBeenCalledTimes(1)
+    expect(voiceMocks.synthesise).toHaveBeenCalledTimes(1)
+    // The stretched copy was never put; only the re-voice's own audio was.
+    expect(voiceMocks.puts).not.toContain('boom-busters/voice/P/point/S/v1-0-abc@1.15.wav')
+  })
+
+  it('skips, and does not buy again, when the stretched copy cannot be put', async () => {
+    dbMocks.channelForProject.mockResolvedValue(frozenAt(1.15))
+    storedWithSource()
+    voiceMocks.getObjectBytes.mockReset()
+    voiceMocks.getObjectBytes.mockResolvedValue({
+      bytes: Uint8Array.from(encodeWav(mockNarrationPcm(TEXT, 'seed'), { sampleRate: 24000 })),
+      contentType: 'audio/wav',
+    })
+    voiceMocks.putFails = true
+    const out = await voiceOrReusePointParagraph(asked)
+    expect(out.ok).toBe(false)
+    expect(out).toHaveProperty('skipped')
+    expect(voiceMocks.synthesise).not.toHaveBeenCalled()
+  })
+
+  it('serves an old paragraph untouched at 1.00x', async () => {
+    dbMocks.channelForProject.mockResolvedValue(frozenAt())
+    row.pointVoice = {
+      scriptVersion: 1,
+      paragraphs: [
+        {
+          textHash: teaserTextHash(TEXT),
+          r2Key: 'mock://old.wav',
+          durationMs: 6000,
+          wordTimings: null,
+        },
+      ],
+    }
+    const out = await voiceOrReusePointParagraph(asked)
+    expect(out).toMatchObject({ ok: true, r2Key: 'mock://old.wav', durationMs: 6000 })
+    expect(voiceMocks.synthesise).not.toHaveBeenCalled()
+  })
+
+  it('keeps the voice hash of a 1.00x Short', () => {
+    const old: PointVoiceRecord = {
+      scriptVersion: 2,
+      paragraphs: [
+        {
+          textHash: teaserTextHash('a b c'),
+          r2Key: 'mock://a.wav',
+          durationMs: 5000,
+          wordTimings: null,
+        },
+        {
+          textHash: teaserTextHash('d e f'),
+          r2Key: 'mock://b.wav',
+          durationMs: 4000,
+          wordTimings: null,
+        },
+      ],
+    }
+    const stamped = {
+      ...old,
+      paragraphs: old.paragraphs.map((p) => ({ ...p, speed: 1 })),
+    }
+    expect(pointVoiceHash(stamped)).toBe(pointVoiceHash(old))
+    const fast = {
+      ...old,
+      paragraphs: old.paragraphs.map((p) => ({ ...p, speed: 1.15 })),
+    }
+    expect(pointVoiceHash(fast)).not.toBe(pointVoiceHash(old))
+  })
+})
+
+describe('pointRuleCounts', () => {
+  const graphicSlot = (compiled: string): TimelineSlot => ({
+    type: 'graphic',
+    startMs: 0,
+    durationMs: 4000,
+    transition: 'cut',
+    motion: { kind: 'static' },
+    payload: {
+      kind: 'graphic-code',
+      version: 1,
+      compiled,
+      title: 'A graphic',
+      words: [],
+      durationMs: 4000,
+      logos: {},
+      claimIds: [],
+    },
+  })
+  const brief = {
+    type: 'graphic' as const,
+    intent: 'The fall',
+    intentClaimIds: [],
+    coversText: 'the fall',
+  }
+  const shotOf = (slot: TimelineSlot, over: Record<string, unknown> = {}) => ({
+    startWord: 0,
+    crop: 'centre' as const,
+    motion: 'static' as const,
+    slot,
+    pending: null,
+    ...over,
+  })
+  const poolOf = (...keys: string[]) =>
+    ({ candidates: keys.map((r2Key) => ({ r2Key })), state: null }) as unknown as Parameters<
+      typeof pointRuleCounts
+    >[1]
+  const planOf = (shots: ReturnType<typeof shotOf>[]) =>
+    ({ shots, plannedFor: { scriptVersion: 1, voiceHash: 'v' } }) as unknown as PointPlanRecord
+
+  it('does not count a fallback still toward the stills cap in New', () => {
+    const plan = planOf([
+      shotOf(imageSlot(0, 'k/a')),
+      shotOf(imageSlot(0, 'k/fallback'), { shortDesign: { outcome: 'kept', issue: 'no design' } }),
+    ])
+    const fetches = poolOf('k/a', 'k/fallback')
+    expect(pointRuleCounts(plan, fetches, 'new').newImageCount).toBe(1)
+    expect(pointRuleCounts(plan, fetches, 'film').newImageCount).toBe(2)
+  })
+
+  it('counts library graphics with graphics made for the Short toward the graphics cap in New', () => {
+    const plan = planOf([
+      shotOf(graphicSlot('/* library */')),
+      shotOf(graphicSlot('/* made */'), { graphicBrief: brief }),
+      shotOf(imageSlot(0, 'k/a')),
+    ])
+    expect(pointRuleCounts(plan, poolOf('k/a'), 'new').newGraphicCount).toBe(2)
   })
 })

@@ -206,7 +206,7 @@ type LogoBytes = { r2Key: string; width: number; height: number }
  * carries every mark the library holds, as the dry run that checked it was
  * handed every library title.
  */
-function codePayload(
+export function codePayload(
   code: GraphicCode,
   library: ReadonlyMap<string, LogoBytes> | undefined,
 ): Omit<GraphicCodePayload, 'kind' | 'claimIds' | 'data'> {

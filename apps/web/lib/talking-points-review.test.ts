@@ -10,11 +10,13 @@ import {
   seed,
   setProjectStage,
   talkingPointSets,
+  updateChannelSettings,
 } from '@boom-busters/db'
-import { estimateRenderCostUsd } from '@boom-busters/schemas'
+import { estimateRenderCostUsd, SHORT_RULES } from '@boom-busters/schemas'
 import type { TalkingPoint } from '@boom-busters/schemas'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@/lib/db'
+import { DERIVE_TOKENS } from '@/lib/motion-estimates'
 import {
   emptyTalkingPointsModel,
   pointShortEstimateUsd,
@@ -122,6 +124,25 @@ describeDb('talkingPointsModel', () => {
     expect(estimateLlmUsd).toHaveBeenCalledWith(
       expect.objectContaining({ inputTokens: 8_000, outputTokens: 3_000 }),
     )
+  })
+
+  it('prices a Short with new pictures at the new stills cap and the graphics cap on top, and a film Short as before', async () => {
+    const id = await channelId()
+    const film = await pointShortEstimateUsd(db, id)
+    try {
+      await updateChannelSettings(db, id, { features: { shortPictures: 'new' } })
+      const fresh = await pointShortEstimateUsd(db, id)
+
+      const graphic = (DERIVE_TOKENS.build.in + DERIVE_TOKENS.build.out) / 1_000_000
+      const extraStills = SHORT_RULES.newStillsMax - SHORT_RULES.newImagesMax
+      expect(fresh - film).toBeCloseTo(
+        extraStills * 0.14 + SHORT_RULES.newGraphicsMax * graphic,
+        10,
+      )
+    } finally {
+      await updateChannelSettings(db, id, { features: { shortPictures: 'film' } })
+    }
+    expect(await pointShortEstimateUsd(db, id)).toBeCloseTo(film, 10)
   })
 
   it('is empty before any proposal exists', async () => {

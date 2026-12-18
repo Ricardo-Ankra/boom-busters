@@ -23,6 +23,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@/lib/db'
 import { CHAPTER_IDS, seedPointShort } from './point-studio.fixture'
 import {
+  pointFindings,
   pointStudioModel,
   pointWorkCooldownMs,
   pointWorkPending,
@@ -180,6 +181,76 @@ describeDb('pointStudioModel', () => {
     }
     const words = model.findings.find((finding) => finding.rule === 'words')
     expect(Boolean(words)).toBe(model.words < 110 || model.words > 160)
+  })
+
+  it('holds six new stills against the channel setting: over the film cap, within the new one', async () => {
+    const row = (await getShort(db, shortId))!
+    const plan = PointPlanRecordSchema.parse(row.pointPlan)
+    const keys = plan.shots
+      .flatMap((shot) =>
+        shot.slot && 'src' in shot.slot.payload && shot.slot.payload.src.r2Key
+          ? [shot.slot.payload.src.r2Key]
+          : [],
+      )
+      .slice(0, 6)
+    expect(keys).toHaveLength(6)
+    const template = row.pointFetches!.candidates[0]!
+    const sixNew = {
+      ...row,
+      pointFetches: {
+        candidates: keys.map((r2Key) => ({ ...template, r2Key })),
+        state: null,
+      },
+    }
+    const tooMany = (pictures?: 'film' | 'new') =>
+      pointFindings(sixNew, pictures).some((finding) => finding.rule === 'new-images')
+
+    expect(tooMany()).toBe(true)
+    expect(tooMany('film')).toBe(true)
+    expect(tooMany('new')).toBe(false)
+  })
+
+  it('shows a pending graphic as a graphic with its words, and a pending still as new with its prompt', async () => {
+    const row = (await getShort(db, shortId))!
+    const plan = PointPlanRecordSchema.parse(row.pointPlan)
+    const shots = plan.shots.map((shot, index) =>
+      index === 1
+        ? {
+            ...shot,
+            slot: null,
+            pending: {
+              kind: 'graphic' as const,
+              idea: 'the cash balance against the audited figure',
+              claimIds: ['01HQ0000000000000000000C01'],
+              fallback: 'a ledger page under a lamp',
+            },
+          }
+        : index === 2
+          ? {
+              ...shot,
+              slot: null,
+              pending: {
+                kind: 'still' as const,
+                prompt: 'an empty auditor desk at night',
+                depicts: ['Ricardo'],
+                set: 'The audit room',
+              },
+            }
+          : shot,
+    )
+    await updateShort(db, shortId, { pointPlan: { ...plan, shots } })
+
+    const model = await studioOf()
+
+    expect(model.shots[1]!.type).toBe('graphic')
+    expect(model.shots[1]!.narration.length).toBeGreaterThan(0)
+    expect(model.shots[2]!.source).toBe('new')
+    expect(model.shots[2]!.prompt).toBe('an empty auditor desk at night')
+    expect(model.shots[2]!.depicts).toEqual(['Ricardo'])
+    expect(model.shots[2]!.set).toBe('The audit room')
+    expect(model.shots[1]!.pendingGraphic).toBe(true)
+    expect(model.shots[0]!.pendingGraphic).toBeUndefined()
+    expect(model.shots[0]!.prompt).toBeUndefined()
   })
 
   it('says the Short was written from an earlier script only when a newer one exists', async () => {

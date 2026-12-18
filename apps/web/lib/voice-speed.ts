@@ -46,7 +46,7 @@ export function pcmStretcher(): PcmStretcher {
 }
 
 /** A WAV header from `encodeWav` is 44 bytes. */
-const WAV_HEADER_BYTES = 44
+export const WAV_HEADER_BYTES = 44
 
 function durationOf(pcm: Buffer, sampleRate: number): number {
   return Math.round((pcm.length / 2 / sampleRate) * 1000)

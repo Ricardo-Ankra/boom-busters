@@ -63,7 +63,7 @@ import { events } from '@/inngest/events'
 import {
   assemblePointShort,
   BRIDGE_LABEL,
-  countNewPictures,
+  pointRuleCounts,
   framedPrompt,
   pointParagraphAudio,
 } from '@/inngest/lib/point-build'
@@ -502,8 +502,10 @@ export async function savePointShot(
 
   // A new picture is not the one the Short's design or cues were made for
   // (decision 476): its record goes with it, and pacing works its cues out
-  // again. Only crop and motion changed (`choice: null`): the shot keeps both.
-  const { shortDesign: _tried, cueEndWord: _cue, ...unmarked } = current
+  // again. A graphic's brief goes too: the new picture is not that graphic, so Redesign
+  // has nothing to redraw and the Short's own-graphic count drops. Only crop and motion
+  // changed (`choice: null`): the shot keeps all of it.
+  const { shortDesign: _tried, cueEndWord: _cue, graphicBrief: _brief, ...unmarked } = current
   const base = choice === null ? current : unmarked
   const shots = plan.data.shots.map((shot, index) =>
     index === shotIndex ? { ...base, slot, pending: null, crop, motion } : shot,
@@ -697,7 +699,12 @@ export async function assemblePoint(
       voice: voice.data,
       plan: plan.data,
       bridge: { label: BRIDGE_LABEL, channelName: channel.name, handle: channel.handle ?? '' },
-      newImageCount: countNewPictures(plan.data, fetches.success ? fetches.data : null),
+      ...pointRuleCounts(
+        plan.data,
+        fetches.success ? fetches.data : null,
+        channel.settings?.features?.shortPictures,
+      ),
+      pictures: channel.settings?.features?.shortPictures ?? 'film',
     })
     await updateShort(db, shortId, {
       sourceTimeline: timeline as unknown as Record<string, unknown>,
