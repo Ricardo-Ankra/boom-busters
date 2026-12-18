@@ -16,6 +16,7 @@ const actions = vi.hoisted(() => ({
   chooseSetPlateAction: vi.fn(),
   redraftSetLayoutAction: vi.fn(),
   buildSetSheetAction: vi.fn(),
+  generateOccupiedViewAction: vi.fn(),
   restoreSetsFromBookAction: vi.fn(),
 }))
 vi.mock('./set-actions', () => actions)
@@ -680,5 +681,154 @@ describe('SetCard', () => {
     expect(
       screen.getByRole('button', { name: 'Remove south plate of The trading floor' }),
     ).toBeInTheDocument()
+  })
+})
+
+// Decision 548: a set's non-cast people, and the one view of the room that holds their faces.
+describe('SetCard occupants', () => {
+  const people = 'the father: 50s, grey beard\nthe mother: 40s, dark hair'
+  const stored = {
+    r2Key: 'boom-busters/sets/p/occ.png',
+    contentHash: 'occ',
+    mimeType: 'image/png' as const,
+    width: 1600,
+    height: 1200,
+    view: 'north' as const,
+    origin: 'generated' as const,
+  }
+  const kitchen: ProjectSet = { ...tradingFloor, occupants: people }
+  const candidate = {
+    id: 'occ-1',
+    provider: 'fal',
+    kind: 'image',
+    sourceUrl: 'https://img.example/occ-1.png',
+    thumbUrl: 'https://img.example/occ-1-thumb.png',
+    r2Key: 'boom-busters/generated/occ-1.png',
+    width: 1024,
+    height: 768,
+    licence: 'generated',
+  }
+
+  const open = async (sets: ProjectSet[], occupied: Record<string, number> = {}) => {
+    render(
+      <SetCard
+        projectId={PROJECT}
+        sets={sets}
+        plateUrls={{}}
+        plateEstimateUsd={0.08}
+        occupiedEstimatesUsd={occupied}
+      />,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Edit sets' }))
+  }
+
+  it('saves occupants from the card', async () => {
+    await open([tradingFloor])
+    const field = screen.getByLabelText('Occupants')
+    expect(
+      screen.getByText(/One person per line: who they are, then a colon, then how they look/),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save occupants' })).toBeDisabled()
+    await userEvent.type(field, 'the father: 50s')
+    await userEvent.click(screen.getByRole('button', { name: 'Save occupants' }))
+    expect(actions.updateSetAction).toHaveBeenCalledWith(TRADING_FLOOR, {
+      occupants: 'the father: 50s',
+    })
+    await waitFor(() => expect(toast).toHaveBeenCalledWith({ title: 'Occupants saved' }))
+  })
+
+  it('shows the validation message when the occupants are refused', async () => {
+    actions.updateSetAction.mockResolvedValue({ ok: false, error: 'At most four occupants.' })
+    await open([tradingFloor])
+    await userEvent.type(screen.getByLabelText('Occupants'), 'x: y')
+    await userEvent.click(screen.getByRole('button', { name: 'Save occupants' }))
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith({
+        title: 'That did not work',
+        description: 'At most four occupants.',
+        variant: 'error',
+      }),
+    )
+  })
+
+  it('offers "Generate occupied view" with its price only when the set has occupants and a north plate', async () => {
+    await open([kitchen], { [TRADING_FLOOR]: 0.27 })
+    expect(
+      screen.getByRole('button', { name: 'Generate occupied view · ≈$0.27' }),
+    ).toBeInTheDocument()
+  })
+
+  it('offers no occupied view without occupants, or without a north plate', async () => {
+    const noNorth: ProjectSet = {
+      ...kitchen,
+      id: '01J0000000000000000000000D',
+      plates: [{ ...tradingFloor.plates[0]!, view: 'east' }],
+    }
+    await open([tradingFloor, noNorth])
+    expect(screen.queryByRole('button', { name: /occupied view · / })).not.toBeInTheDocument()
+    // The second set has occupants but no north plate: upload stays, generate does not.
+    expect(screen.getAllByRole('button', { name: 'Upload occupied view' })).toHaveLength(1)
+    expect(screen.getByText(/Generate or upload the north view first/)).toBeInTheDocument()
+  })
+
+  it('generates candidates, and choosing one stores it as the occupied view', async () => {
+    actions.generateOccupiedViewAction.mockResolvedValue({ ok: true, candidates: [candidate] })
+    await open([kitchen], { [TRADING_FLOOR]: 0.27 })
+    await userEvent.click(screen.getByRole('button', { name: /^Generate occupied view/ }))
+    expect(actions.generateOccupiedViewAction).toHaveBeenCalledWith(TRADING_FLOOR)
+    await userEvent.click(await screen.findByRole('listitem', { name: 'Choose plate 1' }))
+    expect(actions.chooseSetPlateAction).toHaveBeenCalledWith({
+      setId: TRADING_FLOOR,
+      r2Key: 'boom-busters/generated/occ-1.png',
+      sourceUrl: 'https://img.example/occ-1.png',
+      width: 1024,
+      height: 768,
+      occupied: true,
+    })
+  })
+
+  it('shows the stored occupied view with "Replace occupied view" and an upload', async () => {
+    await open([{ ...kitchen, occupiedPlate: stored }], { [TRADING_FLOOR]: 0.27 })
+    expect(screen.getByText('Occupied view', { selector: 'span' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Replace occupied view · ≈$0.27' }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Upload occupied view' })).toBeInTheDocument()
+    expect(
+      screen.getByLabelText('Upload an occupied view of The trading floor'),
+    ).toBeInTheDocument()
+  })
+
+  it('uploads an occupied view with the occupied flag on both steps', async () => {
+    actions.finaliseSetPlateAction.mockResolvedValue({ ok: true })
+    await open([kitchen])
+    const file = new File([new Uint8Array([1, 2, 3])], 'room.png', { type: 'image/png' })
+    await userEvent.upload(
+      screen.getByLabelText('Upload an occupied view of The trading floor'),
+      file,
+    )
+    await waitFor(() => expect(actions.finaliseSetPlateAction).toHaveBeenCalled())
+    expect(actions.createSetPlateUploadAction).toHaveBeenCalledWith(
+      expect.objectContaining({ setId: TRADING_FLOOR, occupied: true }),
+    )
+    expect(actions.finaliseSetPlateAction).toHaveBeenCalledWith(
+      expect.objectContaining({ setId: TRADING_FLOOR, occupied: true }),
+    )
+  })
+
+  it('shows the server refusal of a generate as a toast', async () => {
+    actions.generateOccupiedViewAction.mockResolvedValue({
+      ok: false,
+      error: 'Generate or upload the north view first.',
+    })
+    await open([kitchen])
+    await userEvent.click(screen.getByRole('button', { name: /^Generate occupied view/ }))
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith({
+        title: 'That did not work',
+        description: 'Generate or upload the north view first.',
+        variant: 'error',
+      }),
+    )
   })
 })

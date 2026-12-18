@@ -3,7 +3,12 @@
 import { Maximize2 } from 'lucide-react'
 import * as React from 'react'
 import { useRouter } from 'next/navigation'
-import { MAX_SET_PLATES, SET_VIEW_REQUESTS } from '@boom-busters/schemas'
+import {
+  MAX_SET_PLATES,
+  parseOccupants,
+  SET_OCCUPANTS_TEXT_MAX,
+  SET_VIEW_REQUESTS,
+} from '@boom-busters/schemas'
 import type { ProjectSet, SetPlateView, SetViewRequest, SlotCandidate } from '@boom-busters/schemas'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -20,6 +25,7 @@ import {
   chooseSetPlateAction,
   createSetPlateUploadAction,
   finaliseSetPlateAction,
+  generateOccupiedViewAction,
   generateSetPlateAction,
   redraftSetLayoutAction,
   removeSetAction,
@@ -61,6 +67,8 @@ const VIEW_REQUEST_LABELS: Record<SetViewRequest, string> = {
 interface CandidateBatch {
   list: SlotCandidate[]
   views: SetPlateView[]
+  /** The batch is for the set's occupied view (decision 548): a pick replaces it and never counts against the plate cap. */
+  occupied?: boolean
 }
 
 /** The caption under each plate: the direction it shows, or "Other" when nobody said. */
@@ -86,6 +94,12 @@ export interface SetCardProps {
    * more than the plain one. Falls back to `plateEstimateUsd`.
    */
   viewEstimatesUsd?: Readonly<Record<string, number>>
+  /**
+   * What the occupied view of each set with occupants and a plate will spend,
+   * by set id (decision 548). It is a still conditioned on the north plate that
+   * buys a plate's count of images, so it is priced on that route.
+   */
+  occupiedEstimatesUsd?: Readonly<Record<string, number>>
   /** What "Build the set" will spend on the routed set-sheet model, in USD (decision 275). */
   sheetEstimateUsd?: number
   /** Sets removed that the Director's Book still names (decision 291). */
@@ -111,6 +125,7 @@ export function SetCard({
   plateUrls,
   plateEstimateUsd,
   viewEstimatesUsd = {},
+  occupiedEstimatesUsd = {},
   sheetEstimateUsd,
   restorable = [],
 }: SetCardProps) {
@@ -233,6 +248,7 @@ export function SetCard({
                     ? (viewEstimatesUsd[set.id] ?? plateEstimateUsd)
                     : plateEstimateUsd
                 }
+                occupiedEstimateUsd={occupiedEstimatesUsd[set.id] ?? plateEstimateUsd}
                 sheetEstimateUsd={sheetEstimateUsd}
                 busy={busy}
                 act={act}
@@ -294,6 +310,7 @@ function SetRow({
   set,
   plateUrls,
   plateEstimateUsd,
+  occupiedEstimateUsd,
   sheetEstimateUsd,
   busy,
   act,
@@ -305,6 +322,7 @@ function SetRow({
   set: ProjectSet
   plateUrls: Readonly<Record<string, string>>
   plateEstimateUsd: number
+  occupiedEstimateUsd: number
   sheetEstimateUsd?: number
   busy: string | null
   act: Act
@@ -319,6 +337,13 @@ function SetRow({
   // The server drafts the inventory after the first plate lands (Task 3), so
   // a changed stored value replaces the field.
   React.useEffect(() => setLayout(set.layout), [set.layout])
+  const [occupants, setOccupants] = React.useState(set.occupants)
+  React.useEffect(() => setOccupants(set.occupants), [set.occupants])
+  const occupiedInputRef = React.useRef<HTMLInputElement | null>(null)
+  // The occupied view (decision 548) is offered once there are saved
+  // occupants to draw; generating it also needs the north plate it is built on.
+  const hasOccupants = parseOccupants(set.occupants).length > 0
+  const hasNorth = set.plates.some((plate) => plate.view === 'north')
   // The first plate is always the north view; after that the default is the
   // view a set with one plate most lacks.
   const [view, setView] = React.useState<SetViewRequest>('south')
@@ -331,9 +356,14 @@ function SetRow({
   const rowBusy = busy !== null && busy.startsWith(set.id)
   /** Whether another plate would fit: the one condition every way in shares. */
   const room = set.plates.length < MAX_SET_PLATES
+  // An occupied-view batch replaces the stored view, so the plate cap does not apply to it.
+  const occupiedBatch = batch?.occupied === true
+  const canAdd = occupiedBatch || room
   const isAdded = (candidate: SlotCandidate): boolean =>
     added.has(candidate.id) ||
-    set.plates.some((plate) => candidate.r2Key?.endsWith(`/${plate.contentHash}.png`) === true)
+    [...set.plates, ...(set.occupiedPlate ? [set.occupiedPlate] : [])].some(
+      (plate) => candidate.r2Key?.endsWith(`/${plate.contentHash}.png`) === true,
+    )
   const choose = (candidate: SlotCandidate, index: number) =>
     act(
       `${set.id}:choose`,
@@ -344,13 +374,14 @@ function SetRow({
           sourceUrl: candidate.sourceUrl,
           width: candidate.width ?? 0,
           height: candidate.height ?? 0,
-          ...(batch?.views[index] ? { view: batch.views[index] } : {}),
+          ...(occupiedBatch ? { occupied: true } : {}),
+          ...(!occupiedBatch && batch?.views[index] ? { view: batch.views[index] } : {}),
         }),
-      'Plate added',
+      occupiedBatch ? 'Occupied view saved' : 'Plate added',
       () => onAdded(candidate.id),
     )
 
-  const upload = async (picked: File): Promise<ActionResult> => {
+  const upload = async (picked: File, occupied = false): Promise<ActionResult> => {
     // An AVIF becomes a JPEG before anything else happens, so the hash, the
     // upload and the recorded plate all describe the file the models will
     // actually be given (decision 266).
@@ -369,6 +400,7 @@ function SetRow({
       mimeType: file.type,
       fileSize: file.size,
       contentHash,
+      ...(occupied ? { occupied: true } : {}),
     })
     if (!created.ok || !created.url) return created
 
@@ -388,6 +420,7 @@ function SetRow({
       contentHash,
       width: size.width,
       height: size.height,
+      ...(occupied ? { occupied: true } : {}),
     })
   }
 
@@ -572,11 +605,123 @@ function SetRow({
         </p>
       </div>
 
+      <div className="space-y-2">
+        <Label htmlFor={`set-${set.id}-occupants`}>Occupants</Label>
+        <textarea
+          id={`set-${set.id}-occupants`}
+          rows={4}
+          maxLength={SET_OCCUPANTS_TEXT_MAX}
+          value={occupants}
+          onChange={(event) => setOccupants(event.target.value)}
+          placeholder={'the father: 50s, grey beard, cardigan\nthe mother: 40s, dark hair, apron'}
+          className="w-full rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-2 font-mono text-[12px]"
+        />
+        <p className="text-[12px] text-[var(--color-text-muted)]">
+          One person per line: who they are, then a colon, then how they look. At most four. People
+          who appear in other rooms belong in the cast.
+        </p>
+        <Button
+          variant="outline"
+          disabled={rowBusy || occupants === set.occupants}
+          onClick={() =>
+            void act(
+              `${set.id}:occupants`,
+              () => updateSetAction(set.id, { occupants }),
+              'Occupants saved',
+            )
+          }
+        >
+          Save occupants
+        </Button>
+      </div>
+
+      {hasOccupants ? (
+        <div className="space-y-2" role="group" aria-label={`${set.name} occupied view`}>
+          <p className="text-[12px] text-[var(--color-text-muted)]">
+            Occupied view
+            {set.occupiedPlate ? null : (
+              <span className="text-[var(--color-warning)]">
+                {' '}
+                · none yet; shots that show the occupants have no faces to copy until there is one
+              </span>
+            )}
+          </p>
+          {set.occupiedPlate ? (
+            <div className="w-28 space-y-1">
+              {plateUrls[set.occupiedPlate.contentHash] ? (
+                <img
+                  src={plateUrls[set.occupiedPlate.contentHash]}
+                  alt={`${set.name}, occupied view`}
+                  className="h-28 w-28 rounded-md object-cover"
+                  width={112}
+                  height={112}
+                />
+              ) : (
+                <div className="grid h-28 w-28 place-items-center rounded-md bg-[var(--color-surface-2)] text-[12px]">
+                  Occupied view
+                </div>
+              )}
+              <span className="text-[11px] text-[var(--color-text-muted)]">Occupied view</span>
+            </div>
+          ) : null}
+          <div className="flex flex-wrap gap-2">
+            {hasNorth ? (
+              <Button
+                variant="outline"
+                disabled={rowBusy}
+                onClick={() =>
+                  void act(
+                    `${set.id}:occupied`,
+                    () => generateOccupiedViewAction(set.id),
+                    'Candidates ready',
+                    (result) =>
+                      onBatch({ list: result.candidates ?? [], views: [], occupied: true }),
+                  )
+                }
+              >
+                {`${set.occupiedPlate ? 'Replace occupied view' : 'Generate occupied view'} · ≈$${occupiedEstimateUsd.toFixed(2)}`}
+              </Button>
+            ) : null}
+            <Button
+              variant="outline"
+              disabled={rowBusy}
+              onClick={() => occupiedInputRef.current?.click()}
+            >
+              Upload occupied view
+            </Button>
+            <input
+              ref={occupiedInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/avif,.avif"
+              className="hidden"
+              aria-label={`Upload an occupied view of ${set.name}`}
+              onChange={(event) => {
+                const file = event.target.files?.[0]
+                event.target.value = ''
+                if (!file) return
+                void act(
+                  `${set.id}:occupied-upload`,
+                  () => upload(file, true),
+                  'Occupied view saved',
+                )
+              }}
+            />
+          </div>
+          {hasNorth ? null : (
+            <p className="text-[12px] text-[var(--color-text-muted)]">
+              Generate or upload the north view first; the occupied view is drawn from it.
+            </p>
+          )}
+        </div>
+      ) : null}
+
       {candidates !== null && candidates.length > 0 ? (
         <div className="space-y-2">
           <p className="text-[12px] text-[var(--color-text-muted)]">
-            Click one to add it as a plate, or Preview them full size first.
-            {room ? null : (
+            {occupiedBatch
+              ? 'Click one to keep it as the occupied view, or Preview them full size first.'
+              : 'Click one to add it as a plate, or Preview them full size first.'}
+            {canAdd ? null : (
               <span className="text-[var(--color-warning)]">
                 {' '}
                 {set.name} holds {MAX_SET_PLATES} plates; remove one to add another.
@@ -597,7 +742,7 @@ function SetRow({
                   type="button"
                   role="listitem"
                   aria-label={done ? `Plate ${index + 1} added` : `Choose plate ${index + 1}`}
-                  disabled={done || !room || rowBusy}
+                  disabled={done || !canAdd || rowBusy}
                   onClick={() => void choose(candidate, index)}
                   title={candidate.summary}
                   className={`relative flex h-[104px] w-[168px] flex-col overflow-hidden rounded-[8px] border-2 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)] ${
@@ -657,9 +802,9 @@ function SetRow({
               onIndexChange={setPreviewIndex}
               onClose={() => setPreviewIndex(null)}
               isChosen={isAdded}
-              chooseLabel="Add as a plate"
-              chosenLabel="Added as a plate"
-              chooseDisabled={!room}
+              chooseLabel={occupiedBatch ? 'Keep as the occupied view' : 'Add as a plate'}
+              chosenLabel={occupiedBatch ? 'Kept as the occupied view' : 'Added as a plate'}
+              chooseDisabled={!canAdd}
               onChoose={(candidate) => void choose(candidate, candidates.indexOf(candidate))}
               busy={rowBusy}
             />
