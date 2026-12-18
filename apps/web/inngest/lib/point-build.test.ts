@@ -24,6 +24,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type * as PointAnswers from '@/lib/point-answers'
 import {
   assemblePointShort,
+  fetchPendingShot,
   fetchPendingShots,
   planLibrary,
   planPointShots,
@@ -238,6 +239,16 @@ describe('fetchPendingShots', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.stubEnv('MOCK_PROVIDERS', '1')
+  })
+
+  it('does not fetch a pending graphic: it is designed, not fetched', async () => {
+    const result = await fetchPendingShot('P', {
+      kind: 'graphic',
+      idea: 'half guessed',
+      claimIds: ['01JABCDEFGHJKMNPQRSTVWXYZ0'],
+      fallback: 'a lecture room',
+    })
+    expect(result).toEqual({ ok: false, reason: 'a graphic is designed, not fetched' })
   })
 
   it('turns a pending still into a slot and pools its candidates', async () => {

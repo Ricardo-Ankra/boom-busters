@@ -482,6 +482,8 @@ export async function fetchPendingShot(
   projectId: string,
   pending: PointPending,
 ): Promise<PendingOutcome> {
+  // A pending graphic is designed, not fetched; the caller skips it before this.
+  if (pending.kind === 'graphic') return { ok: false, reason: 'a graphic is designed, not fetched' }
   const mocked = mockProvidersEnabled()
   try {
     let pool: SlotCandidate[]
