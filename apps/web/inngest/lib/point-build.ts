@@ -3,13 +3,21 @@ import {
   getLatestScript,
   getProject,
   insertShort,
+  isMockKey,
   listCastMembers,
   listProjectSets,
   MOCK_KEY_PREFIX,
   shortForPoint,
   updateShort,
 } from '@boom-busters/db'
-import { mockPointPlan, mockPointScript, mockProvidersEnabled } from '@boom-busters/providers'
+import {
+  encodeWav,
+  mockNarrationPcm,
+  mockPointPlan,
+  mockPointScript,
+  mockProvidersEnabled,
+  NARRATION_SAMPLE_RATE,
+} from '@boom-busters/providers'
 import type {
   PlanLibraryEntry,
   PlannedPointShot,
@@ -36,12 +44,14 @@ import type {
   PointPlanShot,
   PointScript,
   PointScriptRecord,
+  PointVoiceParagraph,
   PointVoiceRecord,
   ShortPictures,
   SlotCandidate,
   TalkingPoint,
   Timeline,
   TimelineSlot,
+  WordTiming,
 } from '@boom-busters/schemas'
 import {
   checkShortRules,
@@ -56,10 +66,11 @@ import { NonRetriableError } from 'inngest'
 import { completeForProject } from '@/lib/answer-call'
 import { db } from '@/lib/db'
 import { planPointShotsWith, writePointScriptWith } from '@/lib/point-answers'
-import { putObject, takeStorage } from '@/lib/storage'
+import { getObjectBytes, putObject, takeStorage } from '@/lib/storage'
 import { ingestCandidateBytes } from '@/lib/stock-ingest'
 import { slotFromTeaserCandidate } from '@/lib/teaser-fetch'
 import { synthesise } from '@/lib/tts'
+import { resolveVoiceSpeed } from '@/lib/voice-speed'
 import {
   fetchStockCandidates,
   generateStillCandidates,
@@ -69,7 +80,7 @@ import type { StepBridgeJob } from './bridge-jobs'
 import { requireCompleteBible } from './channel'
 import { budgetGateData } from './gates'
 import { pointGraphicContext } from './point-claims'
-import type { TeaserVoiceResult } from './teaser-build'
+import { speedSuffix, stretchPointParagraph } from './point-voice-speed'
 
 /**
  * A point Short's build steps (playbook Shorts design 3.4), shared by the
@@ -277,17 +288,76 @@ export function pointParagraphR2Key(
   return `boom-busters/voice/${projectId}/point/${shortKey}/v${scriptVersion}-${index}-${teaserTextHash(text)}.wav`
 }
 
-/** Synthesise one paragraph and store its audio; budget-gated like all TTS. */
+/**
+ * What a voiced paragraph hands back. The fields after `wordTimings` are the
+ * speed (decision 548) and the source the speed was made from; a result
+ * replayed from before them has none, so a reader copies them only when present.
+ */
+export type PointVoiceResult =
+  | {
+      ok: true
+      r2Key: string
+      durationMs: number
+      wordTimings: WordTiming[] | null
+      speed?: number
+      sourceR2Key?: string
+      sourceDurationMs?: number
+      sourceWordTimings?: WordTiming[] | null
+    }
+  | { ok: false; gate: Record<string, unknown> }
+  | { ok: false; skipped: string }
+
+/** The stored paragraph a voiced result makes, copying the speed fields only when it has them. */
+export function voicedParagraph(
+  text: string,
+  spoken: Extract<PointVoiceResult, { ok: true }>,
+): PointVoiceParagraph {
+  return {
+    textHash: teaserTextHash(text),
+    r2Key: spoken.r2Key,
+    durationMs: spoken.durationMs,
+    wordTimings: spoken.wordTimings,
+    ...(spoken.speed !== undefined ? { speed: spoken.speed } : {}),
+    ...(spoken.sourceR2Key !== undefined ? { sourceR2Key: spoken.sourceR2Key } : {}),
+    ...(spoken.sourceDurationMs !== undefined ? { sourceDurationMs: spoken.sourceDurationMs } : {}),
+    ...(spoken.sourceWordTimings !== undefined
+      ? { sourceWordTimings: spoken.sourceWordTimings }
+      : {}),
+  }
+}
+
+/** The speed a Short is voiced at: the project's own, else its format's, else the vendor's pace. */
+async function pointVoiceSpeed(projectId: string): Promise<number> {
+  const { format } = await channelForProject(db, projectId)
+  const project = await getProject(db, projectId)
+  return resolveVoiceSpeed(project ?? { voiceSpeed: null }, format)
+}
+
+/**
+ * Synthesise one paragraph and store its audio; budget-gated like all TTS. The
+ * vendor's own audio is stored at the plain key as the source, and a speed other
+ * than 1 stores a stretched copy beside it. The speed is read here, inside the
+ * step: a parked run replays old step results.
+ */
 export async function voicePointParagraph(input: {
   projectId: string
   shortKey: string
   scriptVersion: number
   index: number
   text: string
-}): Promise<TeaserVoiceResult> {
+}): Promise<
+  | (Extract<PointVoiceResult, { ok: true }> & {
+      speed: number
+      sourceR2Key: string
+      sourceDurationMs: number
+      sourceWordTimings: WordTiming[] | null
+    })
+  | Exclude<PointVoiceResult, { ok: true }>
+> {
   const { projectId, shortKey, scriptVersion, index, text } = input
   try {
     const { settings } = await channelForProject(db, projectId)
+    const speed = await pointVoiceSpeed(projectId)
     const narration = await synthesise(
       {
         text,
@@ -302,21 +372,35 @@ export async function voicePointParagraph(input: {
       },
       settings,
     )
-    const r2Key =
-      takeStorage() === 'r2'
-        ? (
-            await putObject(
-              pointParagraphR2Key(projectId, shortKey, scriptVersion, index, text),
-              narration.wav,
-              'audio/wav',
-            )
-          ).key
-        : `${MOCK_KEY_PREFIX}voice/point-${projectId}-${shortKey}-${index}.wav`
+    const stored = takeStorage() === 'r2'
+    const mockKey = `${MOCK_KEY_PREFIX}voice/point-${projectId}-${shortKey}-${index}.wav`
+    const sourceKey = stored
+      ? (
+          await putObject(
+            pointParagraphR2Key(projectId, shortKey, scriptVersion, index, text),
+            narration.wav,
+            'audio/wav',
+          )
+        ).key
+      : mockKey
+    const sourceWordTimings = narration.wordTimings ?? null
+    const copy = await stretchPointParagraph({
+      sourceKey: stored ? sourceKey : null,
+      wav: narration.wav,
+      durationMs: narration.durationMs,
+      wordTimings: sourceWordTimings,
+      speed,
+      mockKey: stored ? null : mockKey,
+    })
     return {
       ok: true,
-      r2Key,
-      durationMs: narration.durationMs,
-      wordTimings: narration.wordTimings ?? null,
+      r2Key: copy.r2Key,
+      durationMs: copy.durationMs,
+      wordTimings: copy.wordTimings,
+      speed,
+      sourceR2Key: sourceKey,
+      sourceDurationMs: narration.durationMs,
+      sourceWordTimings,
     }
   } catch (error) {
     if (error instanceof BudgetExceededError) {
@@ -329,12 +413,21 @@ export async function voicePointParagraph(input: {
   }
 }
 
-/** A digest of what was voiced, so a plan can say which voice it was made for. */
+/**
+ * A digest of what was voiced, so a plan can say which voice it was made for.
+ * A speed present and not 1 joins its paragraph's part; a paragraph at 1.00x,
+ * with a `speed` or without, keeps the digest it always had.
+ */
 export function pointVoiceHash(voice: PointVoiceRecord): string {
   return teaserTextHash(
     [
       voice.scriptVersion,
-      ...voice.paragraphs.map((p) => `${p.textHash}:${p.durationMs}:${p.r2Key}`),
+      ...voice.paragraphs.map(
+        (p) =>
+          `${p.textHash}:${p.durationMs}:${p.r2Key}${
+            p.speed !== undefined && p.speed !== 1 ? speedSuffix(p.speed) : ''
+          }`,
+      ),
     ].join('|'),
   )
 }
@@ -919,20 +1012,36 @@ export async function voiceOrReusePointParagraph(input: {
   scriptVersion: number
   index: number
   text: string
-}): Promise<TeaserVoiceResult> {
+}): Promise<PointVoiceResult> {
   const { projectId, pointId, scriptVersion, index, text } = input
   const stored = (await storedRecords(projectId, pointId)).voice
   const current = stored && stored.scriptVersion === scriptVersion ? stored : undefined
   const kept = current?.paragraphs[index]
+  let spoken: PointVoiceResult | undefined
+
   if (kept && kept.textHash === teaserTextHash(text)) {
-    return {
-      ok: true,
-      r2Key: kept.r2Key,
-      durationMs: kept.durationMs,
-      wordTimings: kept.wordTimings,
+    // The speed is read here, inside the step: a parked run replays old step results.
+    const speed = await pointVoiceSpeed(projectId)
+    if ((kept.speed ?? 1) === speed) {
+      return {
+        ok: true,
+        r2Key: kept.r2Key,
+        durationMs: kept.durationMs,
+        wordTimings: kept.wordTimings,
+        ...(kept.speed !== undefined ? { speed: kept.speed } : {}),
+        ...(kept.sourceR2Key !== undefined ? { sourceR2Key: kept.sourceR2Key } : {}),
+        ...(kept.sourceDurationMs !== undefined ? { sourceDurationMs: kept.sourceDurationMs } : {}),
+        ...(kept.sourceWordTimings !== undefined
+          ? { sourceWordTimings: kept.sourceWordTimings }
+          : {}),
+      }
+    }
+    // The same words at another speed: restretch the stored source, no vendor call.
+    if (kept.sourceR2Key !== undefined && kept.sourceDurationMs !== undefined) {
+      spoken = await rederivePointParagraph({ kept, text, speed })
     }
   }
-  const spoken = await voicePointParagraph({
+  spoken ??= await voicePointParagraph({
     projectId,
     shortKey: pointId,
     scriptVersion,
@@ -944,15 +1053,62 @@ export async function voiceOrReusePointParagraph(input: {
   const base = current?.paragraphs ?? []
   if (spoken.ok && index <= base.length) {
     const paragraphs = [...base]
-    paragraphs[index] = {
-      textHash: teaserTextHash(text),
-      r2Key: spoken.r2Key,
-      durationMs: spoken.durationMs,
-      wordTimings: spoken.wordTimings,
-    }
+    paragraphs[index] = voicedParagraph(text, spoken)
     await savePointProgress({ projectId, pointId, voice: { scriptVersion, paragraphs } })
   }
   return spoken
+}
+
+/** A stored paragraph's source, restretched to `speed`. Never calls the vendor. */
+async function rederivePointParagraph(input: {
+  kept: PointVoiceParagraph
+  text: string
+  speed: number
+}): Promise<PointVoiceResult> {
+  const { kept, text, speed } = input
+  const sourceKey = kept.sourceR2Key!
+  const sourceDurationMs = kept.sourceDurationMs!
+  const sourceWordTimings = kept.sourceWordTimings ?? null
+  const source = { sourceR2Key: sourceKey, sourceDurationMs, sourceWordTimings }
+  try {
+    if (speed === 1) {
+      return {
+        ok: true,
+        r2Key: sourceKey,
+        durationMs: sourceDurationMs,
+        wordTimings: sourceWordTimings,
+        speed,
+        ...source,
+      }
+    }
+    const mocked = isMockKey(sourceKey)
+    const wav = mocked
+      ? encodeWav(mockNarrationPcm(text, `rederive:${sourceKey}`), {
+          sampleRate: NARRATION_SAMPLE_RATE,
+        })
+      : Buffer.from((await getObjectBytes(sourceKey)).bytes)
+    const copy = await stretchPointParagraph({
+      sourceKey: mocked ? null : sourceKey,
+      wav,
+      durationMs: sourceDurationMs,
+      wordTimings: sourceWordTimings,
+      speed,
+      mockKey: mocked ? sourceKey : null,
+    })
+    return {
+      ok: true,
+      r2Key: copy.r2Key,
+      durationMs: copy.durationMs,
+      wordTimings: copy.wordTimings,
+      speed,
+      ...source,
+    }
+  } catch (error) {
+    return {
+      ok: false,
+      skipped: `a paragraph could not be restretched: ${String(serialiseError(error).message ?? 'unknown')}`,
+    }
+  }
 }
 
 export type PointPlanOrReuse =

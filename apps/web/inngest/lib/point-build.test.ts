@@ -1,6 +1,11 @@
 // @vitest-environment node
 
-import { mockPointPlan, mockPointScript } from '@boom-busters/providers'
+import {
+  encodeWav,
+  mockNarrationPcm,
+  mockPointPlan,
+  mockPointScript,
+} from '@boom-busters/providers'
 import {
   DEFAULT_SETTINGS,
   FIRST_CHANNEL_IN_USE,
@@ -32,6 +37,7 @@ import {
   pointParagraphIdempotencyKey,
   pointParagraphR2Key,
   pointVoiceHash,
+  voiceOrReusePointParagraph,
 } from './point-build'
 
 /**
@@ -45,6 +51,9 @@ const dbMocks = vi.hoisted(() => ({
   getLatestScript: vi.fn(),
   listCastMembers: vi.fn(),
   listProjectSets: vi.fn(),
+  getProject: vi.fn(),
+  shortForPoint: vi.fn(),
+  updateShort: vi.fn(),
 }))
 vi.mock('@boom-busters/db', async (importOriginal) => ({
   ...(await importOriginal<typeof Db>()),
@@ -52,6 +61,19 @@ vi.mock('@boom-busters/db', async (importOriginal) => ({
   getLatestScript: dbMocks.getLatestScript,
   listCastMembers: dbMocks.listCastMembers,
   listProjectSets: dbMocks.listProjectSets,
+  getProject: dbMocks.getProject,
+  shortForPoint: dbMocks.shortForPoint,
+  updateShort: dbMocks.updateShort,
+}))
+const voiceMocks = vi.hoisted(() => ({ synthesise: vi.fn(), puts: [] as string[] }))
+vi.mock('@/lib/tts', () => ({ synthesise: voiceMocks.synthesise }))
+vi.mock('@/lib/storage', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  takeStorage: () => 'regenerated',
+  putObject: async (key: string) => {
+    voiceMocks.puts.push(key)
+    return { key }
+  },
 }))
 const claimMocks = vi.hoisted(() => ({ pointGraphicContext: vi.fn() }))
 vi.mock('./point-claims', () => claimMocks)
@@ -833,5 +855,150 @@ describe('planPointShots for New for the Short', () => {
       kind: 'stock',
       query: 'a crowded trading floor',
     })
+  })
+})
+
+describe('a Short paragraph at the speed of its film', () => {
+  const TEXT = 'The auditors could not find the money anywhere in the building.'
+  const frozenAt = (voiceSpeed?: number) => ({
+    ...frozenBible('photograph'),
+    settings: DEFAULT_SETTINGS,
+    format: voiceSpeed === undefined ? {} : { voiceSpeed },
+  })
+  const asked = {
+    projectId: 'P',
+    pointId: 'S',
+    scriptVersion: 1,
+    index: 0,
+    text: TEXT,
+  }
+  let row: { id: string; pointVoice: unknown }
+
+  beforeEach(() => {
+    vi.stubEnv('MOCK_PROVIDERS', '1')
+    voiceMocks.synthesise.mockReset()
+    voiceMocks.puts.length = 0
+    voiceMocks.synthesise.mockImplementation(async () => {
+      const pcm = mockNarrationPcm(TEXT, 'seed')
+      return {
+        wav: encodeWav(pcm, { sampleRate: 24000 }),
+        pcm,
+        sampleRate: 24000,
+        durationMs: Math.round((pcm.length / 2 / 24000) * 1000),
+        costUsd: 0.01,
+        waveform: [],
+        provider: 'elevenlabs',
+        voiceId: 'v',
+        wordTimings: [{ text: 'The', startMs: 0, endMs: 300, confidence: 1 }],
+      }
+    })
+    row = { id: 'short-1', pointVoice: null }
+    dbMocks.getProject.mockResolvedValue({ id: 'P', voiceSpeed: null })
+    dbMocks.shortForPoint.mockImplementation(async () => row)
+    dbMocks.updateShort.mockImplementation(
+      async (_db: unknown, _id: string, patch: { pointVoice?: unknown }) => {
+        if (patch.pointVoice) row.pointVoice = patch.pointVoice
+      },
+    )
+  })
+
+  it('stretches a Short paragraph to 1.15x and keeps its source', async () => {
+    dbMocks.channelForProject.mockResolvedValue(frozenAt(1.15))
+    const out = await voiceOrReusePointParagraph(asked)
+    if (!out.ok) throw new Error('expected a voiced paragraph')
+    expect(out.r2Key.endsWith('@1.15')).toBe(true)
+    expect(out.speed).toBe(1.15)
+    expect(out.sourceR2Key).toBe('mock://voice/point-P-S-0.wav')
+    expect(out.sourceDurationMs).toBeGreaterThan(0)
+    expect(Math.abs(out.durationMs - out.sourceDurationMs! / 1.15)).toBeLessThan(
+      (out.sourceDurationMs! / 1.15) * 0.02,
+    )
+    expect(out.wordTimings?.[0]?.endMs).toBe(Math.round(300 / 1.15))
+    expect(out.sourceWordTimings?.[0]?.endMs).toBe(300)
+  })
+
+  it('re-derives a stored paragraph at a new speed without the vendor', async () => {
+    dbMocks.channelForProject.mockResolvedValue(frozenAt())
+    const first = await voiceOrReusePointParagraph(asked)
+    expect(first.ok && first.speed).toBe(1)
+    expect(voiceMocks.synthesise).toHaveBeenCalledTimes(1)
+
+    dbMocks.channelForProject.mockResolvedValue(frozenAt(1.15))
+    const second = await voiceOrReusePointParagraph(asked)
+    if (!second.ok) throw new Error('expected a voiced paragraph')
+    expect(second.speed).toBe(1.15)
+    expect(second.r2Key.endsWith('@1.15')).toBe(true)
+    expect(voiceMocks.synthesise).toHaveBeenCalledTimes(1)
+
+    // And serves the stretched copy again with no further work.
+    const third = await voiceOrReusePointParagraph(asked)
+    expect(third).toEqual(second)
+    expect(voiceMocks.synthesise).toHaveBeenCalledTimes(1)
+  })
+
+  it('voices again a stored paragraph that has no source', async () => {
+    dbMocks.channelForProject.mockResolvedValue(frozenAt(1.15))
+    row.pointVoice = {
+      scriptVersion: 1,
+      paragraphs: [
+        {
+          textHash: teaserTextHash(TEXT),
+          r2Key: 'mock://old.wav',
+          durationMs: 6000,
+          wordTimings: null,
+        },
+      ],
+    }
+    const out = await voiceOrReusePointParagraph(asked)
+    expect(out.ok).toBe(true)
+    expect(voiceMocks.synthesise).toHaveBeenCalledTimes(1)
+  })
+
+  it('serves an old paragraph untouched at 1.00x', async () => {
+    dbMocks.channelForProject.mockResolvedValue(frozenAt())
+    row.pointVoice = {
+      scriptVersion: 1,
+      paragraphs: [
+        {
+          textHash: teaserTextHash(TEXT),
+          r2Key: 'mock://old.wav',
+          durationMs: 6000,
+          wordTimings: null,
+        },
+      ],
+    }
+    const out = await voiceOrReusePointParagraph(asked)
+    expect(out).toMatchObject({ ok: true, r2Key: 'mock://old.wav', durationMs: 6000 })
+    expect(voiceMocks.synthesise).not.toHaveBeenCalled()
+  })
+
+  it('keeps the voice hash of a 1.00x Short', () => {
+    const old: PointVoiceRecord = {
+      scriptVersion: 2,
+      paragraphs: [
+        {
+          textHash: teaserTextHash('a b c'),
+          r2Key: 'mock://a.wav',
+          durationMs: 5000,
+          wordTimings: null,
+        },
+        {
+          textHash: teaserTextHash('d e f'),
+          r2Key: 'mock://b.wav',
+          durationMs: 4000,
+          wordTimings: null,
+        },
+      ],
+    }
+    const stamped = {
+      ...old,
+      paragraphs: old.paragraphs.map((p) => ({ ...p, speed: 1 })),
+    }
+    expect(pointVoiceHash(stamped)).toBe(pointVoiceHash(old))
+    const fast = {
+      ...old,
+      paragraphs: old.paragraphs.map((p) => ({ ...p, speed: 1.15 })),
+    }
+    expect(pointVoiceHash(fast)).not.toBe(pointVoiceHash(old))
   })
 })

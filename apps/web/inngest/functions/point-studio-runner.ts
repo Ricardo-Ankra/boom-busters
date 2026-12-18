@@ -13,7 +13,6 @@ import {
   PointScriptRecordSchema,
   PointVoiceRecordSchema,
   serialiseError,
-  teaserTextHash,
   TimelineSchema,
 } from '@boom-busters/schemas'
 import type {
@@ -29,7 +28,12 @@ import { notify } from '@/lib/notify'
 import { recordRepairs } from '@/lib/notices'
 import { inngest } from '../client'
 import { events } from '../events'
-import { fetchPendingShots, planPointShots, voiceOrReusePointParagraph } from '../lib/point-build'
+import {
+  fetchPendingShots,
+  planPointShots,
+  voiceOrReusePointParagraph,
+  voicedParagraph,
+} from '../lib/point-build'
 import type { PendingOutcome } from '../lib/point-build'
 import { designShortGraphics, isShot } from '../lib/point-design'
 import type { GraphicShotKey } from '../lib/point-design'
@@ -174,12 +178,7 @@ export const pointStudioRunner = inngest.createFunction(
           await fail('tts-skipped', 'voice', `Voicing stopped mid-way: ${spoken.skipped}`)
           return { projectId, shortId, outcome: 'skipped' as const, reason: spoken.skipped }
         }
-        voiced.paragraphs.push({
-          textHash: teaserTextHash(paragraph.text),
-          r2Key: spoken.r2Key,
-          durationMs: spoken.durationMs,
-          wordTimings: spoken.wordTimings,
-        })
+        voiced.paragraphs.push(voicedParagraph(paragraph.text, spoken))
       }
 
       // Stored, not cut: the cut is a separate act.

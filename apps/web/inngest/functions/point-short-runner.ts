@@ -13,7 +13,6 @@ import {
   parseEventData,
   PointScriptRecordSchema,
   serialiseError,
-  teaserTextHash,
   TimelineSchema,
 } from '@boom-busters/schemas'
 import type {
@@ -41,6 +40,7 @@ import {
   savePointProgress,
   savePointShort,
   voiceOrReusePointParagraph,
+  voicedParagraph,
   writeOrReusePointScript,
 } from '../lib/point-build'
 import type { PendingOutcome, PointWriteResult } from '../lib/point-build'
@@ -207,12 +207,7 @@ export const pointShortRunner = inngest.createFunction(
       )
       if (!spoken.ok && 'gate' in spoken) return overBudget('tts-over-budget', spoken.gate)
       if (!spoken.ok) return skip(spoken.skipped)
-      voice.paragraphs.push({
-        textHash: teaserTextHash(paragraph.text),
-        r2Key: spoken.r2Key,
-        durationMs: spoken.durationMs,
-        wordTimings: spoken.wordTimings,
-      })
+      voice.paragraphs.push(voicedParagraph(paragraph.text, spoken))
     }
 
     // -----------------------------------------------------------------------
