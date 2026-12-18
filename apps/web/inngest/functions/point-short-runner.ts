@@ -44,7 +44,7 @@ import {
   writeOrReusePointScript,
 } from '../lib/point-build'
 import type { PendingOutcome, PointWriteResult } from '../lib/point-build'
-import { designShortGraphics } from '../lib/point-design'
+import { designShortGraphics, keptNotices } from '../lib/point-design'
 import {
   asBridgeStep,
   isPending,
@@ -356,7 +356,11 @@ export const pointShortRunner = inngest.createFunction(
       await recordRepairs(
         { projectId, subject: 'short', subjectId: saved.shortId },
         repairs,
-        designed.kept.map((message) => ({ kind: 'stopped' as const, message })),
+        // Numbered, or said dropped, against the cut the render makes.
+        keptNotices(plan.shots, pacedPlan.shots).map((message) => ({
+          kind: 'stopped' as const,
+          message,
+        })),
       )
       await recordRepairs(target, [])
       return {

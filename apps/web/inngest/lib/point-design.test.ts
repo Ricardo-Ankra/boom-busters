@@ -47,6 +47,7 @@ vi.mock('@boom-busters/db', async (importOriginal) => ({
 
 import {
   designShortGraphics,
+  keptNotices,
   NO_FILM_BRIEF_ISSUE,
   SHORT_GAVE_UP_ISSUE,
   shortClock,
@@ -557,7 +558,8 @@ describe('designShortGraphics: a graphic made for the Short (New for the Short)'
     expect(shotNow.graphicBrief!.intentClaimIds).toEqual([CLAIM])
     expect(shotNow.graphicBrief!.coversText.length).toBeGreaterThan(0)
     expect(result.kept).toEqual([])
-    expect(steps).toEqual(['short-graphic-0', 'short-graphic-0-review'])
+    // The logo read is a step of its own, after the review, so a replay reuses it.
+    expect(steps).toEqual(['short-graphic-0', 'short-graphic-0-review', 'short-graphic-0-logos'])
   })
 
   it('turns a graphic that cannot be made into its fallback still', async () => {
@@ -616,3 +618,29 @@ describe('designShortGraphics: a graphic made for the Short (New for the Short)'
     expect(again.graphicBrief).toBeDefined()
   })
 })
+
+describe('keptNotices', () => {
+  const kept = { outcome: 'kept' as const, issue: 'no design passed' }
+  const fallbackStill = (startWord: number, name: string) =>
+    shot(startWord, photo(name), { shortDesign: kept })
+
+  it('numbers a fallback still by its place in the final cut', () => {
+    const designed = [shot(0, photo('a')), fallbackStill(10, 'fb')]
+    expect(keptNotices(designed)).toEqual([
+      'Shot 2 is a still: its graphic could not be made: no design passed',
+    ])
+    // Pacing folded the first shot away: the still is now the first shot.
+    expect(keptNotices(designed, [designed[1]!])).toEqual([
+      'Shot 1 is a still: its graphic could not be made: no design passed',
+    ])
+  })
+
+  it('says a fallback that pacing dropped was dropped, not that it is a still', () => {
+    const designed = [shot(0, photo('a')), fallbackStill(10, 'fb')]
+    const notices = keptNotices(designed, [designed[0]!])
+    expect(notices).toHaveLength(1)
+    expect(notices[0]).toMatch(/dropped when the Short was paced: no design passed$/)
+    expect(notices[0]).not.toMatch(/is a still/)
+  })
+})
+

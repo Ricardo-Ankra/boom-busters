@@ -317,8 +317,6 @@ export async function designShortGraphics(
   const scriptText = input.script.paragraphs.map((paragraph) => paragraph.text).join('\n\n')
   const shots: PointPlanShot[] = []
   let n = 0
-  // Read once, and only when a graphic made for the Short needs it.
-  let logoLibrary: Awaited<ReturnType<typeof codeLogoLibraryFor>> | undefined
 
   for (const [at, shot] of clock.shots.entries()) {
     const payload = shot.slot?.payload
@@ -458,7 +456,12 @@ export async function designShortGraphics(
           clock.narration.narrationEndMs,
         )
         const code = reviewed ?? designed
-        logoLibrary ??= await codeLogoLibraryFor(input.projectId)
+        // A database read, so a step of its own: a replay reuses what it read. A Map does not
+        // survive a step's result, so it travels as entries.
+        const logoEntries = await run(`${id}-logos`, async () => [
+          ...(await codeLogoLibraryFor(input.projectId)),
+        ])
+        const logoLibrary = new Map(logoEntries)
         const covers = clock.narration.words
           .slice(window.firstWord, window.cueEndWord + 1)
           .map((word) => word.text)
@@ -505,9 +508,41 @@ export async function designShortGraphics(
   }
 
   // Every graphic that plays the film's, including those an earlier run tried.
-  const kept = shots.flatMap((shot, index) => {
+  return { ok: true, plan: { ...input.plan, shots }, changed: n > 0, kept: keptNotices(shots) }
+}
+
+/** What identifies a still across pacing: its stored file. A graphic has no such key. */
+function pictureKey(shot: PointPlanShot): string | null {
+  const payload = shot.slot?.payload
+  return payload?.kind === 'image' && payload.src.r2Key ? payload.src.r2Key : null
+}
+
+/**
+ * One line per graphic that kept the film's design or fell back to a still, for the Short's
+ * card. Given the plan as finally paced, a shot that pacing then dropped says it was dropped
+ * and the others are numbered by their place in the cut the render makes.
+ */
+export function keptNotices(
+  designed: readonly PointPlanShot[],
+  finalShots?: readonly PointPlanShot[],
+): string[] {
+  const finalKeys = finalShots?.map(pictureKey)
+  return designed.flatMap((shot, designedIndex) => {
     if (shot.shortDesign?.outcome !== 'kept') return []
     const issue = shot.shortDesign.issue
+    let index = designedIndex
+    if (finalKeys) {
+      const key = pictureKey(shot)
+      if (key !== null) {
+        const found = finalKeys.indexOf(key)
+        if (found < 0) {
+          return [
+            `A shot whose graphic could not be made was dropped when the Short was paced: ${issue}`,
+          ]
+        }
+        index = found
+      }
+    }
     if (shot.slot?.payload.kind !== 'graphic-code') {
       return [`Shot ${index + 1} is a still: its graphic could not be made: ${issue}`]
     }
@@ -515,7 +550,6 @@ export async function designShortGraphics(
       ? [`Shot ${index + 1} keeps its graphic: a new one could not be made: ${issue}`]
       : [`Shot ${index + 1} plays the film's graphic: the Short's own could not be made: ${issue}`]
   })
-  return { ok: true, plan: { ...input.plan, shots }, changed: n > 0, kept }
 }
 
 /**
