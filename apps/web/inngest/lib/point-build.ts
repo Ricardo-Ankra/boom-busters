@@ -3,12 +3,19 @@ import {
   getLatestScript,
   getProject,
   insertShort,
+  listCastMembers,
+  listProjectSets,
   MOCK_KEY_PREFIX,
   shortForPoint,
   updateShort,
 } from '@boom-busters/db'
 import { mockPointPlan, mockPointScript, mockProvidersEnabled } from '@boom-busters/providers'
-import type { PlanLibraryEntry, Repair } from '@boom-busters/providers'
+import type {
+  PlanLibraryEntry,
+  PlannedPointShot,
+  PointPlanCast,
+  Repair,
+} from '@boom-busters/providers'
 import {
   BudgetExceededError,
   PAINTED_NO_STOCK_REFUSAL,
@@ -60,6 +67,7 @@ import {
 import type { StepBridgeJob } from './bridge-jobs'
 import { requireCompleteBible } from './channel'
 import { budgetGateData } from './gates'
+import { pointGraphicContext } from './point-claims'
 import type { TeaserVoiceResult } from './teaser-build'
 
 /**
@@ -367,6 +375,77 @@ export function pointParagraphAudio(
 // Shot plan
 // ---------------------------------------------------------------------------
 
+/** What the planner is told in New for the Short: the cast, the sets and the numbered claims. */
+interface NewPictureContext {
+  cast: PointPlanCast[]
+  sets: { name: string; look: string; layout?: string }[]
+  /** Numbered 1..n, in the order `claimIds` indexes. */
+  claims: { n: number; text: string }[]
+  claimIds: string[]
+  protagonist: string | null
+}
+
+async function newPictureContext(
+  projectId: string,
+  sourceChapters: readonly number[],
+): Promise<NewPictureContext> {
+  const [members, sets, context] = await Promise.all([
+    listCastMembers(db, projectId),
+    listProjectSets(db, projectId),
+    pointGraphicContext(projectId, sourceChapters),
+  ])
+  return {
+    cast: members.map((m) => ({
+      name: m.name,
+      role: m.role,
+      look: m.identityString,
+      photographed: m.photos.length > 0,
+    })),
+    sets: sets.map((s) => ({ name: s.name, look: s.look, layout: s.layout })),
+    claims: context.claims.map((claim, i) => ({ n: i + 1, text: claim.text })),
+    claimIds: context.claims.map((claim) => claim.id),
+    protagonist: members.find((m) => m.channelCharacterId)?.name ?? null,
+  }
+}
+
+/** The pending picture a planned source asks for, or null for a library reuse. */
+function pendingFor(
+  source: PlannedPointShot['source'],
+  painted: boolean,
+  context: NewPictureContext | null,
+): PointPending | null {
+  switch (source.kind) {
+    case 'stock':
+      return painted
+        ? { kind: 'still', prompt: source.query }
+        : { kind: 'stock', query: source.query }
+    case 'still': {
+      if (!context) return { kind: 'still', prompt: source.prompt }
+      // The parser answers `depicts` as the model wrote it; store each cast member's own name.
+      const norm = (text: string) => text.trim().toLowerCase()
+      const depicts = (source.depicts ?? []).map(
+        (name) => context.cast.find((c) => norm(c.name) === norm(name))?.name ?? name,
+      )
+      return {
+        kind: 'still',
+        prompt: source.prompt,
+        ...(depicts.length > 0 ? { depicts } : {}),
+        ...(source.set
+          ? {
+              set: context.sets.find((s) => norm(s.name) === norm(source.set!))?.name ?? source.set,
+            }
+          : {}),
+      }
+    }
+    case 'graphic': {
+      const claimIds = source.claims.flatMap((n) => context?.claimIds[n - 1] ?? [])
+      return { kind: 'graphic', idea: source.idea, claimIds, fallback: source.fallback }
+    }
+    default:
+      return null
+  }
+}
+
 export type PointPlanResult =
   | { ok: true; plan: PointPlanRecord; repairs: Repair[] }
   | { ok: false; gate: Record<string, unknown> }
@@ -400,10 +479,17 @@ export async function planPointShots(
 
   // Read here, inside the step, before any mock branch: an incomplete frozen bible sends nothing.
   const frozen = requireCompleteBible(await channelForProject(db, projectId))
+  // The channel's choice, read inside this step so a run parked before the setting existed is not
+  // handed a field outside a step: absent means the film.
+  const fresh = frozen.settings?.features?.shortPictures === 'new'
+  let newContext: NewPictureContext | null = null
+  if (fresh) newContext = await newPictureContext(projectId, input.sourceChapters)
   let planned
   let repairs: Repair[] = []
   if (mockProvidersEnabled()) {
-    planned = mockPointPlan(words, library.entries)
+    planned = newContext
+      ? mockPointPlan(words, library.entries, 'new', newContext.claims.length)
+      : mockPointPlan(words, library.entries)
   } else {
     try {
       const answered = await planPointShotsWith(completeForProject(projectId), {
@@ -413,6 +499,15 @@ export async function planPointShots(
         library: library.entries,
         sourceChapters: input.sourceChapters,
         note: input.note,
+        ...(newContext
+          ? {
+              pictures: 'new' as const,
+              cast: newContext.cast,
+              sets: newContext.sets,
+              claims: newContext.claims,
+              ...(newContext.protagonist ? { protagonist: newContext.protagonist } : {}),
+            }
+          : {}),
       })
       planned = answered.shots
       repairs = answered.repairs
@@ -433,14 +528,7 @@ export async function planPointShots(
     crop: shot.crop,
     motion: shot.motion,
     slot: shot.source.kind === 'library' ? library.slots[shot.source.ref]! : null,
-    pending:
-      shot.source.kind === 'stock'
-        ? painted
-          ? { kind: 'still', prompt: shot.source.query }
-          : { kind: 'stock', query: shot.source.query }
-        : shot.source.kind === 'still'
-          ? { kind: 'still', prompt: shot.source.prompt }
-          : null,
+    pending: pendingFor(shot.source, painted, newContext),
   }))
   // Graphics and pictures are paced now, so the studio shows the cut the render makes.
   const shots = pacePointShots(unpaced, narration.words, narration.narrationEndMs).shots

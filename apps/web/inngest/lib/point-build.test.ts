@@ -43,12 +43,18 @@ import {
 const dbMocks = vi.hoisted(() => ({
   channelForProject: vi.fn(async () => ({ bible: { medium: 'photograph' } })),
   getLatestScript: vi.fn(),
+  listCastMembers: vi.fn(),
+  listProjectSets: vi.fn(),
 }))
 vi.mock('@boom-busters/db', async (importOriginal) => ({
   ...(await importOriginal<typeof Db>()),
   channelForProject: dbMocks.channelForProject,
   getLatestScript: dbMocks.getLatestScript,
+  listCastMembers: dbMocks.listCastMembers,
+  listProjectSets: dbMocks.listProjectSets,
 }))
+const claimMocks = vi.hoisted(() => ({ pointGraphicContext: vi.fn() }))
+vi.mock('./point-claims', () => claimMocks)
 const answers = vi.hoisted(() => ({ planPointShotsWith: vi.fn() }))
 vi.mock('@/lib/point-answers', async (importOriginal) => ({
   ...(await importOriginal<typeof PointAnswers>()),
@@ -593,6 +599,178 @@ describe('planPointShots on a painted project', () => {
     const result = await planPointShots('P', planInput())
 
     if (!result.ok) throw new Error('expected a plan')
+    expect(result.plan.shots[0]!.pending).toEqual({
+      kind: 'stock',
+      query: 'a crowded trading floor',
+    })
+  })
+})
+
+describe('planPointShots for New for the Short', () => {
+  const CLAIM_A = '01JABCDEFGHJKMNPQRSTVWXYZ0'
+  const CLAIM_B = '01JABCDEFGHJKMNPQRSTVWXYZ1'
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    dbMocks.getLatestScript.mockResolvedValue(null)
+    dbMocks.listCastMembers.mockResolvedValue([
+      {
+        id: 'M1',
+        name: 'Helen Voss',
+        role: 'the auditor',
+        identityString: 'a woman in her fifties, grey bob',
+        photos: [{ r2Key: 'x' }],
+        channelCharacterId: 'CC1',
+      },
+    ])
+    dbMocks.listProjectSets.mockResolvedValue([
+      { id: 'S1', name: 'The Lecture Room', look: 'tiered seats', layout: 'a long hall' },
+    ])
+    claimMocks.pointGraphicContext.mockResolvedValue({
+      claims: [
+        { id: CLAIM_A, text: 'Shares fell ninety percent.' },
+        { id: CLAIM_B, text: 'Nine days.' },
+      ],
+      logos: [],
+      paragraphs: [],
+    })
+  })
+
+  function newFrozen(shortPictures: 'film' | 'new') {
+    return {
+      ...frozenBible('photograph'),
+      settings: {
+        ...DEFAULT_SETTINGS,
+        features: { ...DEFAULT_SETTINGS.features, shortPictures },
+      },
+    }
+  }
+
+  function planInput() {
+    const { script, voice } = builtInputs()
+    return { script, voice, master: master(), sourceChapters: [0, 1], note: null }
+  }
+
+  it('plans New for the Short with the cast, sets and numbered claims', async () => {
+    vi.stubEnv('MOCK_PROVIDERS', '1')
+    dbMocks.channelForProject.mockResolvedValue(newFrozen('new'))
+
+    const result = await planPointShots('P', planInput())
+
+    if (!result.ok) throw new Error('expected a plan')
+    expect(claimMocks.pointGraphicContext).toHaveBeenCalledWith('P', [0, 1])
+    // The master here has no graphics, so every shot is pending and none carries a film still.
+    expect(result.plan.shots.every((shot) => shot.slot === null && shot.pending !== null)).toBe(
+      true,
+    )
+    const graphics = result.plan.shots.filter((shot) => shot.pending?.kind === 'graphic')
+    expect(graphics).toHaveLength(1)
+    expect(graphics[0]!.pending).toMatchObject({ kind: 'graphic', claimIds: [CLAIM_A] })
+    expect(result.plan.shots.some((shot) => shot.pending?.kind === 'still')).toBe(true)
+  })
+
+  it('hands the planner the cast, sets, numbered claims and protagonist, and stores exact names', async () => {
+    vi.stubEnv('MOCK_PROVIDERS', '')
+    dbMocks.channelForProject.mockResolvedValue(newFrozen('new'))
+    answers.planPointShotsWith.mockResolvedValue({
+      shots: [
+        {
+          startWord: 0,
+          crop: 'centre',
+          motion: 'punch',
+          source: {
+            kind: 'still',
+            prompt: 'a hall',
+            depicts: ['  helen voss '],
+            set: 'the lecture room',
+          },
+        },
+        {
+          startWord: 20,
+          crop: 'centre',
+          motion: 'static',
+          source: {
+            kind: 'graphic',
+            idea: 'the fall',
+            claims: [2, 1],
+            fallback: 'a trading floor',
+          },
+        },
+        {
+          startWord: 40,
+          crop: 'left',
+          motion: 'kenburns-in',
+          source: { kind: 'still', prompt: 'an empty desk', depicts: [], set: null },
+        },
+      ],
+      repairs: [],
+    })
+
+    const result = await planPointShots('P', planInput())
+
+    if (!result.ok) throw new Error('expected a plan')
+    const sent = answers.planPointShotsWith.mock.calls[0]![1]
+    expect(sent).toMatchObject({
+      pictures: 'new',
+      cast: [
+        {
+          name: 'Helen Voss',
+          role: 'the auditor',
+          look: 'a woman in her fifties, grey bob',
+          photographed: true,
+        },
+      ],
+      sets: [{ name: 'The Lecture Room', look: 'tiered seats', layout: 'a long hall' }],
+      claims: [
+        { n: 1, text: 'Shares fell ninety percent.' },
+        { n: 2, text: 'Nine days.' },
+      ],
+      protagonist: 'Helen Voss',
+    })
+    const pendings = result.plan.shots.map((shot) => shot.pending)
+    expect(pendings[0]).toEqual({
+      kind: 'still',
+      prompt: 'a hall',
+      depicts: ['Helen Voss'],
+      set: 'The Lecture Room',
+    })
+    expect(pendings[1]).toEqual({
+      kind: 'graphic',
+      idea: 'the fall',
+      claimIds: [CLAIM_B, CLAIM_A],
+      fallback: 'a trading floor',
+    })
+    expect(pendings[2]).toEqual({ kind: 'still', prompt: 'an empty desk' })
+  })
+
+  it('plans from the film when the setting is film', async () => {
+    vi.stubEnv('MOCK_PROVIDERS', '')
+    dbMocks.channelForProject.mockResolvedValue(newFrozen('film'))
+    answers.planPointShotsWith.mockResolvedValue({
+      shots: [
+        {
+          startWord: 0,
+          crop: 'centre',
+          motion: 'punch',
+          source: { kind: 'stock', query: 'a crowded trading floor' },
+        },
+      ],
+      repairs: [],
+    })
+
+    const result = await planPointShots('P', planInput())
+
+    if (!result.ok) throw new Error('expected a plan')
+    expect(claimMocks.pointGraphicContext).not.toHaveBeenCalled()
+    expect(dbMocks.listCastMembers).not.toHaveBeenCalled()
+    expect(Object.keys(answers.planPointShotsWith.mock.calls[0]![1]).sort()).toEqual([
+      'bible',
+      'library',
+      'note',
+      'script',
+      'sourceChapters',
+      'words',
+    ])
     expect(result.plan.shots[0]!.pending).toEqual({
       kind: 'stock',
       query: 'a crowded trading floor',
