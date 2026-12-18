@@ -320,7 +320,12 @@ export function planStillReferences(
   occupants?: boolean,
 ): StillReferencePlan {
   const photos = spreadReferencePhotos(members, budgets.characters)
-  const view = occupants && set?.occupiedPlate && budgets.objects > 0 ? set.occupiedPlate : null
+  // A set whose occupants were cleared makes the flag stale: with no people
+  // named the shot is not an occupants shot, so the view with people in it
+  // must not travel to show strangers the text never names.
+  const parsed = occupants && set ? parseOccupants(set.occupants) : []
+  const view =
+    parsed.length > 0 && set?.occupiedPlate && budgets.objects > 0 ? set.occupiedPlate : null
   const plates = set
     ? view
       ? [view, ...platesForCamera(set, facing, budgets.objects - 1)].slice(0, budgets.objects)
@@ -336,7 +341,7 @@ export function planStillReferences(
     })),
     setName: plates.length > 0 && set ? set.name : null,
     occupied: view !== null,
-    occupants: occupants && set ? parseOccupants(set.occupants) : [],
+    occupants: parsed,
   }
 }
 

@@ -137,6 +137,22 @@ describe('an occupants shot (set occupants)', () => {
     expect(plan.occupants).toEqual([])
   })
 
+  it('sends no occupied view when the set has no occupants left, whatever the flag says', () => {
+    const plan = planStillReferences(
+      [],
+      { ...kitchen, occupants: '' },
+      referenceBudgets({ characters: 3, objects: 10, styles: 0 }, { occupants: true }),
+      'east',
+      true,
+    )
+    expect(plan.plates.map((p) => p.contentHash)).not.toContain(occupied.contentHash)
+    expect(plan.occupied).toBe(false)
+    expect(plan.occupants).toEqual([])
+    // The prompt goes quiet too: no occupants line, no occupied-image sentence.
+    const text = referenceSentences([], { name: 'Kitchen', plates: 1 }, true, undefined, null)
+    expect(text.join(' ')).not.toContain('occupants')
+  })
+
   it('carries occupant looks as text when the set has no occupied view yet', () => {
     const plan = planStillReferences(
       [],

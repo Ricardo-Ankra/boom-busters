@@ -812,6 +812,41 @@ describe('VisualBoard', () => {
     ).toBeInTheDocument()
   })
 
+  it('keeps the occupants toggle, pressed, on a still flagged after its set lost its occupants', () => {
+    const stale: SlotView = {
+      ...stockSlot,
+      id: SLOT_B,
+      type: 'still',
+      brief: {
+        type: 'still',
+        coversText: 'The kitchen.',
+        description: 'A kitchen.',
+        motion: { kind: 'static' },
+        transition: 'cut',
+        prompt: 'the kitchen at dinner',
+        set: 'The kitchen',
+        occupants: true,
+      },
+      candidates: [],
+      extraCandidates: 0,
+      stillEstimateUsd: 0.134,
+    }
+    render(
+      <VisualBoard
+        projectId={PROJECT}
+        channelId={CHANNEL}
+        model={model([stale])}
+        colors={COLORS}
+        brand={BRAND}
+        occupantSets={[]}
+      />,
+    )
+    expect(screen.getByRole('button', { name: 'Occupants in shot' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+  })
+
   it('edits the brief through the inline form and hands it to the re-fetch', async () => {
     render(
       <VisualBoard

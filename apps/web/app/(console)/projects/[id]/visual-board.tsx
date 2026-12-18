@@ -2839,10 +2839,13 @@ function SlotCard({
         brief?.type === 'still' &&
         brief.set &&
         !slot.briefError &&
-        setForBrief(
-          brief.set,
-          occupantSets.map((name) => ({ name })),
-        ) ? (
+        // A flag left on after the set's occupants were cleared stays
+        // switchable, or the owner could never turn it off.
+        (brief.occupants === true ||
+          setForBrief(
+            brief.set,
+            occupantSets.map((name) => ({ name })),
+          )) ? (
           <OccupantsRow
             slotId={slot.id}
             projectId={projectId}
