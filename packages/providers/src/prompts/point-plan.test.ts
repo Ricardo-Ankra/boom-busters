@@ -322,6 +322,14 @@ describe('New for the Short', () => {
   const userText = r.messages.map((m) => m.content).join('\n')
   const flat = [r.system, userText].join('\n').replace(/\s+/g, ' ')
 
+  it('gives New for the Short its own pacing and does not offer a still twice', () => {
+    expect(flat).not.toContain('wide, then a punch-in')
+    expect(flat).not.toContain('may be shown twice')
+    expect(flat).not.toContain('the same library photo, still or archival picture')
+    expect(flat).toContain('Every still is new and shown once')
+    expect(flat).toContain('Designed graphics, new ones and the library entries marked (graphic-code)')
+  })
+
   it('offers only library graphics and lists claims in New for the Short', () => {
     expect(flat).toContain('every still is new')
     expect(flat).not.toContain('Prefer the library')
@@ -347,6 +355,7 @@ describe('New for the Short', () => {
     castNames: ['Ricardo', 'Priya'],
     setNames: ['The vault'],
     claimCount: 2,
+    words: Array.from({ length: 30 }, (_, i) => `w${i}`),
   }
   const ns = (startWord: number, extra: Record<string, unknown> = {}) => ({
     startWord,
@@ -421,6 +430,12 @@ describe('New for the Short', () => {
     expect(
       parsePointPlan(answer([ns(0), ng(8, [...nine.slice(0, 8), 8, 8])]), many)[1]!.source,
     ).toMatchObject({ claims: nine.slice(0, 8) })
+  })
+
+  it('asks again when the answer leaves out "figures", and accepts an empty list', () => {
+    const noFigures = JSON.stringify({ shots: [ns(0), ng(8)] })
+    expect(() => parsePointPlan(noFigures, nl)).toThrow(/figures/)
+    expect(() => parsePointPlan(answer([ns(0), ng(8)], []), nl)).not.toThrow()
   })
 
   it('refuses over eight stills or three graphics', () => {
@@ -498,5 +513,15 @@ describe('New for the Short', () => {
       true,
     )
     expect(mockPointPlan(w, newLibrary, 'film')).toEqual(mockPointPlan(w, newLibrary))
+  })
+
+  it('never mocks more new stills than the rule book allows, whatever the length', () => {
+    const w = Array.from({ length: 200 }, (_, i) => ({ index: i, text: `w${i}`, startMs: i * 400 }))
+    const shots = mockPointPlan(w, newLibrary, 'new', 2)
+    expect(shots.filter((s) => s.source.kind === 'still').length).toBeLessThanOrEqual(
+      SHORT_RULES.newStillsMax,
+    )
+    expect(shots[0]!.startWord).toBe(0)
+    expect(parsePointPlan(answer(shots), { ...nl, wordCount: 200 })).toEqual(shots)
   })
 })
