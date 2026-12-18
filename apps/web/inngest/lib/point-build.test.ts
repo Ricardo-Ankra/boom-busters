@@ -353,6 +353,64 @@ describe('fetchPendingShots', () => {
 
     expect(names).toEqual([`fetch-new-${plan.shots.findIndex((s) => s.pending)}`])
   })
+
+  it('passes depicts and set to the still generator', async () => {
+    visualAssets.generateStillCandidates.mockResolvedValue([stillCandidate('a')])
+    await fetchPendingShot('P', {
+      kind: 'still',
+      prompt: 'Ricardo at the counter',
+      depicts: ['Ricardo'],
+      set: 'Kitchen',
+    })
+    const [brief] = visualAssets.generateStillCandidates.mock.calls[0]!
+    expect(brief.depicts).toEqual(['Ricardo'])
+    expect(brief.set).toBe('Kitchen')
+    expect(brief.prompt).toMatch(/^Vertical 9:16/)
+  })
+
+  it('leaves a pending graphic for the design step', async () => {
+    visualAssets.generateStillCandidates.mockResolvedValue([stillCandidate('a')])
+    const { plan } = builtInputs()
+    const first = plan.shots.find((s) => s.pending)!
+    const graphicShot: PointPlanRecord['shots'][number] = {
+      ...first,
+      slot: null,
+      pending: {
+        kind: 'graphic',
+        idea: 'half guessed',
+        claimIds: ['01JABCDEFGHJKMNPQRSTVWXYZ0'],
+        fallback: 'a lecture room',
+      },
+    }
+    const withGraphic: PointPlanRecord = { ...plan, shots: [...plan.shots, graphicShot] }
+    const pendingStills = plan.shots.filter((s) => s.pending).length
+
+    const result = await fetchPendingShots('P', withGraphic)
+
+    if (!result.ok || !('plan' in result)) throw new Error('expected a plan')
+    const last = result.plan.shots[result.plan.shots.length - 1]!
+    expect(last.pending?.kind).toBe('graphic')
+    expect(result.fetched).toBe(pendingStills)
+    expect(result.repairs).toEqual([])
+  })
+
+  it('names its steps with the prefix', async () => {
+    visualAssets.generateStillCandidates.mockResolvedValue([stillCandidate('a')])
+    const { plan } = builtInputs()
+    const names: string[] = []
+
+    await fetchPendingShots(
+      'P',
+      plan,
+      async (name, fn) => {
+        names.push(name)
+        return fn()
+      },
+      { prefix: 'fetch-fallback' },
+    )
+
+    expect(names).toEqual([`fetch-fallback-${plan.shots.findIndex((s) => s.pending)}`])
+  })
 })
 
 /** The live branch: keys are checked, a stock result is ingested, nothing is mocked away. */

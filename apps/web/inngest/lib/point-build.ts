@@ -604,6 +604,9 @@ export async function fetchPendingShot(
           coversText: prompt,
           description: prompt,
           prompt,
+          // The cast and set the plan named travel with the still, as a board still's do.
+          ...(pending.depicts && pending.depicts.length > 0 ? { depicts: pending.depicts } : {}),
+          ...(pending.set ? { set: pending.set } : {}),
           motion: { kind: 'static' },
           transition: 'cut',
         },
@@ -655,19 +658,23 @@ export async function fetchPendingShots(
   projectId: string,
   plan: PointPlanRecord,
   run: RunFetch = (_name, fn) => fn(),
+  options: { prefix?: string } = {},
 ): Promise<PointFetchResult> {
+  // The default keeps today's step names: Inngest memoises steps by name.
+  const prefix = options.prefix ?? 'fetch-new'
   const shots: PointPlanShot[] = []
   const candidates: SlotCandidate[] = []
   const repairs: Repair[] = []
   let fetched = 0
 
   for (const [index, shot] of plan.shots.entries()) {
-    if (shot.pending === null) {
+    // A graphic is designed by its own step, so it passes through here unchanged.
+    if (shot.pending === null || shot.pending.kind === 'graphic') {
       shots.push(shot)
       continue
     }
     const pending = shot.pending
-    const outcome = await run(`fetch-new-${index}`, () => fetchPendingShot(projectId, pending))
+    const outcome = await run(`${prefix}-${index}`, () => fetchPendingShot(projectId, pending))
     if ('gate' in outcome) return { ok: false, gate: outcome.gate }
     if (!outcome.ok) {
       repairs.push({
