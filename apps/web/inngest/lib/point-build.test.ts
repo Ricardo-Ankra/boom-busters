@@ -65,11 +65,16 @@ vi.mock('@boom-busters/db', async (importOriginal) => ({
   shortForPoint: dbMocks.shortForPoint,
   updateShort: dbMocks.updateShort,
 }))
-const voiceMocks = vi.hoisted(() => ({ synthesise: vi.fn(), puts: [] as string[] }))
+const voiceMocks = vi.hoisted(() => ({
+  synthesise: vi.fn(),
+  puts: [] as string[],
+  getObjectBytes: vi.fn(),
+}))
 vi.mock('@/lib/tts', () => ({ synthesise: voiceMocks.synthesise }))
 vi.mock('@/lib/storage', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   takeStorage: () => 'regenerated',
+  getObjectBytes: voiceMocks.getObjectBytes,
   putObject: async (key: string) => {
     voiceMocks.puts.push(key)
     return { key }
@@ -951,6 +956,55 @@ describe('a Short paragraph at the speed of its film', () => {
     }
     const out = await voiceOrReusePointParagraph(asked)
     expect(out.ok).toBe(true)
+    expect(voiceMocks.synthesise).toHaveBeenCalledTimes(1)
+  })
+
+  const R2_SOURCE = 'boom-busters/voice/P/point/S/v1-0-abc.wav'
+  const storedWithSource = () => {
+    row.pointVoice = {
+      scriptVersion: 1,
+      paragraphs: [
+        {
+          textHash: teaserTextHash(TEXT),
+          r2Key: R2_SOURCE,
+          durationMs: 6000,
+          wordTimings: null,
+          speed: 1,
+          sourceR2Key: R2_SOURCE,
+          sourceDurationMs: 6000,
+          sourceWordTimings: null,
+        },
+      ],
+    }
+  }
+
+  it('re-derives a real stored source by reading it, stretching it and putting the copy', async () => {
+    dbMocks.channelForProject.mockResolvedValue(frozenAt(1.15))
+    storedWithSource()
+    const pcm = mockNarrationPcm(TEXT, 'seed')
+    voiceMocks.getObjectBytes.mockReset()
+    voiceMocks.getObjectBytes.mockResolvedValue({
+      bytes: Uint8Array.from(encodeWav(pcm, { sampleRate: 24000 })),
+      contentType: 'audio/wav',
+    })
+    const out = await voiceOrReusePointParagraph(asked)
+    if (!out.ok) throw new Error('expected a voiced paragraph')
+    expect(voiceMocks.getObjectBytes).toHaveBeenCalledWith(R2_SOURCE)
+    expect(voiceMocks.puts).toEqual(['boom-busters/voice/P/point/S/v1-0-abc@1.15.wav'])
+    expect(out.r2Key).toBe('boom-busters/voice/P/point/S/v1-0-abc@1.15.wav')
+    expect(out.sourceR2Key).toBe(R2_SOURCE)
+    expect(out.speed).toBe(1.15)
+    expect(voiceMocks.synthesise).not.toHaveBeenCalled()
+  })
+
+  it('voices again when the stored source cannot be read, and does not skip', async () => {
+    dbMocks.channelForProject.mockResolvedValue(frozenAt(1.15))
+    storedWithSource()
+    voiceMocks.getObjectBytes.mockReset()
+    voiceMocks.getObjectBytes.mockRejectedValue(new Error('NoSuchKey'))
+    const out = await voiceOrReusePointParagraph(asked)
+    expect(out.ok).toBe(true)
+    expect(voiceMocks.getObjectBytes).toHaveBeenCalledTimes(1)
     expect(voiceMocks.synthesise).toHaveBeenCalledTimes(1)
   })
 

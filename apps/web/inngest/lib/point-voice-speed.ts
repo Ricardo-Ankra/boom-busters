@@ -1,7 +1,7 @@
 import { encodeWav, scaleTimings } from '@boom-busters/providers'
 import type { WordTiming } from '@boom-busters/schemas'
 import { putObject } from '@/lib/storage'
-import { pcmStretcher } from '@/lib/voice-speed'
+import { pcmStretcher, WAV_HEADER_BYTES } from '@/lib/voice-speed'
 
 /**
  * A Short paragraph at its film's speed (decision 548). The vendor's own audio
@@ -10,9 +10,6 @@ import { pcmStretcher } from '@/lib/voice-speed'
  * paragraph again. The long form's `deriveCopy` is the model, and the `@1.15`
  * suffix is written as its `voiceTakeKey` writes it.
  */
-
-/** A WAV header from `encodeWav` is 44 bytes. */
-const WAV_HEADER_BYTES = 44
 
 /** The speed as a key and a hash write it, so 1.15 never becomes 1.1500000001. */
 export function speedSuffix(speed: number): string {

@@ -1059,12 +1059,16 @@ export async function voiceOrReusePointParagraph(input: {
   return spoken
 }
 
-/** A stored paragraph's source, restretched to `speed`. Never calls the vendor. */
+/**
+ * A stored paragraph's source, restretched to `speed`. Never calls the vendor.
+ * A source that cannot be read or stretched (a deleted object, storage not
+ * configured) answers undefined, so the caller voices the paragraph again.
+ */
 async function rederivePointParagraph(input: {
   kept: PointVoiceParagraph
   text: string
   speed: number
-}): Promise<PointVoiceResult> {
+}): Promise<PointVoiceResult | undefined> {
   const { kept, text, speed } = input
   const sourceKey = kept.sourceR2Key!
   const sourceDurationMs = kept.sourceDurationMs!
@@ -1103,11 +1107,8 @@ async function rederivePointParagraph(input: {
       speed,
       ...source,
     }
-  } catch (error) {
-    return {
-      ok: false,
-      skipped: `a paragraph could not be restretched: ${String(serialiseError(error).message ?? 'unknown')}`,
-    }
+  } catch {
+    return undefined
   }
 }
 
