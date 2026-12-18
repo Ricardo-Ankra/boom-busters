@@ -659,6 +659,9 @@ export const PublishSettingsSchema = z.object({
 // Feature flags
 // ---------------------------------------------------------------------------
 
+export const SHORT_PICTURES = ['film', 'new'] as const
+export type ShortPictures = (typeof SHORT_PICTURES)[number]
+
 export const FeatureFlagsSchema = z.object({
   /**
    * `hero` (AI video) slots are off at launch: the schema, brief type and UI
@@ -673,6 +676,12 @@ export const FeatureFlagsSchema = z.object({
    * check in the browser runs either way.
    */
   graphicReview: z.boolean().default(true),
+  /**
+   * Where a point Short's pictures come from (decision 548): `film` reuses the
+   * long form's stills and graphics; `new` draws fresh 9:16 stills and designs
+   * graphics for the Short.
+   */
+  shortPictures: z.enum(SHORT_PICTURES).default('film'),
 })
 
 // ---------------------------------------------------------------------------
@@ -842,7 +851,7 @@ export const DEFAULT_SETTINGS: Settings = {
       duckDepthDb: -12,
     },
   },
-  features: { heroSlots: false, graphicReview: true },
+  features: { heroSlots: false, graphicReview: true, shortPictures: 'film' },
   motion: DEFAULT_MOTION_IDENTITY,
   thumbnails: { styleNote: '', markPlacement: 'tl', references: [] },
   music: { defaultBedId: null },

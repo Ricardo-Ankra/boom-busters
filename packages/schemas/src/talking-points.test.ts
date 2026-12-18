@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
+  PointPendingSchema,
   PointPlanShotSchema,
+  PointVoiceParagraphSchema,
   hookIssues,
   pointScriptIssues,
   pointScriptLengthIssue,
@@ -8,6 +10,7 @@ import {
   talkingPointSetIssues,
   type TalkingPointDraft,
 } from './talking-points'
+import { SHORT_RULES } from './short-rules'
 
 function point(over: Partial<TalkingPointDraft> = {}): TalkingPointDraft {
   return {
@@ -175,6 +178,88 @@ describe('PointPlanShotSchema', () => {
     expect(shot({ outcome: 'redesigned' }).success).toBe(false)
     // A shot stored before decision 476 has none.
     expect(PointPlanShotSchema.parse({ ...base, slot, pending: null }).shortDesign).toBeUndefined()
+  })
+})
+
+describe('new pictures for a Short (decision 548)', () => {
+  const ULID_A = '01JABCDEFGHJKMNPQRSTVWXYZ0'
+  const base = { startWord: 0, crop: 'centre', motion: 'static' }
+  const oldParagraph = {
+    textHash: 'abcdef012345',
+    r2Key: 'voice/a.mp3',
+    durationMs: 1000,
+    wordTimings: null,
+  }
+
+  it('parses a stored plan shot and voice paragraph from before decision 548', () => {
+    expect(
+      PointPlanShotSchema.safeParse({
+        ...base,
+        slot: null,
+        pending: { kind: 'still', prompt: 'a room at night' },
+      }).success,
+    ).toBe(true)
+    expect(PointVoiceParagraphSchema.parse(oldParagraph).speed).toBeUndefined()
+  })
+
+  it('takes a still with depicts and set, and a graphic with claims and a fallback', () => {
+    expect(
+      PointPendingSchema.parse({
+        kind: 'still',
+        prompt: 'Vertical 9:16 close-up of Ricardo',
+        depicts: ['Ricardo'],
+        set: 'Kitchen',
+      }).kind,
+    ).toBe('still')
+    expect(
+      PointPendingSchema.parse({
+        kind: 'graphic',
+        idea: 'half guessed, a fifth noticed',
+        claimIds: [ULID_A],
+        fallback: 'Vertical 9:16 wide of a lecture room',
+      }).kind,
+    ).toBe('graphic')
+    expect(
+      PointPendingSchema.safeParse({
+        kind: 'graphic',
+        idea: 'x x x x',
+        claimIds: [],
+        fallback: 'room at dusk',
+      }).success,
+    ).toBe(false)
+  })
+
+  it('caps depicts at four names and claims at eight', () => {
+    const still = { kind: 'still', prompt: 'a room at night' }
+    expect(PointPendingSchema.safeParse({ ...still, depicts: ['a', 'b', 'c', 'd'] }).success).toBe(
+      true,
+    )
+    expect(
+      PointPendingSchema.safeParse({ ...still, depicts: ['a', 'b', 'c', 'd', 'e'] }).success,
+    ).toBe(false)
+    const graphic = { kind: 'graphic', idea: 'half guessed', fallback: 'room at dusk' }
+    const claimIds = Array.from({ length: 9 }, () => ULID_A)
+    expect(PointPendingSchema.safeParse({ ...graphic, claimIds }).success).toBe(false)
+    expect(PointPendingSchema.safeParse({ ...graphic, claimIds: claimIds.slice(1) }).success).toBe(
+      true,
+    )
+  })
+
+  it('takes the source audio and a voice speed on a paragraph', () => {
+    const p = PointVoiceParagraphSchema.parse({
+      ...oldParagraph,
+      speed: 1.15,
+      sourceR2Key: 'voice/a-source.mp3',
+      sourceDurationMs: 1200,
+      sourceWordTimings: null,
+    })
+    expect(p.speed).toBe(1.15)
+    expect(PointVoiceParagraphSchema.safeParse({ ...oldParagraph, speed: 1.3 }).success).toBe(false)
+  })
+
+  it('caps new pictures per Short', () => {
+    expect(SHORT_RULES.newStillsMax).toBe(8)
+    expect(SHORT_RULES.newGraphicsMax).toBe(3)
   })
 })
 

@@ -9,6 +9,7 @@ import {
   DEFAULT_THUMBNAIL_ROUTE,
   DEFAULT_SETTINGS,
   DEFAULT_WORKSPACE_SETTINGS,
+  FeatureFlagsSchema,
   WorkspaceSettingsSchema,
   WorkspaceSettingsPatchSchema,
   LLM_PROVIDERS,
@@ -110,6 +111,16 @@ describe('SettingsSchema', () => {
 
   it('defaults hero slots off — no video adapter exists at launch', () => {
     expect(DEFAULT_SETTINGS.features.heroSlots).toBe(false)
+  })
+
+  it('defaults Short pictures to the film', () => {
+    expect(SettingsSchema.parse(DEFAULT_SETTINGS).features.shortPictures).toBe('film')
+    expect(FeatureFlagsSchema.parse({}).shortPictures).toBe('film')
+  })
+
+  it('accepts a patch of only the Short pictures setting, with no defaults injected', () => {
+    const patch = SettingsPatchSchema.parse({ features: { shortPictures: 'new' } })
+    expect(patch.features).toEqual({ shortPictures: 'new' })
   })
 
   it('defaults apiAuditPassed false so publish shows the manual checklist', () => {

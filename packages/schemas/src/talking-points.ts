@@ -10,7 +10,8 @@ import {
 } from './short-rules'
 import { countWords } from './script'
 import { TimelineSlotSchema } from './timeline'
-import { SlotCandidateSchema } from './visuals'
+import { GraphicBriefSchema, SlotCandidateSchema } from './visuals'
+import { VOICE_SPEEDS } from './formats'
 import { WordTimingSchema } from './voice'
 
 /**
@@ -185,6 +186,24 @@ export const PointVoiceParagraphSchema = z.object({
   r2Key: z.string().min(1),
   durationMs: z.number().int().positive(),
   wordTimings: z.array(WordTimingSchema).nullable(),
+  /**
+   * The narration speed this paragraph was stretched to (decision 548): one of
+   * VOICE_SPEEDS. Absent on a paragraph stored before, which reads as 1.
+   */
+  speed: z
+    .number()
+    .refine((n) => VOICE_SPEEDS.some((v) => Math.abs(v - n) < 1e-9), {
+      message: `Voice speed is one of ${VOICE_SPEEDS.join(', ')}`,
+    })
+    .optional(),
+  /**
+   * The audio as the voice spoke it, before the speed stretch, with its length
+   * and word times, so a changed speed restretches this rather than buying the
+   * paragraph again. Absent until a speed other than 1 has been applied.
+   */
+  sourceR2Key: z.string().min(1).optional(),
+  sourceDurationMs: z.number().int().positive().optional(),
+  sourceWordTimings: z.array(WordTimingSchema).nullable().optional(),
 })
 export type PointVoiceParagraph = z.infer<typeof PointVoiceParagraphSchema>
 
@@ -196,7 +215,24 @@ export type PointVoiceRecord = z.infer<typeof PointVoiceRecordSchema>
 
 export const PointPendingSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('stock'), query: z.string().min(2).max(200) }),
-  z.object({ kind: z.literal('still'), prompt: z.string().min(4).max(2000) }),
+  z.object({
+    kind: z.literal('still'),
+    prompt: z.string().min(4).max(2000),
+    /** Named people or things the still must show, so their reference images are attached. */
+    depicts: z.array(z.string().min(1).max(120)).max(4).optional(),
+    /** The set (a recurring place) the still is drawn in. */
+    set: z.string().min(1).max(120).optional(),
+  }),
+  /**
+   * A graphic made for the Short: designed from `idea` and the claims it rests
+   * on, with `fallback` a still prompt used if no design passes its checks.
+   */
+  z.object({
+    kind: z.literal('graphic'),
+    idea: z.string().min(4).max(600),
+    claimIds: z.array(UlidSchema).min(1).max(8),
+    fallback: z.string().min(4).max(2000),
+  }),
 ])
 export type PointPending = z.infer<typeof PointPendingSchema>
 
@@ -226,6 +262,8 @@ export const PointPlanShotSchema = z
         z.object({ outcome: z.literal('kept'), issue: z.string().max(500) }),
       ])
       .optional(),
+    /** The brief a new graphic was designed from, kept so the studio can redesign it. */
+    graphicBrief: GraphicBriefSchema.optional(),
   })
   .refine((shot) => (shot.slot === null) !== (shot.pending === null), {
     message: 'a shot carries exactly one of slot and pending',

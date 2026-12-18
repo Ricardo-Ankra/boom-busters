@@ -95,6 +95,9 @@ export const SHORT_RULES = {
   /** On the 1080 x 1920 frame. */
   safeArea: { x0: 60, x1: 960, y0: 380, y1: 1540 },
   newImagesMax: 4,
+  /** In "new for the Short" mode (decision 548): fresh 9:16 stills and Short-made graphics per Short. */
+  newStillsMax: 8,
+  newGraphicsMax: 3,
   pointsMin: 3,
   pointsMax: 5,
   paragraphGapMs: 150,
