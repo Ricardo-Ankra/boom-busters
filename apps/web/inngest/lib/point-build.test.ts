@@ -69,6 +69,7 @@ const voiceMocks = vi.hoisted(() => ({
   synthesise: vi.fn(),
   puts: [] as string[],
   getObjectBytes: vi.fn(),
+  putFails: false,
 }))
 vi.mock('@/lib/tts', () => ({ synthesise: voiceMocks.synthesise }))
 vi.mock('@/lib/storage', async (importOriginal) => ({
@@ -76,6 +77,7 @@ vi.mock('@/lib/storage', async (importOriginal) => ({
   takeStorage: () => 'regenerated',
   getObjectBytes: voiceMocks.getObjectBytes,
   putObject: async (key: string) => {
+    if (voiceMocks.putFails) throw new Error('R2 put refused')
     voiceMocks.puts.push(key)
     return { key }
   },
@@ -883,6 +885,7 @@ describe('a Short paragraph at the speed of its film', () => {
     vi.stubEnv('MOCK_PROVIDERS', '1')
     voiceMocks.synthesise.mockReset()
     voiceMocks.puts.length = 0
+    voiceMocks.putFails = false
     voiceMocks.synthesise.mockImplementation(async () => {
       const pcm = mockNarrationPcm(TEXT, 'seed')
       return {
@@ -1006,6 +1009,23 @@ describe('a Short paragraph at the speed of its film', () => {
     expect(out.ok).toBe(true)
     expect(voiceMocks.getObjectBytes).toHaveBeenCalledTimes(1)
     expect(voiceMocks.synthesise).toHaveBeenCalledTimes(1)
+    // The stretched copy was never put; only the re-voice's own audio was.
+    expect(voiceMocks.puts).not.toContain('boom-busters/voice/P/point/S/v1-0-abc@1.15.wav')
+  })
+
+  it('skips, and does not buy again, when the stretched copy cannot be put', async () => {
+    dbMocks.channelForProject.mockResolvedValue(frozenAt(1.15))
+    storedWithSource()
+    voiceMocks.getObjectBytes.mockReset()
+    voiceMocks.getObjectBytes.mockResolvedValue({
+      bytes: Uint8Array.from(encodeWav(mockNarrationPcm(TEXT, 'seed'), { sampleRate: 24000 })),
+      contentType: 'audio/wav',
+    })
+    voiceMocks.putFails = true
+    const out = await voiceOrReusePointParagraph(asked)
+    expect(out.ok).toBe(false)
+    expect(out).toHaveProperty('skipped')
+    expect(voiceMocks.synthesise).not.toHaveBeenCalled()
   })
 
   it('serves an old paragraph untouched at 1.00x', async () => {

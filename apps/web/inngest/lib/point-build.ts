@@ -1061,8 +1061,9 @@ export async function voiceOrReusePointParagraph(input: {
 
 /**
  * A stored paragraph's source, restretched to `speed`. Never calls the vendor.
- * A source that cannot be read or stretched (a deleted object, storage not
- * configured) answers undefined, so the caller voices the paragraph again.
+ * A source that cannot be read (a deleted object, storage not configured)
+ * answers undefined, so the caller voices the paragraph again; a stretch or put
+ * fault is a skip.
  */
 async function rederivePointParagraph(input: {
   kept: PointVoiceParagraph
@@ -1074,23 +1075,33 @@ async function rederivePointParagraph(input: {
   const sourceDurationMs = kept.sourceDurationMs!
   const sourceWordTimings = kept.sourceWordTimings ?? null
   const source = { sourceR2Key: sourceKey, sourceDurationMs, sourceWordTimings }
-  try {
-    if (speed === 1) {
-      return {
-        ok: true,
-        r2Key: sourceKey,
-        durationMs: sourceDurationMs,
-        wordTimings: sourceWordTimings,
-        speed,
-        ...source,
-      }
+  if (speed === 1) {
+    return {
+      ok: true,
+      r2Key: sourceKey,
+      durationMs: sourceDurationMs,
+      wordTimings: sourceWordTimings,
+      speed,
+      ...source,
     }
-    const mocked = isMockKey(sourceKey)
-    const wav = mocked
-      ? encodeWav(mockNarrationPcm(text, `rederive:${sourceKey}`), {
-          sampleRate: NARRATION_SAMPLE_RATE,
-        })
-      : Buffer.from((await getObjectBytes(sourceKey)).bytes)
+  }
+  const mocked = isMockKey(sourceKey)
+  let wav: Buffer
+  if (mocked) {
+    wav = encodeWav(mockNarrationPcm(text, `rederive:${sourceKey}`), {
+      sampleRate: NARRATION_SAMPLE_RATE,
+    })
+  } else {
+    try {
+      wav = Buffer.from((await getObjectBytes(sourceKey)).bytes)
+    } catch {
+      // The source is gone: only this case is bought again.
+      return undefined
+    }
+  }
+  // A stretch or put fault is not a missing source: it ends the paragraph as
+  // skipped, as it did before, rather than buying the paragraph again.
+  try {
     const copy = await stretchPointParagraph({
       sourceKey: mocked ? null : sourceKey,
       wav,
@@ -1107,8 +1118,11 @@ async function rederivePointParagraph(input: {
       speed,
       ...source,
     }
-  } catch {
-    return undefined
+  } catch (error) {
+    return {
+      ok: false,
+      skipped: `a paragraph could not be restretched: ${String(serialiseError(error).message ?? 'unknown')}`,
+    }
   }
 }
 
