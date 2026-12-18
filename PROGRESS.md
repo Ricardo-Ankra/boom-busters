@@ -16010,3 +16010,88 @@ Decisions made:
   picture to crop and still shows its type.
 
 **Ships with the Vercel deploy.** No migration, no stack deploy.
+
+## Occupants on a set, and a casting rule that tells cast from occupants (decision 548)
+
+Owner report, 2026-12-18, on the psych films: the people at the family table
+changed from shot to shot. Set plates fix the room, but nothing pictured the
+people, and only the book's characters (a cap of three, with the channel
+character) had reference photographs. Each chapter is planned by its own call,
+so the father at the table was invented again in every brief.
+
+- [x] The casting rule, in the Director's Book prompt: a person seen in more
+      than one location is cast (a character, or a principal in real mode); an
+      unnamed person tied to one location is that location's occupant;
+      passers-by stay anonymous extras. Occupants are never real people.
+- [x] The cast ceiling is 8 (`BOOK_CHARACTERS_MAX`), 9 with the channel
+      character. It is a safety ceiling: the prompt asks for as few cast
+      members as the story allows, and the repair trims past 8.
+- [x] Occupants live on the set (`occupants` text, at most 4 lines of 200
+      characters, 1200 in all) and on each book location (at most 4). Seeding
+      copies a location's occupants into a set it creates and never touches an
+      existing set, so a redraft cannot overwrite an owner's edit. Migration
+      0072 adds `occupants` and `occupied_plate` to `project_sets`.
+- [x] The occupied view: one reference image per set, the room from the north
+      with its occupants in it, generated or uploaded by the owner from the
+      set card, stored in its own `occupied_plate` column so the four-direction
+      plate logic never hands it to an empty-room shot. Nothing generates it on
+      seeding, redraft, plan or fetch.
+- [x] A still brief gains an optional `occupants` flag (absent hashes as
+      before). The planner sets it for shots that show the people; the board's
+      still card has an "Occupants in shot" toggle on a set that holds
+      occupants; a forgotten flag is a plan-screen note, not a block.
+- [x] Assembly: an occupants shot sends the occupied view first, then the
+      camera's wall; its object allowance is 3 instead of 2, capped by the
+      model's own limit. The occupants' look lines are stamped into the
+      assembled prompt only, and the reference sentences say the cast are not in
+      the occupied view. The estimate and the generator read one function.
+- [x] The shot-list prompt gains a group framing rule: a still shows at most as
+      many cast faces clearly as its route carries photographs.
+- [x] Tests: schemas, prompts, db integration, runner and board component
+      tests, and `e2e/tests/set-occupants.spec.ts` (two occupants saved on the
+      set and read back after a reload; "Occupants in shot" pressed and still
+      pressed after a reload). The e2e run has no storage, so the occupied view
+      itself is covered by the set card and occupants row component tests.
+- [ ] **Live occupants test: written, not run, pending the owner's approval.**
+      `--occupants` mode of `apps/web/scripts/live-set-test.ts`, run with
+      `--from-run <folder> --shot <file> --name <set> --look <look>`: one set
+      with three occupants and its occupied view, four stills facing north,
+      east, south and west with occupants on, and one group still of four cast
+      members at 3 and at 4 character photos (the 4 is a local override inside
+      the script). It prints its estimate first (7 images, about $0.49 at
+      today's prices), refuses before any call past the $1 cap, and reserves
+      each call through the live budget. Results belong here and decide the
+      face limit.
+
+Decisions made:
+
+- **Calls made without the owner (correct any).**
+  - Occupants are stored on the set, not the book alone, so the board can edit
+    them after the plan is approved (the same reason sets have their own
+    table).
+  - At most 4 occupants per location.
+  - A separate `occupied_plate` column instead of a new plate view.
+  - The occupied image takes the first object slot ahead of the wall the
+    camera faces: people before rooms, as the app already spends references.
+    Shots showing occupants get one extra object slot (3) where the model
+    allows it, so they keep the camera's own wall.
+  - One occupied view per set, from the north, rather than one per direction;
+    the live test shows whether that holds when the camera turns.
+  - The occupied view is generated only from the set card, never
+    automatically.
+  - A forgotten "occupants" flag is a plan-screen note, not a block.
+  - Cast portrait spend is not capped separately: at the ceiling of 8, the
+    worst case is about $1.12 a film at today's prices.
+  - The per-shot face limit stays 3 until the test says otherwise. It stays 3
+    until the live occupants test has run.
+- **Live test shape.** It reuses a previous set run (`--from-run`) for the
+  first plate, inventory and side panels, so it buys no 4K sheet. The group
+  still needs a shot file with four cast members and a photograph each.
+
+**Ships with the Vercel deploy.** One migration (0072), applied by the
+production build. No stack deploy. Nothing changes on an existing film by
+itself: add occupants on the set card, generate the occupied view, press
+"Occupants in shot" on the stills that need it, and fetch them again.
+
+**Open for the owner:** approve the live occupants test (about $0.49, inside
+the $1 cap), then judge the four stills and the two group stills by eye.
