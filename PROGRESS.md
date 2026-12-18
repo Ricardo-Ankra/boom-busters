@@ -16054,8 +16054,11 @@ Decisions made:
   not exist.
 - Builder's calls: the estimate prices one graphic as the build call of a
   derivation (`DERIVE_TOKENS.build`) on the graphics route, since the board has
-  no per graphic figure of its own. The estimate is the cap (8 stills, 3
-  graphics), so it is an upper figure.
+  no per graphic figure of its own. The estimate counts the cap (8 stills, 3
+  graphics) and, per graphic, the build call only. It leaves out the graphics
+  review (on by default), a retry, and a fallback still bought for a graphic
+  that could not be made, so it is a figure for the stills and builds, not an
+  upper bound on the whole Short.
 - Production data changed the same day with the owner's approval (data, not
   code): Human Psychology Explained moved to bible v9 (every format: shotHold
   1, an opening window of 90 s with 2.5 s shots, the body about one shot per

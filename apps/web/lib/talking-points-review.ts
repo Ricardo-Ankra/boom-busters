@@ -112,7 +112,8 @@ export async function pointShortEstimateUsd(db: Database, channelId: string): Pr
   const settings = await getChannelSettings(db, channelId)
   const { settings: workspace } = await getWorkspace(db)
   // With new pictures a Short draws up to the larger still cap and has each
-  // figure it says designed as a graphic (design 2026-12-18); at most that many.
+  // figure it says designed as a graphic (design 2026-12-18): the caps, and the build call
+  // alone per graphic (no review, retry or fallback still).
   const fresh = settings.features.shortPictures === 'new'
   const stillCount = fresh ? SHORT_RULES.newStillsMax : NEW_IMAGES_PER_SHORT
   const stills = stillCount * (await stillSlotEstimateUsd(channelId))
