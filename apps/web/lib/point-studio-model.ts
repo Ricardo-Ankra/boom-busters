@@ -66,16 +66,24 @@ export const POINT_WORK_COOLDOWN_MS = 10 * 60 * 1000
  */
 export const POINT_PLAN_COOLDOWN_MS = 45 * 60 * 1000
 
-/** How long work of this kind holds the studio's slot. */
+/**
+ * How long work of this kind holds the studio's slot. One graphic's redesign
+ * (decision 546) waits on the same designer as a re-plan, so it holds as long.
+ */
 export function pointWorkCooldownMs(what: PointWork): number {
-  return what === 'plan' ? POINT_PLAN_COOLDOWN_MS : POINT_WORK_COOLDOWN_MS
+  return what === 'plan' || what === 'graphic' ? POINT_PLAN_COOLDOWN_MS : POINT_WORK_COOLDOWN_MS
 }
 
 /** The claim's limits: work started before these is stale, by the kind of work in the slot. */
-export function pointWorkStaleBefore(now = Date.now()): { default: Date; plan: Date } {
+export function pointWorkStaleBefore(now = Date.now()): {
+  default: Date
+  plan: Date
+  graphic: Date
+} {
   return {
     default: new Date(now - POINT_WORK_COOLDOWN_MS),
     plan: new Date(now - POINT_PLAN_COOLDOWN_MS),
+    graphic: new Date(now - POINT_PLAN_COOLDOWN_MS),
   }
 }
 

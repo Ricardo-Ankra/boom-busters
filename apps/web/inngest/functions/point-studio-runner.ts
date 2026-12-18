@@ -9,6 +9,7 @@ import {
 import {
   parseEventData,
   PointFetchesRecordSchema,
+  PointPlanRecordSchema,
   PointScriptRecordSchema,
   PointVoiceRecordSchema,
   serialiseError,
@@ -29,7 +30,8 @@ import { inngest } from '../client'
 import { events } from '../events'
 import { fetchPendingShots, planPointShots, voiceOrReusePointParagraph } from '../lib/point-build'
 import type { PendingOutcome } from '../lib/point-build'
-import { designShortGraphics } from '../lib/point-design'
+import { designShortGraphics, isShot } from '../lib/point-design'
+import type { GraphicShotKey } from '../lib/point-design'
 
 /**
  * point-studio-runner (playbook Shorts design 6): the point Short studio's
@@ -56,9 +58,10 @@ import { designShortGraphics } from '../lib/point-design'
 
 const FUNCTION_ID = 'point-studio-runner'
 
-const TITLES: Record<'voice' | 'plan', string> = {
+const TITLES: Record<'voice' | 'plan' | 'graphic', string> = {
   voice: 'The re-voice stopped',
   plan: 'The re-plan stopped',
+  graphic: 'The graphic redesign stopped',
 }
 
 async function giveUp(
@@ -70,7 +73,10 @@ async function giveUp(
   await settlePointWork(db, shortId, { state: 'failed', what, reason })
   await notify({
     kind: 'run-failed',
-    title: what === 'voice' || what === 'plan' ? TITLES[what] : 'The Short studio stopped',
+    title:
+      what === 'voice' || what === 'plan' || what === 'graphic'
+        ? TITLES[what]
+        : 'The Short studio stopped',
     body: reason,
     href: `/projects/${projectId}?stage=shorts`,
   })
@@ -95,7 +101,8 @@ export const pointStudioRunner = inngest.createFunction(
       const projectId = data['projectId']
       const shortId = data['shortId']
       if (typeof projectId !== 'string' || typeof shortId !== 'string') return
-      const what: PointWork = data['op'] === 'plan' ? 'plan' : 'voice'
+      const what: PointWork =
+        data['op'] === 'plan' ? 'plan' : data['op'] === 'graphic' ? 'graphic' : 'voice'
       const message = String(serialiseError(event.data.error).message ?? 'Unknown error')
       await giveUp(projectId, shortId, what, `It stopped unexpectedly: ${message}`).catch(
         () => undefined,
@@ -104,7 +111,7 @@ export const pointStudioRunner = inngest.createFunction(
     triggers: [events.shortsPointStudioRequested],
   },
   async ({ event, step, runId }) => {
-    const { projectId, shortId, op, note } = parseEventData(
+    const { projectId, shortId, op, note, shotIndex } = parseEventData(
       'shorts/point.studio.requested',
       event.data,
     )
@@ -118,6 +125,7 @@ export const pointStudioRunner = inngest.createFunction(
       const script = PointScriptRecordSchema.safeParse(short.pointScript)
       if (!script.success) throw new NonRetriableError('This Short has no stored script.')
       const voice = PointVoiceRecordSchema.safeParse(short.pointVoice)
+      const plan = PointPlanRecordSchema.safeParse(short.pointPlan)
       // The point's own chapters, for the planner to prefer; none if it was removed.
       const point = (await approvedTalkingPointSet(db, projectId))?.points.find(
         (candidate) => candidate.id === short.pointId,
@@ -126,6 +134,7 @@ export const pointStudioRunner = inngest.createFunction(
         pointId: short.pointId,
         script: script.data,
         voice: voice.success ? voice.data : null,
+        plan: plan.success ? plan.data : null,
         sourceChapters: point?.sourceChapters ?? script.data.paragraphs.map((p) => p.chapterIndex),
       }
     })
@@ -196,8 +205,96 @@ export const pointStudioRunner = inngest.createFunction(
     // -----------------------------------------------------------------------
     const voice = loaded.voice
     if (!voice) {
-      await fail('plan-no-voice', 'plan', 'The script is not voiced yet. Re-voice it first.')
+      const what = op === 'graphic' ? 'graphic' : 'plan'
+      await fail(`${what}-no-voice`, what, 'The script is not voiced yet. Re-voice it first.')
       return { projectId, shortId, outcome: 'skipped' as const, reason: 'no voice' }
+    }
+
+    // -----------------------------------------------------------------------
+    // Graphic: one graphic shot designed again for the Short (decision 546)
+    // -----------------------------------------------------------------------
+    if (op === 'graphic') {
+      const plan = loaded.plan
+      const target = shotIndex === undefined ? undefined : plan?.shots[shotIndex]
+      const targetPayload = target?.slot?.payload
+      if (!plan || shotIndex === undefined || targetPayload?.kind !== 'graphic-code') {
+        await fail('graphic-no-shot', 'graphic', 'That shot no longer plays a designed graphic.')
+        return { projectId, shortId, outcome: 'skipped' as const, reason: 'no graphic' }
+      }
+      const key: GraphicShotKey = {
+        startMs: target!.slot!.startMs,
+        compiled: targetPayload.compiled,
+      }
+      const designed = await designShortGraphics(
+        (id, fn) =>
+          step.run(id, async () => {
+            await touchPointWork(db, shortId, 'graphic')
+            return fn()
+          }) as never,
+        {
+          projectId,
+          script,
+          voice,
+          plan,
+          runId,
+          prefix: 'redesign-graphic',
+          only: key,
+          ...(note ? { guidance: note } : {}),
+        },
+      )
+      if (!designed.ok) {
+        await fail('graphic-over-budget', 'graphic', `The redesign: ${gateWords(designed.gate)}`)
+        return { projectId, shortId, outcome: 'over-budget' as const }
+      }
+      // The redesigned shot plays new code by now: found by its slot's start.
+      const shot = designed.plan.shots.find(
+        (candidate) =>
+          candidate.slot?.startMs === key.startMs &&
+          candidate.slot.payload.kind === 'graphic-code' &&
+          candidate.shortDesign !== undefined,
+      )
+      if (shot?.shortDesign?.outcome !== 'designed') {
+        // The design it has stays: a failed redesign never puts the film's back.
+        const why =
+          shot?.shortDesign?.outcome === 'kept' ? shot.shortDesign.issue : 'no design came back'
+        await fail(
+          'graphic-not-designed',
+          'graphic',
+          `Shot ${shotIndex + 1} kept its graphic: ${why}`,
+        )
+        return { projectId, shortId, outcome: 'skipped' as const, reason: why }
+      }
+
+      // Only this shot is written, and only if it still plays the code the
+      // redesign started from: the owner may have swapped it meanwhile.
+      const stored = await step.run('store-graphic', async () => {
+        const current = PointPlanRecordSchema.safeParse((await getShort(db, shortId))?.pointPlan)
+        const now = current.success ? current.data.shots[shotIndex] : undefined
+        if (!current.success || !now || !isShot(now, key)) return false
+        const shots = current.data.shots.map((candidate, index) =>
+          index === shotIndex
+            ? { ...candidate, slot: shot.slot, shortDesign: shot.shortDesign }
+            : candidate,
+        )
+        await updateShort(db, shortId, { pointPlan: { ...current.data, shots } })
+        await settlePointWork(db, shortId, null)
+        await notify({
+          kind: 'heads-up',
+          title: 'The graphic is redesigned',
+          body: `Shot ${shotIndex + 1} has a new graphic. Assemble and render to see it in the Short.`,
+          href: `/projects/${projectId}?stage=shorts`,
+        })
+        return true
+      })
+      if (!stored) {
+        await fail(
+          'graphic-shot-changed',
+          'graphic',
+          `Shot ${shotIndex + 1} changed while its graphic was being redesigned, so the new design was not kept.`,
+        )
+        return { projectId, shortId, outcome: 'skipped' as const, reason: 'shot changed' }
+      }
+      return { projectId, shortId, outcome: 'redesigned' as const, shot: shotIndex }
     }
 
     const planned = await step.run('plan-shots', async () => {

@@ -105,6 +105,7 @@ const WORK_WORDS: Record<PointWork, string> = {
   plan: 're-plan',
   assemble: 'assemble',
   rebuild: 'rebuild',
+  graphic: 'graphic redesign',
 }
 
 async function requireOwner(): Promise<void> {
@@ -306,8 +307,9 @@ export async function tightenPointScript(shortId: string): Promise<RewriteResult
 
 async function requestStudioWork(
   short: ShortRow,
-  op: 'voice' | 'plan',
+  op: 'voice' | 'plan' | 'graphic',
   note: string | null,
+  shotIndex?: number,
 ): Promise<ActionResult> {
   const claim = await win(short.id, op)
   if (!claim.ok) return claim
@@ -318,6 +320,7 @@ async function requestStudioWork(
         shortId: short.id,
         op,
         note,
+        ...(shotIndex !== undefined ? { shotIndex } : {}),
       }),
     )
   } catch (error) {
@@ -367,6 +370,50 @@ export async function replanPoint(shortId: string, note: string): Promise<Action
     throw error
   }
   return requestStudioWork(short, 'plan', trimmed === '' ? null : trimmed)
+}
+
+/**
+ * Ask the studio runner to design one graphic shot again for this Short
+ * (decision 546), with an optional note for the designer. Only a shot that
+ * plays designed graphic code can be redesigned; the plan must be the one
+ * made for the current voice, since the design is timed to its words.
+ */
+export async function redesignPointGraphic(
+  shortId: string,
+  shotIndex: number,
+  note: string,
+): Promise<ActionResult> {
+  await requireOwner()
+  const trimmed = note.trim()
+  if (trimmed.length > 500) return { ok: false, error: 'A note is limited to 500 characters.' }
+  const loaded = await loadPoint(shortId)
+  if ('error' in loaded) return { ok: false, error: loaded.error }
+  const { short } = loaded
+
+  const script = PointScriptRecordSchema.safeParse(short.pointScript)
+  const voice = PointVoiceRecordSchema.safeParse(short.pointVoice)
+  const plan = PointPlanRecordSchema.safeParse(short.pointPlan)
+  if (!script.success || !voice.success || !plan.success) {
+    return { ok: false, error: 'This Short has no voiced plan yet. Re-plan the shots first.' }
+  }
+  if (!Number.isInteger(shotIndex) || shotIndex < 0 || shotIndex >= plan.data.shots.length) {
+    return { ok: false, error: 'That shot is no longer in the plan.' }
+  }
+  if (plan.data.shots[shotIndex]!.slot?.payload.kind !== 'graphic-code') {
+    return { ok: false, error: 'Only a designed graphic can be redesigned.' }
+  }
+  try {
+    pointParagraphAudio(script.data, voice.data)
+  } catch (error) {
+    if (error instanceof ValidationError) {
+      return {
+        ok: false,
+        error: `The voice is not the script's: ${error.message}. Re-voice first.`,
+      }
+    }
+    throw error
+  }
+  return requestStudioWork(short, 'graphic', trimmed === '' ? null : trimmed, shotIndex)
 }
 
 // ---------------------------------------------------------------------------

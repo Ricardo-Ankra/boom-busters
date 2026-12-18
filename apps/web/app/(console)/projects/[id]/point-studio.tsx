@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import { useRouter } from 'next/navigation'
-import { Loader2, RefreshCw, Save, Search, X } from 'lucide-react'
+import { Loader2, PenLine, RefreshCw, Save, Search, X } from 'lucide-react'
 import { SHORT_PHASE_WINDOWS, SHORT_RULES } from '@boom-busters/schemas'
 import type { CropFocus, PointShotMotion, ShortPhase } from '@boom-busters/schemas'
 import { ConfirmButton } from '@/components/confirm-button'
@@ -17,6 +17,7 @@ import {
   fetchPointShotOptions,
   generatePointStill,
   rebuildPointFromScript,
+  redesignPointGraphic,
   replanPoint,
   revoicePoint,
   rewritePointScript,
@@ -72,6 +73,7 @@ const WORKING_WORDS: Record<string, string> = {
   ingest: 'Preparing the picked clip…',
   assemble: 'Assembling the cut…',
   rebuild: 'Rebuilding from the new script…',
+  graphic: 'Redesigning the graphic…',
 }
 
 const AREA_CLASS =
@@ -510,8 +512,11 @@ function ShotRow({
   const [open, setOpen] = React.useState(false)
   const [query, setQuery] = React.useState('')
   const [prompt, setPrompt] = React.useState('')
+  const [redesigning, setRedesigning] = React.useState(false)
+  const [steer, setSteer] = React.useState('')
   const busy = busyOutside || acting
   const n = shot.index + 1
+  const graphic = shot.type === 'graphic'
 
   return (
     <div
@@ -543,7 +548,70 @@ function ShotRow({
           <RefreshCw aria-hidden className="h-4 w-4" />
           {open ? 'Hide the swap options' : 'Swap'}
         </Button>
+        {/* A designed graphic can be drawn again for this Short (decision 546). */}
+        {graphic ? (
+          <Button
+            variant="outline"
+            aria-expanded={redesigning}
+            aria-label={`Redesign shot ${n}'s graphic`}
+            disabled={busy}
+            onClick={() => setRedesigning((value) => !value)}
+          >
+            <PenLine aria-hidden className="h-4 w-4" />
+            {redesigning ? 'Close the redesign' : 'Redesign this graphic'}
+          </Button>
+        ) : null}
       </div>
+
+      {graphic && redesigning ? (
+        <form
+          aria-label={`Shot ${n} redesign`}
+          className="flex flex-col gap-2 rounded-[8px] border border-[var(--color-border)] p-3"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void act(
+              () => redesignPointGraphic(shortId, shot.index, steer),
+              'Redesigning: the shot updates when it lands',
+              'redesign-graphic',
+            ).then((ok) => {
+              if (ok) {
+                setSteer('')
+                setRedesigning(false)
+              }
+            })
+          }}
+        >
+          <label className="flex flex-col gap-1 text-[12px] text-[var(--color-text-secondary)]">
+            Shot {n}: what should change? (optional)
+            <textarea
+              value={steer}
+              rows={2}
+              maxLength={500}
+              placeholder="Leave this empty to just ask for a different design."
+              onChange={(event) => setSteer(event.target.value)}
+              className={AREA_CLASS}
+            />
+          </label>
+          <p className="text-[12px] text-[var(--color-text-muted)]">
+            {live
+              ? "The designer draws this graphic again from the Short's words for its 9:16 frame, then a reviewer checks it: a few minutes, on the graphics budget. The note is used once and not kept. If no design comes back, the graphic stays as it is."
+              : 'Mock mode: the fixture design runs through every check; no model is called and nothing is spent.'}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="submit"
+              variant="primary"
+              busy={pressed === 'redesign-graphic'}
+              disabled={busy}
+            >
+              {live ? 'Redesign it' : 'Redesign it (mock)'}
+            </Button>
+            <Button type="button" variant="ghost" onClick={() => setRedesigning(false)}>
+              Cancel
+            </Button>
+          </div>
+        </form>
+      ) : null}
 
       {/* What the voice says while this shot is on screen, so a pick can be
           judged against its words. */}

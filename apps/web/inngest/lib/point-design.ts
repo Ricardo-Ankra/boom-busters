@@ -1,5 +1,5 @@
-import { listShotSlots } from '@boom-busters/db'
-import { BudgetExceededError } from '@boom-busters/schemas'
+import { latestTimeline, listShotSlots } from '@boom-busters/db'
+import { BudgetExceededError, TimelineSlotSchema } from '@boom-busters/schemas'
 import type {
   DesignableBrief,
   GraphicCode,
@@ -57,6 +57,22 @@ export const SHORT_GAVE_UP_ISSUE =
 export const NO_FILM_BRIEF_ISSUE =
   "the film's graphic has changed on the board since the film was last assembled, so its brief could not be found; assemble the film again, then Re-plan"
 
+/** Which graphic shot a redesign means (decision 546): its slot's start and the code it plays. */
+export interface GraphicShotKey {
+  startMs: number
+  compiled: string
+}
+
+/** Whether this shot is the graphic shot `key` names. */
+export function isShot(shot: PointPlanShot, key: GraphicShotKey): boolean {
+  const payload = shot.slot?.payload
+  return (
+    payload?.kind === 'graphic-code' &&
+    shot.slot!.startMs === key.startMs &&
+    payload.compiled === key.compiled
+  )
+}
+
 /** A shot playing a film graphic that this Short has not yet tried to design for itself. */
 export function wantsShortDesign(shot: PointPlanShot): boolean {
   return shot.slot?.payload.kind === 'graphic-code' && shot.shortDesign === undefined
@@ -66,15 +82,37 @@ export function wantsShortDesign(shot: PointPlanShot): boolean {
  * The film's brief for a graphic shot: the board row whose stored design is
  * the code the shot plays. The master's slots carry no row id, so the code is
  * the join; a row redesigned since the master was compiled no longer matches.
+ *
+ * A shot already designed for the Short plays the Short's code, which no
+ * board row holds, so its film code is read off the master's graphic at the
+ * same start (decision 546): a planned shot is the master's slot whole, and
+ * the Short's design keeps that slot's time.
  */
 async function filmBrief(
   projectId: string,
   compiled: string,
+  startMs?: number,
 ): Promise<{ brief: DesignableBrief & { code: GraphicCode }; chapterId: string } | null> {
-  for (const row of await listShotSlots(db, projectId)) {
-    const brief = designableBrief(row)
-    if (brief?.code?.compiled === compiled) {
-      return { brief: { ...brief, code: brief.code }, chapterId: row.chapterId }
+  const rows = await listShotSlots(db, projectId)
+  const byCode = (code: string) => {
+    for (const row of rows) {
+      const brief = designableBrief(row)
+      if (brief?.code?.compiled === code) {
+        return { brief: { ...brief, code: brief.code }, chapterId: row.chapterId }
+      }
+    }
+    return null
+  }
+  const found = byCode(compiled)
+  if (found || startMs === undefined) return found
+  const master = await latestTimeline(db, projectId)
+  const slots = (master?.json as { slots?: unknown } | undefined)?.slots
+  for (const raw of Array.isArray(slots) ? slots : []) {
+    const slot = TimelineSlotSchema.safeParse(raw)
+    if (!slot.success || slot.data.startMs !== startMs) continue
+    const payload = slot.data.payload
+    if (payload.kind === 'graphic-code' && payload.compiled !== compiled) {
+      return byCode(payload.compiled)
     }
   }
   return null
@@ -188,6 +226,15 @@ export async function designShortGraphics(
      * buying it again. The studio's Re-plan stores once, at the end.
      */
     save?: (plan: PointPlanRecord) => Promise<void>
+    /**
+     * Design only the graphic shot playing this code at this start, whether
+     * or not it was tried before (decision 546): the studio's Redesign of one
+     * graphic. Named by its slot, not its index, since pacing may merge
+     * shots.
+     */
+    only?: GraphicShotKey
+    /** The owner's note for the designer, used once and not kept. */
+    guidance?: string
   },
 ): Promise<ShortGraphicsResult> {
   const prefix = input.prefix ?? 'short-graphic'
@@ -198,7 +245,8 @@ export async function designShortGraphics(
 
   for (const [at, shot] of clock.shots.entries()) {
     const payload = shot.slot?.payload
-    if (!wantsShortDesign(shot) || payload?.kind !== 'graphic-code') {
+    const wanted = input.only === undefined ? wantsShortDesign(shot) : isShot(shot, input.only)
+    if (!wanted || payload?.kind !== 'graphic-code') {
       shots.push(shot)
       continue
     }
@@ -208,7 +256,7 @@ export async function designShortGraphics(
     const design =
       (options: { firstOnly: true } | { resume: AnswerRetry }, scope: string) =>
       async (): Promise<DesignOutcome> => {
-        const film = await filmBrief(input.projectId, payload.compiled)
+        const film = await filmBrief(input.projectId, payload.compiled, shot.slot?.startMs)
         if (!film) return { ok: true, issue: NO_FILM_BRIEF_ISSUE }
         const { context, slot } = await shortDesignSlot(
           input.projectId,
@@ -220,6 +268,7 @@ export async function designShortGraphics(
         try {
           const result = await designGraphic(context, slot, {
             ...options,
+            ...(input.guidance ? { guidance: input.guidance } : {}),
             frame: 'short',
             filmDesign: film.brief.code,
             ...(input.runId ? { bridgeJobScope: `${input.runId}/${scope}` } : {}),
@@ -253,7 +302,7 @@ export async function designShortGraphics(
       // A bridge job collected over further steps with a run (decision 514);
       // a review never answered leaves the design as it is.
       const reviewing = async (bridgeJob?: StepBridgeJob) => {
-        const film = await filmBrief(input.projectId, payload.compiled)
+        const film = await filmBrief(input.projectId, payload.compiled, shot.slot?.startMs)
         if (!film) return null
         const { context, slot } = await shortDesignSlot(
           input.projectId,
@@ -265,7 +314,12 @@ export async function designShortGraphics(
         const result = await reviewGraphic(
           context,
           { ...slot, brief: { ...slot.brief, code: designed } },
-          { frame: 'short', filmDesign: film.brief.code, ...(bridgeJob ? { bridgeJob } : {}) },
+          {
+            frame: 'short',
+            filmDesign: film.brief.code,
+            ...(input.guidance ? { guidance: input.guidance } : {}),
+            ...(bridgeJob ? { bridgeJob } : {}),
+          },
         )
         return result.outcome === 'skipped' ? null : result.code
       }
