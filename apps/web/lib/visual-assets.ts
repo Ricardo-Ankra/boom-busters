@@ -265,7 +265,7 @@ function plateReference(
   }
 }
 
-async function referenceMaterials(
+export async function referenceMaterials(
   members: readonly CastMember[],
   set: ProjectSet | null,
   provider: 'google' | 'fal',
@@ -390,7 +390,7 @@ async function referenceMaterials(
       referenceUrls,
     }
   } catch (error) {
-    if (error instanceof ValidationError) return none
+    if (error instanceof ValidationError) return { ...none, occupants: plan.occupants }
     throw error
   }
 }

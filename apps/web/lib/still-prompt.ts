@@ -280,7 +280,7 @@ export function referenceSentences(
     sentences.push(
       `The ${singular} of ${set.name} with its occupants is for the people only: it shows ` +
         `${shows}; keep each one's face, hair, age and clothing exactly, placed where the text ` +
-        `above puts them; the room's walls and the camera come from the other ${noun} and the text.`,
+        `above puts them; the room's walls and the camera come from ${set.plates > 0 ? `the other ${noun} and the text` : 'the text above'}.`,
     )
     if (people.length > 0) {
       sentences.push(

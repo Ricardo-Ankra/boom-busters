@@ -163,6 +163,25 @@ describe('an occupants shot (set occupants)', () => {
     expect(text).toContain('with its occupants is for the people only')
   })
 
+  it('sends the walls and camera from the text when the occupied view is the only image', () => {
+    const photo = referenceSentences([], { name: 'Kitchen', plates: 0 }, true, undefined, {
+      labels: ['the father'],
+      travelled: true,
+    }).join(' ')
+    expect(photo).toContain('come from the text above')
+    expect(photo).not.toContain('other photographs')
+    expect(photo).not.toContain('furniture, materials and light')
+    const painted = referenceSentences(
+      [],
+      { name: 'Kitchen', plates: 0 },
+      true,
+      { medium: 'painting' } as never,
+      { labels: ['the father'], travelled: true },
+    ).join(' ')
+    expect(painted).toContain('The reference image of Kitchen with its occupants')
+    expect(painted).toContain('come from the text above')
+  })
+
   it('uses painted nouns in the occupants sentence', () => {
     const text = referenceSentences(
       [],

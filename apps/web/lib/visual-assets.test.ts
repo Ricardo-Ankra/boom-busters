@@ -27,6 +27,7 @@ import { mockImageGen } from '@boom-busters/providers'
 import {
   DEFAULT_SETTINGS,
   DEFAULT_WORKSPACE_SETTINGS,
+  ValidationError,
   newId,
   PLATE_GENERATIONS,
   STILL_GENERATIONS,
@@ -44,12 +45,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { listLedger } from '@boom-busters/cost'
 import { db } from '@/lib/db'
 import * as modelCatalogue from '@/lib/model-catalogue'
+import * as storage from '@/lib/storage'
 import { PHOTOGRAPH_LINE } from './photograph-lines'
 import { assembleStillPrompt, REFERENCE_MARKER } from './still-prompt'
 import {
   generateStillCandidates,
   generationsFor,
   plateEstimateUsd,
+  referenceMaterials,
   referenceBudgets,
   resolveSlotBrief,
   routeForBrief,
@@ -961,6 +964,28 @@ References attached: 1 photograph of Emad Mostaque.`
 
         await generateStillCandidates(occupantsStill, FIXTURE_PROJECT_ID)
         expect(generate.mock.calls[0]?.[0]?.prompt).toBe(preview)
+      })
+
+      it('still stamps the occupants when storage cannot be read', async () => {
+        await kitchen()
+        const set = (await listProjectSets(db, FIXTURE_PROJECT_ID))[0] as ProjectSet
+        vi.spyOn(storage, 'getObjectBytes').mockRejectedValue(
+          new ValidationError('no bucket', { field: 'storage' }),
+        )
+
+        const materials = await referenceMaterials(
+          [],
+          set,
+          'google',
+          { characters: 3, objects: 3 },
+          false,
+          'east',
+          true,
+        )
+
+        expect(materials.references).toEqual([])
+        expect(materials.occupied).toBe(false)
+        expect(materials.occupants.map((o) => o.label)).toEqual(['the father', 'the mother'])
       })
 
       it('prices an occupants still on three object references', async () => {
