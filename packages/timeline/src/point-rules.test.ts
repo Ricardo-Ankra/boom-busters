@@ -197,3 +197,21 @@ describe('checkShortRules', () => {
     expect(() => checkShortRules({ timeline, paragraphs: [], newImageCount: 0 })).not.toThrow()
   })
 })
+
+describe('checkShortRules new-image caps by mode', () => {
+  const newFindings = (extra: object) =>
+    checkShortRules({ ...clean(), ...extra } as Parameters<typeof checkShortRules>[0]).filter(
+      (f) => f.rule === 'new-images',
+    )
+
+  it('counts stills and graphics against their own caps in new mode', () => {
+    expect(newFindings({ pictures: 'new', newImageCount: 8, newGraphicCount: 3 })).toEqual([])
+    expect(newFindings({ pictures: 'new', newImageCount: 9, newGraphicCount: 0 })).toHaveLength(1)
+    expect(newFindings({ pictures: 'new', newImageCount: 0, newGraphicCount: 4 })).toHaveLength(1)
+  })
+
+  it("keeps today's check without a mode", () => {
+    expect(newFindings({ newImageCount: 5 })).toHaveLength(1)
+    expect(newFindings({ pictures: 'film', newImageCount: 4 })).toEqual([])
+  })
+})

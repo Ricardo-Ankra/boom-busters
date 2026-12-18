@@ -309,3 +309,29 @@ describe('compileShortMaster with a designed graphic', () => {
     expect(findings.filter((finding) => finding.rule === 'shot-length')).toEqual([])
   })
 })
+
+describe('a pending graphic', () => {
+  const pending = (startWord: number): PaceableShot => ({
+    startWord,
+    slot: null,
+    pending: { kind: 'graphic' },
+  })
+
+  it('is paced like a designed one: kept whole, held, cue end written', () => {
+    const input = [shot(0, photo('a')), pending(6), shot(9, photo('b')), shot(12, photo('c'))]
+    const { shots } = pacePointShots(input, words, END_MS)
+    const at = shots.findIndex((s) => s.pending?.kind === 'graphic')
+    expect(at).toBeGreaterThan(-1)
+    expect(shots[at]!.cueEndWord).toBe(8)
+    expect(words[shots[at + 1]!.startWord]!.startMs).toBeGreaterThanOrEqual(
+      8 * WORD_MS + R.graphicSettleMs + R.graphicHoldMs,
+    )
+  })
+
+  it('is never merged with another pending graphic', () => {
+    const input = [shot(0, photo('a')), pending(6), pending(20), shot(40, photo('b'))]
+    const { shots, report } = paceGraphicShots(input, words, END_MS)
+    expect(shots.filter((s) => s.pending?.kind === 'graphic')).toHaveLength(2)
+    expect(report.merged).toBe(0)
+  })
+})

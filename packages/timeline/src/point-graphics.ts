@@ -18,6 +18,8 @@ export interface PaceableShot {
   startWord: number
   slot: TimelineSlot | null
   cueEndWord?: number
+  /** A shot not yet made: a pending graphic is paced as a graphic from the plan on. */
+  pending?: { kind: string } | null
 }
 
 export interface GraphicPaceReport {
@@ -34,6 +36,11 @@ export interface GraphicPaceReport {
 /** True for a graphic whose motion is timed to words: the designer's code. */
 export function isCuedGraphic(slot: TimelineSlot | null): boolean {
   return slot !== null && slot.payload.kind === 'graphic-code'
+}
+
+/** A shot paced as a graphic: designed code, or a graphic still waiting to be designed. */
+export function isCuedShot(shot: PaceableShot): boolean {
+  return isCuedGraphic(shot.slot) || shot.pending?.kind === 'graphic'
 }
 
 /** The same designed graphic: the same code drawing the same title and data. */
@@ -91,7 +98,7 @@ export function paceGraphicShots<T extends PaceableShot>(
 
   for (let at = 0; at < shots.length; at += 1) {
     const shot = shots[at]!
-    if (!isCuedGraphic(shot.slot)) continue
+    if (!isCuedShot(shot)) continue
 
     let held = false
     for (;;) {
