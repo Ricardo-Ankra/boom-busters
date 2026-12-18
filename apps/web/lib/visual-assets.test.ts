@@ -1386,6 +1386,21 @@ describe('routeForBrief', () => {
     ).toEqual(routing.stillsLikeness)
   })
 
+  it('counts an occupied view as a set plate for a flagged still with occupants', () => {
+    const occupiedOnly = [
+      { name: 'Kitchen', plates: [], occupants: 'the father: 50s', occupiedPlate: {} },
+    ] as unknown as ProjectSet[]
+    const inKitchen = { ...still, depicts: [], set: 'Kitchen' }
+    expect(routeForBrief({ ...inKitchen, occupants: true }, cast, occupiedOnly, routing)).toEqual(
+      routing.stillsLikeness,
+    )
+    expect(routeForBrief(inKitchen, cast, occupiedOnly, routing)).toEqual(routing.stills)
+    const noOccupants = [{ ...occupiedOnly[0]!, occupants: '' }] as unknown as ProjectSet[]
+    expect(routeForBrief({ ...inKitchen, occupants: true }, cast, noOccupants, routing)).toEqual(
+      routing.stills,
+    )
+  })
+
   it('leaves a still of nobody, nowhere, on the ordinary route', () => {
     expect(routeForBrief({ ...still, depicts: [] }, cast, sets, routing)).toEqual(routing.stills)
   })

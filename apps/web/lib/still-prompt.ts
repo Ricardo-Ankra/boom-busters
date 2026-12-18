@@ -138,7 +138,15 @@ export function routeForBrief(
   if (brief.type !== 'still' && brief.type !== 'hero') return routing.stills
   const people = depictedMembers(brief.depicts, cast).filter((m) => m.photos.length > 0)
   const set = setForBrief(brief.set, sets)
-  const conditioned = people.length > 0 || (set !== null && set.plates.length > 0)
+  // An occupied view counts as a set plate once the shot is flagged for it
+  // and the set has occupants, as the run attaches it then (decision 548).
+  const occupied =
+    set !== null &&
+    brief.type === 'still' &&
+    brief.occupants === true &&
+    Boolean(set.occupiedPlate) &&
+    parseOccupants(set.occupants).length > 0
+  const conditioned = people.length > 0 || (set !== null && (set.plates.length > 0 || occupied))
   return conditioned && routing.stillsLikeness ? routing.stillsLikeness : routing.stills
 }
 
@@ -404,7 +412,11 @@ export function assembleStillPrompt(input: StillPromptInput): string {
     camera ?? '',
     stripBannedWordsFor(sceneOf(input.scene), look.medium),
     occupants.length > 0
-      ? `Occupants: ${occupants.map((occupant) => `${occupant.label}: ${occupant.look}`).join('; ')}.`
+      ? `Occupants: ${occupants
+          .map((occupant) =>
+            occupant.look === '' ? occupant.label : `${occupant.label}: ${occupant.look}`,
+          )
+          .join('; ')}.`
       : '',
     kind === 'teaser' || kind === 'short' ? TEASER_COMPOSITION : '',
     references.join(' '),

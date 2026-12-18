@@ -973,6 +973,15 @@ describe('buildShotListRequest with direction (decision 252)', () => {
       )
     })
 
+    it('lists a label-only occupant without empty brackets', () => {
+      const text = referencesPrefix(
+        [],
+        [{ name: 'Kitchen', look: 'x', layout: '', occupants: 'the father\nthe mother: 40s' }],
+      )
+      expect(text).toContain('Occupants: the father; the mother (40s)')
+      expect(text).not.toContain('()')
+    })
+
     it('tells the planner to flag occupants and never describe them', () => {
       expect(SET_RULES).toContain('"occupants": true')
       expect(SET_RULES).toContain('by label')

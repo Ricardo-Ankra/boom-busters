@@ -227,6 +227,22 @@ describe('an occupants shot (set occupants)', () => {
     expect(prompt.indexOf('Occupants:')).toBeLessThan(prompt.indexOf(REFERENCE_MARKER))
   })
 
+  it('stamps a label-only occupant without a colon', () => {
+    const prompt = assembleStillPrompt({
+      scene: 'The father passes the salt.',
+      layout: '',
+      people: [],
+      set: { name: 'Kitchen', plates: 2 },
+      occupants: [
+        { label: 'the father', look: '' },
+        { label: 'the mother', look: '40s' },
+      ],
+      occupiedTravelled: true,
+    })
+    expect(prompt).toContain('Occupants: the father; the mother: 40s.')
+    expect(prompt).not.toContain('the father:')
+  })
+
   it('claims no occupied image when none travelled', () => {
     const prompt = assembleStillPrompt({
       scene: 'The father passes the salt.',

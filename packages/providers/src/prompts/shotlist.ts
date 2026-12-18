@@ -177,7 +177,11 @@ export function referencesPrefix(
             // planner can flag a shot that shows them.
             const occupantLine =
               people.length > 0
-                ? `\n  Occupants: ${people.map((person) => `${person.label} (${person.look})`).join('; ')}`
+                ? `\n  Occupants: ${people
+                    .map((person) =>
+                      person.look === '' ? person.label : `${person.label} (${person.look})`,
+                    )
+                    .join('; ')}`
                 : ''
             // One description per room (decision 287): the inventory once it
             // exists; the look only before. Naming both let a still's prompt
