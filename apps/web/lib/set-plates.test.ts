@@ -6,6 +6,7 @@ import {
   describeCamera,
   framingLead,
   occupiedViewBrief,
+  presignSetPlateUrls,
   setPlateBrief,
 } from './set-plates'
 
@@ -380,5 +381,23 @@ describe('painting set plate brief', () => {
       expect(prompt).not.toMatch(/\d+\s?mm/)
     }
     expect(prompts[0]).toContain('a wide view of the whole room')
+  })
+})
+
+describe('presignSetPlateUrls', () => {
+  it('presigns the occupied view as well as the plates, keyed by content hash', async () => {
+    const plate = (hash: string) => ({ contentHash: hash, r2Key: `k/${hash}` }) as never
+    const urls = await presignSetPlateUrls(
+      [
+        { plates: [plate('a'), plate('b')], occupiedPlate: plate('o') },
+        { plates: [], occupiedPlate: null },
+      ],
+      async (key) => `https://signed/${key}`,
+    )
+    expect(urls).toEqual({
+      a: 'https://signed/k/a',
+      b: 'https://signed/k/b',
+      o: 'https://signed/k/o',
+    })
   })
 })

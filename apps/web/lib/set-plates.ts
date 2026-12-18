@@ -339,3 +339,20 @@ export function describeCamera(
   if (!labelled && view.rest) sentences.push(`The room: ${view.rest.replace(/\.$/, '')}.`)
   return sentences.join(' ')
 }
+
+/**
+ * Every photo a set card shows, keyed by content hash: the plates and the
+ * occupied view (decision 548). The card looks the occupied view up in the
+ * same map, so a map built from the plates alone leaves it blank.
+ */
+export async function presignSetPlateUrls(
+  sets: readonly Pick<ProjectSet, 'plates' | 'occupiedPlate'>[],
+  presign: (r2Key: string) => Promise<string>,
+): Promise<Record<string, string>> {
+  const urls: Record<string, string> = {}
+  for (const set of sets) {
+    const plates = [...set.plates, ...(set.occupiedPlate ? [set.occupiedPlate] : [])]
+    for (const plate of plates) urls[plate.contentHash] = await presign(plate.r2Key)
+  }
+  return urls
+}

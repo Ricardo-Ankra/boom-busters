@@ -71,7 +71,7 @@ import { VoiceReview } from './voice-review'
 import { CastCard } from './cast-card'
 import { SetCard } from './set-card'
 import { plateEstimateUsd, setSheetEstimateUsd, stillsEstimateUsd } from '@/lib/visual-assets'
-import { occupiedViewBrief, setPlateBrief } from '@/lib/set-plates'
+import { occupiedViewBrief, presignSetPlateUrls, setPlateBrief } from '@/lib/set-plates'
 import { StageBanner } from './stage-banner'
 import {
   DeleteProjectButton,
@@ -210,9 +210,7 @@ export default async function ProjectPage({
   const occupantSets = sets.filter((set) => parseOccupants(set.occupants).length > 0)
   const setPlateUrls: Record<string, string> = {}
   if (showCast && storageConfigured()) {
-    for (const set of sets)
-      for (const plate of set.plates)
-        setPlateUrls[plate.contentHash] = await presignGet(plate.r2Key)
+    Object.assign(setPlateUrls, await presignSetPlateUrls(sets, presignGet))
   }
   // The same photos, offered to a slot in "Use an existing shot" (decision 278).
   const setPhotos: SetPhotoGroup[] = sets
