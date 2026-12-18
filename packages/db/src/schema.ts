@@ -1440,6 +1440,14 @@ export const projectSets = pgTable(
       .default(sql`'[]'::jsonb`)
       .$type<Record<string, unknown>[]>(),
     /**
+     * The people who belong to this room (decision 548), one `label: look`
+     * line each, at most four. Seeded from the book on insert only; the
+     * producer's edits are never overwritten by a redraft.
+     */
+    occupants: text('occupants').notNull().default(''),
+    /** The one reference image of the room with those people in it. Null until generated. */
+    occupiedPlate: jsonb('occupied_plate').$type<Record<string, unknown> | null>(),
+    /**
      * Set when the producer removes a set the Director's Book named. The row
      * stays so the next draft of the book does not add it back; the sets the
      * app shows and generates from are the rows where this is null.

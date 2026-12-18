@@ -15,6 +15,7 @@ import {
   restorableSetNames,
   restoreSetsFromLocations,
   seedSetsFromLocations,
+  setOccupiedPlate,
   setSetPlates,
   updateProjectSet,
 } from './sets'
@@ -161,6 +162,86 @@ suite('project sets', () => {
     const [row] = await db.select().from(projectSets).where(eq(projectSets.id, set.id))
     expect(row?.dismissedAt).not.toBeNull()
     expect(row?.plates).toEqual([])
+  })
+
+  it("seeds a new set with the location's occupants", async () => {
+    const [added] = await seedSetsFromLocations(db, projectId, [
+      {
+        name: 'The kitchen',
+        look: 'a small kitchen',
+        occupants: [
+          { label: 'the father', look: '50s' },
+          { label: 'the mother', look: '40s' },
+        ],
+      },
+    ])
+    expect(added?.occupants).toBe('the father: 50s\nthe mother: 40s')
+    expect(added?.occupiedPlate).toBeNull()
+  })
+
+  it("leaves an existing set's occupants alone on a reseed, even when empty", async () => {
+    await seedSetsFromLocations(db, projectId, [{ name: 'Kitchen', look: 'small' }])
+    const added = await seedSetsFromLocations(db, projectId, [
+      { name: 'Kitchen', look: 'small', occupants: [{ label: 'the father', look: '50s' }] },
+    ])
+    expect(added).toEqual([])
+    const [set] = await listProjectSets(db, projectId)
+    expect(set?.occupants).toBe('')
+  })
+
+  it('saves occupants and refuses five lines, a 201-character line or a blank label', async () => {
+    const set = await insertProjectSet(db, { projectId, name: 'Kitchen' })
+    expect(set.occupants).toBe('')
+    const saved = await updateProjectSet(db, set.id, { occupants: '  the father: 50s  ' })
+    expect(saved.occupants).toBe('the father: 50s')
+
+    const refused = async (occupants: string) =>
+      expect(updateProjectSet(db, set.id, { occupants })).rejects.toMatchObject({
+        name: 'ValidationError',
+        field: 'occupants',
+      })
+    await refused(['a: 1', 'b: 2', 'c: 3', 'd: 4', 'e: 5'].join('\n'))
+    await refused(`a: ${'x'.repeat(198)}`)
+    await refused(': a tall man')
+    await refused(Array.from({ length: 4 }, () => `a: ${'x'.repeat(300)}`).join('\n'))
+    // A refused write leaves the stored value as it was.
+    expect((await getProjectSet(db, set.id))?.occupants).toBe('the father: 50s')
+    // 200 characters exactly is allowed.
+    const edge = `a: ${'x'.repeat(197)}`
+    expect((await updateProjectSet(db, set.id, { occupants: edge })).occupants).toBe(edge)
+  })
+
+  it('stores, replaces and clears the occupied view', async () => {
+    const set = await insertProjectSet(db, { projectId, name: 'Kitchen' })
+    expect(set.occupiedPlate).toBeNull()
+    const first = await setOccupiedPlate(db, set.id, plate('o1'))
+    expect(first.occupiedPlate?.contentHash).toBe('o1')
+    const second = await setOccupiedPlate(db, set.id, plate('o2'))
+    expect(second.occupiedPlate?.contentHash).toBe('o2')
+    expect((await setOccupiedPlate(db, set.id, null)).occupiedPlate).toBeNull()
+    await dismissProjectSet(db, set.id)
+    await expect(setOccupiedPlate(db, set.id, null)).rejects.toThrow(ValidationError)
+  })
+
+  it('clears the occupied view when a set is removed, and a revived set starts without one', async () => {
+    const set = await insertProjectSet(db, { projectId, name: 'Kitchen' })
+    await setOccupiedPlate(db, set.id, plate('o1'))
+    await dismissProjectSet(db, set.id)
+    const [row] = await db.select().from(projectSets).where(eq(projectSets.id, set.id))
+    expect(row?.occupiedPlate).toBeNull()
+
+    // Both revival routes: re-adding by hand and restoring from the book. A
+    // stale view is planted first so the revival itself has to clear it.
+    const stale = { occupiedPlate: plate('stale') as unknown as Record<string, unknown> }
+    await db.update(projectSets).set(stale).where(eq(projectSets.id, set.id))
+    expect((await insertProjectSet(db, { projectId, name: 'Kitchen' })).occupiedPlate).toBeNull()
+
+    await dismissProjectSet(db, set.id)
+    await db.update(projectSets).set(stale).where(eq(projectSets.id, set.id))
+    const [restored] = await restoreSetsFromLocations(db, projectId, [
+      { name: 'Kitchen', look: 'small' },
+    ])
+    expect(restored?.occupiedPlate).toBeNull()
   })
 
   it('treats a name as taken whatever its case, reviving the dismissed row', async () => {

@@ -1,5 +1,14 @@
 import { and, asc, eq, isNull, sql } from 'drizzle-orm'
-import { MAX_SET_PLATES, ProjectSetSchema, ValidationError } from '@boom-busters/schemas'
+import {
+  MAX_SET_PLATES,
+  ProjectSetSchema,
+  SET_OCCUPANT_LINE_MAX,
+  SET_OCCUPANTS_MAX,
+  SET_OCCUPANTS_TEXT_MAX,
+  ValidationError,
+  formatOccupants,
+  parseOccupants,
+} from '@boom-busters/schemas'
 import type { ProjectSet, SetPlate } from '@boom-busters/schemas'
 import type { Database } from './client'
 import { projectSets } from './schema'
@@ -22,6 +31,8 @@ function toSet(row: ProjectSetRow): ProjectSet {
     look: row.look,
     layout: row.layout,
     plates: row.plates,
+    occupants: row.occupants,
+    occupiedPlate: row.occupiedPlate,
   })
 }
 
@@ -87,7 +98,7 @@ export async function getProjectSet(db: Database, id: string): Promise<ProjectSe
 /**
  * Add a set by hand. Re-adding one the producer dismissed revives the same
  * row (the unique name index would refuse a second one), with the new look;
- * the plates were deleted at dismissal and start empty.
+ * the plates and the occupied view were deleted at dismissal and start empty.
  *
  * The match ignores case, because everything else that joins a name to a set
  * does: seeding and `nameMatches` both do, and an exact-case lookup here let
@@ -129,6 +140,7 @@ export async function insertProjectSet(
         look,
         dismissedAt: null,
         plates: [],
+        occupiedPlate: null,
         createdAt: sql`now()`,
         updatedAt: sql`now()`,
       })
@@ -146,7 +158,7 @@ export async function insertProjectSet(
 export async function updateProjectSet(
   db: Database,
   id: string,
-  patch: Partial<Pick<ProjectSet, 'name' | 'look' | 'layout'>>,
+  patch: Partial<Pick<ProjectSet, 'name' | 'look' | 'layout' | 'occupants'>>,
 ): Promise<ProjectSet> {
   const values: Partial<typeof projectSets.$inferInsert> = {}
   if (patch.name !== undefined) {
@@ -163,6 +175,25 @@ export async function updateProjectSet(
       })
     }
     values.layout = layout
+  }
+  if (patch.occupants !== undefined) {
+    const occupants = patch.occupants.trim()
+    const lines = parseOccupants(occupants)
+    const tooLong = occupants.split(/\r?\n/).some((l) => l.trim().length > SET_OCCUPANT_LINE_MAX)
+    if (occupants.length > SET_OCCUPANTS_TEXT_MAX || lines.length > SET_OCCUPANTS_MAX || tooLong) {
+      throw new ValidationError(
+        `A room holds at most ${SET_OCCUPANTS_MAX} people, one line each of at most ${SET_OCCUPANT_LINE_MAX} characters.`,
+        { field: 'occupants' },
+      )
+    }
+    // A blank label would reach a prompt as a person nobody can name; the
+    // parser lets one through, so it is refused here (decision 548).
+    if (lines.some((o) => o.label === '')) {
+      throw new ValidationError('Each occupant needs a label before the colon.', {
+        field: 'occupants',
+      })
+    }
+    values.occupants = occupants
   }
   const [row] = await db
     .update(projectSets)
@@ -194,14 +225,35 @@ export async function setSetPlates(
 }
 
 /**
- * "Remove set": the row is kept, marked dismissed and emptied of plates (the
- * caller deletes the objects). The name is remembered so a redraft of the
+ * Store, replace or clear the occupied view: the one image of the room with its
+ * occupants in it (decision 548). The caller deletes a replaced object.
+ */
+export async function setOccupiedPlate(
+  db: Database,
+  id: string,
+  plate: SetPlate | null,
+): Promise<ProjectSet> {
+  const [row] = await db
+    .update(projectSets)
+    .set({
+      occupiedPlate: plate as unknown as Record<string, unknown> | null,
+      updatedAt: new Date(),
+    })
+    .where(and(eq(projectSets.id, id), isNull(projectSets.dismissedAt)))
+    .returning()
+  if (!row) throw new ValidationError(`Set ${id} no longer exists`, { field: 'id' })
+  return toSet(row)
+}
+
+/**
+ * "Remove set": the row is kept, marked dismissed and emptied of plates and
+ * the occupied view (the caller deletes the objects). The name is remembered so a redraft of the
  * Director's Book does not seed the same set again.
  */
 export async function dismissProjectSet(db: Database, id: string): Promise<void> {
   await db
     .update(projectSets)
-    .set({ dismissedAt: new Date(), plates: [], updatedAt: new Date() })
+    .set({ dismissedAt: new Date(), plates: [], occupiedPlate: null, updatedAt: new Date() })
     .where(eq(projectSets.id, id))
 }
 
@@ -217,12 +269,18 @@ export async function deleteProjectSet(db: Database, id: string): Promise<void> 
  * and description are written before the producer opens the card. A name
  * already in the sets, live or dismissed, compared without regard to case,
  * is left alone: what the producer edited or removed stays edited or
- * removed. Returns the sets it added.
+ * removed. A new set takes the location's occupants (decision 548); an existing
+ * one keeps what the producer left, even when that is nothing. Returns the
+ * sets it added.
  */
 export async function seedSetsFromLocations(
   db: Database,
   projectId: string,
-  locations: readonly { name: string; look: string }[],
+  locations: readonly {
+    name: string
+    look: string
+    occupants?: readonly { label: string; look: string }[]
+  }[],
 ): Promise<ProjectSet[]> {
   const existing = await db
     .select({ name: projectSets.name })
@@ -242,6 +300,7 @@ export async function seedSetsFromLocations(
         projectId,
         name,
         look: location.look.trim(),
+        occupants: formatOccupants(location.occupants ?? []),
       })
       // Two drafts racing on the same book must not fail the step.
       .onConflictDoNothing()
@@ -311,6 +370,7 @@ export async function restoreSetsFromLocations(
         look: location.look.trim(),
         dismissedAt: null,
         plates: [],
+        occupiedPlate: null,
         // The database clock, as `insertProjectSet`'s revival uses (decision 267).
         createdAt: sql`now()`,
         updatedAt: sql`now()`,

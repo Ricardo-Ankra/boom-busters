@@ -165,6 +165,8 @@ export async function removeSetAction(setId: string): Promise<ActionResult> {
   // Director's Book does not put the same set back (decision 264, mirroring
   // decision 253 (j)).
   for (const plate of set.plates) await deleteObject(plate.r2Key).catch(() => undefined)
+  // The occupied view goes with them (decision 548); dismissal nulls the column.
+  if (set.occupiedPlate) await deleteObject(set.occupiedPlate.r2Key).catch(() => undefined)
   await dismissProjectSet(db, setId)
   refresh(set.projectId)
   return { ok: true }
