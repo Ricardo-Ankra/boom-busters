@@ -409,6 +409,46 @@ describe('PointStudio', () => {
     expect(screen.queryByLabelText('Shot 2: what should change? (optional)')).toBeNull()
   })
 
+  it('offers no Redesign on a graphic still to be made, and says why', () => {
+    const base = studioModel()
+    renderStudio(
+      studioModel({
+        shots: [
+          base.shots[0]!,
+          { ...base.shots[1]!, type: 'graphic', source: 'new', pendingGraphic: true },
+        ],
+      }),
+    )
+    expect(screen.queryByRole('button', { name: "Redesign shot 2's graphic" })).toBeNull()
+    expect(
+      screen.getByText('Redesign is available once this graphic has been made.'),
+    ).toBeInTheDocument()
+  })
+
+  it('shows the prompt and who a new still depicts while it waits', () => {
+    const base = studioModel()
+    renderStudio(
+      studioModel({
+        shots: [
+          {
+            ...base.shots[0]!,
+            type: 'pending',
+            thumbUrl: null,
+            thumbKind: null,
+            source: 'new',
+            prompt: 'Vertical 9:16 close-up of a vault',
+            depicts: ['Ricardo', 'Priya'],
+            set: 'The vault',
+          },
+          { ...base.shots[1]!, type: 'pending', source: 'new', prompt: 'An empty desk' },
+        ],
+      }),
+    )
+    expect(screen.getByText(/Still prompt: Vertical 9:16 close-up of a vault/)).toBeInTheDocument()
+    expect(screen.getByText(/Shows: Ricardo, Priya · set: The vault/)).toBeInTheDocument()
+    expect(screen.getByText(/Shows: nobody/)).toBeInTheDocument()
+  })
+
   it('marks the redesign as mock in mock mode, and says it is running while it runs', async () => {
     const user = userEvent.setup()
     const base = studioModel()

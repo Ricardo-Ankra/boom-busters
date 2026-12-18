@@ -229,7 +229,12 @@ describeDb('pointStudioModel', () => {
           ? {
               ...shot,
               slot: null,
-              pending: { kind: 'still' as const, prompt: 'an empty auditor desk at night' },
+              pending: {
+                kind: 'still' as const,
+                prompt: 'an empty auditor desk at night',
+                depicts: ['Ricardo'],
+                set: 'The audit room',
+              },
             }
           : shot,
     )
@@ -241,6 +246,10 @@ describeDb('pointStudioModel', () => {
     expect(model.shots[1]!.narration.length).toBeGreaterThan(0)
     expect(model.shots[2]!.source).toBe('new')
     expect(model.shots[2]!.prompt).toBe('an empty auditor desk at night')
+    expect(model.shots[2]!.depicts).toEqual(['Ricardo'])
+    expect(model.shots[2]!.set).toBe('The audit room')
+    expect(model.shots[1]!.pendingGraphic).toBe(true)
+    expect(model.shots[0]!.pendingGraphic).toBeUndefined()
     expect(model.shots[0]!.prompt).toBeUndefined()
   })
 

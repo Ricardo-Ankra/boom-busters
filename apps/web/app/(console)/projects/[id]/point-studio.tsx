@@ -568,6 +568,15 @@ function ShotRow({
           <span>
             {seconds(shot.startMs)} for {seconds(shot.durationMs)} · {shot.type} · {shot.source}
           </span>
+          {/* A new still not yet drawn: what it will be, and who is in it. */}
+          {shot.prompt !== undefined ? (
+            <span className="mt-1">
+              Still prompt: {shot.prompt}
+              <br />
+              Shows: {shot.depicts && shot.depicts.length > 0 ? shot.depicts.join(', ') : 'nobody'}
+              {shot.set ? ` · set: ${shot.set}` : ''}
+            </span>
+          ) : null}
         </div>
         <Button
           variant="outline"
@@ -580,7 +589,11 @@ function ShotRow({
           {open ? 'Hide the swap options' : 'Swap'}
         </Button>
         {/* A designed graphic can be drawn again for this Short (decision 546). */}
-        {graphic ? (
+        {graphic && shot.pendingGraphic ? (
+          <span className="text-[12px] text-[var(--color-text-muted)]">
+            Redesign is available once this graphic has been made.
+          </span>
+        ) : graphic ? (
           <Button
             variant="outline"
             aria-expanded={redesigning}

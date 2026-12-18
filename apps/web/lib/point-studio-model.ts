@@ -106,6 +106,12 @@ export interface PointStudioShot {
   narration: string
   /** The prompt of a still still waiting to be drawn; absent for any other shot. */
   prompt?: string
+  /** The cast a waiting still shows, as written in the plan; absent when it shows nobody. */
+  depicts?: string[]
+  /** The set a waiting still is drawn in. */
+  set?: string
+  /** A graphic made for the Short that has not been designed yet: there is nothing to redesign. */
+  pendingGraphic?: true
 }
 
 export interface PointStudioParagraph {
@@ -330,7 +336,16 @@ export async function pointStudioModel(
           ? 'new'
           : 'long form',
       narration: narrationOf(index),
-      ...(shot.pending?.kind === 'still' ? { prompt: shot.pending.prompt } : {}),
+      ...(shot.pending?.kind === 'still'
+        ? {
+            prompt: shot.pending.prompt,
+            ...(shot.pending.depicts && shot.pending.depicts.length > 0
+              ? { depicts: shot.pending.depicts }
+              : {}),
+            ...(shot.pending.set ? { set: shot.pending.set } : {}),
+          }
+        : {}),
+      ...(shot.pending?.kind === 'graphic' ? { pendingGraphic: true as const } : {}),
     })
   }
   const inPlan = (slot: TimelineSlot): boolean =>
