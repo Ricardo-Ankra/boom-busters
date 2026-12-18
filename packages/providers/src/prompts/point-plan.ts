@@ -73,10 +73,10 @@ function pacingRules(pictures: ShortPictures = 'film'): string {
 - A shot runs from its first word to the next shot's first word, so choose the words by their times below.
 - Cut where a phrase starts: on the first word of a sentence, or the word after a comma, colon or semicolon. Never cut in the middle of a phrase. The app moves a cut made mid-phrase to the nearest phrase start and folds a picture left under ${seconds(R.shotMinMs)} seconds into the shot before it.
 ${
-    isNew
-      ? '- A "change" is a new shot. Every still is new and shown once: a shot never brings back an earlier picture with a new crop or motion.'
-      : '- A "change" is a new shot, or the same library photo, still or archival picture again with a new crop or motion. To keep up the pace without many pictures, show one such picture as a sequence: wide, then a punch-in on a detail.'
-  }
+  isNew
+    ? '- A "change" is a new shot. Every still is new and shown once: a shot never brings back an earlier picture with a new crop or motion.'
+    : '- A "change" is a new shot, or the same library photo, still or archival picture again with a new crop or motion. To keep up the pace without many pictures, show one such picture as a sequence: wide, then a punch-in on a detail.'
+}
 - Cuts only. No fades or dissolves.
 
 ${isNew ? 'Designed graphics, new ones and the library entries marked (graphic-code):' : 'Designed graphics, the library entries marked (graphic-code):'}
@@ -383,9 +383,7 @@ function parseNewPointPlan(text: string, limits: NewPlanLimits): PlannedPointSho
       }
       for (const n of src.claims) {
         if (n < 1 || n > limits.claimCount) {
-          issues.push(
-            `${label} cites claim ${n}, but the claims run 1 to ${limits.claimCount}`,
-          )
+          issues.push(`${label} cites claim ${n}, but the claims run 1 to ${limits.claimCount}`)
         }
       }
     }

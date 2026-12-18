@@ -327,7 +327,9 @@ describe('New for the Short', () => {
     expect(flat).not.toContain('may be shown twice')
     expect(flat).not.toContain('the same library photo, still or archival picture')
     expect(flat).toContain('Every still is new and shown once')
-    expect(flat).toContain('Designed graphics, new ones and the library entries marked (graphic-code)')
+    expect(flat).toContain(
+      'Designed graphics, new ones and the library entries marked (graphic-code)',
+    )
   })
 
   it('offers only library graphics and lists claims in New for the Short', () => {

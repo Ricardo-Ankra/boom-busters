@@ -333,8 +333,7 @@ export const pointShortRunner = inngest.createFunction(
               newImageCount: hadPending
                 ? fetched.fetched + fallback.fetched
                 : countNewPictures(plan, fetches),
-              newGraphicCount: plan.shots.filter((shot) => shot.graphicBrief !== undefined)
-                .length,
+              newGraphicCount: plan.shots.filter((shot) => shot.graphicBrief !== undefined).length,
             }),
         // Read here, inside the step: absent means the film's.
         pictures: channel.settings?.features?.shortPictures ?? 'film',

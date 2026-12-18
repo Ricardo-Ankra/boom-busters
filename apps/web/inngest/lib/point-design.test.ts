@@ -643,4 +643,3 @@ describe('keptNotices', () => {
     expect(notices[0]).not.toMatch(/is a still/)
   })
 })
-

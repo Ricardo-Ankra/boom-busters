@@ -1136,4 +1136,3 @@ describe('pointRuleCounts', () => {
     expect(pointRuleCounts(plan, poolOf('k/a'), 'new').newGraphicCount).toBe(2)
   })
 })
-

@@ -505,12 +505,7 @@ export async function savePointShot(
   // again. A graphic's brief goes too: the new picture is not that graphic, so Redesign
   // has nothing to redraw and the Short's own-graphic count drops. Only crop and motion
   // changed (`choice: null`): the shot keeps all of it.
-  const {
-    shortDesign: _tried,
-    cueEndWord: _cue,
-    graphicBrief: _brief,
-    ...unmarked
-  } = current
+  const { shortDesign: _tried, cueEndWord: _cue, graphicBrief: _brief, ...unmarked } = current
   const base = choice === null ? current : unmarked
   const shots = plan.data.shots.map((shot, index) =>
     index === shotIndex ? { ...base, slot, pending: null, crop, motion } : shot,
