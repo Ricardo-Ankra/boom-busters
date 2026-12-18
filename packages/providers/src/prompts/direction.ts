@@ -149,8 +149,10 @@ const inventedBookRules = (protagonist?: string) => `${
  * place is that place's occupant: described once with the set, drawn the same
  * in every still there, never cast. Both cast modes share it.
  */
-export const CASTING_RULE = `- Cast only people who appear in more than one location: a character in an
-  invented film, a principal in a real one. An unnamed person who belongs to
+export const CASTING_RULE = `- A person the claims name is always a principal, in one location or many.
+  For every other recurring person, the test is the locations: one who
+  appears in more than one location is cast (a character in an invented film,
+  an anonymous principal in a real one). An unnamed person who belongs to
   one location (a family at its table, the staff of an office) is listed under
   that location's "occupants" instead, each with a label ("the father") and a
   one-line look (age range, build, hair, everyday clothing), at most ${BOOK_OCCUPANTS_MAX} per

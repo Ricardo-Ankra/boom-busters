@@ -969,6 +969,13 @@ describe('the casting rule and set occupants', () => {
     expect(CASTING_RULE).toContain('"occupants"')
   })
 
+  it('keeps every person the claims name a principal in real mode, whatever the locations', () => {
+    const line = 'A person the claims name is always a principal, in one location or many.'
+    expect(CASTING_RULE).toContain(line)
+    expect(requestFor('real').system).toContain(line)
+    expect(CASTING_RULE).not.toContain('Cast only people who appear in more than one location')
+  })
+
   it('asks for as few characters as the story allows, never "one to N"', () => {
     const { system } = requestFor('invented')
     expect(system).not.toMatch(/one to \d/)
@@ -991,6 +998,11 @@ describe('the casting rule and set occupants', () => {
       notes.push(repair)
     })
     expect(parsed.locations[0]!.occupants).toHaveLength(BOOK_OCCUPANTS_MAX)
+    expect(notes).toContainEqual({
+      action: 'capped',
+      field: "Kitchen's occupants",
+      kept: BOOK_OCCUPANTS_MAX,
+    })
     expect(describeRepairs(notes)).toMatch(/occupants/)
   })
 
