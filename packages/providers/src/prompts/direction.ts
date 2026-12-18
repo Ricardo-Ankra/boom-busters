@@ -15,7 +15,7 @@ import { fillSlots } from './bible'
 import { directionCraft, directionRules } from './direction-craft-text'
 import { formatIssues, parseJsonCompletion } from './json'
 import { BOOK_PAINTING_SWAPS, forMedium } from './medium-swaps'
-import { capList, ignoreRepairs, trimField } from './repair'
+import { capList, dropItems, ignoreRepairs, trimField } from './repair'
 import type { Note } from './repair'
 import { claimList, type ScriptClaim } from './script'
 import { outputBudget } from '../llm/types'
@@ -385,6 +385,11 @@ const Envelope = z.looseObject({})
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
+/** A value with no text in it: missing, not a string, or only spaces. */
+function isBlank(value: unknown): boolean {
+  return typeof value !== 'string' || value.trim() === ''
+}
+
 /**
  * The book as the model answered it, repaired before it is validated
  * (decision 292): free text over the limit trimmed, lists over their caps
@@ -475,12 +480,21 @@ export function repairDirectorsBook(
         ? {
             ...place,
             look: text(place['look'], `${called(place, `location ${at + 1}`)}'s look`),
-            // Absent stays absent: the schema defaults it to none.
-            ...(place['occupants'] === undefined
-              ? {}
+            // Absent or null stays absent; one blank occupant is dropped, not the book.
+            ...(place['occupants'] === undefined || place['occupants'] === null
+              ? { occupants: undefined }
               : {
                   occupants: list(
-                    place['occupants'],
+                    dropItems(
+                      place['occupants'],
+                      (person) =>
+                        isRecord(person) && (isBlank(person['label']) || isBlank(person['look']))
+                          ? 'it had no label or no look'
+                          : null,
+                      (_person, index) =>
+                        `${called(place, `location ${at + 1}`)}'s occupant ${index + 1}`,
+                      note,
+                    ),
                     BOOK_OCCUPANTS_MAX,
                     `${called(place, `location ${at + 1}`)}'s occupants`,
                     (person, index) =>

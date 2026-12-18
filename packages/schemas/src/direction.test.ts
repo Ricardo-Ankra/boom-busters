@@ -864,6 +864,33 @@ describe('set occupants on the plan screen', () => {
     ).not.toContain('occupants-unflagged')
   })
 
+  it('does not flag a possessive, and the message covers presence and absence', () => {
+    const context = ctx({ sets: ['Kitchen'], occupants: kitchen })
+    expect(
+      craftFindings([inKitchen("The father's empty chair at the table.")], context).map(
+        (f) => f.kind,
+      ),
+    ).not.toContain('occupants-unflagged')
+    expect(
+      craftFindings([inKitchen('The father\u2019s coat on a hook.')], context).map((f) => f.kind),
+    ).not.toContain('occupants-unflagged')
+    const message = craftFindings([inKitchen('Father reaches for the bread.')], context).find(
+      (f) => f.kind === 'occupants-unflagged',
+    )?.message
+    expect(message).toContain('If they are in the frame, set "occupants": true')
+    expect(message).toContain('only their absence or belongings, leave the flag out')
+  })
+
+  it('does not check a hero brief for the flag', () => {
+    const context = ctx({ sets: ['Kitchen'], occupants: kitchen })
+    expect(
+      craftFindings(
+        [at({ type: 'hero', prompt: 'Father reaches for the bread.', set: 'Kitchen' })],
+        context,
+      ).map((f) => f.kind),
+    ).not.toContain('occupants-unflagged')
+  })
+
   const flagged = (set: string): WarnableSlot => ({
     brief: { ...still('wide', 'x'), set, occupants: true } as ShotBrief,
   })

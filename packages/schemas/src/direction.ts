@@ -253,6 +253,24 @@ export function containsPhrase(
   ).test(text)
 }
 
+/**
+ * Whether a phrase appears as a whole word that is not a possessive: "the
+ * father's empty chair" shows a chair, not the father.
+ */
+function namesOutsidePossessive(text: string, phrase: string): boolean {
+  const parts = phrase
+    .trim()
+    .split(/\s+/)
+    .filter((part) => part.length > 0)
+  if (parts.length === 0) return false
+  const pattern = new RegExp(`\\b${parts.map(escapeRegExp).join('\\s+')}\\b`, 'gi')
+  for (const match of text.matchAll(pattern)) {
+    const after = text.slice(match.index + match[0].length, match.index + match[0].length + 2)
+    if (after !== "'s" && after !== '\u2019s') return true
+  }
+  return false
+}
+
 /** Name suffixes a surname sits in front of, as whole case-sensitive tokens. */
 const NAME_SUFFIXES = new Set(['Jr.', 'Jr', 'Sr.', 'Sr', 'II', 'III', 'IV'])
 
@@ -840,7 +858,8 @@ export function craftFindings(
   // the occupied view and their looks only travel when the shot says it shows
   // them. The label matches without its leading article, as a whole word.
   for (const [index, { brief }] of slots.entries()) {
-    if ((brief.type !== 'still' && brief.type !== 'hero') || brief.occupants === true) continue
+    // Heroes have no occupants field, so a finding there could never clear.
+    if (brief.type !== 'still' || brief.occupants === true) continue
     const named = slotSet(brief)
     if (!named) continue
     const room = context.occupants.find((entry) => nameMatches(named, entry.set))
@@ -848,7 +867,7 @@ export function craftFindings(
     const text = `${brief.description ?? ''} ${brief.prompt ?? ''}`
     const label = room.labels.find((candidate) => {
       const word = candidate.trim().replace(/^(?:the|an?)\s+/i, '')
-      return word.length > 0 && containsPhrase(text, word)
+      return word.length > 0 && namesOutsidePossessive(text, word)
     })
     if (label === undefined) continue
     findings.push({
@@ -857,7 +876,8 @@ export function craftFindings(
       repair: 'auto',
       message:
         `${label} is named here in "${named}" but the shot is not flagged as showing the ` +
-        'occupants; set "occupants": true and refer to them by label',
+        'occupants. If they are in the frame, set "occupants": true and refer to them by label; ' +
+        'if the shot shows only their absence or belongings, leave the flag out',
     })
   }
 

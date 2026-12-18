@@ -1006,6 +1006,32 @@ describe('the casting rule and set occupants', () => {
     expect(describeRepairs(notes)).toMatch(/occupants/)
   })
 
+  it('reads null occupants as none and drops a blank occupant with a note', () => {
+    const answer = book()
+    answer.locations = [
+      { name: 'Hall', look: 'x', occupants: null },
+      {
+        name: 'Kitchen',
+        look: 'x',
+        occupants: [
+          { label: 'the father', look: '50s' },
+          { label: '  ', look: '40s' },
+          { label: 'the son', look: '' },
+        ],
+      },
+    ] as never
+    const notes: Repair[] = []
+    const parsed = parseDirectorsBook(JSON.stringify(answer), 1, (repair) => {
+      notes.push(repair)
+    })
+    expect(parsed.locations[0]!.occupants).toEqual([])
+    expect(parsed.locations[1]!.occupants).toEqual([{ label: 'the father', look: '50s' }])
+    expect(notes.filter((n) => n.action === 'dropped').map((n) => n.field)).toEqual([
+      "Kitchen's occupant 2",
+      "Kitchen's occupant 3",
+    ])
+  })
+
   it("trims an occupant's text", () => {
     const answer = book()
     answer.locations = [
