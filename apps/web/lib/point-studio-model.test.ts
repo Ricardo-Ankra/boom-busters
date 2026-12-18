@@ -288,10 +288,15 @@ describe("the studio slot's hold, by the work in it (decision 476)", () => {
     expect(pointWorkPending(fetching('voice'), at(11))).toBeNull()
   })
 
-  it('gives the claim both limits', () => {
+  it("holds one graphic's redesign as long as a re-plan, since it waits on the same designer (decision 546)", () => {
+    expect(pointWorkCooldownMs('graphic')).toBe(45 * 60_000)
+  })
+
+  it('gives the claim its limits', () => {
     expect(pointWorkStaleBefore(at(60))).toEqual({
       default: new Date(at(50)),
       plan: new Date(at(15)),
+      graphic: new Date(at(15)),
     })
   })
 })
