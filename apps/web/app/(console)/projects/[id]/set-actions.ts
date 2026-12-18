@@ -417,7 +417,11 @@ export async function removeSetPlateAction(input: {
   if (!set) return { ok: false, error: 'This set no longer exists.' }
   const plate = set.plates.find((entry) => entry.contentHash === input.contentHash)
   if (!plate) return { ok: true }
-  await deleteObject(plate.r2Key).catch(() => undefined)
+  // Keys are content-addressed, so the same file uploaded as the occupied view
+  // shares the plate's object (decision 548).
+  if (set.occupiedPlate?.r2Key !== plate.r2Key) {
+    await deleteObject(plate.r2Key).catch(() => undefined)
+  }
   await setSetPlates(
     db,
     set.id,

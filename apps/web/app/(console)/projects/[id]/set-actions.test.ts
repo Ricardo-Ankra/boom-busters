@@ -950,6 +950,26 @@ describeDb('set actions (mock mode)', () => {
       expect(set.occupiedPlate).toMatchObject({ origin: 'generated', view: 'north' })
     })
 
+    it('removing a plate keeps the object the occupied view shares', async () => {
+      const id = await setWithNorthAndFamily()
+      for (const occupied of [false, true]) {
+        await finaliseSetPlateAction({
+          setId: id,
+          mimeType: 'image/png',
+          contentHash: HASH_B,
+          width: 10,
+          height: 10,
+          ...(occupied ? { occupied: true } : { view: 'other' as const }),
+        })
+      }
+      storage.deleted = []
+      expect(await removeSetPlateAction({ setId: id, contentHash: HASH_B })).toEqual({ ok: true })
+      expect(storage.deleted).toEqual([])
+      const set = await theSet()
+      expect(set.plates.some((plate) => plate.contentHash === HASH_B)).toBe(false)
+      expect(set.occupiedPlate?.contentHash).toBe(HASH_B)
+    })
+
     it('replacing the occupied view deletes the old view’s stored object', async () => {
       const id = await setWithNorthAndFamily()
       const upload = (hash: string) =>
