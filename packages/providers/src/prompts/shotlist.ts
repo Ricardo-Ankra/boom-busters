@@ -268,13 +268,15 @@ export const SET_RULES = `  Sets: when the sentence puts us in one of the rooms 
 `
 
 /**
- * How many faces a group shot may show clearly (only this many reference
- * images can travel with a still): anyone past that is framed away from the lens.
+ * How many cast members' faces a group shot may show clearly (only this many
+ * cast reference images travel with a still): any further cast member is framed
+ * away from the lens. Sent with or without sets. A room's occupants travel in
+ * the occupied view, a separate allowance, so this rule never counts them.
  */
 export const GROUP_FRAMING_RULE = (maxFaces: number): string =>
-  `  Group shots: a still shows at most ${maxFaces} people's faces clearly, cast members and
-  occupants together. Anyone beyond that is turned away, out of focus or at the
-  frame's edge, and the prompt says so.
+  `  Group shots: a still shows at most ${maxFaces} cast members' faces clearly. Any further
+  cast member is turned away, out of focus or at the frame's edge, and the
+  prompt says so.
 `
 
 /**
@@ -311,10 +313,7 @@ export const SCENE_ONLY_PROMPT =
 
 /** `SET_RULES` as a channel's medium reads it: a painted channel has no lens to name. */
 export function setRules(medium: Medium): string {
-  return (
-    forMedium(medium, SET_RULES, SET_RULES_PAINTING_SWAPS, 'set rules') +
-    GROUP_FRAMING_RULE(MAX_CHARACTER_REFERENCES)
-  )
+  return forMedium(medium, SET_RULES, SET_RULES_PAINTING_SWAPS, 'set rules')
 }
 
 /** `SCENE_ONLY_PROMPT` as a channel's medium reads it. */
@@ -505,7 +504,7 @@ ${minShotRule(input.shotHold, fast.size > 0 ? (input.opening ?? null) : null)}
   bible's "What a still prompt must contain" says: prose, subject first, the
   detail the sentence names, the light of the moment, then lens and camera height
   (a still that names a set is the exception: its lens and camera height go in "camera" instead).
-${peopleRules(input.bible, input.protagonist)}${sets.length > 0 ? setRules(medium) : ''}  Never quote the guardrail:
+${peopleRules(input.bible, input.protagonist)}${GROUP_FRAMING_RULE(MAX_CHARACTER_REFERENCES)}${sets.length > 0 ? setRules(medium) : ''}  Never quote the guardrail:
   it decides what you plan, not what the image model reads, and a model
   reads [[example:shotlist-guardrail-negation]]. Put its concrete
   nouns in "negativePrompt" instead.

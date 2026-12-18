@@ -979,8 +979,13 @@ describe('buildShotListRequest with direction (decision 252)', () => {
     })
 
     it('frames group shots around at most three faces', () => {
-      expect(GROUP_FRAMING_RULE(3)).toContain('at most 3')
-      expect(withSets.system).toContain('at most 3')
+      expect(GROUP_FRAMING_RULE(3)).toContain('at most 3 cast members')
+      expect(withSets.system).toContain('at most 3 cast members')
+    })
+
+    it('limits cast faces only, never the occupants, and is sent without sets too', () => {
+      expect(GROUP_FRAMING_RULE(3)).not.toMatch(/occupant/i)
+      expect(buildShotListRequest(baseRequest()).system).toContain('at most 3 cast members')
     })
 
     it('offers the occupants field only when sets exist', () => {

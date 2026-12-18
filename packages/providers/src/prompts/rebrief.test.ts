@@ -272,3 +272,39 @@ describe('a rebriefed still and the channel character', () => {
     ).not.toContain(rule)
   })
 })
+
+describe('a still rebrief and the occupants rules', () => {
+  const still: ShotBrief = {
+    type: 'still',
+    coversText: 'The family sat down to eat.',
+    description: 'A table.',
+    shotSize: 'wide',
+    motion: { kind: 'static' },
+    transition: 'cut',
+    prompt: 'A family at a table.',
+  }
+  const build = (sets: { name: string; look: string; occupants?: string }[] | undefined) =>
+    buildRebriefRequest({
+      bible: FIRST_CHANNEL_IN_USE,
+      caseTitle: 'c',
+      brief: still,
+      direction: null,
+      ...(sets ? { sets } : {}),
+    })
+
+  it('offers the occupants field and keeps it, only when sets exist', () => {
+    const withSets = build([{ name: 'Kitchen', look: 'x', occupants: 'the father: 50s' }]).system
+    expect(withSets).toContain('"occupants"?: true when the set\'s occupants are in the shot')
+    expect(withSets).toContain('"depicts", "set", "camera" and "occupants"')
+    expect(build(undefined).system).not.toContain('"occupants"')
+  })
+
+  it('carries the group framing rule with or without sets', () => {
+    for (const system of [
+      build(undefined).system,
+      build([{ name: 'Kitchen', look: 'x' }]).system,
+    ]) {
+      expect(system).toContain('at most 3 cast members')
+    }
+  })
+})
