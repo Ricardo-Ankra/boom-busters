@@ -258,6 +258,9 @@ const PlanSchema = z.object({
     .max(40),
 })
 
+/** The most claims one pending graphic may cite (the `claimIds` cap in `PointPendingSchema`). */
+const GRAPHIC_CLAIMS_MAX = 8
+
 const NewPlanSchema = z.object({
   shots: z
     .array(
@@ -276,7 +279,8 @@ const NewPlanSchema = z.object({
           z.object({
             kind: z.literal('graphic'),
             idea: z.string().min(2).max(1000),
-            claims: z.array(z.number().int()),
+            // A repeated number is one claim; the stored graphic cites each once.
+            claims: z.array(z.number().int()).transform((numbers) => [...new Set(numbers)]),
             fallback: z.string().min(4).max(2000),
           }),
         ]),
@@ -371,6 +375,9 @@ function parseNewPointPlan(
       graphics++
       if (src.claims.length === 0) {
         issues.push(`${label} is a graphic with no claim; it needs at least one claim number`)
+      }
+      if (src.claims.length > GRAPHIC_CLAIMS_MAX) {
+        issues.push(`${label} cites more than ${GRAPHIC_CLAIMS_MAX} claims`)
       }
       for (const n of src.claims) {
         if (n < 1 || (limits.claimCount !== undefined && n > limits.claimCount)) {

@@ -410,6 +410,19 @@ describe('New for the Short', () => {
     expect(() => parsePointPlan(answer([ns(0), ng(8, [3])]), nl)).toThrow(/claim 3/)
   })
 
+  it('collapses repeated claim numbers and refuses a graphic citing more than eight', () => {
+    const many = { ...nl, claimCount: 12 }
+    const shots = parsePointPlan(answer([ns(0), ng(8, [1, 1, 2, 1])]), many)
+    expect(shots[1]!.source).toMatchObject({ kind: 'graphic', claims: [1, 2] })
+    const nine = [1, 2, 3, 4, 5, 6, 7, 8, 9]
+    expect(() => parsePointPlan(answer([ns(0), ng(8, nine)]), many)).toThrow(
+      /shot 2 cites more than 8 claims/,
+    )
+    expect(
+      parsePointPlan(answer([ns(0), ng(8, [...nine.slice(0, 8), 8, 8])]), many)[1]!.source,
+    ).toMatchObject({ claims: nine.slice(0, 8) })
+  })
+
   it('refuses over eight stills or three graphics', () => {
     const stills = Array.from({ length: 9 }, (_, i) => ns(i * 3))
     expect(() => parsePointPlan(answer(stills), nl)).toThrow(/9 new stills/)

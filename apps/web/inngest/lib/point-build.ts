@@ -438,7 +438,12 @@ function pendingFor(
       }
     }
     case 'graphic': {
-      const claimIds = source.claims.flatMap((n) => context?.claimIds[n - 1] ?? [])
+      // The parser checked every number against the claims it was given, so none can miss.
+      const claimIds = source.claims.map((n) => {
+        const id = context?.claimIds[n - 1]
+        if (id === undefined) throw new Error(`the plan cites claim ${n}, which does not exist`)
+        return id
+      })
       return { kind: 'graphic', idea: source.idea, claimIds, fallback: source.fallback }
     }
     default:
