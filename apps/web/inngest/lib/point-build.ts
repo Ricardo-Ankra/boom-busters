@@ -79,7 +79,6 @@ import {
 import type { StepBridgeJob } from './bridge-jobs'
 import { requireCompleteBible } from './channel'
 import { budgetGateData } from './gates'
-import { pointGraphicContext } from './point-claims'
 import { speedSuffix, stretchPointParagraph } from './point-voice-speed'
 
 /**
@@ -483,6 +482,9 @@ async function newPictureContext(
   projectId: string,
   sourceChapters: readonly number[],
 ): Promise<NewPictureContext> {
+  // Loaded lazily: point-claims reaches the graphic compiler (esbuild), which the studio
+  // and Shorts review pages, importing this module for its pure helpers, must not bundle.
+  const { pointGraphicContext } = await import('./point-claims')
   const [members, sets, context] = await Promise.all([
     listCastMembers(db, projectId),
     listProjectSets(db, projectId),
