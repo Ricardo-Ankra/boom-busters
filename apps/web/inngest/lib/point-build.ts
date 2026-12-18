@@ -800,6 +800,38 @@ export async function fetchPendingShots(
   }
 }
 
+/**
+ * The two counts the rule book's New cap reads, from the plan as stored. They follow the
+ * planner's caps (decision 548): a fallback still, which replaces an allowed graphic, is not
+ * counted as a new still, and a library graphic counts toward the graphic cap with a graphic
+ * made for the Short. In film the rule book reads only `newImageCount`, as before.
+ */
+export function pointRuleCounts(
+  plan: PointPlanRecord,
+  fetches: PointFetchesRecord | null,
+  pictures: ShortPictures | undefined,
+): { newImageCount: number; newGraphicCount: number } {
+  if (pictures !== 'new') {
+    return {
+      newImageCount: countNewPictures(plan, fetches),
+      newGraphicCount: plan.shots.filter((shot) => shot.graphicBrief !== undefined).length,
+    }
+  }
+  const fallbacks = {
+    ...plan,
+    shots: plan.shots.filter((shot) => shot.shortDesign?.outcome === 'kept'),
+  }
+  return {
+    newImageCount: countNewPictures(plan, fetches) - countNewPictures(fallbacks, fetches),
+    newGraphicCount: plan.shots.filter(
+      (shot) =>
+        shot.graphicBrief !== undefined ||
+        shot.slot?.payload.kind === 'graphic-code' ||
+        shot.slot?.payload.kind === 'chart',
+    ).length,
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Assemble
 // ---------------------------------------------------------------------------

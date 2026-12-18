@@ -36,6 +36,7 @@ import {
   pointParagraphAudio,
   pointParagraphIdempotencyKey,
   pointParagraphR2Key,
+  pointRuleCounts,
   pointVoiceHash,
   voiceOrReusePointParagraph,
 } from './point-build'
@@ -1076,3 +1077,63 @@ describe('a Short paragraph at the speed of its film', () => {
     expect(pointVoiceHash(fast)).not.toBe(pointVoiceHash(old))
   })
 })
+
+describe('pointRuleCounts', () => {
+  const graphicSlot = (compiled: string): TimelineSlot => ({
+    type: 'graphic',
+    startMs: 0,
+    durationMs: 4000,
+    transition: 'cut',
+    motion: { kind: 'static' },
+    payload: {
+      kind: 'graphic-code',
+      version: 1,
+      compiled,
+      title: 'A graphic',
+      words: [],
+      durationMs: 4000,
+      logos: {},
+      claimIds: [],
+    },
+  })
+  const brief = {
+    type: 'graphic' as const,
+    intent: 'The fall',
+    intentClaimIds: [],
+    coversText: 'the fall',
+  }
+  const shotOf = (slot: TimelineSlot, over: Record<string, unknown> = {}) => ({
+    startWord: 0,
+    crop: 'centre' as const,
+    motion: 'static' as const,
+    slot,
+    pending: null,
+    ...over,
+  })
+  const poolOf = (...keys: string[]) =>
+    ({ candidates: keys.map((r2Key) => ({ r2Key })), state: null }) as unknown as Parameters<
+      typeof pointRuleCounts
+    >[1]
+  const planOf = (shots: ReturnType<typeof shotOf>[]) =>
+    ({ shots, plannedFor: { scriptVersion: 1, voiceHash: 'v' } }) as unknown as PointPlanRecord
+
+  it('does not count a fallback still toward the stills cap in New', () => {
+    const plan = planOf([
+      shotOf(imageSlot(0, 'k/a')),
+      shotOf(imageSlot(0, 'k/fallback'), { shortDesign: { outcome: 'kept', issue: 'no design' } }),
+    ])
+    const fetches = poolOf('k/a', 'k/fallback')
+    expect(pointRuleCounts(plan, fetches, 'new').newImageCount).toBe(1)
+    expect(pointRuleCounts(plan, fetches, 'film').newImageCount).toBe(2)
+  })
+
+  it('counts library graphics with graphics made for the Short toward the graphics cap in New', () => {
+    const plan = planOf([
+      shotOf(graphicSlot('/* library */')),
+      shotOf(graphicSlot('/* made */'), { graphicBrief: brief }),
+      shotOf(imageSlot(0, 'k/a')),
+    ])
+    expect(pointRuleCounts(plan, poolOf('k/a'), 'new').newGraphicCount).toBe(2)
+  })
+})
+

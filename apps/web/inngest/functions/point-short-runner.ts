@@ -36,6 +36,7 @@ import {
   BRIDGE_LABEL,
   fetchPendingShots,
   countNewPictures,
+  pointRuleCounts,
   planOrReusePointShots,
   savePointProgress,
   savePointShort,
@@ -326,12 +327,17 @@ export const pointShortRunner = inngest.createFunction(
           channelName: channel.name,
           handle: channel.handle ?? '',
         },
-        newImageCount: hadPending
-          ? fetched.fetched + fallback.fetched
-          : countNewPictures(plan, fetches),
+        ...(channel.settings?.features?.shortPictures === 'new'
+          ? pointRuleCounts(plan, fetches, 'new')
+          : {
+              newImageCount: hadPending
+                ? fetched.fetched + fallback.fetched
+                : countNewPictures(plan, fetches),
+              newGraphicCount: plan.shots.filter((shot) => shot.graphicBrief !== undefined)
+                .length,
+            }),
         // Read here, inside the step: absent means the film's.
         pictures: channel.settings?.features?.shortPictures ?? 'film',
-        newGraphicCount: plan.shots.filter((shot) => shot.graphicBrief !== undefined).length,
       })
       const saved = await savePointShort({
         projectId,

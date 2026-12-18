@@ -63,7 +63,7 @@ import { events } from '@/inngest/events'
 import {
   assemblePointShort,
   BRIDGE_LABEL,
-  countNewPictures,
+  pointRuleCounts,
   framedPrompt,
   pointParagraphAudio,
 } from '@/inngest/lib/point-build'
@@ -697,9 +697,12 @@ export async function assemblePoint(
       voice: voice.data,
       plan: plan.data,
       bridge: { label: BRIDGE_LABEL, channelName: channel.name, handle: channel.handle ?? '' },
-      newImageCount: countNewPictures(plan.data, fetches.success ? fetches.data : null),
+      ...pointRuleCounts(
+        plan.data,
+        fetches.success ? fetches.data : null,
+        channel.settings?.features?.shortPictures,
+      ),
       pictures: channel.settings?.features?.shortPictures ?? 'film',
-      newGraphicCount: plan.data.shots.filter((shot) => shot.graphicBrief !== undefined).length,
     })
     await updateShort(db, shortId, {
       sourceTimeline: timeline as unknown as Record<string, unknown>,

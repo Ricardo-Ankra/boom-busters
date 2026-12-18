@@ -34,7 +34,7 @@ import type {
 } from '@boom-busters/schemas'
 import { checkShortRules, layoutPointNarration } from '@boom-busters/timeline'
 import type { RuleFinding } from '@boom-busters/timeline'
-import { countNewPictures, pointParagraphAudio, pointVoiceHash } from '@/inngest/lib/point-build'
+import { pointParagraphAudio, pointRuleCounts, pointVoiceHash } from '@/inngest/lib/point-build'
 import type { TeaserFetchedOptionProp, TeaserShotOption } from '@/lib/shorts-review'
 import {
   mockTeaserShotKey,
@@ -182,9 +182,8 @@ export function pointFindings(
   return checkShortRules({
     timeline: timeline.data,
     paragraphs: script.data.paragraphs,
-    newImageCount: countNewPictures(plan.data, fetches.success ? fetches.data : null),
+    ...pointRuleCounts(plan.data, fetches.success ? fetches.data : null, pictures),
     pictures,
-    newGraphicCount: plan.data.shots.filter((shot) => shot.graphicBrief !== undefined).length,
   })
 }
 
