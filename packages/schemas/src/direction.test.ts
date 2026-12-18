@@ -9,6 +9,7 @@ import {
   findingContext,
   mayBecomeStill,
   motifPattern,
+  occupantWarnings,
   referenceWarnings,
   renderDirectorsBook,
   repairSummary,
@@ -16,7 +17,7 @@ import {
   setKeyNoun,
   PAINTING_BANNED_WORDS,
 } from './direction'
-import type { FindingBrief, FindingContext, FindingSlot } from './direction'
+import type { FindingBrief, FindingContext, FindingSlot, WarnableSlot } from './direction'
 import type { ShotBrief } from './visuals'
 
 const book = {
@@ -252,6 +253,7 @@ const ctx = (over: Partial<FindingContext> = {}): FindingContext => ({
   eraLocks: [],
   cast: [],
   sets: [],
+  occupants: [],
   bannedWords: [],
   ...over,
 })
@@ -656,7 +658,7 @@ describe('craftFindings (decision 271)', () => {
       set,
       camera: { facing, position },
     })
-    const context = { motifs: [], eraLocks: [], cast: [], sets: ['The boardroom'] }
+    const context = { motifs: [], eraLocks: [], cast: [], sets: ['The boardroom'], occupants: [] }
 
     it('flags the second still in a set with the same facing and position', () => {
       const findings = craftFindings(
@@ -756,14 +758,36 @@ describe('repairTargets, repairSummary and findingContext', () => {
         cast: [],
         sets: [{ name: 'Lobby' }],
       }),
-    ).toEqual({ motifs: ['m'], eraLocks: ['r'], cast: [], sets: ['Lobby'], bannedWords: [] })
+    ).toEqual({
+      motifs: ['m'],
+      eraLocks: ['r'],
+      cast: [],
+      sets: ['Lobby'],
+      occupants: [],
+      bannedWords: [],
+    })
     expect(findingContext({ direction: null, cast: [], sets: [] })).toEqual({
       motifs: [],
       eraLocks: [],
       cast: [],
       sets: [],
+      occupants: [],
       bannedWords: [],
     })
+  })
+
+  it("reads each set's occupant labels, leaving out a set with none", () => {
+    expect(
+      findingContext({
+        direction: null,
+        cast: [],
+        sets: [
+          { name: 'Kitchen', occupants: 'the father: 50s, grey beard\nthe mother: 40s' },
+          { name: 'Lobby', occupants: '' },
+          { name: 'Hall' },
+        ],
+      }).occupants,
+    ).toEqual([{ set: 'Kitchen', labels: ['the father', 'the mother'] }])
   })
 })
 
@@ -811,5 +835,57 @@ describe('book characters', () => {
   })
   it('does not warn about a cast member the book carries as a character', () => {
     expect(castWarnings({ principals: [], characters: [{ name: 'Maya' }] }, ['Maya'])).toEqual([])
+  })
+})
+
+describe('set occupants on the plan screen', () => {
+  const kitchen = [{ set: 'Kitchen', labels: ['the father', 'the mother'] }]
+  const inKitchen = (prompt: string, extra: Partial<FindingBrief> = {}) =>
+    at({ type: 'still', prompt, set: 'Kitchen', ...extra })
+
+  it('flags a still that names an occupant without the flag', () => {
+    const findings = craftFindings(
+      [inKitchen('Father reaches for the bread.')],
+      ctx({ sets: ['Kitchen'], occupants: kitchen }),
+    )
+    expect(findings.map((f) => f.kind)).toContain('occupants-unflagged')
+    expect(findings.find((f) => f.kind === 'occupants-unflagged')?.repair).toBe('auto')
+  })
+
+  it('does not flag "fatherly", a flagged shot, or another room', () => {
+    const context = ctx({ sets: ['Kitchen', 'Garden'], occupants: kitchen })
+    const kinds = (slot: FindingSlot) => craftFindings([slot], context).map((f) => f.kind)
+    expect(kinds(inKitchen('A fatherly hand on a shoulder.'))).not.toContain('occupants-unflagged')
+    expect(kinds(inKitchen('Father reaches for the bread.', { occupants: true }))).not.toContain(
+      'occupants-unflagged',
+    )
+    expect(
+      kinds(at({ type: 'still', prompt: 'Father digs the bed.', set: 'Garden' })),
+    ).not.toContain('occupants-unflagged')
+  })
+
+  const flagged = (set: string): WarnableSlot => ({
+    brief: { ...still('wide', 'x'), set, occupants: true } as ShotBrief,
+  })
+
+  it('notes an occupants shot whose set has no occupied view', () => {
+    expect(
+      occupantWarnings(
+        [flagged('Kitchen'), flagged('Kitchen')],
+        [{ name: 'Kitchen', occupiedView: false }],
+      ),
+    ).toEqual(['Kitchen has no occupied view yet, so 2 shots show its occupants from words alone'])
+  })
+
+  it('is silent when the view exists, no shot is flagged, or the flag is on another set', () => {
+    expect(
+      occupantWarnings([flagged('Kitchen')], [{ name: 'Kitchen', occupiedView: true }]),
+    ).toEqual([])
+    expect(
+      occupantWarnings([{ brief: still('wide', 'x') }], [{ name: 'Kitchen', occupiedView: false }]),
+    ).toEqual([])
+    expect(
+      occupantWarnings([flagged('Garden')], [{ name: 'Kitchen', occupiedView: false }]),
+    ).toEqual([])
   })
 })

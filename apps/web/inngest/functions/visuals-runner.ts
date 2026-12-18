@@ -241,7 +241,12 @@ export const visualsRunner = inngest.createFunction(
           // The film's rooms: named, described and inventoried for the
           // shot-list prompt (decision 275), and counted by the craft notes
           // below (decision 264).
-          sets: sets.map(({ name, look, layout }) => ({ name, look, layout })),
+          sets: sets.map(({ name, look, layout, occupants }) => ({
+            name,
+            look,
+            layout,
+            occupants,
+          })),
         }
       })
 

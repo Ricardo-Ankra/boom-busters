@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { nameMatches } from './cast'
+import { parseOccupants } from './sets'
 import type { ShotBrief } from './visuals'
 
 /**
@@ -192,6 +193,8 @@ export interface FindingBrief {
   set?: string | undefined
   /** Where the camera stands in `set` (decision 275). */
   camera?: { facing: string; position: string } | undefined
+  /** The shot shows its set's occupants (the planner's flag). */
+  occupants?: boolean | undefined
 }
 
 export interface FindingSlot {
@@ -472,6 +475,33 @@ export function referenceWarnings(
   return warnings
 }
 
+/**
+ * The sets whose occupants are in flagged stills while no occupied view exists
+ * to show them (set occupants). A note, never a rejection: the stills still
+ * generate, from the occupant looks in words alone, which is the producer's call
+ * to accept or to fix by generating the view.
+ */
+export function occupantWarnings(
+  slots: readonly WarnableSlot[],
+  sets: readonly { name: string; occupiedView: boolean }[],
+): string[] {
+  const warnings: string[] = []
+  for (const set of sets) {
+    if (set.occupiedView) continue
+    const shots = slots.filter((slot) => {
+      const brief = slot.brief
+      if (brief.type !== 'still') return false
+      const named = slotSet(brief)
+      return brief.occupants === true && named !== null && nameMatches(named, set.name)
+    }).length
+    if (shots === 0) continue
+    warnings.push(
+      `${set.name} has no occupied view yet, so ${shots} shot${shots === 1 ? '' : 's'} show its occupants from words alone`,
+    )
+  }
+  return warnings
+}
+
 // ---------------------------------------------------------------------------
 // Graded findings (decision 271)
 // ---------------------------------------------------------------------------
@@ -486,6 +516,7 @@ export type CraftFindingKind =
   | 'ignored-person'
   | 'ignored-set'
   | 'shared-camera'
+  | 'occupants-unflagged'
 
 /**
  * Who may spend on fixing a finding. `auto`: the automatic repair after each
@@ -513,6 +544,8 @@ export interface FindingContext {
   cast: readonly { name: string; photographed: boolean }[]
   /** Every set the film holds, by name. */
   sets: readonly string[]
+  /** Each set's occupant labels ("the father"), for the forgotten-flag check. */
+  occupants: readonly { set: string; labels: readonly string[] }[]
   /**
    * Words a still prompt must not carry (the bible's list, passed in because
    * this package must not import the providers package that owns it).
@@ -568,7 +601,7 @@ export function findingContext(input: {
       })
     | null
   cast: readonly { name: string; photographed: boolean }[]
-  sets: readonly { name: string }[]
+  sets: readonly { name: string; occupants?: string }[]
   bannedWords?: readonly string[]
 }): FindingContext {
   const principals = input.direction?.principals ?? []
@@ -583,6 +616,12 @@ export function findingContext(input: {
         ),
     ),
     sets: input.sets.map((set) => set.name),
+    occupants: input.sets
+      .map((set) => ({
+        set: set.name,
+        labels: parseOccupants(set.occupants ?? '').map((person) => person.label),
+      }))
+      .filter((entry) => entry.labels.length > 0),
     bannedWords: input.bannedWords ?? [],
   }
 }
@@ -795,6 +834,31 @@ export function craftFindings(
       continue
     }
     if (!cameras.has(key)) cameras.set(key, index)
+  }
+
+  // A still in a room that names one of the room's occupants without the flag:
+  // the occupied view and their looks only travel when the shot says it shows
+  // them. The label matches without its leading article, as a whole word.
+  for (const [index, { brief }] of slots.entries()) {
+    if ((brief.type !== 'still' && brief.type !== 'hero') || brief.occupants === true) continue
+    const named = slotSet(brief)
+    if (!named) continue
+    const room = context.occupants.find((entry) => nameMatches(named, entry.set))
+    if (!room) continue
+    const text = `${brief.description ?? ''} ${brief.prompt ?? ''}`
+    const label = room.labels.find((candidate) => {
+      const word = candidate.trim().replace(/^(?:the|an?)\s+/i, '')
+      return word.length > 0 && containsPhrase(text, word)
+    })
+    if (label === undefined) continue
+    findings.push({
+      kind: 'occupants-unflagged',
+      slotIndex: index,
+      repair: 'auto',
+      message:
+        `${label} is named here in "${named}" but the shot is not flagged as showing the ` +
+        'occupants; set "occupants": true and refer to them by label',
+    })
   }
 
   // People and rooms the sentence names but the shot leaves out.

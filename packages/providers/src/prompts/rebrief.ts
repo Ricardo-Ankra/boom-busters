@@ -52,7 +52,7 @@ export interface RebriefInput {
    * so its plates were never sent.
    */
   photographed?: readonly string[]
-  sets?: readonly { name: string; look: string; layout?: string }[]
+  sets?: readonly { name: string; look: string; layout?: string; occupants?: string }[]
   /** The name of the channel's recurring character, if the film's cast holds one (a still only). */
   protagonist?: string
 }

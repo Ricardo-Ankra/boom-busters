@@ -1150,6 +1150,38 @@ describe('planFindings on a setup saved before it carried the cast', () => {
   })
 })
 
+describe('planFindings and set occupants', () => {
+  const brief = (extra: Record<string, unknown> = {}) => ({
+    type: 'still',
+    coversText: 'x',
+    description: 'x',
+    shotSize: 'wide',
+    motion: { kind: 'static' },
+    transition: 'cut',
+    prompt: 'Father reaches for the bread.',
+    set: 'Kitchen',
+    ...extra,
+  })
+  const run = (extra: Record<string, unknown>, occupants?: string) =>
+    planFindings({
+      rows: [{ brief: brief(extra), chapterId: 'c1' }],
+      chapters: [{ id: 'c1' }],
+      direction: null,
+      sets: [{ name: 'Kitchen', ...(occupants ? { occupants } : {}) }],
+    }).findings.map((finding) => finding.kind)
+
+  it('passes set occupants through, so a forgotten flag is found', () => {
+    expect(run({}, 'the father: 50s, grey beard')).toContain('occupants-unflagged')
+    expect(run({ occupants: true }, 'the father: 50s, grey beard')).not.toContain(
+      'occupants-unflagged',
+    )
+  })
+
+  it('finds nothing on a set with no occupants or a setup saved before them', () => {
+    expect(run({})).not.toContain('occupants-unflagged')
+  })
+})
+
 /**
  * The shot list as a bridge job (this branch, after decisions 472 and 494): a
  * step's calls each get a job scope of their own, the same on every

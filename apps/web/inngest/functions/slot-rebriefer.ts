@@ -100,7 +100,7 @@ export async function rebriefReferences(projectId: string): Promise<{
   const protagonist = cast.find((member) => member.channelCharacterId)?.name
   return {
     photographed: cast.filter((member) => member.photos.length > 0).map((member) => member.name),
-    sets: sets.map(({ name, look, layout }) => ({ name, look, layout })),
+    sets: sets.map(({ name, look, layout, occupants }) => ({ name, look, layout, occupants })),
     ...(protagonist ? { protagonist } : {}),
   }
 }

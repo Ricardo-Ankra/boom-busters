@@ -47,6 +47,7 @@ import {
   normalisePostUrl,
   parsePostUrl,
   referencePhotos,
+  occupantWarnings,
   referenceWarnings,
   resolveBrandKit,
   repairSummary,
@@ -1387,6 +1388,11 @@ export async function visualsReviewModel(
         findingSlots,
         cast.filter((member) => member.photos.length > 0).map((member) => member.name),
         sets.filter((set) => set.plates.length > 0).map((set) => set.name),
+      ),
+      // Stills that show a room's occupants before its occupied view exists.
+      ...occupantWarnings(
+        findingSlots,
+        sets.map((set) => ({ name: set.name, occupiedView: set.occupiedPlate !== null })),
       ),
       // An invented character with no portrait is drawn from words alone, so
       // its face drifts from still to still (spec section 4).

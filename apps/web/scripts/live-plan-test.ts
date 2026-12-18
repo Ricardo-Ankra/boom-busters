@@ -188,7 +188,12 @@ async function main(): Promise<void> {
           claims,
           direction: book.success ? book.data : null,
           photographed: cast.filter((m) => m.photos.length > 0).map((m) => m.name),
-          sets: sets.map(({ name, look, layout }) => ({ name, look, layout })),
+          sets: sets.map(({ name, look, layout, occupants }) => ({
+            name,
+            look,
+            layout,
+            occupants,
+          })),
           logos: logos.map((row) => ({
             id: row.id,
             title: row.title ?? '',
