@@ -151,7 +151,9 @@ describeDb('set actions (mock mode)', () => {
     it("brings back the removed sets the book names, with the book's look", async () => {
       const book = {
         ...mockDirectorsBook({ caseTitle: 'Stability AI', chapterCount: 1, cast: [] }),
-        locations: [{ name: 'The lobby', look: 'marble floor, a glass revolving door' }],
+        locations: [
+          { name: 'The lobby', look: 'marble floor, a glass revolving door', occupants: [] },
+        ],
       }
       await setProjectDirection(db, FIXTURE_PROJECT_ID, book)
       const added = await addSetAction(FIXTURE_PROJECT_ID, { name: 'The lobby', look: 'older' })

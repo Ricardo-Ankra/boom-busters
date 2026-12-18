@@ -35,6 +35,8 @@ const tradingFloor: ProjectSet = {
   name: 'The trading floor',
   look: 'Glass walls, dual monitors, city view at dusk',
   layout: '',
+  occupants: '',
+  occupiedPlate: null,
   plates: [
     {
       r2Key: 'boom-busters/sets/p/bbb.jpg',
@@ -54,6 +56,8 @@ const boardroom: ProjectSet = {
   name: 'The boardroom',
   look: 'Long table, dark wood, skyline behind',
   layout: '',
+  occupants: '',
+  occupiedPlate: null,
   plates: [
     {
       r2Key: 'boom-busters/sets/p/ccc.jpg',

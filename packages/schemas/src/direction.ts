@@ -43,13 +43,22 @@ export const PrincipalSchema = z.object({
 })
 export type Principal = z.infer<typeof PrincipalSchema>
 
+/** People who belong to one room, held on its set (decision 548): a family at its table. */
+export const BOOK_OCCUPANTS_MAX = 4
+
 /** An invented stand-in the film follows (a viewer proxy, never a real person). */
-export const BOOK_CHARACTERS_MAX = 3
+export const BOOK_CHARACTERS_MAX = 8
 /**
  * The cap when the channel's recurring character is cast (decision 544): it
  * does not count, so a film keeps its own three beside it.
  */
 export const BOOK_CHARACTERS_WITH_PROTAGONIST_MAX = BOOK_CHARACTERS_MAX + 1
+
+export const OccupantSchema = z.object({
+  label: line,
+  look: line,
+})
+export type Occupant = z.infer<typeof OccupantSchema>
 
 export const CharacterSchema = z.object({
   name: line,
@@ -85,7 +94,15 @@ export const DirectorsBookSchema = z.object({
   neverShow: z.array(line).max(BOOK_LIST_MAX),
   principals: z.array(PrincipalSchema).max(BOOK_LIST_MAX),
   characters: z.array(CharacterSchema).max(BOOK_CHARACTERS_WITH_PROTAGONIST_MAX).default([]),
-  locations: z.array(z.object({ name: line, look: line })).max(BOOK_LIST_MAX),
+  locations: z
+    .array(
+      z.object({
+        name: line,
+        look: line,
+        occupants: z.array(OccupantSchema).max(BOOK_OCCUPANTS_MAX).default([]),
+      }),
+    )
+    .max(BOOK_LIST_MAX),
   chapters: z.array(ChapterDirectionSchema).min(1),
   finalImage: line,
 })

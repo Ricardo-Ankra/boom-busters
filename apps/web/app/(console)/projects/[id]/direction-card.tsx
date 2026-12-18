@@ -131,7 +131,8 @@ export function fromForm(form: DirectionForm): DirectorsBook {
     principals: unlines(form.principals).map(parsePrincipal),
     locations: unlines(form.locations).map((line) => {
       const [name, look] = splitFirst(line, ':')
-      return { name, look }
+      // The card does not edit occupants yet; a later task of decision 548 will.
+      return { name, look, occupants: [] }
     }),
     chapters: unlines(form.chapters).map((line, index) => {
       const [family = 'environment', moodShift = '', keyImage = ''] = line

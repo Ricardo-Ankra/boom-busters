@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  BOOK_CHARACTERS_MAX,
   bookPredatesInventedCast,
   castWarnings,
   containsPhrase,
@@ -776,10 +777,27 @@ describe('book characters', () => {
   it('parses a stored book without characters', () => {
     expect(DirectorsBookSchema.parse(book).characters).toEqual([])
   })
-  it('keeps a fourth character, the channel protagonist beside three (decision 544), and refuses a fifth', () => {
+  it('keeps a ninth character, the channel protagonist beside eight (decisions 544, 548), and refuses a tenth', () => {
     const many = (n: number) => Array.from({ length: n }, (_, i) => ({ ...maya, name: `C${i}` }))
-    expect(DirectorsBookSchema.safeParse({ ...book, characters: many(4) }).success).toBe(true)
-    expect(DirectorsBookSchema.safeParse({ ...book, characters: many(5) }).success).toBe(false)
+    expect(BOOK_CHARACTERS_MAX).toBe(8)
+    expect(DirectorsBookSchema.safeParse({ ...book, characters: many(9) }).success).toBe(true)
+    expect(DirectorsBookSchema.safeParse({ ...book, characters: many(10) }).success).toBe(false)
+  })
+  it('allows four occupants per location and refuses a fifth', () => {
+    const occ = (n: number) => Array.from({ length: n }, (_, i) => ({ label: `o${i}`, look: 'x' }))
+    const at = (n: number) => ({
+      ...book,
+      locations: [{ name: 'Kitchen', look: 'x', occupants: occ(n) }],
+    })
+    expect(DirectorsBookSchema.safeParse(at(4)).success).toBe(true)
+    expect(DirectorsBookSchema.safeParse(at(5)).success).toBe(false)
+  })
+  it('defaults a stored book location to no occupants', () => {
+    const parsed = DirectorsBookSchema.parse({
+      ...book,
+      locations: [{ name: 'Kitchen', look: 'x' }],
+    })
+    expect(parsed.locations[0]!.occupants).toEqual([])
   })
   it('renders a Characters block after the principals', () => {
     const text = renderDirectorsBook(DirectorsBookSchema.parse({ ...book, characters: [maya] }))

@@ -678,8 +678,12 @@ describeDb('direction helpers (mock mode)', () => {
     await setProjectDirection(db, FIXTURE_PROJECT_ID, {
       ...book,
       locations: [
-        { name: 'Stability AI London Headquarters', look: 'An open-plan office at night.' },
-        { name: 'The Server Hall', look: 'Rows of black racks under strip lights.' },
+        {
+          name: 'Stability AI London Headquarters',
+          look: 'An open-plan office at night.',
+          occupants: [],
+        },
+        { name: 'The Server Hall', look: 'Rows of black racks under strip lights.', occupants: [] },
       ],
     })
 

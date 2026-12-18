@@ -232,8 +232,12 @@ const BOOK: DirectorsBook = {
     },
   ],
   locations: [
-    { name: 'Aschheim headquarters', look: 'glass box on a business park, grey sky' },
-    { name: 'The boardroom', look: 'long table, blinds half drawn' },
+    {
+      name: 'Aschheim headquarters',
+      look: 'glass box on a business park, grey sky',
+      occupants: [],
+    },
+    { name: 'The boardroom', look: 'long table, blinds half drawn', occupants: [] },
   ],
   chapters: [
     {

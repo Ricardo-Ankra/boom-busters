@@ -1274,3 +1274,27 @@ describe('minShotSecondsAt', () => {
     expect(minShotSecondsAt('still', 1, 10_000, null)).toBe(3)
   })
 })
+
+describe('StillBriefSchema occupants flag', () => {
+  const minimalStill = {
+    type: 'still',
+    coversText: 'The family ate.',
+    description: 'The family at the table.',
+    shotSize: 'wide',
+    motion: { kind: 'static' },
+    transition: 'cut',
+    prompt: 'The family at the table.',
+    set: 'The kitchen',
+  }
+  it('leaves a stored still brief without occupants untouched', () => {
+    const parsed = StillBriefSchema.parse(minimalStill)
+    expect('occupants' in parsed).toBe(false)
+    expect(parsed).toEqual(minimalStill)
+  })
+  it('keeps a boolean occupants flag', () => {
+    expect(StillBriefSchema.parse({ ...minimalStill, occupants: true }).occupants).toBe(true)
+  })
+  it('drops a malformed occupants flag instead of failing the brief', () => {
+    expect(StillBriefSchema.parse({ ...minimalStill, occupants: 'yes' }).occupants).toBeUndefined()
+  })
+})

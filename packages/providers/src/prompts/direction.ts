@@ -764,7 +764,7 @@ export function mockDirectorsBook(input: {
         guardrail: '[mock] shown at podiums and in corridors; never at a desk with documents',
       },
     ],
-    locations,
+    locations: locations.map((place) => ({ ...place, occupants: [] })),
     chapters: Array.from({ length: input.chapterCount }, (_, index) => ({
       chapter: index + 1,
       dominantShotFamily: families[index % families.length]!,

@@ -1,4 +1,10 @@
-import { BOOK_TEXT_MAX, EXAMPLE_SLOT_IDS, FIRST_CHANNEL_IN_USE } from '@boom-busters/schemas'
+import {
+  BOOK_CHARACTERS_MAX,
+  BOOK_CHARACTERS_WITH_PROTAGONIST_MAX,
+  BOOK_TEXT_MAX,
+  EXAMPLE_SLOT_IDS,
+  FIRST_CHANNEL_IN_USE,
+} from '@boom-busters/schemas'
 import { describe, expect, it } from 'vitest'
 import {
   buildDirectorsBookRequest,
@@ -217,7 +223,7 @@ describe('the book keeps the sets the project holds (decision 535)', () => {
       chapterCount: 1,
       sets: [{ name: '[mock] headquarters', look: 'kept' }],
     })
-    expect(same.locations).toEqual([{ name: '[mock] headquarters', look: 'kept' }])
+    expect(same.locations).toEqual([{ name: '[mock] headquarters', look: 'kept', occupants: [] }])
   })
 })
 
@@ -607,10 +613,10 @@ describe('mock book characters in invented mode', () => {
       caseTitle: 'x',
       chapterCount: 1,
       castMode: 'invented',
-      cast: ['Ann', 'Bo', 'Cy', 'Di'].map(member),
+      cast: Array.from({ length: BOOK_CHARACTERS_MAX + 2 }, (_, at) => member(`P${at}`)),
     })
-    expect(book.characters).toHaveLength(3)
-    expect(book.characters.map((c) => c.name)).toEqual(['[mock] Maya', 'Ann', 'Bo'])
+    expect(book.characters).toHaveLength(BOOK_CHARACTERS_MAX)
+    expect(book.characters.map((c) => c.name).slice(0, 3)).toEqual(['[mock] Maya', 'P0', 'P1'])
   })
 })
 
@@ -689,10 +695,10 @@ describe('invented cast mode', () => {
     expect(notes).toContainEqual({ action: 'trimmed', field: "Maya's look" })
   })
 
-  it('keeps the first three characters and says so', () => {
+  it('keeps the first eight characters and says so', () => {
     const notes: Repair[] = []
-    const four = ['A', 'B', 'C', 'D'].map((name, at) =>
-      at === 0 ? { ...maya, name } : { ...maya, name, role: 'a friend' },
+    const four = Array.from({ length: BOOK_CHARACTERS_MAX + 1 }, (_, at) => `C${at}`).map(
+      (name, at) => (at === 0 ? { ...maya, name } : { ...maya, name, role: 'a friend' }),
     )
     const book = parseDirectorsBook(
       JSON.stringify({ ...validBook, characters: four }),
@@ -700,8 +706,8 @@ describe('invented cast mode', () => {
       (repair) => notes.push(repair),
       'invented',
     )
-    expect(book.characters.map((c) => c.name)).toEqual(['A', 'B', 'C'])
-    expect(describeRepairs(notes)).toContain('Kept the first 3 characters')
+    expect(book.characters).toHaveLength(BOOK_CHARACTERS_MAX)
+    expect(describeRepairs(notes)).toContain(`Kept the first ${BOOK_CHARACTERS_MAX} characters`)
   })
 
   it('mocks one character and no likeness principal in invented mode', () => {
@@ -823,12 +829,12 @@ describe('the protagonist and the people around them (decision 544)', () => {
     return { book, notes }
   }
 
-  it('tells the book to list the cast protagonist first, by name, beside three others at most', () => {
+  it('tells the book to list the cast protagonist first, by name, beside eight others at most', () => {
     const { system } = buildDirectorsBookRequest({ ...base, protagonist: ricardo })
     expect(system).toContain(
-      '"characters" are the film\'s recurring invented people: Ricardo first, the protagonist already cast, who stands for "you" in the narration, then up to 3 others.',
+      '"characters" are the film\'s recurring invented people: Ricardo first, the protagonist already cast, who stands for "you" in the narration, then up to 8 others.',
     )
-    expect(system).toContain('at most 4 characters (Ricardo and up to 3 others)')
+    expect(system).toContain('at most 9 characters (Ricardo and up to 8 others)')
     expect(system).toContain(
       'Any other cast member whose role calls them the protagonist or the viewer is an extra now',
     )
@@ -867,9 +873,13 @@ describe('the protagonist and the people around them (decision 544)', () => {
   })
 
   it('never cuts the protagonist when the book writes too many', () => {
-    const others = ['A', 'B', 'C', 'D'].map((name) => ({ ...priya, name }))
+    const others = Array.from({ length: BOOK_CHARACTERS_MAX + 1 }, (_, at) => ({
+      ...priya,
+      name: `O${at}`,
+    }))
     const { book } = parse([...others, ricardo], ricardo)
-    expect(book.characters.map((c) => c.name)).toEqual(['Ricardo', 'A', 'B', 'C'])
+    expect(book.characters.map((c) => c.name)).toHaveLength(BOOK_CHARACTERS_WITH_PROTAGONIST_MAX)
+    expect(book.characters[0]!.name).toBe('Ricardo')
   })
 
   it('refuses a second character who claims the viewer, naming both', () => {
