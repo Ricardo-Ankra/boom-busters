@@ -68,6 +68,12 @@ import { pointShortRunner } from './point-short-runner'
  * repeated event each land as the design says.
  */
 
+// The speed the runners see is pinned, so no test depends on the fixture project's voice_speed.
+const speedPin = vi.hoisted(() => ({ value: 1 }))
+vi.mock('@/lib/voice-speed', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  resolveVoiceSpeed: () => speedPin.value,
+}))
 vi.mock('@/lib/storage', () => ({
   storageConfigured: () => false,
   putObject: vi.fn(),
@@ -214,6 +220,7 @@ describeDb('point-short-runner', () => {
   }
 
   beforeEach(async () => {
+    speedPin.value = 1
     engine = new InngestTestEngine({ function: pointShortRunner })
     vi.clearAllMocks()
     designer.designGraphic.mockImplementation(designer.real as never)
@@ -309,6 +316,29 @@ describeDb('point-short-runner', () => {
     expect(spies.mockPointPlan).not.toHaveBeenCalled()
     expect(await listShorts(db, blank)).toHaveLength(0)
   })
+
+  it(
+    'stores the speed, the source and the stretched key on each voiced paragraph at 1.15x',
+    { timeout: 180_000 },
+    async () => {
+      speedPin.value = 1.15
+      await storeApprovedSet()
+
+      const { result } = await engine.execute({ events: buildEvent(POINT_IDS[0]!) })
+
+      expect(result).toMatchObject({ outcome: 'built' })
+      const row = (await listShorts(db, FIXTURE_PROJECT_ID))[0]!
+      const voice = PointVoiceRecordSchema.parse(row.pointVoice)
+      expect(voice.paragraphs).toHaveLength(5)
+      for (const paragraph of voice.paragraphs) {
+        expect(paragraph.speed).toBe(1.15)
+        expect(paragraph.r2Key.endsWith('@1.15')).toBe(true)
+        expect(paragraph.sourceR2Key).toBeDefined()
+        expect(paragraph.sourceR2Key!.endsWith('@1.15')).toBe(false)
+        expect(paragraph.sourceDurationMs).toBeGreaterThan(paragraph.durationMs)
+      }
+    },
+  )
 
   it(
     'builds a point row whose master parses, with five phases and both bridge overlays, then asks for one render',

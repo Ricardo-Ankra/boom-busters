@@ -58,6 +58,12 @@ import { pointStudioRunner } from './point-studio-runner'
  * work stopped.
  */
 
+// The speed the runners see is pinned, so no test depends on the fixture project's voice_speed.
+const speedPin = vi.hoisted(() => ({ value: 1 }))
+vi.mock('@/lib/voice-speed', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  resolveVoiceSpeed: () => speedPin.value,
+}))
 vi.mock('@/lib/storage', () => ({
   storageConfigured: () => false,
   putObject: vi.fn(),
@@ -115,6 +121,7 @@ describeDb('point-studio-runner', () => {
     claimPointWork(db, shortId, what, new Date(Date.now() - 10 * 60 * 1000))
 
   beforeEach(async () => {
+    speedPin.value = 1
     engine = new InngestTestEngine({ function: pointStudioRunner })
     vi.clearAllMocks()
     designShortGraphics.mockImplementation(realDesign.fn!)
