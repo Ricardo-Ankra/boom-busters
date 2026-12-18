@@ -4,6 +4,7 @@ import {
   BOOK_ERA_LOCKS_MAX,
   BOOK_LIST_MAX,
   BOOK_MOTIFS,
+  BOOK_OCCUPANTS_MAX,
   BOOK_TEXT_MAX,
   DirectorsBookSchema,
   ValidationError,
@@ -48,6 +49,8 @@ export interface DirectionCastInput {
 export interface DirectionSetInput {
   name: string
   look: string
+  /** The unnamed people tied to this set, one per line as `label: look`, joined by "; ". */
+  occupants?: string
 }
 
 export interface DirectionChapterInput {
@@ -69,7 +72,7 @@ const bookShape = (mode: CastMode, protagonist?: string) => `Return JSON of this
   "neverShow": [string] (this story's exclusions, beyond the bible's),
   "principals": [{"name", "role", "depiction": "likeness"|"anonymous"|"archival-only",
                   "identityString": string, "guardrail": string}],
-${mode === 'invented' ? '  "characters": [{"name", "role", "identityString", "guardrail"}],\n' : ''}  "locations": [{"name", "look"}],
+${mode === 'invented' ? '  "characters": [{"name", "role", "identityString", "guardrail"}],\n' : ''}  "locations": [{"name", "look", "occupants"?: [{"label", "look"}]}],
   "chapters": [{"chapter": number (1-based, one entry per chapter, in order),
                 "dominantShotFamily": "environment"|"document"|"human"|"data"|"map"|"object",
                 "moodShift": string, "keyImage": string}],
@@ -78,7 +81,7 @@ ${mode === 'invented' ? '  "characters": [{"name", "role", "identityString", "gu
 
 Limits (the app checks them): every text value at most ${BOOK_TEXT_MAX} characters;
 1 to ${BOOK_ERA_LOCKS_MAX} era locks; exactly ${BOOK_MOTIFS} motifs; at most ${BOOK_LIST_MAX} never-shows,
-${BOOK_LIST_MAX} principals and ${BOOK_LIST_MAX} locations${mode === 'invented' ? characterLimit(protagonist) : ''}; one chapter entry per chapter, numbered as given.`
+${BOOK_LIST_MAX} principals and ${BOOK_LIST_MAX} locations (each with at most ${BOOK_OCCUPANTS_MAX} occupants)${mode === 'invented' ? characterLimit(protagonist) : ''}; one chapter entry per chapter, numbered as given.`
 
 /** The character cap as the limits line says it: the cast protagonist does not count (decision 544). */
 function characterLimit(protagonist?: string): string {
@@ -110,11 +113,12 @@ const REAL_BOOK_RULES = `- Principals are the real people the claims name, and e
  */
 const inventedBookRules = (protagonist?: string) => `${
   protagonist
-    ? `- "characters" are the film's recurring invented people: ${protagonist} first, the protagonist already cast, who stands for "you" in the narration, then up to ${BOOK_CHARACTERS_MAX} others. No other character stands for the viewer. Each
+    ? `- "characters" are the film's recurring invented people: ${protagonist} first, the protagonist already cast, who stands for "you" in the narration, then only people who appear in more than one location, as few as the story allows, at most ${BOOK_CHARACTERS_MAX} others. No other character stands for the viewer. Each
   other character has an ordinary invented first name, never a real or public person's
   name, unique within the film.
 `
-    : `- "characters" are the film's recurring invented people: one to ${BOOK_CHARACTERS_MAX}, the
+    : `- "characters" are the film's recurring invented people: only people who appear in
+  more than one location, as few as the story allows, at most ${BOOK_CHARACTERS_MAX} characters, the
   first always the protagonist, who stands for "you" in the narration. Each
   has an ordinary invented first name, never a real or public person's
   name, unique within the film.
@@ -137,6 +141,21 @@ const inventedBookRules = (protagonist?: string) => `${
   realistic: a man's partner is his wife, a woman's partner is her husband.
   The role names the relation in those words ("Sam's wife", "Sam's
   husband"), never "partner" or "spouse", and the look matches it.`
+
+/**
+ * Who is cast and who is only furniture (the set-occupants change). A person
+ * seen in more than one location is a character or a principal, so the film
+ * can keep one face across rooms. An unnamed person who belongs to a single
+ * place is that place's occupant: described once with the set, drawn the same
+ * in every still there, never cast. Both cast modes share it.
+ */
+export const CASTING_RULE = `- Cast only people who appear in more than one location: a character in an
+  invented film, a principal in a real one. An unnamed person who belongs to
+  one location (a family at its table, the staff of an office) is listed under
+  that location's "occupants" instead, each with a label ("the father") and a
+  one-line look (age range, build, hair, everyday clothing), at most ${BOOK_OCCUPANTS_MAX} per
+  location. Passers-by and crowds stay anonymous and are never listed. An
+  occupant is never a real person and never a cast member.`
 
 /** The closing cast rule of the real-mode book. */
 const REAL_CAST_RULE = `- Every person listed under "Cast, already photographed" is a principal with
@@ -189,7 +208,14 @@ function setsMessage(sets: readonly DirectionSetInput[]): string {
   if (sets.length === 0) return ''
   return (
     'Sets, already built (reuse the exact name for the same place):\n' +
-    sets.map((set) => `- ${set.name}` + (set.look ? `. Look: ${set.look}` : '')).join('\n') +
+    sets
+      .map(
+        (set) =>
+          `- ${set.name}` +
+          (set.look ? `. Look: ${set.look}` : '') +
+          (set.occupants ? `. Occupants: ${set.occupants}` : ''),
+      )
+      .join('\n') +
     '\n\n'
   )
 }
@@ -289,6 +315,7 @@ export function buildDirectorsBookRequest(input: {
     input.bible.bible.medium,
     `Rules for the book:
 ${mode === 'invented' ? inventedBookRules(protagonistName) : REAL_BOOK_RULES}
+${CASTING_RULE}
 - "neverShow" is for this story's factual honesty: [[example:direction-never-show-examples]]. It is not a list of settings the principals may not appear in.
 - Era locks name objects, not adjectives.
 - Era locks constrain what a frame may contain; they are never the subject
@@ -446,6 +473,30 @@ export function repairDirectorsBook(
         ? {
             ...place,
             look: text(place['look'], `${called(place, `location ${at + 1}`)}'s look`),
+            // Absent stays absent: the schema defaults it to none.
+            ...(place['occupants'] === undefined
+              ? {}
+              : {
+                  occupants: list(
+                    place['occupants'],
+                    BOOK_OCCUPANTS_MAX,
+                    `${called(place, `location ${at + 1}`)}'s occupants`,
+                    (person, index) =>
+                      isRecord(person)
+                        ? {
+                            ...person,
+                            label: text(
+                              person['label'],
+                              `${called(place, `location ${at + 1}`)}'s occupant ${index + 1}`,
+                            ),
+                            look: text(
+                              person['look'],
+                              `${called(place, `location ${at + 1}`)}'s occupant ${index + 1}'s look`,
+                            ),
+                          }
+                        : person,
+                  ),
+                }),
           }
         : place,
     ),

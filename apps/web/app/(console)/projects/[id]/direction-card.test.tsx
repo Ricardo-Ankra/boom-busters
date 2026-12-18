@@ -142,6 +142,27 @@ describe('toForm and fromForm', () => {
     const { fromForm, toForm } = await import('./direction-card')
     expect(fromForm(toForm(book))).toEqual(book)
   })
+
+  it('keeps a location’s occupants on save, matched by name; a renamed or new one gets none', () => {
+    const father = { label: 'the father', look: 'fifties, stocky, grey cardigan' }
+    const opened = {
+      ...book,
+      locations: [
+        { name: 'The dinner table', look: 'oak', occupants: [father] },
+        { name: 'The office', look: 'open plan', occupants: [father] },
+      ],
+    }
+    const form = toForm(opened)
+    // The first keeps its name in another case; the second is renamed; a third is new.
+    form.locations = [
+      '  the dinner TABLE : a long oak table',
+      'The head office: open plan',
+      'The garage: dim',
+    ].join('\n')
+    const saved = fromForm(form, opened).locations
+    expect(saved.map((place) => place.occupants)).toEqual([[father], [], []])
+    expect(fromForm(form).locations.map((place) => place.occupants)).toEqual([[], [], []])
+  })
 })
 
 describe('DirectionCard notices (decision 293)', () => {

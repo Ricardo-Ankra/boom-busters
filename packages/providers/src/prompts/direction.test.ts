@@ -1,12 +1,14 @@
 import {
   BOOK_CHARACTERS_MAX,
   BOOK_CHARACTERS_WITH_PROTAGONIST_MAX,
+  BOOK_OCCUPANTS_MAX,
   BOOK_TEXT_MAX,
   EXAMPLE_SLOT_IDS,
   FIRST_CHANNEL_IN_USE,
 } from '@boom-busters/schemas'
 import { describe, expect, it } from 'vitest'
 import {
+  CASTING_RULE,
   buildDirectorsBookRequest,
   mockDirectorsBook,
   parseDirectorsBook,
@@ -391,7 +393,7 @@ describe("the book's limits (decision 292)", () => {
       claims: [],
     }).system.replace(/\s+/g, ' ')
     expect(rules).toContain(
-      'every text value at most 600 characters; 1 to 6 era locks; exactly 3 motifs; at most 12 never-shows, 12 principals and 12 locations; one chapter entry per chapter, numbered as given',
+      'every text value at most 600 characters; 1 to 6 era locks; exactly 3 motifs; at most 12 never-shows, 12 principals and 12 locations (each with at most 4 occupants); one chapter entry per chapter, numbered as given',
     )
   })
 
@@ -832,7 +834,7 @@ describe('the protagonist and the people around them (decision 544)', () => {
   it('tells the book to list the cast protagonist first, by name, beside eight others at most', () => {
     const { system } = buildDirectorsBookRequest({ ...base, protagonist: ricardo })
     expect(system).toContain(
-      '"characters" are the film\'s recurring invented people: Ricardo first, the protagonist already cast, who stands for "you" in the narration, then up to 8 others.',
+      '"characters" are the film\'s recurring invented people: Ricardo first, the protagonist already cast, who stands for "you" in the narration, then only people who appear in more than one location, as few as the story allows, at most 8 others.',
     )
     expect(system).toContain('at most 9 characters (Ricardo and up to 8 others)')
     expect(system).toContain(
@@ -937,5 +939,104 @@ describe('the protagonist and the people around them (decision 544)', () => {
       ricardo,
     )
     expect(book.characters[1]!.role).toBe("Priya's husband")
+  })
+})
+
+describe('the casting rule and set occupants', () => {
+  const inventedBible = {
+    ...FIRST_CHANNEL_IN_USE,
+    bible: { ...FIRST_CHANNEL_IN_USE.bible, castMode: 'invented' as const },
+  }
+  const requestFor = (mode: 'real' | 'invented') =>
+    buildDirectorsBookRequest({
+      bible: mode === 'invented' ? inventedBible : FIRST_CHANNEL_IN_USE,
+      caseTitle: 'x',
+      chapters: CHAPTERS,
+      claims: CLAIMS,
+    })
+  const sixOccupants = Array.from({ length: 6 }, (_, at) => ({
+    label: `the person ${at}`,
+    look: 'fifties, stocky',
+  }))
+  const book = () =>
+    JSON.parse(JSON.stringify(mockDirectorsBook({ caseTitle: 'x', chapterCount: 1 })))
+
+  it('states the casting rule in both modes', () => {
+    for (const mode of ['real', 'invented'] as const) {
+      expect(requestFor(mode).system).toContain(CASTING_RULE)
+    }
+    expect(CASTING_RULE).toContain('more than one location')
+    expect(CASTING_RULE).toContain('"occupants"')
+  })
+
+  it('asks for as few characters as the story allows, never "one to N"', () => {
+    const { system } = requestFor('invented')
+    expect(system).not.toMatch(/one to \d/)
+    expect(system).not.toContain(`one to ${BOOK_CHARACTERS_MAX}`)
+    expect(system).toContain('as few as the story allows')
+    expect(system).toContain(`at most ${BOOK_CHARACTERS_MAX} characters`)
+  })
+
+  it('asks for occupants on each location in the JSON shape', () => {
+    expect(requestFor('real').system).toContain(
+      '"locations": [{"name", "look", "occupants"?: [{"label", "look"}]}]',
+    )
+  })
+
+  it('trims a location to four occupants with a repair note', () => {
+    const answer = book()
+    answer.locations = [{ name: 'Kitchen', look: 'x', occupants: sixOccupants }]
+    const notes: Repair[] = []
+    const parsed = parseDirectorsBook(JSON.stringify(answer), 1, (repair) => {
+      notes.push(repair)
+    })
+    expect(parsed.locations[0]!.occupants).toHaveLength(BOOK_OCCUPANTS_MAX)
+    expect(describeRepairs(notes)).toMatch(/occupants/)
+  })
+
+  it("trims an occupant's text", () => {
+    const answer = book()
+    answer.locations = [
+      { name: 'Kitchen', look: 'x', occupants: [{ label: 'the father', look: 'x'.repeat(900) }] },
+    ]
+    const parsed = parseDirectorsBook(JSON.stringify(answer), 1)
+    expect(parsed.locations[0]!.occupants[0]!.look.length).toBeLessThanOrEqual(BOOK_TEXT_MAX)
+  })
+
+  it('trims ten characters to the ceiling with a repair note', () => {
+    const answer = book()
+    answer.characters = Array.from({ length: 10 }, (_, at) => ({
+      name: `Person${at}`,
+      role: 'a friend',
+      identityString: 'thirties',
+      guardrail: 'never mocked',
+    }))
+    const notes: Repair[] = []
+    const repaired = repairDirectorsBook(
+      answer,
+      (repair) => {
+        notes.push(repair)
+      },
+      'invented',
+    ) as { characters: unknown[] }
+    expect(repaired.characters).toHaveLength(BOOK_CHARACTERS_MAX)
+    expect(notes).toContainEqual({
+      action: 'capped',
+      field: 'characters',
+      kept: BOOK_CHARACTERS_MAX,
+    })
+  })
+
+  it('lists a set\'s occupants under "Sets, already built"', () => {
+    const { messages } = buildDirectorsBookRequest({
+      bible: FIRST_CHANNEL_IN_USE,
+      caseTitle: 'x',
+      chapters: CHAPTERS,
+      claims: CLAIMS,
+      sets: [{ name: 'Kitchen', look: 'warm', occupants: 'the father: 50s; the mother: 40s' }],
+    })
+    expect(messages[1]!.content).toContain(
+      '- Kitchen. Look: warm. Occupants: the father: 50s; the mother: 40s',
+    )
   })
 })

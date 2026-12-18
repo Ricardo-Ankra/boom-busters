@@ -50,7 +50,7 @@ export const BOOK_OCCUPANTS_MAX = 4
 export const BOOK_CHARACTERS_MAX = 8
 /**
  * The cap when the channel's recurring character is cast (decision 544): it
- * does not count, so a film keeps its own three beside it.
+ * does not count, so a film keeps its full cast of its own beside it.
  */
 export const BOOK_CHARACTERS_WITH_PROTAGONIST_MAX = BOOK_CHARACTERS_MAX + 1
 
