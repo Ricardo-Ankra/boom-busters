@@ -430,6 +430,24 @@ describe('assembleStillPrompt (decision 287)', () => {
   })
 })
 
+describe("the 'occupied' kind (set occupants)", () => {
+  const input = {
+    scene: 'The Kitchen, with the people who belong in it: a wide photograph facing north.',
+    shotSize: 'wide' as const,
+    camera: { facing: 'north' as const, position: 'the middle of the south wall, at eye level' },
+    layout: '',
+    people: [],
+    set: { name: 'The Kitchen', plates: 1 },
+  }
+
+  it('is assembled like a still: the scene line that allows people, never the plate line', () => {
+    const occupiedPrompt = assembleStillPrompt({ ...input, kind: 'occupied' })
+    expect(occupiedPrompt).toBe(assembleStillPrompt({ ...input, kind: 'still' }))
+    expect(occupiedPrompt.endsWith(PHOTOGRAPH_LINE)).toBe(true)
+    expect(occupiedPrompt).not.toContain(PLATE_PHOTOGRAPH_LINE)
+  })
+})
+
 describe('portrait stills', () => {
   it('closes a portrait with the casting line and no framing lead', () => {
     const text = assembleStillPrompt({

@@ -137,7 +137,7 @@ export function stillBriefPriceUsd(
  * a set plate keeps its pair, a board or teaser still buys one.
  */
 export function generationsFor(kind: StillKind): number {
-  return kind === 'plate' ? PLATE_GENERATIONS : STILL_GENERATIONS
+  return kind === 'plate' || kind === 'occupied' ? PLATE_GENERATIONS : STILL_GENERATIONS
 }
 
 /**

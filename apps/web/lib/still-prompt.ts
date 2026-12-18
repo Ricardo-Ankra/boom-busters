@@ -340,7 +340,12 @@ export function planStillReferences(
   }
 }
 
-export type StillKind = 'still' | 'plate' | 'teaser' | 'short' | 'portrait'
+/**
+ * 'occupied' is a set's occupied view (decision 548): put together exactly
+ * like a 'still' (the scene line allows people), but bought like a plate, so
+ * the card offers a pair to choose from.
+ */
+export type StillKind = 'still' | 'plate' | 'occupied' | 'teaser' | 'short' | 'portrait'
 
 export interface StillPromptInput {
   /** The brief's stored prompt. */

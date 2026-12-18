@@ -1588,4 +1588,10 @@ describe('generationsFor', () => {
   it('buys one image for a portrait', () => {
     expect(generationsFor('portrait')).toBe(1)
   })
+
+  // Set occupants: the occupied view is bought like a plate, a pair to choose from.
+  it('buys a pair for an occupied view, as for a plate', () => {
+    expect(generationsFor('occupied')).toBe(generationsFor('plate'))
+    expect(generationsFor('occupied')).toBeGreaterThan(generationsFor('still'))
+  })
 })

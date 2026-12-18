@@ -14,6 +14,7 @@ import {
   getProjectSet,
   insertProjectSet,
   restoreSetsFromLocations,
+  setOccupiedPlate,
   setSetPlates,
   updateProjectSet,
 } from '@boom-busters/db'
@@ -23,6 +24,7 @@ import {
   CastPhotoMimeSchema,
   DirectorsBookSchema,
   MAX_SET_PLATES,
+  parseOccupants,
   platesForCamera,
   SetPlateViewSchema,
   SetViewRequestSchema,
@@ -45,7 +47,7 @@ import { candidateBytes } from '@/lib/candidate-bytes'
 import { fetchRemoteImage } from '@/lib/remote-image'
 import { NO_BOOK_YET } from '@/lib/restore-from-book'
 import { draftSetLayout } from '@/lib/set-layout'
-import { setPlateBrief } from '@/lib/set-plates'
+import { occupiedViewBrief, setPlateBrief } from '@/lib/set-plates'
 import { buildSetSheet } from '@/lib/set-sheet'
 import {
   deleteObject,
@@ -140,7 +142,7 @@ export async function addSetAction(
 
 export async function updateSetAction(
   setId: string,
-  patch: { name?: string; look?: string; layout?: string },
+  patch: { name?: string; look?: string; layout?: string; occupants?: string },
 ): Promise<ActionResult> {
   await requireOwner()
   const invalid = badIds(setId)
@@ -195,6 +197,19 @@ export async function restoreSetsFromBookAction(
 }
 
 /**
+ * Record a new occupied view and delete the one it replaces (decision 548).
+ * The old object is kept when the new key is the same bytes, or when a plate
+ * of the set happens to share its key.
+ */
+async function storeOccupiedView(set: ProjectSet, plate: SetPlate): Promise<void> {
+  await setOccupiedPlate(db, set.id, plate)
+  const old = set.occupiedPlate
+  if (old && old.r2Key !== plate.r2Key && !set.plates.some((entry) => entry.r2Key === old.r2Key)) {
+    await deleteObject(old.r2Key).catch(() => undefined)
+  }
+}
+
+/**
  * Step one of a plate upload: a presigned PUT for exactly this file. The
  * key is derived from the fingerprint, so finalise can recompute it and
  * only ever record an object this flow issued the URL for.
@@ -204,6 +219,8 @@ export async function createSetPlateUploadAction(input: {
   mimeType: string
   fileSize: number
   contentHash: string
+  /** The upload is the set's occupied view, which never counts against the plate cap. */
+  occupied?: boolean
 }): Promise<ActionResult & { url?: string; key?: string }> {
   await requireOwner()
   const invalid = badIds(input.setId)
@@ -211,7 +228,7 @@ export async function createSetPlateUploadAction(input: {
 
   const set = await getProjectSet(db, input.setId)
   if (!set) return { ok: false, error: 'This set no longer exists.' }
-  if (set.plates.length >= MAX_SET_PLATES) {
+  if (!input.occupied && set.plates.length >= MAX_SET_PLATES) {
     return { ok: false, error: `A set keeps at most ${MAX_SET_PLATES} plates; remove one first.` }
   }
   const mime = CastPhotoMimeSchema.safeParse(input.mimeType)
@@ -252,6 +269,8 @@ export async function finaliseSetPlateAction(input: {
   height: number
   view?: SetPlateView
   sourceUrl?: string
+  /** Record this as the set's occupied view (decision 548): always north, replacing, outside the plate cap. */
+  occupied?: boolean
 }): Promise<ActionResult> {
   await requireOwner()
   const invalid = badIds(input.setId)
@@ -260,16 +279,20 @@ export async function finaliseSetPlateAction(input: {
   const set = await getProjectSet(db, input.setId)
   if (!set) return { ok: false, error: 'This set no longer exists.' }
   const mime = CastPhotoMimeSchema.safeParse(input.mimeType)
-  const view = SetPlateViewSchema.safeParse(input.view ?? uploadedPlateView(set))
+  const view = SetPlateViewSchema.safeParse(
+    input.occupied ? 'north' : (input.view ?? uploadedPlateView(set)),
+  )
   if (!mime.success || !view.success)
     return { ok: false, error: 'That photo could not be recorded.' }
   if (!/^[0-9a-f]{64}$/.test(input.contentHash)) {
     return { ok: false, error: 'The file could not be fingerprinted. Try choosing it again.' }
   }
-  if (set.plates.some((plate) => plate.contentHash === input.contentHash)) {
+  if (input.occupied) {
+    if (set.occupiedPlate?.contentHash === input.contentHash) return { ok: true }
+  } else if (set.plates.some((plate) => plate.contentHash === input.contentHash)) {
     return { ok: true }
   }
-  if (set.plates.length >= MAX_SET_PLATES) {
+  if (!input.occupied && set.plates.length >= MAX_SET_PLATES) {
     return { ok: false, error: `A set keeps at most ${MAX_SET_PLATES} plates; remove one first.` }
   }
   if (!storageConfigured()) {
@@ -299,6 +322,11 @@ export async function finaliseSetPlateAction(input: {
     ...(input.sourceUrl ? { sourceUrl: input.sourceUrl } : {}),
   }
   try {
+    if (input.occupied) {
+      await storeOccupiedView(set, plate)
+      refresh(set.projectId)
+      return { ok: true }
+    }
     await setSetPlates(db, set.id, [...set.plates, plate])
     await draftLayoutIfFirst(set, plate)
     refresh(set.projectId)
@@ -441,6 +469,36 @@ export async function generateSetPlateAction(
 }
 
 /**
+ * Generate candidates for the set's occupied view (decision 548): the room
+ * from the north with its occupants in it. Only the owner, from the card, ever
+ * triggers it. The north plate travels as the facing wall; the old occupied
+ * view is not sent, so a regeneration is not anchored to the faces it replaces.
+ */
+export async function generateOccupiedViewAction(
+  setId: string,
+): Promise<ActionResult & { candidates?: SlotCandidate[] }> {
+  await requireOwner()
+  const invalid = badIds(setId)
+  if (invalid) return invalid
+  const set = await getProjectSet(db, setId)
+  if (!set) return { ok: false, error: 'This set no longer exists.' }
+  if (parseOccupants(set.occupants).length === 0) {
+    return { ok: false, error: 'Add the people who belong in this room first.' }
+  }
+  if (!set.plates.some((plate) => plate.view === 'north')) {
+    return { ok: false, error: 'Generate or upload the north view first.' }
+  }
+  const { bible } = await channelForProject(db, set.projectId)
+  const brief = occupiedViewBrief(set, imageLookOf(bible))
+  try {
+    const candidates = await generateStillCandidates(brief, set.projectId, undefined, 'occupied')
+    return { ok: true, candidates }
+  } catch (error) {
+    return failure(error, 'The occupied view could not be generated.')
+  }
+}
+
+/**
  * Store the chosen candidate as a plate. The server never fetches an
  * arbitrary client-supplied URL: a live candidate already sits in R2 under
  * `r2Key` (the same still `generateStillCandidates` stored, read back with
@@ -458,15 +516,19 @@ export async function chooseSetPlateAction(input: {
   width: number
   height: number
   view?: SetPlateView
+  /** Store as the set's occupied view (decision 548): view north, replacing, outside the plate cap. */
+  occupied?: boolean
 }): Promise<ActionResult> {
   await requireOwner()
   const invalid = badIds(input.setId)
   if (invalid) return invalid
   const set = await getProjectSet(db, input.setId)
   if (!set) return { ok: false, error: 'This set no longer exists.' }
-  const view = SetPlateViewSchema.safeParse(input.view ?? uploadedPlateView(set))
+  const view = SetPlateViewSchema.safeParse(
+    input.occupied ? 'north' : (input.view ?? uploadedPlateView(set)),
+  )
   if (!view.success) return { ok: false, error: 'That candidate could not be recorded.' }
-  if (set.plates.length >= MAX_SET_PLATES) {
+  if (!input.occupied && set.plates.length >= MAX_SET_PLATES) {
     return { ok: false, error: `A set keeps at most ${MAX_SET_PLATES} plates; remove one first.` }
   }
   if (
@@ -487,7 +549,9 @@ export async function chooseSetPlateAction(input: {
   }
 
   const contentHash = createHash('sha256').update(bytes).digest('hex')
-  if (set.plates.some((plate) => plate.contentHash === contentHash)) {
+  if (input.occupied) {
+    if (set.occupiedPlate?.contentHash === contentHash) return { ok: true }
+  } else if (set.plates.some((plate) => plate.contentHash === contentHash)) {
     return { ok: true }
   }
 
@@ -508,6 +572,11 @@ export async function chooseSetPlateAction(input: {
     origin: 'generated',
   }
   try {
+    if (input.occupied) {
+      await storeOccupiedView(set, plate)
+      refresh(set.projectId)
+      return { ok: true }
+    }
     await setSetPlates(db, set.id, [...set.plates, plate])
     await draftLayoutIfFirst(set, plate)
     refresh(set.projectId)

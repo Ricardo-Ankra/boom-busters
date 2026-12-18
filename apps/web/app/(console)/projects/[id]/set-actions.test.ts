@@ -15,7 +15,7 @@ import {
   updateWorkspace,
 } from '@boom-busters/db'
 import { mockDirectorsBook, mockImageGen } from '@boom-busters/providers'
-import { DEFAULT_SET_SHEET_ROUTE, FIRST_CHANNEL_ID } from '@boom-busters/schemas'
+import { DEFAULT_SET_SHEET_ROUTE, FIRST_CHANNEL_ID, PLATE_GENERATIONS } from '@boom-busters/schemas'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@/lib/db'
 import { splitContactSheet } from '@/lib/contact-sheet'
@@ -29,6 +29,7 @@ import {
   chooseSetPlateAction,
   createSetPlateUploadAction,
   finaliseSetPlateAction,
+  generateOccupiedViewAction,
   generateSetPlateAction,
   redraftSetLayoutAction,
   removeSetAction,
@@ -833,6 +834,183 @@ describeDb('set actions (mock mode)', () => {
     expect(await buildSetSheetAction(id)).toEqual({
       ok: false,
       error: 'Building the set adds three views. Remove 1 plate first.',
+    })
+  })
+
+  describe("a set's occupied view (set occupants)", () => {
+    const FAMILY = 'the father: 50s, grey cardigan\nthe mother: 40s, apron'
+
+    async function setWithNorthAndFamily(): Promise<string> {
+      const id = await addTradingFloor()
+      await finaliseSetPlateAction({
+        setId: id,
+        mimeType: 'image/png',
+        contentHash: HASH_A,
+        width: 10,
+        height: 10,
+        view: 'north',
+      })
+      expect(await updateSetAction(id, { occupants: FAMILY })).toEqual({ ok: true })
+      return id
+    }
+
+    async function theSet() {
+      const [set] = await listProjectSets(db, FIXTURE_PROJECT_ID)
+      return set!
+    }
+
+    it('saves occupants through updateSetAction and returns the validation message', async () => {
+      const id = await addTradingFloor()
+      expect(await updateSetAction(id, { occupants: FAMILY })).toEqual({ ok: true })
+      expect((await theSet()).occupants).toBe(FAMILY)
+      const refused = await updateSetAction(id, {
+        occupants: ['a: 1', 'b: 2', 'c: 3', 'd: 4', 'e: 5'].join('\n'),
+      })
+      expect(refused.ok).toBe(false)
+      expect(refused.error).toBeTruthy()
+      expect((await theSet()).occupants).toBe(FAMILY)
+    })
+
+    it('refuses without occupants, then without a north plate, before spending', async () => {
+      const id = await addTradingFloor()
+      generate.mockClear()
+      expect(await generateOccupiedViewAction(id)).toEqual({
+        ok: false,
+        error: 'Add the people who belong in this room first.',
+      })
+      await updateSetAction(id, { occupants: FAMILY })
+      expect(await generateOccupiedViewAction(id)).toEqual({
+        ok: false,
+        error: 'Generate or upload the north view first.',
+      })
+      expect(generate).not.toHaveBeenCalled()
+    })
+
+    it('generates a pair on the mock route, from the north plate alone, never the old occupied view', async () => {
+      const id = await setWithNorthAndFamily()
+      generate.mockClear()
+      const result = await generateOccupiedViewAction(id)
+      expect(result.ok).toBe(true)
+      // Priced and bought like a view: a pair to choose from.
+      expect(result.candidates?.length).toBe(PLATE_GENERATIONS)
+      for (const candidate of result.candidates ?? []) {
+        expect(candidate.sourceUrl.startsWith('data:')).toBe(true)
+      }
+      const request = generate.mock.calls[0]?.[0]
+      // The north plate travels as the facing wall; nothing else is attached.
+      expect((request?.references ?? []).map((reference) => reference.kind)).toEqual(['object'])
+      expect(request?.prompt).toContain('the father, 50s, grey cardigan')
+      expect(request?.prompt).toContain('The camera stands at the middle of the south wall')
+      // Assembled like a still: people are allowed, the plate line is not used.
+      expect(request?.prompt.endsWith(PLATE_PHOTOGRAPH_LINE)).toBe(false)
+
+      // With an occupied view already stored, a regeneration still sends the
+      // north plate only, so it is not anchored to the faces it replaces.
+      await finaliseSetPlateAction({
+        setId: id,
+        mimeType: 'image/png',
+        contentHash: HASH_B,
+        width: 10,
+        height: 10,
+        occupied: true,
+      })
+      generate.mockClear()
+      await generateOccupiedViewAction(id)
+      const again = generate.mock.calls[0]?.[0]
+      expect((again?.references ?? []).map((reference) => reference.kind)).toEqual(['object'])
+    })
+
+    it('stores a chosen candidate as the occupied view, north, outside the plate cap', async () => {
+      const id = await setWithNorthAndFamily()
+      for (const letter of ['c', 'd', 'e', 'f', 'g', '1']) {
+        await finaliseSetPlateAction({
+          setId: id,
+          mimeType: 'image/png',
+          contentHash: letter.repeat(64),
+          width: 10,
+          height: 10,
+          view: 'other',
+        })
+      }
+      expect((await theSet()).plates).toHaveLength(6)
+      const generated = await generateOccupiedViewAction(id)
+      const candidate = generated.candidates![0]!
+      expect(
+        await chooseSetPlateAction({
+          setId: id,
+          r2Key: candidate.r2Key ?? null,
+          sourceUrl: candidate.sourceUrl,
+          width: candidate.width!,
+          height: candidate.height!,
+          occupied: true,
+        }),
+      ).toEqual({ ok: true })
+      const set = await theSet()
+      expect(set.plates).toHaveLength(6)
+      expect(set.occupiedPlate).toMatchObject({ origin: 'generated', view: 'north' })
+    })
+
+    it('replacing the occupied view deletes the old view’s stored object', async () => {
+      const id = await setWithNorthAndFamily()
+      const upload = (hash: string) =>
+        finaliseSetPlateAction({
+          setId: id,
+          mimeType: 'image/png',
+          contentHash: hash,
+          width: 10,
+          height: 10,
+          occupied: true,
+        })
+      expect(await upload(HASH_B)).toEqual({ ok: true })
+      const first = `boom-busters/sets/${FIXTURE_PROJECT_ID}/${HASH_B}.png`
+      expect((await theSet()).occupiedPlate).toMatchObject({ r2Key: first, view: 'north' })
+      storage.deleted = []
+
+      // The same picture again changes nothing and deletes nothing.
+      expect(await upload(HASH_B)).toEqual({ ok: true })
+      expect(storage.deleted).toEqual([])
+
+      expect(await upload('c'.repeat(64))).toEqual({ ok: true })
+      expect(storage.deleted).toEqual([first])
+      expect((await theSet()).occupiedPlate?.contentHash).toBe('c'.repeat(64))
+
+      // A chosen candidate replaces the uploaded one the same way.
+      const generated = await generateOccupiedViewAction(id)
+      const candidate = generated.candidates![0]!
+      storage.deleted = []
+      await chooseSetPlateAction({
+        setId: id,
+        r2Key: candidate.r2Key ?? null,
+        sourceUrl: candidate.sourceUrl,
+        width: candidate.width!,
+        height: candidate.height!,
+        occupied: true,
+      })
+      expect(storage.deleted).toEqual([
+        `boom-busters/sets/${FIXTURE_PROJECT_ID}/${'c'.repeat(64)}.png`,
+      ])
+    })
+
+    it('removing a set deletes the occupied view’s object as well as the plates’', async () => {
+      const id = await setWithNorthAndFamily()
+      await finaliseSetPlateAction({
+        setId: id,
+        mimeType: 'image/png',
+        contentHash: HASH_B,
+        width: 10,
+        height: 10,
+        occupied: true,
+      })
+      storage.deleted = []
+      expect(await removeSetAction(id)).toEqual({ ok: true })
+      expect(storage.deleted).toContain(`boom-busters/sets/${FIXTURE_PROJECT_ID}/${HASH_A}.png`)
+      expect(storage.deleted).toContain(`boom-busters/sets/${FIXTURE_PROJECT_ID}/${HASH_B}.png`)
+    })
+
+    it('refuses a caller who is not the owner', async () => {
+      const id = await addTradingFloor()
+      authMock.auth.mockResolvedValueOnce(null as never)
+      await expect(generateOccupiedViewAction(id)).rejects.toThrow('Not signed in')
     })
   })
 })

@@ -1,7 +1,45 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_PAINTED_STYLE_LINE } from '@boom-busters/schemas'
 import { PLATE_PHOTOGRAPH_LINE } from './photograph-lines'
-import { buildSetSheetPrompt, describeCamera, framingLead, setPlateBrief } from './set-plates'
+import {
+  buildSetSheetPrompt,
+  describeCamera,
+  framingLead,
+  occupiedViewBrief,
+  setPlateBrief,
+} from './set-plates'
+
+describe('occupiedViewBrief', () => {
+  const north = { view: 'north' } as unknown as Parameters<typeof occupiedViewBrief>[0]['plates'][0]
+  const set = {
+    name: 'Kitchen',
+    look: 'x',
+    plates: [north],
+    occupants: 'the father: 50s\nthe mother: 40s',
+  }
+
+  it('builds the occupied view from the north viewpoint with every occupant named', () => {
+    const brief = occupiedViewBrief(set)
+    expect(brief.camera).toEqual({
+      facing: 'north',
+      position: 'the middle of the south wall, at eye level',
+    })
+    expect(brief.set).toBe('Kitchen')
+    expect(brief.prompt).toContain('the father, 50s')
+    expect(brief.prompt).toContain('the mother, 40s')
+    expect(brief.prompt).toContain('nobody else')
+    expect(brief.prompt).not.toContain('empty of people')
+  })
+
+  it('is the source of the faces, never a consumer of them', () => {
+    expect(occupiedViewBrief(set).occupants).toBeUndefined()
+  })
+
+  it('says painted, never photograph, for a painting', () => {
+    const brief = occupiedViewBrief(set, { medium: 'painting' } as never)
+    expect(brief.prompt).not.toMatch(/photograph/i)
+  })
+})
 
 describe('setPlateBrief', () => {
   it('draws a plate from the room alone, with no house line or anchors (decision 287)', () => {

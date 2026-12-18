@@ -1,4 +1,4 @@
-import { layoutView, OPPOSITE_DIRECTION, parseLayout } from '@boom-busters/schemas'
+import { layoutView, OPPOSITE_DIRECTION, parseLayout, parseOccupants } from '@boom-busters/schemas'
 import { stripBannedWordsFor } from '@boom-busters/providers'
 import { plateLine } from './photograph-lines'
 import type {
@@ -157,6 +157,39 @@ export function setPlateBrief(
     // and the look repeated furniture the camera sentence never put in frame.
     prompt: `${set.name}, empty of people: ${framing}.${camera ? '' : ` ${set.look}`}`.trim(),
     negativePrompt: 'people, figures',
+  }
+}
+
+/**
+ * The brief a set's occupied view is drawn from (decision 548): the room from
+ * the north viewpoint with its occupants in it, so every later still of the
+ * room can be given the same faces. It names the set, and the north plate
+ * travels as the facing wall, as for any compass view. It never sets
+ * `occupants: true`: the view is the source of the faces, not a consumer.
+ * Generated as kind 'occupied' (assembled like a still, bought like a plate).
+ */
+export function occupiedViewBrief(
+  set: Pick<ProjectSet, 'name' | 'look' | 'plates' | 'occupants'>,
+  imageLook?: ImageLook,
+): StillBrief {
+  const painted = imageLook?.medium === 'painting'
+  const people = parseOccupants(set.occupants)
+    .map((occupant) => `${occupant.label}, ${occupant.look}`)
+    .join('; ')
+  const framing = painted
+    ? 'a wide view of the whole room facing north'
+    : 'a wide photograph of the whole room facing north'
+  return {
+    type: 'still',
+    coversText: set.name,
+    description: set.look,
+    shotSize: 'wide',
+    motion: { kind: 'static' },
+    transition: 'cut',
+    set: set.name,
+    camera: { facing: 'north', position: 'the middle of the south wall, at eye level' },
+    prompt: `${set.name}, with the people who belong in it: ${framing}. In the room: ${people}. Each stands or sits where the room puts them, every face visible to the camera, and nobody else is in the room.`,
+    negativePrompt: 'extra people, crowd',
   }
 }
 
