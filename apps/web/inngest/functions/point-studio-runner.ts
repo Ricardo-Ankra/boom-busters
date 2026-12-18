@@ -21,6 +21,7 @@ import type {
   PointScriptRecord,
   PointVoiceRecord,
   PointWork,
+  SlotCandidate,
 } from '@boom-busters/schemas'
 import { NonRetriableError } from 'inngest'
 import { db } from '@/lib/db'
@@ -237,6 +238,7 @@ export const pointStudioRunner = inngest.createFunction(
           voice,
           plan,
           runId,
+          sourceChapters: loaded.sourceChapters,
           prefix: 'redesign-graphic',
           only: key,
           ...(note ? { guidance: note } : {}),
@@ -273,7 +275,12 @@ export const pointStudioRunner = inngest.createFunction(
         if (!current.success || !now || !isShot(now, key)) return false
         const shots = current.data.shots.map((candidate, index) =>
           index === shotIndex
-            ? { ...candidate, slot: shot.slot, shortDesign: shot.shortDesign }
+            ? {
+                ...candidate,
+                slot: shot.slot,
+                shortDesign: shot.shortDesign,
+                ...(shot.graphicBrief ? { graphicBrief: shot.graphicBrief } : {}),
+              }
             : candidate,
         )
         await updateShort(db, shortId, { pointPlan: { ...current.data, shots } })
@@ -335,6 +342,7 @@ export const pointStudioRunner = inngest.createFunction(
      * The pool with this plan's fetched pictures added: what the owner already
      * bought stays beside them, so paid pixels are never silently discarded.
      */
+    let fallbackCandidates: SlotCandidate[] = []
     const poolWithFetched = async (state: PointFetchesRecord['state']) => {
       const current = PointFetchesRecordSchema.safeParse(
         (await getShort(db, shortId))?.pointFetches,
@@ -343,6 +351,7 @@ export const pointStudioRunner = inngest.createFunction(
       const candidates = [
         ...(current.success ? current.data.candidates : []),
         ...fetched.fetches.candidates,
+        ...fallbackCandidates,
       ].filter((candidate) => !seen.has(candidate.id) && seen.add(candidate.id))
       return { candidates: candidates.slice(-60), state } satisfies PointFetchesRecord
     }
@@ -356,7 +365,14 @@ export const pointStudioRunner = inngest.createFunction(
           await touchPointWork(db, shortId, 'plan')
           return fn()
         }) as never,
-      { projectId, script, voice, plan: fetched.plan, runId },
+      {
+        projectId,
+        script,
+        voice,
+        plan: fetched.plan,
+        runId,
+        sourceChapters: loaded.sourceChapters,
+      },
     )
     if (!designed.ok) {
       // The pictures this re-plan bought are kept in the pool, though its
@@ -372,18 +388,44 @@ export const pointStudioRunner = inngest.createFunction(
       return { projectId, shortId, outcome: 'over-budget' as const }
     }
 
+    // A graphic that could not be made is now the still it named: each fetched in a step of
+    // its own, after the design steps. A plan with no such still runs no step here.
+    const fallback = await fetchPendingShots(
+      projectId,
+      designed.plan,
+      (name, fn) => step.run(name, fn) as Promise<PendingOutcome>,
+      { prefix: 'fetch-fallback' },
+    )
+    fallbackCandidates = fallback.ok ? fallback.fetches.candidates : []
+    if (!fallback.ok) {
+      // What the re-plan bought is kept in the pool, as when the design is stopped.
+      await step.run('store-fallback-pool', async () => {
+        const current = PointFetchesRecordSchema.safeParse(
+          (await getShort(db, shortId))?.pointFetches,
+        )
+        const state = current.success ? current.data.state : null
+        await updateShort(db, shortId, { pointFetches: await poolWithFetched(state) })
+      })
+      if ('gate' in fallback) {
+        await fail('fallback-over-budget', 'plan', `Graphics: ${gateWords(fallback.gate)}`)
+        return { projectId, shortId, outcome: 'over-budget' as const }
+      }
+      await fail('fallback-skipped', 'plan', `New pictures stopped: ${fallback.skipped}`)
+      return { projectId, shortId, outcome: 'skipped' as const, reason: fallback.skipped }
+    }
+
     await step.run('store-plan', async () => {
       const fetches = await poolWithFetched(null)
-      await updateShort(db, shortId, { pointPlan: designed.plan, pointFetches: fetches })
+      await updateShort(db, shortId, { pointPlan: fallback.plan, pointFetches: fetches })
       await recordRepairs(
         { projectId, subject: 'short', subjectId: shortId },
-        [...planned.repairs, ...fetched.repairs],
+        [...planned.repairs, ...fetched.repairs, ...fallback.repairs],
         designed.kept.map((message) => ({ kind: 'stopped' as const, message })),
       )
       await notify({
         kind: 'heads-up',
         title: 'The shots are re-planned',
-        body: `${designed.plan.shots.length} shots are ready in the studio. Look them over, then Assemble and render.`,
+        body: `${fallback.plan.shots.length} shots are ready in the studio. Look them over, then Assemble and render.`,
         href: `/projects/${projectId}?stage=shorts`,
       })
     })
@@ -392,8 +434,8 @@ export const pointStudioRunner = inngest.createFunction(
       projectId,
       shortId,
       outcome: 'planned' as const,
-      shots: designed.plan.shots.length,
-      fetched: fetched.fetched,
+      shots: fallback.plan.shots.length,
+      fetched: fetched.fetched + fallback.fetched,
       keptFilmGraphics: designed.kept.length,
     }
   },

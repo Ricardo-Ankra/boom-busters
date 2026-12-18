@@ -698,6 +698,8 @@ export async function assemblePoint(
       plan: plan.data,
       bridge: { label: BRIDGE_LABEL, channelName: channel.name, handle: channel.handle ?? '' },
       newImageCount: countNewPictures(plan.data, fetches.success ? fetches.data : null),
+      pictures: channel.settings?.features?.shortPictures ?? 'film',
+      newGraphicCount: plan.data.shots.filter((shot) => shot.graphicBrief !== undefined).length,
     })
     await updateShort(db, shortId, {
       sourceTimeline: timeline as unknown as Record<string, unknown>,

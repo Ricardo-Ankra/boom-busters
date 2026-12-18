@@ -37,6 +37,7 @@ import type {
   PointScript,
   PointScriptRecord,
   PointVoiceRecord,
+  ShortPictures,
   SlotCandidate,
   TalkingPoint,
   Timeline,
@@ -720,6 +721,10 @@ export function assemblePointShort(input: {
   plan: PointPlanRecord
   bridge: { label: string; channelName: string; handle: string }
   newImageCount: number
+  /** The channel's picture mode; absent means the film's, as before. */
+  pictures?: ShortPictures
+  /** Shots with a graphic made for the Short, for the rule book's cap in New. */
+  newGraphicCount?: number
 }): { timeline: Timeline; findings: RuleFinding[]; plan: PointPlanRecord } {
   const paragraphs = pointParagraphAudio(input.script, input.voice)
   input.plan.shots.forEach((shot, index) => {
@@ -753,6 +758,8 @@ export function assemblePointShort(input: {
     timeline,
     paragraphs,
     newImageCount: input.newImageCount,
+    ...(input.pictures ? { pictures: input.pictures } : {}),
+    ...(input.newGraphicCount !== undefined ? { newGraphicCount: input.newGraphicCount } : {}),
   })
   return { timeline, findings, plan }
 }

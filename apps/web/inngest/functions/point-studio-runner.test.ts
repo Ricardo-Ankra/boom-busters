@@ -39,6 +39,7 @@ import {
 import type * as Tts from '@/lib/tts'
 import type * as PointDesign from '../lib/point-design'
 import type { GraphicCodePayload, PointPlanRecord, TimelineSlot } from '@boom-busters/schemas'
+import { createHash } from 'node:crypto'
 import { InngestTestEngine } from '@inngest/test'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { FROZEN_BIBLE_INCOMPLETE_MESSAGE } from '@/lib/bible-gate'
@@ -81,6 +82,9 @@ vi.mock('../lib/point-design', async (importOriginal) => {
   realDesign.fn = actual.designShortGraphics as never
   return { ...actual, designShortGraphics }
 })
+
+/** How the test engine keys a step in its state. */
+const stepKey = (id: string) => createHash('sha1').update(id).digest('hex')
 
 const describeDb = requireTestDatabase() ? describe : describe.skip
 
@@ -279,6 +283,53 @@ describeDb('point-studio-runner', () => {
       )
     },
   )
+
+  it(
+    'Re-plan fetches the still a graphic fell back on after design, before the plan is stored',
+    { timeout: 120_000 },
+    async () => {
+      // The designer hands back a plan whose second shot is the fallback of a graphic.
+      designShortGraphics.mockImplementation(
+        async (_run: unknown, input: { plan: PointPlanRecord }) => ({
+          ok: true,
+          changed: true,
+          kept: ['Shot 2 is a still: its graphic could not be made: no'],
+          plan: {
+            ...input.plan,
+            shots: input.plan.shots.map((shot, at) =>
+              at === 1
+                ? {
+                    ...shot,
+                    slot: null,
+                    pending: { kind: 'still', prompt: 'Vertical 9:16 frame: a stack of cash' },
+                    shortDesign: { outcome: 'kept', issue: 'no' },
+                  }
+                : shot,
+            ),
+          },
+        }),
+      )
+      expect(await claim('plan')).toBe(true)
+
+      const { result, state } = await engine.execute(request('plan'))
+
+      expect(result).toMatchObject({ outcome: 'planned' })
+      // The engine keys each step by the hash of its id: the order the steps ran in.
+      const ran = Object.keys(state)
+      const at = (id: string) => ran.indexOf(stepKey(id))
+      expect(at('fetch-fallback-1')).toBeGreaterThan(at('plan-shots'))
+      expect(at('fetch-fallback-1')).toBeLessThan(at('store-plan'))
+      const plan = PointPlanRecordSchema.parse((await stored()).pointPlan)
+      expect(plan.shots.every((shot) => shot.slot !== null && shot.pending === null)).toBe(true)
+    },
+  )
+
+  it('Re-plan adds no step when no graphic fell back', { timeout: 120_000 }, async () => {
+    expect(await claim('plan')).toBe(true)
+    const { state } = await engine.execute(request('plan'))
+    for (let at = 0; at < 20; at++)
+      expect(Object.keys(state)).not.toContain(stepKey(`fetch-fallback-${at}`))
+  })
 
   it(
     'says in words, on the Short, when a paragraph cannot be voiced',

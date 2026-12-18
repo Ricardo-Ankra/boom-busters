@@ -1,7 +1,9 @@
 import { latestTimeline, listShotSlots } from '@boom-busters/db'
 import { BudgetExceededError, TimelineSlotSchema } from '@boom-busters/schemas'
+import { StepError } from 'inngest'
 import type {
   DesignableBrief,
+  GraphicBrief,
   GraphicCode,
   GraphicCodePayload,
   PointPlanRecord,
@@ -25,10 +27,13 @@ import {
   type GraphicDesignContext,
   type GraphicSlotTiming,
 } from '@/lib/graphic-design'
+import { codePayload } from './assembly'
 import { budgetGateData } from './gates'
 import { optionalAnsweredSteps, type StepBridgeJob } from './bridge-jobs'
 import { designableBrief, untilAnswered, type StepRunner } from './graphic-steps'
+import { codeLogoLibraryFor } from './logo-library'
 import { pointParagraphAudio } from './point-build'
+import { pointGraphicContext } from './point-claims'
 
 /**
  * A point Short's own graphics (decision 476). The planner lifts the film's
@@ -73,9 +78,15 @@ export function isShot(shot: PointPlanShot, key: GraphicShotKey): boolean {
   )
 }
 
-/** A shot playing a film graphic that this Short has not yet tried to design for itself. */
+/**
+ * A shot playing a film graphic, or waiting for a graphic made for the Short,
+ * that this Short has not yet tried to design for itself.
+ */
 export function wantsShortDesign(shot: PointPlanShot): boolean {
-  return shot.slot?.payload.kind === 'graphic-code' && shot.shortDesign === undefined
+  return (
+    (shot.slot?.payload.kind === 'graphic-code' || shot.pending?.kind === 'graphic') &&
+    shot.shortDesign === undefined
+  )
 }
 
 /**
@@ -173,6 +184,68 @@ export async function shortDesignSlot(
   }
 }
 
+/**
+ * What the designer is given for a graphic made for the Short (New for the
+ * Short): no film design to start from, so the context is the point's claims
+ * and logos with the Short's narration as the one paragraph, and the brief is
+ * the shot's own, its covered words the cue words the window plays.
+ */
+export async function newGraphicSlot(
+  projectId: string,
+  sourceChapters: readonly number[],
+  brief: GraphicBrief,
+  clock: Clock,
+  at: number,
+  scriptText: string,
+): Promise<{
+  context: GraphicDesignContext
+  slot: GraphicSlotTiming & { brief: GraphicBrief }
+  window: ReturnType<typeof pointGraphicWindow>
+}> {
+  const { words, narrationEndMs } = clock.narration
+  const window = pointGraphicWindow(clock.shots, at, words, narrationEndMs)
+  const cues = words
+    .slice(window.firstWord, window.cueEndWord + 1)
+    .map((word) => ({ text: word.text, startMs: word.startMs }))
+  const base = await pointGraphicContext(projectId, sourceChapters)
+  const covers = cues.map((word) => word.text).join(' ')
+  return {
+    context: {
+      ...base,
+      paragraphs: [
+        {
+          chapterId: POINT_CHAPTER_ID,
+          index: 0,
+          text: scriptText,
+          startMs: 0,
+          durationMs: narrationEndMs,
+          words: cues,
+        },
+      ],
+    },
+    slot: {
+      chapterId: POINT_CHAPTER_ID,
+      startMs: window.startMs,
+      durationMs: window.plannedMs,
+      brief: { ...brief, coversText: covers || brief.coversText },
+    },
+    window,
+  }
+}
+
+/** The brief a pending graphic is designed from: its idea and the claims it rests on. */
+function pendingGraphicBrief(pending: { idea: string; claimIds: string[] }): GraphicBrief {
+  return {
+    type: 'graphic',
+    coversText: pending.idea,
+    description: pending.idea,
+    intent: pending.idea,
+    intentClaimIds: pending.claimIds,
+    motion: { kind: 'static' },
+    transition: 'cut',
+  }
+}
+
 /** The shot's payload playing the Short's design: the film's logos and chart data, the new code. */
 export function shortPayload(film: GraphicCodePayload, code: GraphicCode): GraphicCodePayload {
   return {
@@ -235,6 +308,8 @@ export async function designShortGraphics(
     only?: GraphicShotKey
     /** The owner's note for the designer, used once and not kept. */
     guidance?: string
+    /** The point's own chapters, which a graphic made for the Short draws its claims from. */
+    sourceChapters: readonly number[]
   },
 ): Promise<ShortGraphicsResult> {
   const prefix = input.prefix ?? 'short-graphic'
@@ -242,35 +317,52 @@ export async function designShortGraphics(
   const scriptText = input.script.paragraphs.map((paragraph) => paragraph.text).join('\n\n')
   const shots: PointPlanShot[] = []
   let n = 0
+  // Read once, and only when a graphic made for the Short needs it.
+  let logoLibrary: Awaited<ReturnType<typeof codeLogoLibraryFor>> | undefined
 
   for (const [at, shot] of clock.shots.entries()) {
     const payload = shot.slot?.payload
     const wanted = input.only === undefined ? wantsShortDesign(shot) : isShot(shot, input.only)
-    if (!wanted || payload?.kind !== 'graphic-code') {
+    // A graphic made for the Short: still pending, or designed so and drawn again.
+    const pendingGraphic = shot.pending?.kind === 'graphic' ? shot.pending : null
+    const ownBrief: GraphicBrief | null = pendingGraphic
+      ? pendingGraphicBrief(pendingGraphic)
+      : (shot.graphicBrief ?? null)
+    if (!wanted || (payload?.kind !== 'graphic-code' && !pendingGraphic)) {
       shots.push(shot)
       continue
     }
+    const filmPayload = payload?.kind === 'graphic-code' ? payload : null
     const id = `${prefix}-${n}`
     n += 1
 
     const design =
       (options: { firstOnly: true } | { resume: AnswerRetry }, scope: string) =>
       async (): Promise<DesignOutcome> => {
-        const film = await filmBrief(input.projectId, payload.compiled, shot.slot?.startMs)
-        if (!film) return { ok: true, issue: NO_FILM_BRIEF_ISSUE }
-        const { context, slot } = await shortDesignSlot(
-          input.projectId,
-          film,
-          clock,
-          at,
-          scriptText,
-        )
+        let context: GraphicDesignContext
+        let slot: GraphicSlotTiming & { brief: DesignableBrief }
+        let filmDesign: GraphicCode | undefined
+        if (ownBrief) {
+          ;({ context, slot } = await newGraphicSlot(
+            input.projectId,
+            input.sourceChapters,
+            ownBrief,
+            clock,
+            at,
+            scriptText,
+          ))
+        } else {
+          const film = await filmBrief(input.projectId, filmPayload!.compiled, shot.slot?.startMs)
+          if (!film) return { ok: true, issue: NO_FILM_BRIEF_ISSUE }
+          ;({ context, slot } = await shortDesignSlot(input.projectId, film, clock, at, scriptText))
+          filmDesign = film.brief.code
+        }
         try {
           const result = await designGraphic(context, slot, {
             ...options,
             ...(input.guidance ? { guidance: input.guidance } : {}),
             frame: 'short',
-            filmDesign: film.brief.code,
+            ...(filmDesign ? { filmDesign } : {}),
             ...(input.runId ? { bridgeJobScope: `${input.runId}/${scope}` } : {}),
           })
           // Still being written on the bridge: nothing to keep yet (decision 472).
@@ -285,16 +377,28 @@ export async function designShortGraphics(
         }
       }
 
-    const first = await untilAnswered(run, id, design({ firstOnly: true }, id))
-    const second =
-      first.ok && 'retry' in first && first.retry
-        ? await untilAnswered(run, `${id}-retry`, design({ resume: first.retry }, `${id}-retry`))
-        : first
+    // A graphic made for the Short falls back to its still on any failure, a design step
+    // that failed after its retries included; the film's graphic keeps the film's design.
+    let first
+    let second
+    try {
+      first = await untilAnswered(run, id, design({ firstOnly: true }, id))
+      second =
+        first.ok && 'retry' in first && first.retry
+          ? await untilAnswered(run, `${id}-retry`, design({ resume: first.retry }, `${id}-retry`))
+          : first
+    } catch (error) {
+      if (!pendingGraphic || !(error instanceof StepError)) throw error
+      second = {
+        ok: true as const,
+        issue: `the designer failed (${error.message.trim() || 'no reason given'})`,
+      }
+    }
     if (!second.ok) return { ok: false, gate: second.gate }
 
     if (!('code' in second)) {
       const issue = designIssueText('pending' in second ? SHORT_GAVE_UP_ISSUE : second.issue)
-      shots.push({ ...shot, shortDesign: { outcome: 'kept', issue } })
+      shots.push(fellBack(shot, pendingGraphic, issue))
     } else {
       // The review, in a step of its own with its whole time (decision 389).
       // A skipped review keeps the design as it was.
@@ -302,35 +406,91 @@ export async function designShortGraphics(
       // A bridge job collected over further steps with a run (decision 514);
       // a review never answered leaves the design as it is.
       const reviewing = async (bridgeJob?: StepBridgeJob) => {
-        const film = await filmBrief(input.projectId, payload.compiled, shot.slot?.startMs)
-        if (!film) return null
-        const { context, slot } = await shortDesignSlot(
-          input.projectId,
-          film,
-          clock,
-          at,
-          scriptText,
-        )
+        let context: GraphicDesignContext
+        let slot: GraphicSlotTiming & { brief: DesignableBrief }
+        let filmDesign: GraphicCode | undefined
+        if (ownBrief) {
+          ;({ context, slot } = await newGraphicSlot(
+            input.projectId,
+            input.sourceChapters,
+            ownBrief,
+            clock,
+            at,
+            scriptText,
+          ))
+        } else {
+          const film = await filmBrief(input.projectId, filmPayload!.compiled, shot.slot?.startMs)
+          if (!film) return null
+          ;({ context, slot } = await shortDesignSlot(input.projectId, film, clock, at, scriptText))
+          filmDesign = film.brief.code
+        }
         const result = await reviewGraphic(
           context,
           { ...slot, brief: { ...slot.brief, code: designed } },
           {
             frame: 'short',
-            filmDesign: film.brief.code,
+            ...(filmDesign ? { filmDesign } : {}),
             ...(input.guidance ? { guidance: input.guidance } : {}),
             ...(bridgeJob ? { bridgeJob } : {}),
           },
         )
         return result.outcome === 'skipped' ? null : result.code
       }
-      const reviewed = input.runId
-        ? await optionalAnsweredSteps(run, input.runId)(`${id}-review`, reviewing)
-        : await run(`${id}-review`, () => reviewing())
-      shots.push({
-        ...shot,
-        slot: { ...shot.slot!, payload: shortPayload(payload, reviewed ?? designed) },
-        shortDesign: { outcome: 'designed' },
-      })
+      let reviewed: GraphicCode | null = null
+      let reviewFailure: string | null = null
+      try {
+        reviewed = input.runId
+          ? await optionalAnsweredSteps(run, input.runId)(`${id}-review`, reviewing)
+          : await run(`${id}-review`, () => reviewing())
+      } catch (error) {
+        // The film's design stands unreviewed; a graphic made for the Short that
+        // could not be reviewed falls back to its still.
+        if (!pendingGraphic || !(error instanceof StepError)) throw error
+        reviewFailure = `its review failed (${error.message.trim() || 'no reason given'})`
+      }
+      if (reviewFailure !== null) {
+        shots.push(fellBack(shot, pendingGraphic, reviewFailure))
+      } else if (pendingGraphic) {
+        const window = pointGraphicWindow(
+          clock.shots,
+          at,
+          clock.narration.words,
+          clock.narration.narrationEndMs,
+        )
+        const code = reviewed ?? designed
+        logoLibrary ??= await codeLogoLibraryFor(input.projectId)
+        const covers = clock.narration.words
+          .slice(window.firstWord, window.cueEndWord + 1)
+          .map((word) => word.text)
+          .join(' ')
+        shots.push({
+          ...shot,
+          pending: null,
+          slot: {
+            type: 'graphic',
+            startMs: window.startMs,
+            durationMs: window.plannedMs,
+            transition: 'cut',
+            motion: { kind: 'static' },
+            payload: {
+              kind: 'graphic-code',
+              ...codePayload(code, logoLibrary),
+              claimIds: [
+                ...new Set([...code.facts.map((fact) => fact.claimId), ...pendingGraphic.claimIds]),
+              ],
+            },
+          },
+          graphicBrief: { ...ownBrief!, coversText: covers || ownBrief!.coversText },
+          shortDesign: { outcome: 'designed' },
+        })
+      } else {
+        shots.push({
+          ...shot,
+          slot: { ...shot.slot!, payload: shortPayload(filmPayload!, reviewed ?? designed) },
+          ...(ownBrief ? { graphicBrief: ownBrief } : {}),
+          shortDesign: { outcome: 'designed' },
+        })
+      }
     }
 
     // What is designed so far, stored before the next graphic is asked for.
@@ -345,12 +505,34 @@ export async function designShortGraphics(
   }
 
   // Every graphic that plays the film's, including those an earlier run tried.
-  const kept = shots.flatMap((shot, index) =>
-    shot.shortDesign?.outcome === 'kept'
-      ? [
-          `Shot ${index + 1} plays the film's graphic: the Short's own could not be made: ${shot.shortDesign.issue}`,
-        ]
-      : [],
-  )
+  const kept = shots.flatMap((shot, index) => {
+    if (shot.shortDesign?.outcome !== 'kept') return []
+    const issue = shot.shortDesign.issue
+    if (shot.slot?.payload.kind !== 'graphic-code') {
+      return [`Shot ${index + 1} is a still: its graphic could not be made: ${issue}`]
+    }
+    return shot.graphicBrief
+      ? [`Shot ${index + 1} keeps its graphic: a new one could not be made: ${issue}`]
+      : [`Shot ${index + 1} plays the film's graphic: the Short's own could not be made: ${issue}`]
+  })
   return { ok: true, plan: { ...input.plan, shots }, changed: n > 0, kept }
+}
+
+/**
+ * A shot whose design could not be made. A graphic made for the Short becomes
+ * the still it named to fall back on; the film's graphic keeps the film's
+ * design, and a redesign keeps the one it has, saying why.
+ */
+function fellBack(
+  shot: PointPlanShot,
+  pendingGraphic: { fallback: string } | null,
+  issue: string,
+): PointPlanShot {
+  return pendingGraphic
+    ? {
+        ...shot,
+        pending: { kind: 'still', prompt: pendingGraphic.fallback },
+        shortDesign: { outcome: 'kept', issue },
+      }
+    : { ...shot, shortDesign: { outcome: 'kept', issue } }
 }
