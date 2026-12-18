@@ -61,6 +61,11 @@ export interface TextBox {
   color: string
   /** The nearest ancestor's painted background, or null when none paints one (the brand background shows). */
   ground: string | null
+  /**
+   * The share of the line's letters its ancestors' clips hide (overflow or an
+   * `inset()` clip-path), 0 to 1 (decision 546). Absent reads as none.
+   */
+  cut?: number
 }
 
 export interface FrameShot {
@@ -259,22 +264,45 @@ const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`
 const quoted = (text: string) => `"${text.length > 32 ? `${text.slice(0, 31)}…` : text}"`
 
 /**
+ * More than this share of a line's letters hidden by a clip, where the
+ * graphic holds, is text cut off (decision 546). The letters' band already
+ * leaves the font's ascent and descent out, so type set at a line height of 1
+ * in a box of its own size is not cut, and the slack lets a word sit against
+ * the edge of a card that clips it.
+ */
+const CUT_SHARE = 0.15
+
+/**
  * What a moment's measured text shows wrong, or null: two runs that collide,
- * a run past the safe area, or a run too small to read. Only text being read
- * counts (opaque enough and not under a blur); the lines of one run never
- * collide with each other, and two copies of the same words in the same place
- * (a colour change drawn as a crossfade) are one run.
+ * a run past the safe area, a run too small to read, or, with `cuts`, a run
+ * cut off by a box that clips it. Only text being read counts (opaque enough
+ * and not under a blur); the lines of one run never collide with each other,
+ * and two copies of the same words in the same place (a colour change drawn
+ * as a crossfade) are one run.
+ *
+ * Cuts are asked for at the last rest moment alone (decision 546), where the
+ * graphic holds: a word rising out of a mask may still be in its rise at an
+ * earlier rest (the house chapter-title does that), but a box too small for
+ * its type cuts it at the end too.
  */
 export function layoutIssueIn(
   boxes: readonly TextBox[],
   size: FrameSize,
   atMs: number,
+  options: { cuts?: boolean } = {},
 ): string | null {
   const where = `at ${seconds(atMs)} in ${size.orientation}`
   const read = boxes.filter((box) => box.opacity >= READ_OPACITY && !box.moving)
   for (const box of read) {
     if (box.fontPx < MIN_FONT_PX) {
       return `${where}, ${quoted(box.text)} is set at ${Math.round(box.fontPx)} px, too small to read on a phone; set it at least ${MIN_FONT_PX + 6} px`
+    }
+  }
+  if (options.cuts === true) {
+    for (const box of read) {
+      if ((box.cut ?? 0) > CUT_SHARE) {
+        return `${where}, ${quoted(box.text)} is cut off: ${Math.round((box.cut ?? 0) * 100)}% of its letters are hidden by a box that clips it (overflow hidden or a clip-path); make that box big enough for the type at rest, or take the text out of it`
+      }
     }
   }
   const insets = safeInsets(size)
@@ -435,6 +463,7 @@ const MEASURE_IN_PAGE = `(() => {
       let top = line.top + 0.2 * line.height
       let right = line.right
       let bottom = line.bottom - 0.1 * line.height
+      const whole = (right - left) * (bottom - top)
       for (const clip of clips) {
         left = Math.max(left, clip.left)
         top = Math.max(top, clip.top)
@@ -442,7 +471,8 @@ const MEASURE_IN_PAGE = `(() => {
         bottom = Math.min(bottom, clip.bottom)
       }
       if (right - left > 1 && bottom - top > 1) {
-        boxes.push({ node, text, x: left, y: top, width: right - left, height: bottom - top, fontPx, opacity, moving, color, ground })
+        const cut = whole > 0 ? Math.max(0, 1 - ((right - left) * (bottom - top)) / whole) : 0
+        boxes.push({ node, text, x: left, y: top, width: right - left, height: bottom - top, fontPx, opacity, moving, color, ground, cut })
       }
     }
   }
@@ -624,7 +654,7 @@ async function inspectWith(
       await showMoment(page, sample.markup)
       if (measured.includes(atMs)) {
         const boxes = (await page.evaluate(MEASURE_IN_PAGE)) as TextBox[]
-        const issue = layoutIssueIn(boxes, size, atMs)
+        const issue = layoutIssueIn(boxes, size, atMs, { cuts: atMs === measured.at(-1) })
         if (issue !== null) {
           if (!faultsAsFindings) return { ...done(), layoutIssue: issue }
           note(issue)

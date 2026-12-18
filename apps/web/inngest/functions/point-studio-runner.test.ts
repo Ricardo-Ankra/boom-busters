@@ -37,6 +37,8 @@ import {
   TimelineSchema,
 } from '@boom-busters/schemas'
 import type * as Tts from '@/lib/tts'
+import type * as PointDesign from '../lib/point-design'
+import type { GraphicCodePayload, PointPlanRecord, TimelineSlot } from '@boom-busters/schemas'
 import { InngestTestEngine } from '@inngest/test'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { FROZEN_BIBLE_INCOMPLETE_MESSAGE } from '@/lib/bible-gate'
@@ -71,6 +73,14 @@ vi.mock('@/lib/tts', async (importOriginal) => {
   return { ...actual, synthesise: spies.synthesise }
 })
 vi.mock('@/lib/notify', () => ({ notify: vi.fn() }))
+// The real designer unless a test hands it an answer (decision 546's tests do).
+const designShortGraphics = vi.hoisted(() => vi.fn())
+const realDesign = vi.hoisted(() => ({ fn: null as null | ((...args: never[]) => unknown) }))
+vi.mock('../lib/point-design', async (importOriginal) => {
+  const actual = await importOriginal<typeof PointDesign>()
+  realDesign.fn = actual.designShortGraphics as never
+  return { ...actual, designShortGraphics }
+})
 
 const describeDb = requireTestDatabase() ? describe : describe.skip
 
@@ -78,21 +88,32 @@ describeDb('point-studio-runner', () => {
   let engine: InngestTestEngine
   let shortId: string
 
-  const request = (op: 'voice' | 'plan', note: string | null = null) => ({
+  const request = (
+    op: 'voice' | 'plan' | 'graphic',
+    note: string | null = null,
+    shotIndex?: number,
+  ) => ({
     events: [
       {
         name: 'shorts/point.studio.requested',
-        data: { projectId: FIXTURE_PROJECT_ID, shortId, op, note },
+        data: {
+          projectId: FIXTURE_PROJECT_ID,
+          shortId,
+          op,
+          note,
+          ...(shotIndex !== undefined ? { shotIndex } : {}),
+        },
       },
     ] as [{ name: string; data: Record<string, unknown> }],
   })
   const stored = async () => (await getShort(db, shortId))!
-  const claim = (what: 'voice' | 'plan') =>
+  const claim = (what: 'voice' | 'plan' | 'graphic') =>
     claimPointWork(db, shortId, what, new Date(Date.now() - 10 * 60 * 1000))
 
   beforeEach(async () => {
     engine = new InngestTestEngine({ function: pointStudioRunner })
     vi.clearAllMocks()
+    designShortGraphics.mockImplementation(realDesign.fn!)
     vi.stubEnv('MOCK_PROVIDERS', '1')
     await seed(db)
     await truncateRunMirror(db)
@@ -289,5 +310,172 @@ describeDb('point-studio-runner', () => {
       state: 'failed',
       what: 'plan',
     })
+  })
+
+  describe('Redesign one graphic (decision 546)', () => {
+    const payload = (compiled: string, title: string): GraphicCodePayload => ({
+      kind: 'graphic-code',
+      version: 1,
+      compiled,
+      title,
+      words: [{ text: 'margin', atMs: 0 }],
+      durationMs: 4000,
+      logos: {},
+      claimIds: [],
+    })
+    const graphicSlot = (compiled: string, title: string): TimelineSlot => ({
+      type: 'graphic',
+      startMs: 578_340,
+      durationMs: 4000,
+      transition: 'cut',
+      motion: { kind: 'static' },
+      payload: payload(compiled, title),
+    })
+
+    /** The stored plan with shot 1 playing the Short's design of a graphic. */
+    async function withGraphic(): Promise<PointPlanRecord> {
+      const plan = PointPlanRecordSchema.parse((await stored()).pointPlan)
+      const shots = plan.shots.map((shot, at) =>
+        at === 1
+          ? {
+              ...shot,
+              slot: graphicSlot('cut-off code', 'Margin call'),
+              pending: null,
+              shortDesign: { outcome: 'designed' as const },
+            }
+          : shot,
+      )
+      const next = { ...plan, shots }
+      await updateShort(db, shortId, { pointPlan: next })
+      return next
+    }
+    /** What the designer hands back: the plan with that shot's slot redesigned, or kept. */
+    const designing = (outcome: 'designed' | 'kept') =>
+      designShortGraphics.mockImplementation(
+        async (_run: unknown, input: { plan: PointPlanRecord }) => ({
+          ok: true,
+          changed: true,
+          kept: [],
+          plan: {
+            ...input.plan,
+            shots: input.plan.shots.map((shot) =>
+              shot.slot?.payload.kind === 'graphic-code'
+                ? outcome === 'designed'
+                  ? {
+                      ...shot,
+                      slot: { ...shot.slot, payload: payload('whole code', 'Margin call') },
+                      shortDesign: { outcome: 'designed' },
+                    }
+                  : { ...shot, shortDesign: { outcome: 'kept', issue: 'the figure is not cited' } }
+                : shot,
+            ),
+          },
+        }),
+      )
+
+    it(
+      'designs the one shot with the note and stores only it, giving the slot back',
+      { timeout: 120_000 },
+      async () => {
+        const before = await withGraphic()
+        designing('designed')
+        expect(await claim('graphic')).toBe(true)
+
+        const { result } = await engine.execute(request('graphic', 'Show 21,000 whole.', 1))
+
+        expect(result).toMatchObject({ outcome: 'redesigned', shot: 1 })
+        const [, input] = designShortGraphics.mock.calls[0]!
+        expect(input).toMatchObject({
+          only: { startMs: 578_340, compiled: 'cut-off code' },
+          guidance: 'Show 21,000 whole.',
+          prefix: 'redesign-graphic',
+        })
+        const after = await stored()
+        const plan = PointPlanRecordSchema.parse(after.pointPlan)
+        expect(plan.shots[1]!.slot!.payload).toMatchObject({ compiled: 'whole code' })
+        expect(plan.shots.filter((_, at) => at !== 1)).toEqual(
+          before.shots.filter((_, at) => at !== 1),
+        )
+        expect(PointFetchesRecordSchema.parse(after.pointFetches).state).toBeNull()
+        // Nothing was cut and nothing voiced.
+        expect(spies.synthesise).not.toHaveBeenCalled()
+      },
+    )
+
+    it(
+      'keeps the design it has when no new one comes back, and says why',
+      { timeout: 120_000 },
+      async () => {
+        const before = await withGraphic()
+        designing('kept')
+        expect(await claim('graphic')).toBe(true)
+
+        const { result } = await engine.execute(request('graphic', null, 1))
+
+        expect(result).toMatchObject({ outcome: 'skipped' })
+        const after = await stored()
+        expect(PointPlanRecordSchema.parse(after.pointPlan)).toEqual(before)
+        const state = PointFetchesRecordSchema.parse(after.pointFetches).state
+        expect(state).toEqual({
+          state: 'failed',
+          what: 'graphic',
+          reason: 'Shot 2 kept its graphic: the figure is not cited',
+        })
+      },
+    )
+
+    it(
+      'does not write over a shot the owner swapped while it was redesigned',
+      { timeout: 120_000 },
+      async () => {
+        await withGraphic()
+        designing('designed')
+        const swapped = vi.fn(async () => {
+          const plan = PointPlanRecordSchema.parse((await stored()).pointPlan)
+          await updateShort(db, shortId, {
+            pointPlan: {
+              ...plan,
+              shots: plan.shots.map((shot, at) =>
+                at === 1 ? { ...shot, slot: graphicSlot('another code', 'Other') } : shot,
+              ),
+            },
+          })
+        })
+        const designed = designShortGraphics.getMockImplementation()!
+        designShortGraphics.mockImplementation(async (...args: unknown[]) => {
+          await swapped()
+          return designed(...args)
+        })
+        expect(await claim('graphic')).toBe(true)
+
+        const { result } = await engine.execute(request('graphic', null, 1))
+
+        expect(result).toMatchObject({ outcome: 'skipped', reason: 'shot changed' })
+        const plan = PointPlanRecordSchema.parse((await stored()).pointPlan)
+        expect(plan.shots[1]!.slot!.payload).toMatchObject({ compiled: 'another code' })
+        expect(PointFetchesRecordSchema.parse((await stored()).pointFetches).state).toMatchObject({
+          state: 'failed',
+          what: 'graphic',
+        })
+      },
+    )
+
+    it(
+      'refuses a shot that plays no designed graphic, in words',
+      { timeout: 120_000 },
+      async () => {
+        expect(await claim('graphic')).toBe(true)
+
+        const { result } = await engine.execute(request('graphic', null, 0))
+
+        expect(result).toMatchObject({ outcome: 'skipped', reason: 'no graphic' })
+        expect(designShortGraphics).not.toHaveBeenCalled()
+        expect(PointFetchesRecordSchema.parse((await stored()).pointFetches).state).toEqual({
+          state: 'failed',
+          what: 'graphic',
+          reason: 'That shot no longer plays a designed graphic.',
+        })
+      },
+    )
   })
 })

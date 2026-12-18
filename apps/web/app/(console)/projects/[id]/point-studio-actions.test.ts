@@ -42,6 +42,7 @@ import {
   fetchPointShotOptions,
   generatePointStill,
   rebuildPointFromScript,
+  redesignPointGraphic,
   replanPoint,
   revoicePoint,
   rewritePointScript,
@@ -326,6 +327,80 @@ describeDb('point studio actions', () => {
       expect(failed.error).toMatch(/Inngest/)
 
       expect(await revoicePoint(shortId)).toEqual({ ok: true })
+    })
+  })
+
+  describe('redesignPointGraphic (decision 546)', () => {
+    /** Shot 1 plays a designed graphic. */
+    async function withGraphic(): Promise<void> {
+      const plan = PointPlanRecordSchema.parse((await stored()).pointPlan)
+      await updateShort(db, shortId, {
+        pointPlan: {
+          ...plan,
+          shots: plan.shots.map((shot, at) =>
+            at === 1
+              ? {
+                  ...shot,
+                  pending: null,
+                  slot: {
+                    type: 'graphic',
+                    startMs: 578_340,
+                    durationMs: 4000,
+                    transition: 'cut',
+                    motion: { kind: 'static' },
+                    payload: {
+                      kind: 'graphic-code',
+                      version: 1,
+                      compiled: 'code',
+                      title: 'Margin call',
+                      words: [],
+                      durationMs: 4000,
+                      logos: {},
+                      claimIds: [],
+                    },
+                  },
+                }
+              : shot,
+          ),
+        },
+      })
+    }
+
+    it('sends the shot and the note, claims the slot, and refuses a second press', async () => {
+      await withGraphic()
+      expect(await redesignPointGraphic(shortId, 1, '  show 21,000 whole  ')).toEqual({ ok: true })
+      expect(sent()).toEqual([
+        {
+          name: 'shorts/point.studio.requested',
+          data: {
+            projectId: FIXTURE_PROJECT_ID,
+            shortId,
+            op: 'graphic',
+            note: 'show 21,000 whole',
+            shotIndex: 1,
+          },
+        },
+      ])
+      const second = await redesignPointGraphic(shortId, 1, '')
+      expect(second.error).toMatch(/graphic redesign is already running/)
+      expect(sent()).toHaveLength(1)
+    })
+
+    it('sends a blank note as null', async () => {
+      await withGraphic()
+      expect(await redesignPointGraphic(shortId, 1, '   ')).toEqual({ ok: true })
+      expect(sent()[0]).toMatchObject({ data: { op: 'graphic', note: null, shotIndex: 1 } })
+    })
+
+    it('refuses a shot that is no designed graphic, one out of the plan, and a long note', async () => {
+      await withGraphic()
+      expect(await redesignPointGraphic(shortId, 0, '')).toEqual({
+        ok: false,
+        error: 'Only a designed graphic can be redesigned.',
+      })
+      expect((await redesignPointGraphic(shortId, 99, '')).error).toMatch(/no longer in the plan/)
+      expect((await redesignPointGraphic(shortId, 1, 'x'.repeat(501))).ok).toBe(false)
+      expect(send).not.toHaveBeenCalled()
     })
   })
 

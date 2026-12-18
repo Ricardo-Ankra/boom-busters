@@ -244,7 +244,7 @@ export type PointPlanRecord = z.infer<typeof PointPlanRecordSchema>
 
 /**
  * What the Short studio is doing on this Short right now: a fetch, a re-voice,
- * a re-plan, an assemble or a rebuild. Written by an atomic claim before the
+ * a re-plan, an assemble, a rebuild or one graphic's redesign. Written by an atomic claim before the
  * work starts, so a second press is refused while one is in flight; a
  * `startedAt` older than the cooldown may be claimed again (decision 234), so
  * a run that died without a trace cannot lock a Short for good.
@@ -257,6 +257,7 @@ export const POINT_WORK = [
   'plan',
   'assemble',
   'rebuild',
+  'graphic',
 ] as const
 export const PointWorkSchema = z.enum(POINT_WORK)
 export type PointWork = z.infer<typeof PointWorkSchema>

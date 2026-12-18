@@ -24,9 +24,11 @@ vi.mock('@/lib/graphic-design', async (importOriginal) => ({
   loadGraphicContext: (...args: unknown[]) => loadGraphicContext(...args),
 }))
 const listShotSlots = vi.fn()
+const latestTimeline = vi.fn()
 vi.mock('@boom-busters/db', async (importOriginal) => ({
   ...(await importOriginal<typeof Db>()),
   listShotSlots: (...args: unknown[]) => listShotSlots(...args),
+  latestTimeline: (...args: unknown[]) => latestTimeline(...args),
 }))
 
 import {
@@ -162,6 +164,8 @@ beforeEach(() => {
   reviewGraphic.mockResolvedValue({ outcome: 'skipped', reason: 'switched off in Settings' })
   loadGraphicContext.mockReset()
   loadGraphicContext.mockResolvedValue(FILM_CONTEXT)
+  latestTimeline.mockReset()
+  latestTimeline.mockResolvedValue(null)
   listShotSlots.mockReset()
   listShotSlots.mockResolvedValue([
     { id: 'row-0', chapterId: 'chapter-1', type: 'still', brief: {} },
@@ -392,5 +396,84 @@ describe("designShortGraphics: a Short's own graphics (decision 476)", () => {
     )
     const result = await designOf()
     expect(result).toMatchObject({ ok: false, gate: expect.any(Object) })
+  })
+})
+
+describe('designShortGraphics: one graphic redesigned in the studio (decision 546)', () => {
+  /** The Short's own design in the slot, as a first build left it. */
+  const designedSlot: TimelineSlot = {
+    ...graphicSlot,
+    startMs: 578_340,
+    payload: { ...filmPayload, compiled: SHORT_CODE.compiled, title: SHORT_CODE.title },
+  }
+  const twoGraphics = plan([
+    shot(0, photo('a')),
+    shot(10, designedSlot, { shortDesign: { outcome: 'designed' } }),
+    shot(20, photo('b')),
+    shot(30, { ...graphicSlot, payload: { ...filmPayload, title: 'Untried' } }),
+    shot(40, photo('c')),
+  ])
+  const KEY = { startMs: 578_340, compiled: SHORT_CODE.compiled }
+  /** The shot the key names, wherever pacing left it. */
+  const named = (shots: PointPlanShot[]) => shots.find((s) => s.slot?.startMs === 578_340)!
+  /** The master: the film's graphic at the designed shot's start. */
+  const master = {
+    json: {
+      slots: [
+        photo('m'),
+        { ...graphicSlot, startMs: 578_340 },
+        { ...graphicSlot, startMs: 999, payload: { ...filmPayload, compiled: 'other' } },
+      ],
+    },
+  }
+
+  it("designs only the shot named, from the film's brief found through the master, with the note", async () => {
+    latestTimeline.mockResolvedValue(master)
+    designGraphic.mockResolvedValue({ ok: true, code: { ...SHORT_CODE, title: 'Again' } })
+    const result = await designOf({
+      plan: twoGraphics,
+      only: KEY,
+      guidance: 'Show 21,000 whole.',
+      prefix: 'redesign-graphic',
+    })
+    if (!result.ok) throw new Error('unreachable')
+
+    expect(designGraphic).toHaveBeenCalledTimes(1)
+    const [, slot, options] = designGraphic.mock.calls[0]!
+    expect(slot.brief).toMatchObject({ intent: 'The pile kept growing.' })
+    expect(options).toEqual({
+      firstOnly: true,
+      guidance: 'Show 21,000 whole.',
+      frame: 'short',
+      filmDesign: FILM_CODE,
+    })
+    expect(reviewGraphic.mock.calls[0]![2]).toEqual({
+      frame: 'short',
+      filmDesign: FILM_CODE,
+      guidance: 'Show 21,000 whole.',
+    })
+    expect(steps).toEqual(['redesign-graphic-0', 'redesign-graphic-0-review'])
+    const again = named(result.plan.shots)
+    expect(again.shortDesign).toEqual({ outcome: 'designed' })
+    expect(again.slot!.payload).toMatchObject({ title: 'Again' })
+    // The untried graphic is left for a re-plan.
+    const untried = result.plan.shots.find(
+      (s) => s.slot?.payload.kind === 'graphic-code' && s !== again,
+    )
+    expect(untried).toBeDefined()
+    expect(untried!.shortDesign).toBeUndefined()
+  })
+
+  it("says the film's brief is gone when the master has no graphic at the shot's start", async () => {
+    latestTimeline.mockResolvedValue({ json: { slots: [photo('m')] } })
+    const result = await designOf({ plan: twoGraphics, only: KEY })
+    if (!result.ok) throw new Error('unreachable')
+    expect(designGraphic).not.toHaveBeenCalled()
+    expect(named(result.plan.shots).shortDesign).toEqual({
+      outcome: 'kept',
+      issue: NO_FILM_BRIEF_ISSUE,
+    })
+    // The Short's design stays in the slot.
+    expect(named(result.plan.shots).slot).toEqual(designedSlot)
   })
 })

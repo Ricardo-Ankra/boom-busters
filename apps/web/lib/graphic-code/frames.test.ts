@@ -197,6 +197,19 @@ describe('layoutIssueIn (decision 389)', () => {
     // A large word turned away in 3D has a short box and its full size.
     expect(layoutIssueIn([box({ height: 18, fontPx: 150 })], LANDSCAPE, 1000)).toBeNull()
   })
+
+  it('refuses text its own box cuts off where asked, and only then (decision 546)', () => {
+    const cuts = { cuts: true }
+    expect(layoutIssueIn([box({ text: '$21,000', cut: 0.34 })], LANDSCAPE, 11200, cuts)).toBe(
+      'at 11.2 s in landscape, "$21,000" is cut off: 34% of its letters are hidden by a box that clips it (overflow hidden or a clip-path); make that box big enough for the type at rest, or take the text out of it',
+    )
+    // A word against the edge of the card that clips it.
+    expect(layoutIssueIn([box({ cut: 0.12 })], LANDSCAPE, 1000, cuts)).toBeNull()
+    // An earlier rest, where a word may still be rising out of its mask.
+    expect(layoutIssueIn([box({ cut: 0.6 })], LANDSCAPE, 1000)).toBeNull()
+    // Text on its way in or out is not read, cut or not.
+    expect(layoutIssueIn([box({ cut: 0.6, opacity: 0.3 })], LANDSCAPE, 1000, cuts)).toBeNull()
+  })
 })
 
 describe('the page (decision 389)', () => {
@@ -327,6 +340,35 @@ describe.skipIf(!(await browserAvailable()))(
         ['portrait', 1900],
         ['portrait', 2950],
       ])
+    }, 60_000)
+
+    /** A figure in a box that clips it, `rowEm` of its size tall, as the 21,000 graphic set it (decision 546). */
+    const figureIn = (rowEm: number) => `function Graphic(props) {
+  const { width, height } = Remotion.useVideoConfig()
+  const unit = Math.min(width, height) / 1080
+  const size = 200 * unit
+  return (
+    <Remotion.AbsoluteFill style={{ padding: props.safeArea.top + 'px ' + props.safeArea.right + 'px', justifyContent: 'center' }}>
+      <div style={{ position: 'relative', height: size * ${rowEm}, overflow: 'hidden' }}>
+        <div style={{ position: 'absolute', left: 0, bottom: 0, fontFamily: props.brand.fonts.numbers, fontSize: size, lineHeight: 1, whiteSpace: 'nowrap', color: props.brand.colors.accent }}>$21,000</div>
+      </div>
+    </Remotion.AbsoluteFill>
+  )
+}`
+
+    it('refuses a figure its box cuts off, and passes one set at line height 1 in a box its own size (decision 546)', async () => {
+      const inspect = (rowEm: number) =>
+        browserFrames().inspect({
+          compiled: stored(figureIn(rowEm)),
+          props,
+          durationMs: 3000,
+          frames: 'portrait',
+          shots: false,
+        })
+      expect((await inspect(0.6)).layoutIssue).toMatch(
+        /^at 3\.0 s in portrait, "\$21,000" is cut off: \d+% of its letters are hidden/,
+      )
+      expect((await inspect(1)).layoutIssue).toBeNull()
     }, 60_000)
 
     /** The second line pulled over the first, inside a wrapper styled `wrap`. */

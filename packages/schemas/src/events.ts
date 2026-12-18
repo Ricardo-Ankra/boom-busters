@@ -273,12 +273,17 @@ export const ShortsPointBuildRequestedSchema = z.object({
   pointId: UlidSchema,
 })
 
-/** The Short studio's Re-voice and Re-plan acts on one point Short (design 6). */
+/**
+ * The Short studio's Re-voice and Re-plan acts on one point Short (design 6),
+ * and its Redesign of one graphic shot (decision 546), which names the shot.
+ */
 export const ShortsPointStudioRequestedSchema = z.object({
   ...projectRef,
   shortId: UlidSchema,
-  op: z.enum(['voice', 'plan']),
+  op: z.enum(['voice', 'plan', 'graphic']),
   note: z.string().nullable(),
+  /** The graphic shot to redesign; only with `op: 'graphic'`. */
+  shotIndex: z.number().int().min(0).optional(),
 })
 
 /**

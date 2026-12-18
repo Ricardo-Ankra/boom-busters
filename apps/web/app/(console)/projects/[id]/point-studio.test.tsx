@@ -24,6 +24,7 @@ const actions = vi.hoisted(() => ({
   savePointScript: vi.fn(),
   revoicePoint: vi.fn(),
   replanPoint: vi.fn(),
+  redesignPointGraphic: vi.fn(),
   savePointShot: vi.fn(),
   fetchPointShotOptions: vi.fn(),
   generatePointStill: vi.fn(),
@@ -37,6 +38,7 @@ vi.mock('./point-studio-actions', () => ({
   savePointScript: (...args: unknown[]) => actions.savePointScript(...args),
   revoicePoint: (...args: unknown[]) => actions.revoicePoint(...args),
   replanPoint: (...args: unknown[]) => actions.replanPoint(...args),
+  redesignPointGraphic: (...args: unknown[]) => actions.redesignPointGraphic(...args),
   savePointShot: (...args: unknown[]) => actions.savePointShot(...args),
   fetchPointShotOptions: (...args: unknown[]) => actions.fetchPointShotOptions(...args),
   generatePointStill: (...args: unknown[]) => actions.generatePointStill(...args),
@@ -330,6 +332,47 @@ describe('PointStudio', () => {
     expect(actions.generatePointStill).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: 'Generate it' }))
     expect(actions.generatePointStill).toHaveBeenCalledWith(SHORT_ID, 1, 'A cracked ledger')
+  })
+
+  it('offers Redesign on a graphic shot alone, and sends the shot and its note (decision 546)', async () => {
+    const user = userEvent.setup()
+    const base = studioModel()
+    renderStudio(
+      studioModel({
+        shots: [base.shots[0]!, { ...base.shots[1]!, type: 'graphic', source: 'long form' }],
+      }),
+    )
+    expect(screen.queryByRole('button', { name: "Redesign shot 1's graphic" })).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: "Redesign shot 2's graphic" }))
+    await user.type(
+      screen.getByLabelText('Shot 2: what should change? (optional)'),
+      'Show 21,000 whole',
+    )
+    await user.click(screen.getByRole('button', { name: 'Redesign it' }))
+    expect(actions.redesignPointGraphic).toHaveBeenCalledWith(SHORT_ID, 1, 'Show 21,000 whole')
+    // The form closes once the request is in.
+    expect(screen.queryByLabelText('Shot 2: what should change? (optional)')).toBeNull()
+  })
+
+  it('marks the redesign as mock in mock mode, and says it is running while it runs', async () => {
+    const user = userEvent.setup()
+    const base = studioModel()
+    const graphicShots = [base.shots[0]!, { ...base.shots[1]!, type: 'graphic' }]
+    const { unmount } = render(
+      <PointStudio
+        short={card(studioModel({ shots: graphicShots }))}
+        live={false}
+        onClose={vi.fn()}
+      />,
+    )
+    await user.click(screen.getByRole('button', { name: "Redesign shot 2's graphic" }))
+    expect(screen.getByRole('button', { name: 'Redesign it (mock)' })).toBeInTheDocument()
+    unmount()
+
+    renderStudio(studioModel({ shots: graphicShots, pending: 'graphic' }))
+    expect(screen.getByRole('status')).toHaveTextContent('Redesigning the graphic')
+    expect(screen.getByRole('button', { name: "Redesign shot 2's graphic" })).toBeDisabled()
   })
 
   it('Re-voice and Re-plan shots each ask first, and Re-plan carries the note', async () => {

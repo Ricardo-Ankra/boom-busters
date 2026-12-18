@@ -15930,3 +15930,55 @@ so press Stop, then Back to visuals. On chapter 2, select the graphic alone
 and press Re-plan this stretch: the stretch now runs from "Picture a student"
 to the chart, which covers all four uncovered paragraphs. Check chapters 7
 and 9 for gap notes the same way.
+
+## A Short's graphic can be redesigned in the studio, and cut-off text is refused (decision 546)
+
+Owner report, 2026-12-18: on the Short "The never-sell company sold bitcoin
+in 2022" the 21,000 bitcoin graphic looked bad, and the Short studio had no
+way to redesign or regenerate a graphic. A read-only production read and a
+local render of shot 5 showed the figure "$21,000" with the top third of its
+digits sliced off at every moment from 4.7 s to the end: the designer set it
+in a row with `overflow: hidden` shorter than the type. The layout check
+clipped each text box by its ancestors before measuring it, so a sliced
+figure passed as a smaller box (no issue, no finding).
+
+- [x] The page measure reports each line's `cut`: the share of its letters'
+      band its clipping ancestors hide. `layoutIssueIn` refuses a run more
+      than 15% cut, read and not moving, at the last rest moment of each
+      frame size only. The stored 21,000 design is refused ("$21,000 is cut
+      off: 34% of its letters are hidden"); the Short's two other graphics
+      and all 19 house exemplars pass.
+- [x] Shot rows playing a designed graphic carry "Redesign this graphic",
+      opening a note box ("what should change? (optional)") and "Redesign
+      it". `redesignPointGraphic` claims the studio's slot as new work kind
+      `graphic` (held 45 minutes, as a re-plan) and sends
+      `shorts/point.studio.requested` with `op: 'graphic'` and `shotIndex`.
+- [x] The runner designs that one shot through `designShortGraphics` with
+      `only` (the shot named by its slot's start and code, since pacing can
+      merge shots) and the note as the designer's and reviewer's guidance.
+      It writes back only that shot, and only if the stored shot still plays
+      the code it started from. A design that does not come back leaves the
+      graphic as it was and says why on the studio; it never puts the film's
+      back.
+- [x] The film's brief for a shot already designed for the Short is found
+      through the master: the graphic slot at the shot's start gives the
+      film's code, and the board row holding that code gives the brief.
+
+Decisions made:
+
+- **Calls made without the owner (correct any).** Cuts are checked only at
+  the held end, because the house chapter-title raises words out of a mask
+  and one was still rising at an earlier rest moment; a box too small for
+  its type cuts it at the end too. 15% rather than 10% because the house
+  lower-third sits a word against its card's clipping edge at 11%. The Short
+  stores no source for its own designs, so the redesign shows the designer
+  the film's design and the note, not the Short's current code. The redesign
+  does not re-render: the owner presses Assemble and render after it lands,
+  as after a re-plan.
+
+**Ships with the Vercel deploy.** No migration, no stack deploy.
+
+**Open for the owner, on "The never-sell company sold bitcoin in 2022":**
+open the Short studio, press "Redesign this graphic" on shot 5 (the
+21,000 margin-call graphic), optionally note "show $21,000 whole", press
+Redesign it, and when it lands press Assemble and render.
