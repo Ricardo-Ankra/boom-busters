@@ -17,6 +17,8 @@ import {
   setCastPhotos,
   socialPosts,
   setOccupiedPlate,
+  providerCredentials,
+  setCredential,
   setSetPlates,
   updateProjectSet,
   updateChannelSettings,
@@ -43,7 +45,9 @@ import type {
 } from '@boom-busters/schemas'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { listLedger } from '@boom-busters/cost'
+import { eq } from 'drizzle-orm'
 import { db } from '@/lib/db'
+import { env } from '@/lib/env'
 import * as modelCatalogue from '@/lib/model-catalogue'
 import * as storage from '@/lib/storage'
 import { PHOTOGRAPH_LINE } from './photograph-lines'
@@ -969,9 +973,9 @@ References attached: 1 photograph of Emad Mostaque.`
       it('still stamps the occupants when storage cannot be read', async () => {
         await kitchen()
         const set = (await listProjectSets(db, FIXTURE_PROJECT_ID))[0] as ProjectSet
-        vi.spyOn(storage, 'getObjectBytes').mockRejectedValue(
-          new ValidationError('no bucket', { field: 'storage' }),
-        )
+        const unreadable = vi
+          .spyOn(storage, 'getObjectBytes')
+          .mockRejectedValue(new ValidationError('no bucket', { field: 'storage' }))
 
         const materials = await referenceMaterials(
           [],
@@ -981,11 +985,45 @@ References attached: 1 photograph of Emad Mostaque.`
           false,
           'east',
           true,
-        )
+        ).finally(() => unreadable.mockRestore())
 
         expect(materials.references).toEqual([])
         expect(materials.occupied).toBe(false)
         expect(materials.occupants.map((o) => o.label)).toEqual(['the father', 'the mother'])
+      })
+
+      it('sends the occupants line to the generator when storage cannot be read', async () => {
+        await kitchen()
+        vi.stubEnv('MOCK_PROVIDERS', '')
+        await setCredential(db, 'google', 'google-test-key', env.SECRETS_ENCRYPTION_KEY)
+        const unreadable = vi
+          .spyOn(storage, 'getObjectBytes')
+          .mockRejectedValue(new ValidationError('no bucket', { field: 'storage' }))
+        const real = modelCatalogue.stillGenerator
+        const sent: string[] = []
+        const capture = vi
+          .spyOn(modelCatalogue, 'stillGenerator')
+          .mockImplementation((provider, catalogue) => ({
+            ...real(provider, catalogue),
+            generate: async (request) => {
+              sent.push(request.prompt)
+              throw new Error('stop after capture')
+            },
+          }))
+        const route = { provider: 'google' as const, model: 'gemini-3-pro-image' }
+        try {
+          await expect(
+            generateStillCandidates(occupantsStill, FIXTURE_PROJECT_ID, route),
+          ).rejects.toThrow('stop after capture')
+        } finally {
+          capture.mockRestore()
+          unreadable.mockRestore()
+          await db.delete(providerCredentials).where(eq(providerCredentials.provider, 'google'))
+        }
+
+        expect(sent).toHaveLength(1)
+        expect(sent[0]).toContain('Occupants: the father: 50s, grey beard; the mother: 40s.')
+        expect(sent[0]).not.toContain('is for the people only')
       })
 
       it('prices an occupants still on three object references', async () => {
