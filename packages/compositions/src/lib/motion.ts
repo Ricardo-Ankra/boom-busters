@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react'
-import type { CropFocus, MediaRef } from '@boom-busters/schemas'
+import { cropObjectPosition, type CropFocus, type MediaRef } from '@boom-busters/schemas'
 import { withAlpha } from '../components/brand'
 
 /** Smoothstep — gentle in and out, no library, no surprises. */
@@ -41,9 +41,7 @@ export function punchScale(scale: number, durationMs: number, tMs: number): numb
  * the browser default these components always rendered with.
  */
 export function cropPosition(crop: CropFocus | undefined): string {
-  if (crop === 'left') return '0% 50%'
-  if (crop === 'right') return '100% 50%'
-  return '50% 50%'
+  return cropObjectPosition(crop)
 }
 
 /** dB → linear amplitude, the audio side of `gainAt`. */

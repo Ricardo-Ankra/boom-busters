@@ -3,7 +3,7 @@
 import * as React from 'react'
 import { useRouter } from 'next/navigation'
 import { Loader2, PenLine, RefreshCw, Save, Search, X } from 'lucide-react'
-import { SHORT_PHASE_WINDOWS, SHORT_RULES } from '@boom-busters/schemas'
+import { SHORT_PHASE_WINDOWS, SHORT_RULES, cropObjectPosition } from '@boom-busters/schemas'
 import type { CropFocus, PointShotMotion, ShortPhase } from '@boom-busters/schemas'
 import { ConfirmButton } from '@/components/confirm-button'
 import { Button } from '@/components/ui/button'
@@ -514,9 +514,14 @@ function ShotRow({
   const [prompt, setPrompt] = React.useState('')
   const [redesigning, setRedesigning] = React.useState(false)
   const [steer, setSteer] = React.useState('')
+  // The crop a pointer or focus rests on, framed in the preview before it is saved.
+  const [hoverCrop, setHoverCrop] = React.useState<CropFocus | null>(null)
   const busy = busyOutside || acting
   const n = shot.index + 1
   const graphic = shot.type === 'graphic'
+  const framedCrop = hoverCrop ?? shot.crop
+  const previewing = hoverCrop !== null && hoverCrop !== shot.crop
+  const framing = { objectPosition: cropObjectPosition(framedCrop) }
 
   return (
     <div
@@ -525,12 +530,38 @@ function ShotRow({
       className="flex flex-col gap-2 rounded-[8px] border border-[var(--color-border)] p-3"
     >
       <div className="flex flex-wrap items-center gap-3">
-        <div className="flex h-[64px] w-[36px] shrink-0 items-center justify-center overflow-hidden rounded-[4px] border border-[var(--color-border)] bg-black text-[10px] text-[var(--color-text-muted)]">
-          {shot.thumbUrl ? (
-            <img src={shot.thumbUrl} alt="" className="h-full w-full object-cover" />
-          ) : (
-            <span className="px-0.5 text-center capitalize">{shot.type}</span>
-          )}
+        {/* The 9:16 frame the render fills, cropped as the render crops it. */}
+        <div className="flex shrink-0 flex-col items-center gap-1">
+          <div
+            aria-label={`Shot ${n} preview, cropped ${framedCrop}`}
+            data-crop={framedCrop}
+            className={`flex h-[128px] w-[72px] items-center justify-center overflow-hidden rounded-[4px] border bg-black text-[10px] text-[var(--color-text-muted)] ${
+              previewing ? 'border-[var(--color-accent)]' : 'border-[var(--color-border)]'
+            }`}
+          >
+            {shot.thumbUrl && shot.thumbKind === 'video' ? (
+              <video
+                src={shot.thumbUrl}
+                muted
+                playsInline
+                preload="metadata"
+                className="h-full w-full object-cover"
+                style={framing}
+              />
+            ) : shot.thumbUrl ? (
+              <img
+                src={shot.thumbUrl}
+                alt=""
+                className="h-full w-full object-cover"
+                style={framing}
+              />
+            ) : (
+              <span className="px-0.5 text-center capitalize">{shot.type}</span>
+            )}
+          </div>
+          {previewing ? (
+            <span className="text-[11px] text-[var(--color-accent)]">Preview: not saved</span>
+          ) : null}
         </div>
         <div className="flex min-w-[160px] flex-1 flex-col text-[12px] text-[var(--color-text-secondary)]">
           <span className="font-semibold">Shot {n}</span>
@@ -629,6 +660,13 @@ function ShotRow({
           className="flex flex-wrap items-center gap-1.5"
           role="group"
           aria-label={`Shot ${n} crop`}
+          // On the group, not the buttons: a button disabled mid-save fires no
+          // mouseleave, which would leave the preview stuck on its crop.
+          onMouseLeave={() => setHoverCrop(null)}
+          onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+              setHoverCrop(null)
+          }}
         >
           <span className="text-[12px] text-[var(--color-text-secondary)]">Crop</span>
           {CROPS.map((crop) => (
@@ -639,6 +677,8 @@ function ShotRow({
               aria-label={`Shot ${n} crop ${crop.label}`}
               busy={pressed === `crop-${crop.value}`}
               disabled={busy || shot.crop === crop.value}
+              onMouseEnter={() => setHoverCrop(crop.value)}
+              onFocus={() => setHoverCrop(crop.value)}
               onClick={() =>
                 void act(
                   () => savePointShot(shortId, shot.index, null, crop.value, shot.motion),

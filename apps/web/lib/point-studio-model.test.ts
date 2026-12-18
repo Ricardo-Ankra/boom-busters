@@ -163,6 +163,7 @@ describeDb('pointStudioModel', () => {
     expect(model.library[0]!.slot.payload.kind).toBe('image')
     const longFormShot = model.shots.find((shot) => shot.source === 'long form')
     expect(longFormShot?.thumbUrl).toMatch(/^https:\/\/signed\.example\//)
+    expect(longFormShot?.thumbKind).toBe('image')
     expect(model.fetched.length).toBeGreaterThan(0)
     expect(model.fetched.every((option) => option.id !== '')).toBe(true)
   })

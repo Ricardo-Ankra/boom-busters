@@ -15982,3 +15982,31 @@ Decisions made:
 open the Short studio, press "Redesign this graphic" on shot 5 (the
 21,000 margin-call graphic), optionally note "show $21,000 whole", press
 Redesign it, and when it lands press Assemble and render.
+
+## The Short studio previews a shot's crop before it is saved (decision 547)
+
+Owner ask (2026-12-18): see what Left, Centre and Right do to a shot without
+rendering and hoping.
+
+- [x] Each shot's preview is a 72 by 128 frame (9:16) that crops the picture
+      with the same `object-position` the render uses, from one function,
+      `cropObjectPosition` in `@boom-busters/schemas`. The compositions'
+      `cropPosition` now calls it, so the two cannot drift.
+- [x] Hovering or focusing a crop button frames the preview at that crop, with
+      an accent border and "Preview: not saved"; leaving the button group puts
+      the saved crop back. Clicking saves as before (free, no render).
+- [x] A stock clip's preview is a muted `<video>` (first frame), where it was
+      an `<img>` that could not show an mp4. `PointStudioShot.thumbKind` says
+      which.
+
+Decisions made:
+
+- **Calls made without the owner (correct any).** Hover and focus preview
+  rather than a separate preview control, so the three crop buttons stay the
+  only thing to press. The leave handler sits on the button group, because a
+  button disabled mid-save fires no mouseleave. The preview shows the crop
+  only: Push in, Pull out and Punch zoom in at render time, so those shots end
+  tighter than the frame shown. A drawn card (headline, chart, graphic) has no
+  picture to crop and still shows its type.
+
+**Ships with the Vercel deploy.** No migration, no stack deploy.
