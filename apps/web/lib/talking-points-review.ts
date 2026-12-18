@@ -10,8 +10,9 @@ import {
   channelForProject,
 } from '@boom-busters/db'
 import type { Database } from '@boom-busters/db'
-import { canonicalModelId, estimateRenderCostUsd } from '@boom-busters/schemas'
+import { canonicalModelId, estimateRenderCostUsd, SHORT_RULES } from '@boom-busters/schemas'
 import type { ShortType, TalkingPoint } from '@boom-busters/schemas'
+import { graphicDesignEstimateUsd } from '@/lib/motion-estimates'
 import { stillSlotEstimateUsd } from '@/lib/visual-assets'
 
 /**
@@ -110,7 +111,14 @@ export function talkingPointCards(
 export async function pointShortEstimateUsd(db: Database, channelId: string): Promise<number> {
   const settings = await getChannelSettings(db, channelId)
   const { settings: workspace } = await getWorkspace(db)
-  const stills = NEW_IMAGES_PER_SHORT * (await stillSlotEstimateUsd(channelId))
+  // With new pictures a Short draws up to the larger still cap and has each
+  // figure it says designed as a graphic (design 2026-12-18); at most that many.
+  const fresh = settings.features.shortPictures === 'new'
+  const stillCount = fresh ? SHORT_RULES.newStillsMax : NEW_IMAGES_PER_SHORT
+  const stills = stillCount * (await stillSlotEstimateUsd(channelId))
+  const graphics = fresh
+    ? SHORT_RULES.newGraphicsMax * graphicDesignEstimateUsd(settings, workspace)
+    : 0
   const narration = estimateTtsUsd({
     provider: settings.tts.provider,
     characters: NARRATION_CHARACTERS,
@@ -127,7 +135,9 @@ export async function pointShortEstimateUsd(db: Database, channelId: string): Pr
       }),
     0,
   )
-  return stills + narration + calls + estimateRenderCostUsd(SHORT_RENDER_SECONDS, 'short')
+  return (
+    stills + graphics + narration + calls + estimateRenderCostUsd(SHORT_RENDER_SECONDS, 'short')
+  )
 }
 
 export async function talkingPointsModel(

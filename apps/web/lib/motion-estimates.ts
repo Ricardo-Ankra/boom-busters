@@ -94,6 +94,11 @@ export function derivationEstimateTable(
   }
 }
 
+/** One graphic's design: the build call on the graphics route, the figure a Short's estimate counts per graphic. */
+export function graphicDesignEstimateUsd(settings: Settings, workspace: WorkspaceSettings): number {
+  return routeEstimate(settings, workspace, 'graphics', DERIVE_TOKENS.build)
+}
+
 /** The painted theme card's one vision call, priced on the direction route. */
 const PAINTED_THEME_TOKENS = { in: 6000, out: 2500 }
 

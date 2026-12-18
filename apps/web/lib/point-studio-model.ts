@@ -27,6 +27,7 @@ import type {
   PointVoiceRecord,
   PointWork,
   ShortPhase,
+  ShortPictures,
   SlotCandidate,
   Timeline,
   TimelineSlot,
@@ -103,6 +104,8 @@ export interface PointStudioShot {
   source: 'long form' | 'new'
   /** The words heard over this shot, from the same clock as its time; empty when none can be read. */
   narration: string
+  /** The prompt of a still still waiting to be drawn; absent for any other shot. */
+  prompt?: string
 }
 
 export interface PointStudioParagraph {
@@ -162,12 +165,15 @@ function srcOf(slot: TimelineSlot): { r2Key?: string; externalUrl?: string } | n
 }
 
 /** The findings of one stored Short, from its compiled master. Empty for a draft. */
-export function pointFindings(row: {
-  sourceTimeline: unknown
-  pointScript: unknown
-  pointPlan: unknown
-  pointFetches: unknown
-}): RuleFinding[] {
+export function pointFindings(
+  row: {
+    sourceTimeline: unknown
+    pointScript: unknown
+    pointPlan: unknown
+    pointFetches: unknown
+  },
+  pictures: ShortPictures = 'film',
+): RuleFinding[] {
   const timeline = TimelineSchema.safeParse(row.sourceTimeline)
   const script = PointScriptRecordSchema.safeParse(row.pointScript)
   const plan = PointPlanRecordSchema.safeParse(row.pointPlan)
@@ -177,6 +183,8 @@ export function pointFindings(row: {
     timeline: timeline.data,
     paragraphs: script.data.paragraphs,
     newImageCount: countNewPictures(plan.data, fetches.success ? fetches.data : null),
+    pictures,
+    newGraphicCount: plan.data.shots.filter((shot) => shot.graphicBrief !== undefined).length,
   })
 }
 
@@ -308,11 +316,22 @@ export async function pointStudioModel(
       thumbUrl: slot ? await shotUrlOf(slot) : null,
       thumbKind:
         slot?.payload.kind === 'image' || slot?.payload.kind === 'video' ? slot.payload.kind : null,
-      type: slot ? (slot.payload.kind === 'graphic-code' ? 'graphic' : slot.type) : 'pending',
+      type: slot
+        ? slot.payload.kind === 'graphic-code'
+          ? 'graphic'
+          : slot.type
+        : shot.pending?.kind === 'graphic'
+          ? 'graphic'
+          : 'pending',
       crop: shot.crop,
       motion: shot.motion,
-      source: isNew ? 'new' : 'long form',
+      // A picture or graphic still waiting to be made is, by definition, new.
+      source:
+        isNew || shot.pending?.kind === 'still' || shot.pending?.kind === 'graphic'
+          ? 'new'
+          : 'long form',
       narration: narrationOf(index),
+      ...(shot.pending?.kind === 'still' ? { prompt: shot.pending.prompt } : {}),
     })
   }
   const inPlan = (slot: TimelineSlot): boolean =>
@@ -356,7 +375,7 @@ export async function pointStudioModel(
     shots,
     library,
     fetched,
-    findings: pointFindings(row),
+    findings: pointFindings(row, channel.settings?.features?.shortPictures ?? 'film'),
     stillEstimateUsd: await stillSlotEstimateUsd(channel.channelId),
     medium: channel.bible.medium,
     scriptBehind: sources.scriptVersion > script.scriptVersion,

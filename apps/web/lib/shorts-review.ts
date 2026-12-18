@@ -369,11 +369,16 @@ export async function shortsModel(
   }
 
   // Priced once per read, only when a teaser will show the studio at all.
-  const teaserChannel = rows.some((row) => row.kind === 'teaser')
-    ? await channelForProject(db, projectId)
-    : null
-  const stillEstimateUsd = teaserChannel ? await stillSlotEstimateUsd(teaserChannel.channelId) : 0
+  const hasTeaser = rows.some((row) => row.kind === 'teaser')
+  const teaserChannel =
+    hasTeaser || rows.some((row) => row.kind === 'point')
+      ? await channelForProject(db, projectId)
+      : null
+  const stillEstimateUsd =
+    teaserChannel && hasTeaser ? await stillSlotEstimateUsd(teaserChannel.channelId) : 0
   const medium: Medium = teaserChannel?.bible.medium ?? 'photograph'
+  // A point card's findings count follows the channel's choice of pictures.
+  const pictures = teaserChannel?.settings?.features?.shortPictures ?? 'film'
 
   // One query for every card's render (decision 237), not one per card.
   const rendersById = await getRendersByIds(
@@ -453,7 +458,7 @@ export async function shortsModel(
                 const title = sources.chapters[index]?.title
                 return title ? [title] : []
               }),
-              findings: pointFindings(row).length,
+              findings: pointFindings(row, pictures).length,
               scriptBehind: sources.scriptVersion > pointScript.data.scriptVersion,
             }
           : null,

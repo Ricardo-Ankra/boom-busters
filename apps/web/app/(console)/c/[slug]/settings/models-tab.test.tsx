@@ -223,6 +223,24 @@ it('switches the graphics review off and on beside the Motion critic route, on b
   })
 })
 
+it('chooses where a Short gets its pictures, from the film by default, and saves the choice', async () => {
+  renderModelsTab()
+  const select = screen.getByRole('combobox', { name: 'Short pictures' })
+  expect(select).toHaveValue('film')
+  expect(screen.getByRole('option', { name: 'From the film' })).toHaveValue('film')
+  expect(screen.getByRole('option', { name: 'New for the Short' })).toHaveValue('new')
+  expect(
+    screen.getByText(
+      'New for the Short draws every still in 9:16 and designs a graphic for each figure the Short says: up to 8 new stills and 3 graphics a Short.',
+    ),
+  ).toBeInTheDocument()
+
+  await userEvent.selectOptions(select, 'new')
+  expect(saveSettings).toHaveBeenCalledWith('01J00000000000000000000001', {
+    features: { shortPictures: 'new' },
+  })
+})
+
 it('offers a Motion graphics route (decision 289)', () => {
   renderModelsTab()
   expect(screen.getByRole('combobox', { name: 'Motion graphics model' })).toHaveValue(
