@@ -71,6 +71,7 @@ export async function planPointShotsWith(
               castNames: (input.cast ?? []).map((c) => c.name),
               setNames: (input.sets ?? []).map((s) => s.name),
               claimCount: (input.claims ?? []).length,
+              words: input.words.map((w) => w.text),
             }
           : { wordCount: input.words.length, libraryCount: input.library.length },
         note,
