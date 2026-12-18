@@ -67,7 +67,7 @@ const VIEW_REQUEST_LABELS: Record<SetViewRequest, string> = {
 interface CandidateBatch {
   list: SlotCandidate[]
   views: SetPlateView[]
-  /** The batch is for the set's occupied view (decision 548): a pick replaces it and never counts against the plate cap. */
+  /** The batch is for the set's occupied view (decision 549): a pick replaces it and never counts against the plate cap. */
   occupied?: boolean
 }
 
@@ -96,7 +96,7 @@ export interface SetCardProps {
   viewEstimatesUsd?: Readonly<Record<string, number>>
   /**
    * What the occupied view of each set with occupants and a plate will spend,
-   * by set id (decision 548). It is a still conditioned on the north plate that
+   * by set id (decision 549). It is a still conditioned on the north plate that
    * buys a plate's count of images, so it is priced on that route.
    */
   occupiedEstimatesUsd?: Readonly<Record<string, number>>
@@ -340,7 +340,7 @@ function SetRow({
   const [occupants, setOccupants] = React.useState(set.occupants)
   React.useEffect(() => setOccupants(set.occupants), [set.occupants])
   const occupiedInputRef = React.useRef<HTMLInputElement | null>(null)
-  // The occupied view (decision 548) is offered once there are saved
+  // The occupied view (decision 549) is offered once there are saved
   // occupants to draw; generating it also needs the north plate it is built on.
   const hasOccupants = parseOccupants(set.occupants).length > 0
   const hasNorth = set.plates.some((plate) => plate.view === 'north')

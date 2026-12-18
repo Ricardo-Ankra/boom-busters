@@ -3,7 +3,7 @@ import { VISUAL_PLAN_TITLE } from '../global-setup'
 import { channelPath, signIn } from './fixtures'
 
 /**
- * A set's occupants (decision 548): the people who belong to one room, typed
+ * A set's occupants (decision 549): the people who belong to one room, typed
  * on the Set card and shown in a still with the "Occupants in shot" toggle.
  *
  * The occupied view (the generated plate of the room with its people) is not
@@ -50,7 +50,7 @@ test.beforeEach(async ({ page }) => {
   await openPlan(page)
 })
 
-test.describe('set occupants (decision 548)', () => {
+test.describe('set occupants (decision 549)', () => {
   // This spec can be the first to hit each page on a fresh dev server, which
   // compiles for several seconds per page; the default 30 s is too tight.
   test.setTimeout(90_000)

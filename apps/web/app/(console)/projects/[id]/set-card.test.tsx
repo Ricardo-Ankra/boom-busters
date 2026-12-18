@@ -684,7 +684,7 @@ describe('SetCard', () => {
   })
 })
 
-// Decision 548: a set's non-cast people, and the one view of the room that holds their faces.
+// Decision 549: a set's non-cast people, and the one view of the room that holds their faces.
 describe('SetCard occupants', () => {
   const people = 'the father: 50s, grey beard\nthe mother: 40s, dark hair'
   const stored = {

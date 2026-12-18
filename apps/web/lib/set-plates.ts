@@ -161,7 +161,7 @@ export function setPlateBrief(
 }
 
 /**
- * The brief a set's occupied view is drawn from (decision 548): the room from
+ * The brief a set's occupied view is drawn from (decision 549): the room from
  * the north viewpoint with its occupants in it, so every later still of the
  * room can be given the same faces. It names the set, and the north plate
  * travels as the facing wall, as for any compass view. It never sets
@@ -342,7 +342,7 @@ export function describeCamera(
 
 /**
  * Every photo a set card shows, keyed by content hash: the plates and the
- * occupied view (decision 548). The card looks the occupied view up in the
+ * occupied view (decision 549). The card looks the occupied view up in the
  * same map, so a map built from the plates alone leaves it blank.
  */
 export async function presignSetPlateUrls(

@@ -187,7 +187,7 @@ export async function updateProjectSet(
       )
     }
     // A blank label would reach a prompt as a person nobody can name; the
-    // parser lets one through, so it is refused here (decision 548).
+    // parser lets one through, so it is refused here (decision 549).
     if (lines.some((o) => o.label === '')) {
       throw new ValidationError('Each occupant needs a label before the colon.', {
         field: 'occupants',
@@ -226,7 +226,7 @@ export async function setSetPlates(
 
 /**
  * Store, replace or clear the occupied view: the one image of the room with its
- * occupants in it (decision 548). The caller deletes a replaced object.
+ * occupants in it (decision 549). The caller deletes a replaced object.
  */
 export async function setOccupiedPlate(
   db: Database,
@@ -269,7 +269,7 @@ export async function deleteProjectSet(db: Database, id: string): Promise<void> 
  * and description are written before the producer opens the card. A name
  * already in the sets, live or dismissed, compared without regard to case,
  * is left alone: what the producer edited or removed stays edited or
- * removed. A new set takes the location's occupants (decision 548); an existing
+ * removed. A new set takes the location's occupants (decision 549); an existing
  * one keeps what the producer left, even when that is nothing. Returns the
  * sets it added.
  */

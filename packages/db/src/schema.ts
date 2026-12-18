@@ -1440,7 +1440,7 @@ export const projectSets = pgTable(
       .default(sql`'[]'::jsonb`)
       .$type<Record<string, unknown>[]>(),
     /**
-     * The people who belong to this room (decision 548), one `label: look`
+     * The people who belong to this room (decision 549), one `label: look`
      * line each, at most four. Seeded from the book on insert only; the
      * producer's edits are never overwritten by a redraft.
      */

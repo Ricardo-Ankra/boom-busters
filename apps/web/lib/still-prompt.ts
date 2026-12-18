@@ -139,7 +139,7 @@ export function routeForBrief(
   const people = depictedMembers(brief.depicts, cast).filter((m) => m.photos.length > 0)
   const set = setForBrief(brief.set, sets)
   // An occupied view counts as a set plate once the shot is flagged for it
-  // and the set has occupants, as the run attaches it then (decision 548).
+  // and the set has occupants, as the run attaches it then (decision 549).
   const occupied =
     set !== null &&
     brief.type === 'still' &&
@@ -354,7 +354,7 @@ export function planStillReferences(
 }
 
 /**
- * 'occupied' is a set's occupied view (decision 548): put together exactly
+ * 'occupied' is a set's occupied view (decision 549): put together exactly
  * like a 'still' (the scene line allows people), but bought like a plate, so
  * the card offers a pair to choose from.
  */

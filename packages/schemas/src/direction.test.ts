@@ -801,7 +801,7 @@ describe('book characters', () => {
   it('parses a stored book without characters', () => {
     expect(DirectorsBookSchema.parse(book).characters).toEqual([])
   })
-  it('keeps a ninth character, the channel protagonist beside eight (decisions 544, 548), and refuses a tenth', () => {
+  it('keeps a ninth character, the channel protagonist beside eight (decisions 544, 549), and refuses a tenth', () => {
     const many = (n: number) => Array.from({ length: n }, (_, i) => ({ ...maya, name: `C${i}` }))
     expect(BOOK_CHARACTERS_MAX).toBe(8)
     expect(DirectorsBookSchema.safeParse({ ...book, characters: many(9) }).success).toBe(true)

@@ -167,7 +167,7 @@ export async function removeSetAction(setId: string): Promise<ActionResult> {
   // Director's Book does not put the same set back (decision 264, mirroring
   // decision 253 (j)).
   for (const plate of set.plates) await deleteObject(plate.r2Key).catch(() => undefined)
-  // The occupied view goes with them (decision 548); dismissal nulls the column.
+  // The occupied view goes with them (decision 549); dismissal nulls the column.
   if (set.occupiedPlate) await deleteObject(set.occupiedPlate.r2Key).catch(() => undefined)
   await dismissProjectSet(db, setId)
   refresh(set.projectId)
@@ -197,7 +197,7 @@ export async function restoreSetsFromBookAction(
 }
 
 /**
- * Record a new occupied view and delete the one it replaces (decision 548).
+ * Record a new occupied view and delete the one it replaces (decision 549).
  * The old object is kept when the new key is the same bytes, or when a plate
  * of the set happens to share its key.
  */
@@ -269,7 +269,7 @@ export async function finaliseSetPlateAction(input: {
   height: number
   view?: SetPlateView
   sourceUrl?: string
-  /** Record this as the set's occupied view (decision 548): always north, replacing, outside the plate cap. */
+  /** Record this as the set's occupied view (decision 549): always north, replacing, outside the plate cap. */
   occupied?: boolean
 }): Promise<ActionResult> {
   await requireOwner()
@@ -418,7 +418,7 @@ export async function removeSetPlateAction(input: {
   const plate = set.plates.find((entry) => entry.contentHash === input.contentHash)
   if (!plate) return { ok: true }
   // Keys are content-addressed, so the same file uploaded as the occupied view
-  // shares the plate's object (decision 548).
+  // shares the plate's object (decision 549).
   if (set.occupiedPlate?.r2Key !== plate.r2Key) {
     await deleteObject(plate.r2Key).catch(() => undefined)
   }
@@ -473,7 +473,7 @@ export async function generateSetPlateAction(
 }
 
 /**
- * Generate candidates for the set's occupied view (decision 548): the room
+ * Generate candidates for the set's occupied view (decision 549): the room
  * from the north with its occupants in it. Only the owner, from the card, ever
  * triggers it. The north plate travels as the facing wall; the old occupied
  * view is not sent, so a regeneration is not anchored to the faces it replaces.
@@ -520,7 +520,7 @@ export async function chooseSetPlateAction(input: {
   width: number
   height: number
   view?: SetPlateView
-  /** Store as the set's occupied view (decision 548): view north, replacing, outside the plate cap. */
+  /** Store as the set's occupied view (decision 549): view north, replacing, outside the plate cap. */
   occupied?: boolean
 }): Promise<ActionResult> {
   await requireOwner()

@@ -100,7 +100,7 @@ export const SetPlateSchema = z.object({
 })
 export type SetPlate = z.infer<typeof SetPlateSchema>
 
-/** Occupants a room holds, one line each, and the room's text limits (decision 548). */
+/** Occupants a room holds, one line each, and the room's text limits (decision 549). */
 export const SET_OCCUPANTS_MAX = 4
 export const SET_OCCUPANT_LINE_MAX = 200
 export const SET_OCCUPANTS_TEXT_MAX = 1200
@@ -115,7 +115,7 @@ export const ProjectSetSchema = z.object({
   /** The room inventory (decision 275): one line per wall, then Centre and Light. */
   layout: z.string().max(1500).default(''),
   plates: z.array(SetPlateSchema).max(MAX_SET_PLATES),
-  /** The people who belong to this room (decision 548), one `label: look` line each. */
+  /** The people who belong to this room (decision 549), one `label: look` line each. */
   occupants: z.string().max(SET_OCCUPANTS_TEXT_MAX).default(''),
   /** The one reference image of the room with its occupants in it. Null until generated. */
   occupiedPlate: SetPlateSchema.nullable().default(null),

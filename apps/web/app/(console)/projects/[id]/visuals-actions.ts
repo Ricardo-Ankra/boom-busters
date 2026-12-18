@@ -274,7 +274,7 @@ const BriefPatchSchema = z.object({
   // A graphic's intent (decision 289); a brief type with no such field drops it.
   intent: z.string().trim().min(1).max(300).optional(),
   camera: SetCameraSchema.optional(),
-  // The shot shows its set's occupants (decision 548). False removes the key,
+  // The shot shows its set's occupants (decision 549). False removes the key,
   // so a brief the owner switched back off hashes as it did before.
   occupants: z.boolean().optional(),
 })

@@ -1678,7 +1678,7 @@ function VisualBoardContent({
   colors: BrandChartColors
   brand: BrandKitStored
   setPhotos?: readonly SetPhotoGroup[]
-  /** Names of the sets that hold occupants; a still in one gets the occupants toggle (decision 548). */
+  /** Names of the sets that hold occupants; a still in one gets the occupants toggle (decision 549). */
   occupantSets?: readonly string[]
   /** The project's cast, for a post card's "one of the cast?" question (decision 284). */
   castMembers?: readonly CastOption[]
@@ -2833,7 +2833,7 @@ function SlotCard({
           />
         ) : null}
 
-        {/* The set's occupants (decision 548): only a still whose set holds
+        {/* The set's occupants (decision 549): only a still whose set holds
             people can show them, so only then is there a choice to make. */}
         {!linked &&
         brief?.type === 'still' &&

@@ -44,7 +44,7 @@ export const PrincipalSchema = z.object({
 })
 export type Principal = z.infer<typeof PrincipalSchema>
 
-/** People who belong to one room, held on its set (decision 548): a family at its table. */
+/** People who belong to one room, held on its set (decision 549): a family at its table. */
 export const BOOK_OCCUPANTS_MAX = 4
 
 /** An invented stand-in the film follows (a viewer proxy, never a real person). */

@@ -119,7 +119,7 @@ function runStamp(): string {
 }
 
 /**
- * The `--occupants` test (decision 548), written and never run without the
+ * The `--occupants` test (decision 549), written and never run without the
  * owner's approval: it spends money. Needs `--from-run <folder>` (a previous
  * set run, which supplies the first plate, the inventory and the east, south
  * and west panels, so no sheet is bought) and `--shot <file>` whose `cast`
@@ -447,7 +447,7 @@ async function main(): Promise<void> {
   mkdirSync(outDir, { recursive: true })
 
   const budget = new LiveBudget(args.cap)
-  // `--occupants` (decision 548) is its own flow, with its own cost guard.
+  // `--occupants` (decision 549) is its own flow, with its own cost guard.
   if ('occupants' in readRawFlags(process.argv.slice(2))) {
     await runOccupantsMode(args, apiKey, outDir, budget)
     return

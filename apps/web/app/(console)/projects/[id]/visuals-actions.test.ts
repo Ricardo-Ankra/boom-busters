@@ -633,7 +633,7 @@ describeDb('placing a camera on a set shot (decision 275)', () => {
     expect(result.ok).toBe(false)
   })
 
-  it('saves occupants on a still in a set, and switching it off removes the key (decision 548)', async () => {
+  it('saves occupants on a still in a set, and switching it off removes the key (decision 549)', async () => {
     expect(await editBriefAction(FIXTURE_PROJECT_ID, ids.inSet, { occupants: true })).toEqual({
       ok: true,
     })

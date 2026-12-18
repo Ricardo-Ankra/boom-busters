@@ -186,7 +186,7 @@ export const StillBriefSchema = z.object({
    */
   camera: SetCameraSchema.optional().catch(undefined),
   /**
-   * The shot shows the set's occupants (decision 548). A malformed flag is
+   * The shot shows the set's occupants (decision 549). A malformed flag is
    * dropped, never fatal, and an absent one leaves a stored brief as it was.
    */
   occupants: z.boolean().optional().catch(undefined),

@@ -186,7 +186,7 @@ export default async function ProjectPage({
   // and at a plate's count of images (decision 324).
   const viewEstimates: Record<string, number> = {}
   // The occupied view is a still conditioned on the north plate that buys a
-  // plate's count of images (decision 548), so it is priced on the route that
+  // plate's count of images (decision 549), so it is priced on the route that
   // brief takes, not on the plain plate route.
   const occupiedEstimates: Record<string, number> = {}
   for (const set of sets) {

@@ -16011,7 +16011,7 @@ Decisions made:
 
 **Ships with the Vercel deploy.** No migration, no stack deploy.
 
-## Occupants on a set, and a casting rule that tells cast from occupants (decision 548)
+## Occupants on a set, and a casting rule that tells cast from occupants (decision 549)
 
 Owner report, 2026-12-18, on the psych films: the people at the family table
 changed from shot to shot. Set plates fix the room, but nothing pictured the

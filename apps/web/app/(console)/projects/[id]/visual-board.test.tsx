@@ -769,7 +769,7 @@ describe('VisualBoard', () => {
     expect(screen.getAllByRole('button', { name: 'Regenerate' })).toHaveLength(2)
   })
 
-  it('shows the occupants toggle only on a still whose set has occupants (decision 548)', () => {
+  it('shows the occupants toggle only on a still whose set has occupants (decision 549)', () => {
     const inSet = (id: string, set: string | undefined, occupants?: boolean): SlotView => ({
       ...stockSlot,
       id,

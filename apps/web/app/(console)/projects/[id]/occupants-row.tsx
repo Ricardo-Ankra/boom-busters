@@ -6,7 +6,7 @@ import { editBriefAction } from './visuals-actions'
 import type { ActionResult } from './visuals-actions'
 
 /**
- * Whether a still shows its set's occupants (decision 548). The planner flags
+ * Whether a still shows its set's occupants (decision 549). The planner flags
  * the shots that need the people in the room; this toggle lets the owner flip
  * one before regenerating. Saving goes through `editBriefAction`, which changes
  * the brief, so the slot owes work again. The board shows the row only on a
