@@ -85,6 +85,8 @@ export interface PointStudioShot {
   durationMs: number
   /** Presigned (or external) preview; null for drawn cards and mock keys. */
   thumbUrl: string | null
+  /** Whether `thumbUrl` is a picture or a clip; null when there is no media to show. */
+  thumbKind: 'image' | 'video' | null
   /** The slot's type: still, stock, headline, chart and so on. */
   type: string
   crop: CropFocus
@@ -296,6 +298,8 @@ export async function pointStudioModel(
       index,
       ...clockOf(index),
       thumbUrl: slot ? await shotUrlOf(slot) : null,
+      thumbKind:
+        slot?.payload.kind === 'image' || slot?.payload.kind === 'video' ? slot.payload.kind : null,
       type: slot ? (slot.payload.kind === 'graphic-code' ? 'graphic' : slot.type) : 'pending',
       crop: shot.crop,
       motion: shot.motion,

@@ -25,6 +25,18 @@ export const CARD_SLOT_TYPES = ['headline', 'social', 'chart'] as const
 export const CropFocusSchema = z.enum(['left', 'centre', 'right'])
 export type CropFocus = z.infer<typeof CropFocusSchema>
 
+/**
+ * The CSS `object-position` for a crop focus on a wide source filling a 9:16
+ * frame with `object-fit: cover`. One definition for the renderer and the
+ * Short studio's preview, so the preview frames the shot as the render will.
+ * Unset is centre.
+ */
+export function cropObjectPosition(crop: CropFocus | undefined): string {
+  if (crop === 'left') return '0% 50%'
+  if (crop === 'right') return '100% 50%'
+  return '50% 50%'
+}
+
 export const PointShotMotionSchema = z.enum(['static', 'kenburns-in', 'kenburns-out', 'punch'])
 export type PointShotMotion = z.infer<typeof PointShotMotionSchema>
 

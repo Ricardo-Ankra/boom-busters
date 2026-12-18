@@ -90,6 +90,7 @@ function studioModel(overrides: Partial<PointStudioModel> = {}): PointStudioMode
         startMs: 0,
         durationMs: 2100,
         thumbUrl: 'https://r2.example.com/shot-0.png',
+        thumbKind: 'image',
         type: 'still',
         crop: 'centre',
         motion: 'kenburns-in',
@@ -101,6 +102,7 @@ function studioModel(overrides: Partial<PointStudioModel> = {}): PointStudioMode
         startMs: 2100,
         durationMs: 2400,
         thumbUrl: null,
+        thumbKind: null,
         type: 'headline',
         crop: 'left',
         motion: 'static',
@@ -278,6 +280,58 @@ describe('PointStudio', () => {
 
     await user.click(screen.getByRole('button', { name: 'Shot 2 motion Punch' }))
     expect(actions.savePointShot).toHaveBeenLastCalledWith(SHORT_ID, 1, null, 'left', 'punch')
+  })
+
+  it('frames the shot preview with its saved crop, as the render crops it', () => {
+    renderStudio()
+
+    const preview = screen.getByLabelText('Shot 1 preview, cropped centre')
+    const picture = preview.querySelector('img')
+    expect(picture).toHaveAttribute('src', 'https://r2.example.com/shot-0.png')
+    expect(picture).toHaveStyle({ objectPosition: '50% 50%' })
+    expect(screen.queryByText('Preview: not saved')).not.toBeInTheDocument()
+  })
+
+  it('previews a crop on hover or focus without saving it, and drops it on leave', async () => {
+    const user = userEvent.setup()
+    renderStudio()
+
+    await user.hover(screen.getByRole('button', { name: 'Shot 1 crop Right' }))
+    const right = screen.getByLabelText('Shot 1 preview, cropped right')
+    expect(right.querySelector('img')).toHaveStyle({ objectPosition: '100% 50%' })
+    expect(screen.getByText('Preview: not saved')).toBeInTheDocument()
+    expect(actions.savePointShot).not.toHaveBeenCalled()
+
+    await user.unhover(screen.getByRole('group', { name: 'Shot 1 crop' }))
+    expect(screen.getByLabelText('Shot 1 preview, cropped centre')).toBeInTheDocument()
+    expect(screen.queryByText('Preview: not saved')).not.toBeInTheDocument()
+
+    screen.getByRole('button', { name: 'Shot 1 crop Left' }).focus()
+    expect(
+      (await screen.findByLabelText('Shot 1 preview, cropped left')).querySelector('img'),
+    ).toHaveStyle({ objectPosition: '0% 50%' })
+  })
+
+  it('previews a clip shot as a video, framed by its crop', () => {
+    const base = studioModel()
+    renderStudio({
+      ...base,
+      shots: [
+        {
+          ...base.shots[0]!,
+          thumbUrl: 'https://r2.example.com/shot-0.mp4',
+          thumbKind: 'video',
+          crop: 'left',
+        },
+        ...base.shots.slice(1),
+      ],
+    })
+
+    const preview = screen.getByLabelText('Shot 1 preview, cropped left')
+    expect(preview.querySelector('img')).toBeNull()
+    const clip = preview.querySelector('video')
+    expect(clip).toHaveAttribute('src', 'https://r2.example.com/shot-0.mp4')
+    expect(clip).toHaveStyle({ objectPosition: '0% 50%' })
   })
 
   it('Swap opens the library and the fetched pool and swaps by ref or candidate', async () => {
