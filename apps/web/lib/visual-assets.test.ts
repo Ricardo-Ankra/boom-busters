@@ -16,6 +16,7 @@ import {
   seed,
   setCastPhotos,
   socialPosts,
+  setOccupiedPlate,
   setSetPlates,
   updateProjectSet,
   updateChannelSettings,
@@ -53,6 +54,7 @@ import {
   resolveSlotBrief,
   routeForBrief,
   setSheetEstimateUsd,
+  stillBriefPriceUsd,
   stillPromptFor,
   stillSlotEstimateUsd,
   stillsEstimateUsd,
@@ -896,6 +898,102 @@ References attached: 1 photograph of Emad Mostaque.`
       const sent = generate.mock.calls[0]?.[0].references ?? []
       expect(sent.filter((r) => r.kind === 'character')).toHaveLength(1)
       expect(sent.filter((r) => r.kind === 'object')).toHaveLength(1)
+    })
+
+    describe('an occupants shot (set occupants)', () => {
+      async function kitchen() {
+        const room = await insertProjectSet(db, {
+          projectId: FIXTURE_PROJECT_ID,
+          name: 'Kitchen',
+          look: 'A tight kitchen.',
+        })
+        await updateProjectSet(db, room.id, {
+          occupants: 'the father: 50s, grey beard\nthe mother: 40s',
+        })
+        await setSetPlates(db, room.id, [
+          plate('k-north', 'north'),
+          plate('k-east', 'east'),
+          plate('k-south', 'south'),
+        ])
+        await setOccupiedPlate(db, room.id, plate('k-occupied', 'north'))
+      }
+      const occupantsStill = {
+        ...still,
+        depicts: [],
+        set: 'Kitchen',
+        occupants: true,
+        camera: { facing: 'east' as const, position: 'the sink', lens: '35mm' },
+      } as StillBrief
+
+      it('sends the occupied view to the generator as an object reference facing north', async () => {
+        await kitchen()
+
+        await generateStillCandidates(occupantsStill, FIXTURE_PROJECT_ID)
+
+        const request = generate.mock.calls[0]?.[0]
+        expect(request?.references?.map((r) => [r.name, r.kind, r.facing])).toEqual([
+          ['Kitchen occupants', 'object', 'north'],
+          ['Kitchen', 'object', 'east'],
+          ['Kitchen', 'object', 'south'],
+        ])
+        expect(request?.prompt).toContain(
+          'Occupants: the father: 50s, grey beard; the mother: 40s.',
+        )
+        expect(request?.prompt).toContain('with its occupants is for the people only')
+      })
+
+      it('previews exactly the prompt generation sends', async () => {
+        await kitchen()
+        const sets = await listProjectSets(db, FIXTURE_PROJECT_ID)
+        const settings = await getChannelSettings(db, FIRST_CHANNEL_ID)
+        const catalogue = await modelCatalogue.stillCatalogue({
+          routing: settings.modelRouting,
+          prices: DEFAULT_WORKSPACE_SETTINGS.modelPrices,
+        })
+        const preview = stillPromptFor(
+          occupantsStill,
+          [],
+          sets,
+          settings.modelRouting,
+          null,
+          catalogue,
+        )
+
+        await generateStillCandidates(occupantsStill, FIXTURE_PROJECT_ID)
+        expect(generate.mock.calls[0]?.[0]?.prompt).toBe(preview)
+      })
+
+      it('prices an occupants still on three object references', async () => {
+        await kitchen()
+        const sets = await listProjectSets(db, FIXTURE_PROJECT_ID)
+        const settings = await getChannelSettings(db, FIRST_CHANNEL_ID)
+        const catalogue = await modelCatalogue.stillCatalogue({
+          routing: settings.modelRouting,
+          prices: DEFAULT_WORKSPACE_SETTINGS.modelPrices,
+        })
+        const route = { provider: 'fal' as const, model: catalogue.fal.models[0]?.id ?? '' }
+        const seen: number[] = []
+        vi.spyOn(catalogue.fal, 'referenceRoute').mockImplementation((_model, count) => {
+          seen.push(count)
+          return null
+        })
+        vi.spyOn(catalogue.fal, 'referenceLimits').mockReturnValue({
+          characters: 3,
+          objects: 10,
+          styles: 0,
+        })
+
+        stillBriefPriceUsd(occupantsStill, [], sets, settings.modelRouting, route, catalogue)
+        stillBriefPriceUsd(
+          { ...occupantsStill, occupants: undefined } as StillBrief,
+          [],
+          sets,
+          settings.modelRouting,
+          route,
+          catalogue,
+        )
+        expect(seen).toEqual([3, 2])
+      })
     })
 
     it('counts people and room in one declaration, and says the photographs win', async () => {

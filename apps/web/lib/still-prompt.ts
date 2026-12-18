@@ -20,6 +20,7 @@ import {
   depictedMembers,
   MAX_CHARACTER_REFERENCES,
   MAX_SET_REFERENCES,
+  parseOccupants,
   platesForCamera,
   setForBrief,
   spreadReferencePhotos,
@@ -47,14 +48,29 @@ import { describeCamera, framingLead } from './set-plates'
  * spend the same budget, and two copies of this sum once quoted a number no
  * run would spend.
  */
-export function referenceBudgets(limits: ReferenceLimits): {
+export function referenceBudgets(
+  limits: ReferenceLimits,
+  options?: { occupants?: boolean },
+): {
   characters: number
   objects: number
 } {
   return {
     characters: Math.min(MAX_CHARACTER_REFERENCES, limits.characters),
-    objects: Math.min(MAX_SET_REFERENCES, limits.objects),
+    // An occupants shot spends one object slot more, on the occupied view of
+    // its room, so the camera's wall is not given up for it; the model's own
+    // limit still wins.
+    objects: Math.min(MAX_SET_REFERENCES + (options?.occupants ? 1 : 0), limits.objects),
   }
+}
+
+/**
+ * Whether a still is an occupants shot: the one question every call site (the
+ * estimate, the board preview, the generator, the live harness) asks, so the
+ * bill and the run count the same references.
+ */
+export function stillOccupants(brief: StillBrief): boolean {
+  return brief.occupants === true
 }
 
 /**
@@ -218,13 +234,20 @@ export function referenceSentences(
   set: { name: string; plates: number } | null,
   hasCamera: boolean,
   imageLook?: ImageLook,
+  occupants?: { labels: readonly string[]; travelled: boolean } | null,
 ): string[] {
   if (people.length === 0 && set === null) return []
+  const occupied = occupants?.travelled === true && set !== null
   const painted = imageLook?.medium === 'painting'
   const noun = painted ? 'reference images' : 'photographs'
+  const singular = painted ? 'reference image' : 'photograph'
+  // The set's count excludes the occupied view; that one is its own entry.
   const inventory = andList([
     ...people.map((person) => `${photographCount(person.photos, painted)} of ${person.name}`),
-    ...(set ? [`${photographCount(set.plates, painted)} of ${set.name}`] : []),
+    ...(set && set.plates > 0 ? [`${photographCount(set.plates, painted)} of ${set.name}`] : []),
+    ...(set && occupied
+      ? [`${photographCount(1, painted)} of ${set.name} with its occupants`]
+      : []),
   ])
   const sentences = [`${REFERENCE_MARKER} ${inventory}.`]
   if (people.length > 0) {
@@ -237,20 +260,35 @@ export function referenceSentences(
         `and glasses, while clothing, pose and expression follow the text above.`,
       // Live runs 9 and 11: an extra came out as a second copy of the cast
       // member, the same beard and glasses on a stranger.
-      `Everyone else in the frame is a different person, unlike ` +
+      `Everyone else in the frame is a different person, ${occupied ? 'apart from the occupants, ' : ''}unlike ` +
         `${people.length === 1 ? names : 'any of them'} in face, hair and age.`,
       `${people.length === 1 ? names : 'Each person'} is ${painted ? 'painted' : 'photographed'} in the scene, never ` +
         `pasted onto it: at true scale, seated in a chair or standing on the floor, lit by ` +
         `the scene's own light, and behind anything standing nearer the camera.`,
     )
   }
-  if (set) {
+  if (set && set.plates > 0) {
     // Positive either way (decision 287): "never reproduce or edit the
     // framing" read as an edit instruction, the fault decision 275 found.
     sentences.push(
       `The ${noun} of ${set.name} show this room's furniture, materials and light; this ` +
         `${painted ? 'painting' : 'photograph'} is a new one ${hasCamera ? (painted ? 'from the viewpoint described above' : 'from the camera described above') : painted ? 'set inside it' : 'taken inside it'}.`,
     )
+  }
+  if (set && occupants && occupied) {
+    const shows = occupants.labels.length > 0 ? andList(occupants.labels) : 'the people in the room'
+    sentences.push(
+      `The ${singular} of ${set.name} with its occupants is for the people only: it shows ` +
+        `${shows}; keep each one's face, hair, age and clothing exactly, placed where the text ` +
+        `above puts them; the room's walls and the camera come from the other ${noun} and the text.`,
+    )
+    if (people.length > 0) {
+      sentences.push(
+        `${andList(people.map((person) => person.name))} ` +
+          `${people.length === 1 ? 'is' : 'are'} not in that ${singular} and ` +
+          `${people.length === 1 ? 'joins' : 'join'} the scene as the text says.`,
+      )
+    }
   }
   return sentences
 }
@@ -261,12 +299,17 @@ export interface StillReferencePlan {
   plates: SetPlate[]
   people: { name: string; photos: number }[]
   setName: string | null
+  /** The occupied view travelled, as the first plate. */
+  occupied: boolean
+  /** The set's occupants, parsed whenever the shot is an occupants shot, whether or not the view travelled. */
+  occupants: { label: string; look: string }[]
 }
 
 /**
  * The references a still spends (decision 264): people first, because a
  * wrong face is worse than a wrong room, then the plates nearest the camera.
- * Pure, so the generator, the estimate, the board preview and the live
+ * An occupants shot with an occupied view sends that view first, then the
+ * walls. Pure, so the generator, the estimate, the board preview and the live
  * harness count exactly the same photographs.
  */
 export function planStillReferences(
@@ -274,9 +317,15 @@ export function planStillReferences(
   set: ProjectSet | null,
   budgets: { characters: number; objects: number },
   facing?: SetPlateDirection,
+  occupants?: boolean,
 ): StillReferencePlan {
   const photos = spreadReferencePhotos(members, budgets.characters)
-  const plates = set ? platesForCamera(set, facing, budgets.objects) : []
+  const view = occupants && set?.occupiedPlate && budgets.objects > 0 ? set.occupiedPlate : null
+  const plates = set
+    ? view
+      ? [view, ...platesForCamera(set, facing, budgets.objects - 1)].slice(0, budgets.objects)
+      : platesForCamera(set, facing, budgets.objects)
+    : []
   const names = [...new Set(photos.map(({ member }) => member.name))]
   return {
     photos,
@@ -286,6 +335,8 @@ export function planStillReferences(
       photos: photos.filter(({ member }) => member.name === name).length,
     })),
     setName: plates.length > 0 && set ? set.name : null,
+    occupied: view !== null,
+    occupants: occupants && set ? parseOccupants(set.occupants) : [],
   }
 }
 
@@ -303,6 +354,10 @@ export interface StillPromptInput {
   kind?: StillKind
   /** How the channel's images look; absent is a photograph. */
   imageLook?: ImageLook
+  /** The set's occupants, stamped into the prompt after the scene; the stored scene is untouched. */
+  occupants?: readonly { label: string; look: string }[]
+  /** The occupied view travelled with this still. */
+  occupiedTravelled?: boolean
 }
 
 /**
@@ -321,11 +376,26 @@ export function assembleStillPrompt(input: StillPromptInput): string {
     input.camera && !portrait
       ? describeCamera(input.camera, input.layout, input.shotSize, look)
       : null
-  const references = referenceSentences(input.people, input.set, camera !== null, look)
+  const occupants = input.occupants ?? []
+  const references = referenceSentences(
+    input.people,
+    input.set,
+    camera !== null,
+    look,
+    occupants.length > 0 || input.occupiedTravelled
+      ? {
+          labels: occupants.map((occupant) => occupant.label),
+          travelled: input.occupiedTravelled === true,
+        }
+      : null,
+  )
   return [
     kind === 'plate' || portrait ? '' : framingLead(input.camera, input.shotSize, look),
     camera ?? '',
     stripBannedWordsFor(sceneOf(input.scene), look.medium),
+    occupants.length > 0
+      ? `Occupants: ${occupants.map((occupant) => `${occupant.label}: ${occupant.look}`).join('; ')}.`
+      : '',
     kind === 'teaser' || kind === 'short' ? TEASER_COMPOSITION : '',
     references.join(' '),
     portrait ? portraitLine(look) : kind === 'plate' ? plateLine(look) : sceneLine(look),

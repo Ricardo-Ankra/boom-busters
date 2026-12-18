@@ -29,6 +29,7 @@ import {
   referenceBudgets,
   routeForBrief,
   setFrom,
+  stillOccupants,
 } from '@/lib/still-prompt'
 import { toScriptClaim } from '@/lib/script-claim'
 
@@ -210,8 +211,11 @@ async function main(): Promise<void> {
       const plan = planStillReferences(
         members,
         set,
-        referenceBudgets(geminiImageGen.referenceLimits(imageModel)),
+        referenceBudgets(geminiImageGen.referenceLimits(imageModel), {
+          occupants: stillOccupants(brief),
+        }),
         brief.camera?.facing,
+        stillOccupants(brief),
       )
       const prompt = assembleStillPrompt({
         scene: brief.prompt,
@@ -219,7 +223,12 @@ async function main(): Promise<void> {
         ...(brief.camera ? { camera: brief.camera } : {}),
         layout: setForBrief(brief.set, sets)?.layout ?? '',
         people: plan.people,
-        set: plan.setName === null ? null : { name: plan.setName, plates: plan.plates.length },
+        set:
+          plan.setName === null
+            ? null
+            : { name: plan.setName, plates: plan.plates.length - (plan.occupied ? 1 : 0) },
+        occupants: plan.occupants,
+        occupiedTravelled: plan.occupied,
       })
       const entry: PlanRunStill = {
         index,
