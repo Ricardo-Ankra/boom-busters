@@ -35,6 +35,7 @@ import {
   DirectorsBookSchema,
   imageLookOf,
   noticesFor,
+  parseOccupants,
 } from '@boom-busters/schemas'
 import { presignGet, storageConfigured } from '@/lib/storage'
 import { notFound } from 'next/navigation'
@@ -70,7 +71,7 @@ import { VoiceReview } from './voice-review'
 import { CastCard } from './cast-card'
 import { SetCard } from './set-card'
 import { plateEstimateUsd, setSheetEstimateUsd, stillsEstimateUsd } from '@/lib/visual-assets'
-import { setPlateBrief } from '@/lib/set-plates'
+import { occupiedViewBrief, presignSetPlateUrls, setPlateBrief } from '@/lib/set-plates'
 import { StageBanner } from './stage-banner'
 import {
   DeleteProjectButton,
@@ -184,6 +185,10 @@ export default async function ProjectPage({
   // is, on whichever route a still of that set would take (decision 273),
   // and at a plate's count of images (decision 324).
   const viewEstimates: Record<string, number> = {}
+  // The occupied view is a still conditioned on the north plate that buys a
+  // plate's count of images (decision 549), so it is priced on the route that
+  // brief takes, not on the plain plate route.
+  const occupiedEstimates: Record<string, number> = {}
   for (const set of sets) {
     if (set.plates.length > 0) {
       viewEstimates[set.id] = await stillsEstimateUsd(
@@ -193,12 +198,19 @@ export default async function ProjectPage({
         'plate',
       )
     }
+    if (set.plates.length > 0 && parseOccupants(set.occupants).length > 0) {
+      occupiedEstimates[set.id] = await stillsEstimateUsd(
+        [occupiedViewBrief(set, imageLookOf(channel.bible))],
+        project.id,
+        undefined,
+        'occupied',
+      )
+    }
   }
+  const occupantSets = sets.filter((set) => parseOccupants(set.occupants).length > 0)
   const setPlateUrls: Record<string, string> = {}
   if (showCast && storageConfigured()) {
-    for (const set of sets)
-      for (const plate of set.plates)
-        setPlateUrls[plate.contentHash] = await presignGet(plate.r2Key)
+    Object.assign(setPlateUrls, await presignSetPlateUrls(sets, presignGet))
   }
   // The same photos, offered to a slot in "Use an existing shot" (decision 278).
   const setPhotos: SetPhotoGroup[] = sets
@@ -591,6 +603,7 @@ export default async function ProjectPage({
           plateUrls={setPlateUrls}
           plateEstimateUsd={plateEstimate}
           viewEstimatesUsd={viewEstimates}
+          occupiedEstimatesUsd={occupiedEstimates}
           sheetEstimateUsd={sheetEstimate}
           restorable={restorableSets}
         />
@@ -645,6 +658,7 @@ export default async function ProjectPage({
           channelId={channel.channelId}
           model={visuals}
           setPhotos={setPhotos}
+          occupantSets={occupantSets.map((set) => set.name)}
           // For a post card's "one of the cast?" question (decision 284): names
           // only, the cast already loaded above. The posts, their pictures and
           // the linked cast photos are read and presigned by the visuals model.

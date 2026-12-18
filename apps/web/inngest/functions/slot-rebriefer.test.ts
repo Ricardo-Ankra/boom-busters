@@ -184,6 +184,7 @@ describeDb('rebriefReferences', () => {
         name: 'Rebrief Boardroom',
         look: 'a long glass table',
         layout: '',
+        occupants: '',
       })
     } finally {
       await deleteCastMember(db, emad.id)

@@ -95,7 +95,8 @@ export function planFindings(input: {
    * 279). Missing, no person is looked for; the rest of the check still runs.
    */
   cast?: readonly { name: string; photographed: boolean }[]
-  sets: readonly { name: string }[]
+  /** `occupants` is optional: a setup saved before set occupants carries none. */
+  sets: readonly { name: string; occupants?: string }[]
   /** The film's medium, for the banned words; absent (a setup saved before it existed) is a photograph. */
   medium?: Medium | undefined
 }): {

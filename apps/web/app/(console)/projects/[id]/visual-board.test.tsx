@@ -769,6 +769,84 @@ describe('VisualBoard', () => {
     expect(screen.getAllByRole('button', { name: 'Regenerate' })).toHaveLength(2)
   })
 
+  it('shows the occupants toggle only on a still whose set has occupants (decision 549)', () => {
+    const inSet = (id: string, set: string | undefined, occupants?: boolean): SlotView => ({
+      ...stockSlot,
+      id,
+      type: 'still',
+      brief: {
+        type: 'still',
+        coversText: 'The kitchen.',
+        description: 'A family kitchen.',
+        motion: { kind: 'static' },
+        transition: 'cut',
+        prompt: 'the kitchen at dinner',
+        ...(set ? { set } : {}),
+        ...(occupants ? { occupants } : {}),
+      },
+      candidates: [],
+      extraCandidates: 0,
+      stillEstimateUsd: 0.134,
+    })
+    render(
+      <VisualBoard
+        projectId={PROJECT}
+        channelId={CHANNEL}
+        model={model([
+          inSet(SLOT_A, 'The kitchen', true),
+          inSet(SLOT_B, 'The garden'),
+          inSet('01J000000000000000000000AC', undefined),
+        ])}
+        colors={COLORS}
+        brand={BRAND}
+        occupantSets={['The kitchen']}
+      />,
+    )
+    const toggles = screen.getAllByRole('button', { name: 'Occupants in shot' })
+    expect(toggles).toHaveLength(1)
+    expect(toggles[0]).toHaveAttribute('aria-pressed', 'true')
+    expect(
+      within(document.getElementById(`slot-${SLOT_A}`)!).getByRole('button', {
+        name: 'Occupants in shot',
+      }),
+    ).toBeInTheDocument()
+  })
+
+  it('keeps the occupants toggle, pressed, on a still flagged after its set lost its occupants', () => {
+    const stale: SlotView = {
+      ...stockSlot,
+      id: SLOT_B,
+      type: 'still',
+      brief: {
+        type: 'still',
+        coversText: 'The kitchen.',
+        description: 'A kitchen.',
+        motion: { kind: 'static' },
+        transition: 'cut',
+        prompt: 'the kitchen at dinner',
+        set: 'The kitchen',
+        occupants: true,
+      },
+      candidates: [],
+      extraCandidates: 0,
+      stillEstimateUsd: 0.134,
+    }
+    render(
+      <VisualBoard
+        projectId={PROJECT}
+        channelId={CHANNEL}
+        model={model([stale])}
+        colors={COLORS}
+        brand={BRAND}
+        occupantSets={[]}
+      />,
+    )
+    expect(screen.getByRole('button', { name: 'Occupants in shot' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+  })
+
   it('edits the brief through the inline form and hands it to the re-fetch', async () => {
     render(
       <VisualBoard

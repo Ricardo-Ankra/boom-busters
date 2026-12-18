@@ -3,6 +3,8 @@ import {
   MAX_SET_PLATES,
   ProjectSetSchema,
   SetPlateSchema,
+  formatOccupants,
+  parseOccupants,
   layoutView,
   parseLayout,
   platesForCamera,
@@ -213,5 +215,32 @@ describe('layoutView', () => {
       return `${facing}: ${view.left} ${view.right}`
     })
     expect(sides).toEqual(['north: W E', 'east: N S', 'south: E W', 'west: S N'])
+  })
+})
+
+describe('set occupants', () => {
+  it('parses occupants one per line, label before the first colon', () => {
+    expect(parseOccupants('the father: 50s, grey beard\n\nthe aunt: red scarf, 60s: tall')).toEqual(
+      [
+        { label: 'the father', look: '50s, grey beard' },
+        { label: 'the aunt', look: 'red scarf, 60s: tall' },
+      ],
+    )
+    expect(parseOccupants('a waiter')).toEqual([{ label: 'a waiter', look: '' }])
+  })
+  it('round-trips occupants through formatOccupants', () => {
+    const list = [{ label: 'the father', look: '50s' }]
+    expect(parseOccupants(formatOccupants(list))).toEqual(list)
+  })
+  it('defaults a stored set row to no occupants and no occupied view', () => {
+    const set = ProjectSetSchema.parse({
+      id: 'a',
+      projectId: 'p',
+      name: 'Kitchen',
+      look: '',
+      plates: [],
+    })
+    expect(set.occupants).toBe('')
+    expect(set.occupiedPlate).toBeNull()
   })
 })

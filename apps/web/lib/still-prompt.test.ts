@@ -12,9 +12,11 @@ import {
   assembleStillPrompt,
   depictedFrom,
   planStillReferences,
+  referenceBudgets,
   REFERENCE_MARKER,
   referenceSentences,
   sceneOf,
+  stillOccupants,
 } from './still-prompt'
 
 const photo = (key: string) => ({
@@ -57,6 +59,201 @@ describe('planStillReferences', () => {
     const plan = planStillReferences([], boardroom, { characters: 3, objects: 0 })
     expect(plan.setName).toBeNull()
     expect(plan.plates).toEqual([])
+  })
+})
+
+const occupied = { ...plate('north'), r2Key: 'plate/occupied', contentHash: 'occupied' }
+const kitchen = {
+  name: 'Kitchen',
+  look: 'A tight kitchen.',
+  layout: 'North wall: window.',
+  plates: [plate('north'), plate('east'), plate('south')],
+  occupiedPlate: occupied,
+  occupants: 'the father: 50s, grey beard\nthe mother: 40s',
+} as unknown as ProjectSet
+
+describe('an occupants shot (set occupants)', () => {
+  it('stillOccupants reads the flag', () => {
+    expect(stillOccupants({ occupants: true } as never)).toBe(true)
+    expect(stillOccupants({} as never)).toBe(false)
+  })
+
+  it('raises the object budget by one only for an occupants shot', () => {
+    expect(
+      referenceBudgets({ characters: 4, objects: 10, styles: 0 }, { occupants: true }),
+    ).toEqual({ characters: 3, objects: 3 })
+    expect(referenceBudgets({ characters: 4, objects: 10, styles: 0 })).toEqual({
+      characters: 3,
+      objects: 2,
+    })
+    expect(
+      referenceBudgets({ characters: 4, objects: 2, styles: 0 }, { occupants: true }).objects,
+    ).toBe(2)
+  })
+
+  it('sends the occupied view first, then the wall the camera faces', () => {
+    const plan = planStillReferences(
+      [],
+      kitchen,
+      referenceBudgets({ characters: 4, objects: 10, styles: 0 }, { occupants: true }),
+      'east',
+      true,
+    )
+    expect(plan.plates.map((p) => p.contentHash)).toEqual([occupied.contentHash, 'east', 'south'])
+    expect(plan.occupied).toBe(true)
+    expect(plan.occupants.map((o) => o.label)).toEqual(['the father', 'the mother'])
+  })
+
+  it('keeps the occupied view and the camera wall on a model limited to two objects', () => {
+    const plan = planStillReferences(
+      [],
+      kitchen,
+      referenceBudgets({ characters: 3, objects: 2, styles: 0 }, { occupants: true }),
+      'east',
+      true,
+    )
+    expect(plan.plates.map((p) => p.contentHash)).toEqual([occupied.contentHash, 'east'])
+  })
+
+  it('sends only the occupied view at one object and nothing at zero', () => {
+    const one = planStillReferences([], kitchen, { characters: 3, objects: 1 }, 'east', true)
+    expect(one.plates.map((p) => p.contentHash)).toEqual([occupied.contentHash])
+    expect(one.occupied).toBe(true)
+    const none = planStillReferences([], kitchen, { characters: 3, objects: 0 }, 'east', true)
+    expect(none.plates).toEqual([])
+    expect(none.occupied).toBe(false)
+    expect(none.setName).toBeNull()
+  })
+
+  it('never sends the occupied view to a shot without the flag', () => {
+    const plan = planStillReferences(
+      [],
+      kitchen,
+      referenceBudgets({ characters: 3, objects: 10, styles: 0 }),
+      'east',
+    )
+    expect(plan.plates).not.toContain(occupied)
+    expect(plan.occupied).toBe(false)
+    expect(plan.occupants).toEqual([])
+  })
+
+  it('sends no occupied view when the set has no occupants left, whatever the flag says', () => {
+    const plan = planStillReferences(
+      [],
+      { ...kitchen, occupants: '' },
+      referenceBudgets({ characters: 3, objects: 10, styles: 0 }, { occupants: true }),
+      'east',
+      true,
+    )
+    expect(plan.plates.map((p) => p.contentHash)).not.toContain(occupied.contentHash)
+    expect(plan.occupied).toBe(false)
+    expect(plan.occupants).toEqual([])
+    // The prompt goes quiet too: no occupants line, no occupied-image sentence.
+    const text = referenceSentences([], { name: 'Kitchen', plates: 1 }, true, undefined, null)
+    expect(text.join(' ')).not.toContain('occupants')
+  })
+
+  it('carries occupant looks as text when the set has no occupied view yet', () => {
+    const plan = planStillReferences(
+      [],
+      { ...kitchen, occupiedPlate: null },
+      { characters: 3, objects: 3 },
+      'north',
+      true,
+    )
+    expect(plan.occupied).toBe(false)
+    expect(plan.occupants).toHaveLength(2)
+  })
+
+  it('says the occupied image is for the people only and names cast who are not in it', () => {
+    const text = referenceSentences(
+      [{ name: 'Helen', photos: 1 }],
+      { name: 'Kitchen', plates: 1 },
+      true,
+      undefined,
+      { labels: ['the father', 'the mother'], travelled: true },
+    ).join(' ')
+    expect(text).toContain('the father and the mother')
+    expect(text).toContain('Helen is not in that')
+    expect(text).toContain('apart from the occupants')
+    expect(text).toContain('with its occupants is for the people only')
+  })
+
+  it('sends the walls and camera from the text when the occupied view is the only image', () => {
+    const photo = referenceSentences([], { name: 'Kitchen', plates: 0 }, true, undefined, {
+      labels: ['the father'],
+      travelled: true,
+    }).join(' ')
+    expect(photo).toContain('come from the text above')
+    expect(photo).not.toContain('other photographs')
+    expect(photo).not.toContain('furniture, materials and light')
+    const painted = referenceSentences(
+      [],
+      { name: 'Kitchen', plates: 0 },
+      true,
+      { medium: 'painting' } as never,
+      { labels: ['the father'], travelled: true },
+    ).join(' ')
+    expect(painted).toContain('The reference image of Kitchen with its occupants')
+    expect(painted).toContain('come from the text above')
+  })
+
+  it('uses painted nouns in the occupants sentence', () => {
+    const text = referenceSentences(
+      [],
+      { name: 'Kitchen', plates: 1 },
+      true,
+      { medium: 'painting' } as never,
+      { labels: ['the father'], travelled: true },
+    ).join(' ')
+    expect(text).toContain('The reference image of Kitchen with its occupants')
+    expect(text).not.toContain('photograph')
+  })
+
+  it('stamps occupant looks into the assembled prompt without touching the stored scene', () => {
+    const prompt = assembleStillPrompt({
+      scene: 'The father passes the salt.',
+      layout: '',
+      people: [],
+      set: { name: 'Kitchen', plates: 2 },
+      occupants: [
+        { label: 'the father', look: '50s, grey beard' },
+        { label: 'the mother', look: '40s' },
+      ],
+      occupiedTravelled: true,
+    })
+    expect(prompt).toContain('Occupants: the father: 50s, grey beard; the mother: 40s.')
+    expect(prompt.indexOf('Occupants:')).toBeGreaterThan(prompt.indexOf('The father passes'))
+    expect(prompt.indexOf('Occupants:')).toBeLessThan(prompt.indexOf(REFERENCE_MARKER))
+  })
+
+  it('stamps a label-only occupant without a colon', () => {
+    const prompt = assembleStillPrompt({
+      scene: 'The father passes the salt.',
+      layout: '',
+      people: [],
+      set: { name: 'Kitchen', plates: 2 },
+      occupants: [
+        { label: 'the father', look: '' },
+        { label: 'the mother', look: '40s' },
+      ],
+      occupiedTravelled: true,
+    })
+    expect(prompt).toContain('Occupants: the father; the mother: 40s.')
+    expect(prompt).not.toContain('the father:')
+  })
+
+  it('claims no occupied image when none travelled', () => {
+    const prompt = assembleStillPrompt({
+      scene: 'The father passes the salt.',
+      layout: '',
+      people: [],
+      set: { name: 'Kitchen', plates: 2 },
+      occupants: [{ label: 'the father', look: '50s, grey beard' }],
+      occupiedTravelled: false,
+    })
+    expect(prompt).not.toContain('is for the people only')
+    expect(prompt).toContain('the father: 50s, grey beard')
   })
 })
 
@@ -262,6 +459,24 @@ describe('assembleStillPrompt (decision 287)', () => {
       ...referenceSentences([{ name: 'X', photos: 1 }], { name: 'Room', plates: 1 }, false),
     ]
     for (const line of lines) expect(line).not.toMatch(forbidden)
+  })
+})
+
+describe("the 'occupied' kind (set occupants)", () => {
+  const input = {
+    scene: 'The Kitchen, with the people who belong in it: a wide photograph facing north.',
+    shotSize: 'wide' as const,
+    camera: { facing: 'north' as const, position: 'the middle of the south wall, at eye level' },
+    layout: '',
+    people: [],
+    set: { name: 'The Kitchen', plates: 1 },
+  }
+
+  it('is assembled like a still: the scene line that allows people, never the plate line', () => {
+    const occupiedPrompt = assembleStillPrompt({ ...input, kind: 'occupied' })
+    expect(occupiedPrompt).toBe(assembleStillPrompt({ ...input, kind: 'still' }))
+    expect(occupiedPrompt.endsWith(PHOTOGRAPH_LINE)).toBe(true)
+    expect(occupiedPrompt).not.toContain(PLATE_PHOTOGRAPH_LINE)
   })
 })
 

@@ -632,6 +632,27 @@ describeDb('placing a camera on a set shot (decision 275)', () => {
     })
     expect(result.ok).toBe(false)
   })
+
+  it('saves occupants on a still in a set, and switching it off removes the key (decision 549)', async () => {
+    expect(await editBriefAction(FIXTURE_PROJECT_ID, ids.inSet, { occupants: true })).toEqual({
+      ok: true,
+    })
+    const on = await getShotSlot(db, ids.inSet)
+    expect((on?.brief as { occupants?: unknown }).occupants).toBe(true)
+
+    expect(await editBriefAction(FIXTURE_PROJECT_ID, ids.inSet, { occupants: false })).toEqual({
+      ok: true,
+    })
+    const off = await getShotSlot(db, ids.inSet)
+    expect(off?.brief).not.toHaveProperty('occupants')
+  })
+
+  it('refuses occupants on a slot that names no set', async () => {
+    expect(await editBriefAction(FIXTURE_PROJECT_ID, ids.noSet, { occupants: true })).toEqual({
+      ok: false,
+      error: 'Only a still in a set can show its occupants.',
+    })
+  })
 })
 
 const graphicBrief = (entity: string): ShotBrief => ({

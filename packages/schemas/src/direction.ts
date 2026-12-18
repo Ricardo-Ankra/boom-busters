@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { nameMatches } from './cast'
+import { parseOccupants } from './sets'
 import type { ShotBrief } from './visuals'
 
 /**
@@ -43,13 +44,22 @@ export const PrincipalSchema = z.object({
 })
 export type Principal = z.infer<typeof PrincipalSchema>
 
+/** People who belong to one room, held on its set (decision 549): a family at its table. */
+export const BOOK_OCCUPANTS_MAX = 4
+
 /** An invented stand-in the film follows (a viewer proxy, never a real person). */
-export const BOOK_CHARACTERS_MAX = 3
+export const BOOK_CHARACTERS_MAX = 8
 /**
  * The cap when the channel's recurring character is cast (decision 544): it
- * does not count, so a film keeps its own three beside it.
+ * does not count, so a film keeps its full cast of its own beside it.
  */
 export const BOOK_CHARACTERS_WITH_PROTAGONIST_MAX = BOOK_CHARACTERS_MAX + 1
+
+export const OccupantSchema = z.object({
+  label: line,
+  look: line,
+})
+export type Occupant = z.infer<typeof OccupantSchema>
 
 export const CharacterSchema = z.object({
   name: line,
@@ -85,7 +95,15 @@ export const DirectorsBookSchema = z.object({
   neverShow: z.array(line).max(BOOK_LIST_MAX),
   principals: z.array(PrincipalSchema).max(BOOK_LIST_MAX),
   characters: z.array(CharacterSchema).max(BOOK_CHARACTERS_WITH_PROTAGONIST_MAX).default([]),
-  locations: z.array(z.object({ name: line, look: line })).max(BOOK_LIST_MAX),
+  locations: z
+    .array(
+      z.object({
+        name: line,
+        look: line,
+        occupants: z.array(OccupantSchema).max(BOOK_OCCUPANTS_MAX).default([]),
+      }),
+    )
+    .max(BOOK_LIST_MAX),
   chapters: z.array(ChapterDirectionSchema).min(1),
   finalImage: line,
 })
@@ -175,6 +193,8 @@ export interface FindingBrief {
   set?: string | undefined
   /** Where the camera stands in `set` (decision 275). */
   camera?: { facing: string; position: string } | undefined
+  /** The shot shows its set's occupants (the planner's flag). */
+  occupants?: boolean | undefined
 }
 
 export interface FindingSlot {
@@ -231,6 +251,24 @@ export function containsPhrase(
     `\\b${parts.map(escapeRegExp).join('\\s+')}\\b`,
     options.caseSensitive ? '' : 'i',
   ).test(text)
+}
+
+/**
+ * Whether a phrase appears as a whole word that is not a possessive: "the
+ * father's empty chair" shows a chair, not the father.
+ */
+function namesOutsidePossessive(text: string, phrase: string): boolean {
+  const parts = phrase
+    .trim()
+    .split(/\s+/)
+    .filter((part) => part.length > 0)
+  if (parts.length === 0) return false
+  const pattern = new RegExp(`\\b${parts.map(escapeRegExp).join('\\s+')}\\b`, 'gi')
+  for (const match of text.matchAll(pattern)) {
+    const after = text.slice(match.index + match[0].length, match.index + match[0].length + 2)
+    if (after !== "'s" && after !== '\u2019s') return true
+  }
+  return false
 }
 
 /** Name suffixes a surname sits in front of, as whole case-sensitive tokens. */
@@ -455,6 +493,33 @@ export function referenceWarnings(
   return warnings
 }
 
+/**
+ * The sets whose occupants are in flagged stills while no occupied view exists
+ * to show them (set occupants). A note, never a rejection: the stills still
+ * generate, from the occupant looks in words alone, which is the producer's call
+ * to accept or to fix by generating the view.
+ */
+export function occupantWarnings(
+  slots: readonly WarnableSlot[],
+  sets: readonly { name: string; occupiedView: boolean }[],
+): string[] {
+  const warnings: string[] = []
+  for (const set of sets) {
+    if (set.occupiedView) continue
+    const shots = slots.filter((slot) => {
+      const brief = slot.brief
+      if (brief.type !== 'still') return false
+      const named = slotSet(brief)
+      return brief.occupants === true && named !== null && nameMatches(named, set.name)
+    }).length
+    if (shots === 0) continue
+    warnings.push(
+      `${set.name} has no occupied view yet, so ${shots} shot${shots === 1 ? '' : 's'} show its occupants from words alone`,
+    )
+  }
+  return warnings
+}
+
 // ---------------------------------------------------------------------------
 // Graded findings (decision 271)
 // ---------------------------------------------------------------------------
@@ -469,6 +534,7 @@ export type CraftFindingKind =
   | 'ignored-person'
   | 'ignored-set'
   | 'shared-camera'
+  | 'occupants-unflagged'
 
 /**
  * Who may spend on fixing a finding. `auto`: the automatic repair after each
@@ -496,6 +562,8 @@ export interface FindingContext {
   cast: readonly { name: string; photographed: boolean }[]
   /** Every set the film holds, by name. */
   sets: readonly string[]
+  /** Each set's occupant labels ("the father"), for the forgotten-flag check. */
+  occupants: readonly { set: string; labels: readonly string[] }[]
   /**
    * Words a still prompt must not carry (the bible's list, passed in because
    * this package must not import the providers package that owns it).
@@ -551,7 +619,7 @@ export function findingContext(input: {
       })
     | null
   cast: readonly { name: string; photographed: boolean }[]
-  sets: readonly { name: string }[]
+  sets: readonly { name: string; occupants?: string }[]
   bannedWords?: readonly string[]
 }): FindingContext {
   const principals = input.direction?.principals ?? []
@@ -566,6 +634,12 @@ export function findingContext(input: {
         ),
     ),
     sets: input.sets.map((set) => set.name),
+    occupants: input.sets
+      .map((set) => ({
+        set: set.name,
+        labels: parseOccupants(set.occupants ?? '').map((person) => person.label),
+      }))
+      .filter((entry) => entry.labels.length > 0),
     bannedWords: input.bannedWords ?? [],
   }
 }
@@ -778,6 +852,33 @@ export function craftFindings(
       continue
     }
     if (!cameras.has(key)) cameras.set(key, index)
+  }
+
+  // A still in a room that names one of the room's occupants without the flag:
+  // the occupied view and their looks only travel when the shot says it shows
+  // them. The label matches without its leading article, as a whole word.
+  for (const [index, { brief }] of slots.entries()) {
+    // Heroes have no occupants field, so a finding there could never clear.
+    if (brief.type !== 'still' || brief.occupants === true) continue
+    const named = slotSet(brief)
+    if (!named) continue
+    const room = context.occupants.find((entry) => nameMatches(named, entry.set))
+    if (!room) continue
+    const text = `${brief.description ?? ''} ${brief.prompt ?? ''}`
+    const label = room.labels.find((candidate) => {
+      const word = candidate.trim().replace(/^(?:the|an?)\s+/i, '')
+      return word.length > 0 && namesOutsidePossessive(text, word)
+    })
+    if (label === undefined) continue
+    findings.push({
+      kind: 'occupants-unflagged',
+      slotIndex: index,
+      repair: 'auto',
+      message:
+        `${label} is named here in "${named}" but the shot is not flagged as showing the ` +
+        'occupants. If they are in the frame, set "occupants": true and refer to them by label; ' +
+        'if the shot shows only their absence or belongings, leave the flag out',
+    })
   }
 
   // People and rooms the sentence names but the shot leaves out.

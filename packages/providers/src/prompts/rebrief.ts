@@ -1,5 +1,6 @@
 import {
   AnswerDeclined,
+  MAX_CHARACTER_REFERENCES,
   renderDirectorsBook,
   ShotBriefSchema,
   ValidationError,
@@ -11,7 +12,14 @@ import { directionCraft, directionRules } from './direction-craft-text'
 import { formatIssues, parseJsonCompletion } from './json'
 import { ignoreRepairs } from './repair'
 import type { Note } from './repair'
-import { fieldRule, peopleRules, referencesPrefix, sceneOnlyPrompt, setRules } from './shotlist'
+import {
+  fieldRule,
+  GROUP_FRAMING_RULE,
+  peopleRules,
+  referencesPrefix,
+  sceneOnlyPrompt,
+  setRules,
+} from './shotlist'
 import { outputBudget } from '../llm/types'
 import type { LLMTaskRequest } from '../llm/types'
 
@@ -52,7 +60,7 @@ export interface RebriefInput {
    * so its plates were never sent.
    */
   photographed?: readonly string[]
-  sets?: readonly { name: string; look: string; layout?: string }[]
+  sets?: readonly { name: string; look: string; layout?: string; occupants?: string }[]
   /** The name of the channel's recurring character, if the film's cast holds one (a still only). */
   protagonist?: string
 }
@@ -79,9 +87,10 @@ function stillShape(hasSets: boolean, bible: BibleInUse, protagonist?: string): 
   const setFields = hasSets
     ? `,
    "set"?: the exact name of one set listed in the first message, alone,
-   "camera"?: {"facing": "north"|"east"|"south"|"west", "position", "lens"?}`
+   "camera"?: {"facing": "north"|"east"|"south"|"west", "position", "lens"?},
+   "occupants"?: true when the set's occupants are in the shot`
     : ''
-  const kept = hasSets ? '"depicts", "set" and "camera"' : '"depicts"'
+  const kept = hasSets ? '"depicts", "set", "camera" and "occupants"' : '"depicts"'
   const steered = hasSets
     ? 'the person in "depicts", the room in "set" with a "camera"'
     : 'the person in "depicts"'
@@ -95,7 +104,7 @@ Keep ${kept} from the current brief while the new idea still shows those
 people${hasSets ? ' in that room' : ''}. When the producer's steer names a person or a room from
 the lists in the first message, the new brief shows them: ${steered}.
 
-${fieldRule(hasSets)}${peopleRules(bible, protagonist)}${hasSets ? setRules(bible.bible.medium) : ''}`
+${fieldRule(hasSets)}${peopleRules(bible, protagonist)}${GROUP_FRAMING_RULE(MAX_CHARACTER_REFERENCES)}${hasSets ? setRules(bible.bible.medium) : ''}`
 }
 
 export function buildRebriefRequest(input: RebriefInput): LLMTaskRequest {

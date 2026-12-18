@@ -51,6 +51,7 @@ import {
   isFetching,
   awaitsDesign,
   jobsNeedPolling,
+  occupantSetViews,
   slotJobView,
   socialSlotView,
   visualsJobView,
@@ -756,5 +757,22 @@ describeDb('timing notes on the board model (the stretch re-plan design, 3.1)', 
     ).toBe(false)
     expect(model.decisions.some((d) => said.some((m) => d.includes(m)))).toBe(false)
     expect(model.repair).toEqual({ slots: 0, becomeStills: 0, chapters: 0 })
+  })
+})
+
+describe('occupantSetViews', () => {
+  it('passes only the sets that hold occupants, with whether each has its view', () => {
+    const plate = { contentHash: 'a' } as never
+    expect(
+      occupantSetViews([
+        { name: 'Kitchen', occupants: 'the father: 50s', occupiedPlate: null },
+        { name: 'Hall', occupants: '', occupiedPlate: null },
+        { name: 'Garden', occupants: ' \n ', occupiedPlate: plate },
+        { name: 'Study', occupants: 'the son', occupiedPlate: plate },
+      ]),
+    ).toEqual([
+      { name: 'Kitchen', occupiedView: false },
+      { name: 'Study', occupiedView: true },
+    ])
   })
 })

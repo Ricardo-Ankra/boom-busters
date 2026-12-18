@@ -505,6 +505,13 @@
       "when": 1797346254169,
       "tag": "0071_curvy_magneto",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1797603035003,
+      "tag": "0072_flat_molly_hayes",
+      "breakpoints": true
     }
   ]
 }

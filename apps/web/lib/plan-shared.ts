@@ -54,7 +54,7 @@ export interface PlanChapterInput {
   photographed?: readonly string[]
   /** The name of the channel's recurring character, if the film's cast holds one. */
   protagonist?: string
-  sets?: readonly { name: string; look: string; layout?: string }[]
+  sets?: readonly { name: string; look: string; layout?: string; occupants?: string }[]
   logos?: readonly LogoIndex[]
   /**
    * The project format's shot hold, a multiplier on the minimum seconds per
@@ -109,6 +109,7 @@ export function chapterShotListRequest(input: PlanChapterInput): LLMTaskRequest 
             name: set.name,
             look: set.look,
             layout: set.layout,
+            ...(set.occupants ? { occupants: set.occupants } : {}),
           })),
         }
       : {}),
@@ -133,6 +134,7 @@ export function chapterFindingContext(input: PlanChapterInput): FindingContext {
       name: set.name,
       look: set.look,
       layout: set.layout,
+      ...(set.occupants ? { occupants: set.occupants } : {}),
     })),
     bannedWords: bannedWordsFor(input.bible.bible.medium),
   })

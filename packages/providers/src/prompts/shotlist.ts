@@ -3,6 +3,8 @@ import {
   GRAPHIC_INTENT_MAX,
   GRAPHIC_INTENT_REFS_MAX,
   minShotSeconds,
+  MAX_CHARACTER_REFERENCES,
+  parseOccupants,
   HERO_SLOTS_ENABLED,
   PlannedSlotSchema,
   PlannedBriefSchema,
@@ -156,7 +158,7 @@ export function shotListAnswerTokens(
  */
 export function referencesPrefix(
   photographed: readonly string[],
-  sets: readonly { name: string; look: string; layout?: string }[],
+  sets: readonly { name: string; look: string; layout?: string; occupants?: string }[],
 ): string {
   return (
     (photographed.length > 0
@@ -170,6 +172,17 @@ export function referencesPrefix(
         sets
           .map((set) => {
             const inventory = (set.layout ?? '').trim()
+            const people = parseOccupants(set.occupants ?? '')
+            // The people who live in the room, by label and a short look, so the
+            // planner can flag a shot that shows them.
+            const occupantLine =
+              people.length > 0
+                ? `\n  Occupants: ${people
+                    .map((person) =>
+                      person.look === '' ? person.label : `${person.label} (${person.look})`,
+                    )
+                    .join('; ')}`
+                : ''
             // One description per room (decision 287): the inventory once it
             // exists; the look only before. Naming both let a still's prompt
             // repeat furniture the inventory never counted.
@@ -178,8 +191,8 @@ export function referencesPrefix(
                   .split(/\r?\n/)
                   .filter((line) => line.trim() !== '')
                   .map((line) => `  ${line.trim()}`)
-                  .join('\n')}`
-              : `- ${set.name}: ${set.look}`
+                  .join('\n')}${occupantLine}`
+              : `- ${set.name}: ${set.look}${occupantLine}`
           })
           .join('\n')
       : '')
@@ -252,6 +265,22 @@ export const SET_RULES = `  Sets: when the sentence puts us in one of the rooms 
   inventory, and vary facing and position across a chapter's shots of one
   room. The prompt never places the camera and never describes the room; the
   bible's set rules say why. A sentence that happens somewhere else names no set.
+  Occupants: when the shot shows the people a room lists under "Occupants", set
+  "occupants": true and refer to them by label in the prompt; never describe
+  their faces or clothes, the room's occupants carry their own look. A shot of
+  the empty room, or of cast members alone, leaves "occupants" out.
+`
+
+/**
+ * How many cast members' faces a group shot may show clearly (only this many
+ * cast reference images travel with a still): any further cast member is framed
+ * away from the lens. Sent with or without sets. A room's occupants travel in
+ * the occupied view, a separate allowance, so this rule never counts them.
+ */
+export const GROUP_FRAMING_RULE = (maxFaces: number): string =>
+  `  Group shots: a still shows at most ${maxFaces} cast members' faces clearly. Any further
+  cast member is turned away, out of focus or at the frame's edge, and the
+  prompt says so.
 `
 
 /**
@@ -318,7 +347,8 @@ ${medium === 'painting' ? '' : STOCK_SHAPE}- {"type": "archival", "coversText", 
    full name alone: "Jane Doe", never "Jane Doe, chief executive"]${
      hasSets
        ? ',\n   "set"?: the exact name of one set listed above, alone' +
-         ',\n   "camera"?: {"facing": "north"|"east"|"south"|"west", "position", "lens"?}'
+         ',\n   "camera"?: {"facing": "north"|"east"|"south"|"west", "position", "lens"?}' +
+         ',\n   "occupants"?: true when the set\'s occupants are in the shot'
        : ''
    }}
 - {"type": "hero", "coversText", "description", "shotSize", "motion", "transition",
@@ -381,7 +411,7 @@ export function buildShotListRequest(input: {
    * photographs attached, so the room is the same room every time. Absent
    * on a project with no sets, and then no rule about them is sent.
    */
-  sets?: readonly { name: string; look: string; layout?: string }[]
+  sets?: readonly { name: string; look: string; layout?: string; occupants?: string }[]
   /**
    * Titles of the marks the logo library holds (decision 268, Plan B). A
    * graphic's "logo" may name anyone; naming one from this list means the
@@ -478,7 +508,7 @@ ${minShotRule(input.shotHold, fast.size > 0 ? (input.opening ?? null) : null)}
   bible's "What a still prompt must contain" says: prose, subject first, the
   detail the sentence names, the light of the moment, then lens and camera height
   (a still that names a set is the exception: its lens and camera height go in "camera" instead).
-${peopleRules(input.bible, input.protagonist)}${sets.length > 0 ? setRules(medium) : ''}  Never quote the guardrail:
+${peopleRules(input.bible, input.protagonist)}${GROUP_FRAMING_RULE(MAX_CHARACTER_REFERENCES)}${sets.length > 0 ? setRules(medium) : ''}  Never quote the guardrail:
   it decides what you plan, not what the image model reads, and a model
   reads [[example:shotlist-guardrail-negation]]. Put its concrete
   nouns in "negativePrompt" instead.

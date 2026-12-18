@@ -185,6 +185,11 @@ export const StillBriefSchema = z.object({
    * dropped, never fatal: a brief that plans without one still plans.
    */
   camera: SetCameraSchema.optional().catch(undefined),
+  /**
+   * The shot shows the set's occupants (decision 549). A malformed flag is
+   * dropped, never fatal, and an absent one leaves a stored brief as it was.
+   */
+  occupants: z.boolean().optional().catch(undefined),
 })
 export type StillBrief = z.infer<typeof StillBriefSchema>
 

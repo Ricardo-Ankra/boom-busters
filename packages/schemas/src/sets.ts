@@ -100,6 +100,11 @@ export const SetPlateSchema = z.object({
 })
 export type SetPlate = z.infer<typeof SetPlateSchema>
 
+/** Occupants a room holds, one line each, and the room's text limits (decision 549). */
+export const SET_OCCUPANTS_MAX = 4
+export const SET_OCCUPANT_LINE_MAX = 200
+export const SET_OCCUPANTS_TEXT_MAX = 1200
+
 export const ProjectSetSchema = z.object({
   id: z.string().min(1),
   projectId: z.string().min(1),
@@ -110,8 +115,32 @@ export const ProjectSetSchema = z.object({
   /** The room inventory (decision 275): one line per wall, then Centre and Light. */
   layout: z.string().max(1500).default(''),
   plates: z.array(SetPlateSchema).max(MAX_SET_PLATES),
+  /** The people who belong to this room (decision 549), one `label: look` line each. */
+  occupants: z.string().max(SET_OCCUPANTS_TEXT_MAX).default(''),
+  /** The one reference image of the room with its occupants in it. Null until generated. */
+  occupiedPlate: SetPlateSchema.nullable().default(null),
 })
 export type ProjectSet = z.infer<typeof ProjectSetSchema>
+
+/**
+ * A set's occupants, one per non-blank line, split at the first colon so a
+ * look may hold colons of its own. A line with no colon is a label alone.
+ */
+export function parseOccupants(text: string): { label: string; look: string }[] {
+  const list: { label: string; look: string }[] = []
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim()
+    if (line === '') continue
+    const at = line.indexOf(':')
+    if (at < 0) list.push({ label: line, look: '' })
+    else list.push({ label: line.slice(0, at).trim(), look: line.slice(at + 1).trim() })
+  }
+  return list
+}
+
+export function formatOccupants(list: readonly { label: string; look: string }[]): string {
+  return list.map((o) => (o.look === '' ? o.label : `${o.label}: ${o.look}`)).join('\n')
+}
 
 /**
  * A set's room inventory, read line by line (decision 275). Six labels are

@@ -1,4 +1,4 @@
-import { layoutView, OPPOSITE_DIRECTION, parseLayout } from '@boom-busters/schemas'
+import { layoutView, OPPOSITE_DIRECTION, parseLayout, parseOccupants } from '@boom-busters/schemas'
 import { stripBannedWordsFor } from '@boom-busters/providers'
 import { plateLine } from './photograph-lines'
 import type {
@@ -161,6 +161,39 @@ export function setPlateBrief(
 }
 
 /**
+ * The brief a set's occupied view is drawn from (decision 549): the room from
+ * the north viewpoint with its occupants in it, so every later still of the
+ * room can be given the same faces. It names the set, and the north plate
+ * travels as the facing wall, as for any compass view. It never sets
+ * `occupants: true`: the view is the source of the faces, not a consumer.
+ * Generated as kind 'occupied' (assembled like a still, bought like a plate).
+ */
+export function occupiedViewBrief(
+  set: Pick<ProjectSet, 'name' | 'look' | 'plates' | 'occupants'>,
+  imageLook?: ImageLook,
+): StillBrief {
+  const painted = imageLook?.medium === 'painting'
+  const people = parseOccupants(set.occupants)
+    .map((occupant) => `${occupant.label}, ${occupant.look}`)
+    .join('; ')
+  const framing = painted
+    ? 'a wide view of the whole room facing north'
+    : 'a wide photograph of the whole room facing north'
+  return {
+    type: 'still',
+    coversText: set.name,
+    description: set.look,
+    shotSize: 'wide',
+    motion: { kind: 'static' },
+    transition: 'cut',
+    set: set.name,
+    camera: { facing: 'north', position: 'the middle of the south wall, at eye level' },
+    prompt: `${set.name}, with the people who belong in it: ${framing}. In the room: ${people}. Each stands or sits where the room puts them, every face visible to the camera, and nobody else is in the room.`,
+    negativePrompt: 'extra people, crowd',
+  }
+}
+
+/**
  * The camera sentence and what it sees (decision 275, amended 287): where
  * the camera stands, then the inventory lines for the wall in frame, the
  * walls at the edges, the centre and the light. Stated positively, so the
@@ -305,4 +338,21 @@ export function describeCamera(
   const labelled = view.inFrame ?? view.left ?? view.right ?? view.centre ?? view.light
   if (!labelled && view.rest) sentences.push(`The room: ${view.rest.replace(/\.$/, '')}.`)
   return sentences.join(' ')
+}
+
+/**
+ * Every photo a set card shows, keyed by content hash: the plates and the
+ * occupied view (decision 549). The card looks the occupied view up in the
+ * same map, so a map built from the plates alone leaves it blank.
+ */
+export async function presignSetPlateUrls(
+  sets: readonly Pick<ProjectSet, 'plates' | 'occupiedPlate'>[],
+  presign: (r2Key: string) => Promise<string>,
+): Promise<Record<string, string>> {
+  const urls: Record<string, string> = {}
+  for (const set of sets) {
+    const plates = [...set.plates, ...(set.occupiedPlate ? [set.occupiedPlate] : [])]
+    for (const plate of plates) urls[plate.contentHash] = await presign(plate.r2Key)
+  }
+  return urls
 }

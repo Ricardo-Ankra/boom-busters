@@ -29,6 +29,7 @@ import type {
   ImageLook,
   ModelRouting,
   ProjectSet,
+  SetPlate,
   SetPlateDirection,
   SetPlateView,
   Settings,
@@ -72,6 +73,7 @@ import {
   referenceBudgets,
   routeForBrief,
   setFrom,
+  stillOccupants,
 } from '@/lib/still-prompt'
 import type { StillKind } from '@/lib/still-prompt'
 import { getObjectBytes, presignGet, putObject, stillKey, storageConfigured } from '@/lib/storage'
@@ -122,9 +124,10 @@ export function stillBriefPriceUsd(
   // fetch itself still refuses it.
   if (!adapterOffers(route, catalogue)) return 0
   const live = catalogue[route.provider]
-  const budgets = referenceBudgets(live.referenceLimits(route.model))
+  const occupants = stillOccupants(brief)
+  const budgets = referenceBudgets(live.referenceLimits(route.model), { occupants })
   const set = setFrom(brief, sets)
-  const plan = planStillReferences(members, set, budgets, brief.camera?.facing)
+  const plan = planStillReferences(members, set, budgets, brief.camera?.facing, occupants)
   const billed = live.referenceRoute?.(route.model, plan.photos.length + plan.plates.length) ?? null
   return billed ? billed.pricePerImage * count : imageGenPrice(live, count, route.model, '1K')
 }
@@ -134,7 +137,7 @@ export function stillBriefPriceUsd(
  * a set plate keeps its pair, a board or teaser still buys one.
  */
 export function generationsFor(kind: StillKind): number {
-  return kind === 'plate' ? PLATE_GENERATIONS : STILL_GENERATIONS
+  return kind === 'plate' || kind === 'occupied' ? PLATE_GENERATIONS : STILL_GENERATIONS
 }
 
 /**
@@ -206,8 +209,9 @@ export function stillPromptFor(
   const plan = planStillReferences(
     depictedFrom(brief, cast),
     setFrom(brief, sets),
-    referenceBudgets(limits),
+    referenceBudgets(limits, { occupants: stillOccupants(brief) }),
     brief.camera?.facing,
+    stillOccupants(brief),
   )
   return assembleStillPrompt({
     scene: brief.prompt,
@@ -215,7 +219,12 @@ export function stillPromptFor(
     ...(brief.camera ? { camera: brief.camera } : {}),
     layout: setForBrief(brief.set, sets)?.layout ?? '',
     people: plan.people,
-    set: plan.setName === null ? null : { name: plan.setName, plates: plan.plates.length },
+    set:
+      plan.setName === null
+        ? null
+        : { name: plan.setName, plates: plan.plates.length - (plan.occupied ? 1 : 0) },
+    occupants: plan.occupants,
+    occupiedTravelled: plan.occupied,
     ...(imageLook ? { imageLook } : {}),
   })
 }
@@ -236,13 +245,34 @@ function plateFacing(view: SetPlateView): Pick<ImageReference, 'facing'> | Recor
   return view === 'other' ? {} : { facing: view }
 }
 
-async function referenceMaterials(
+/**
+ * The object reference one plate travels as. The occupied view (first, when it
+ * travelled) is named for its people and faces north, the viewpoint it is
+ * generated from, whatever view the stored row says.
+ */
+function plateReference(
+  plate: SetPlate,
+  index: number,
+  plan: { occupied: boolean },
+  setName: string,
+): Pick<ImageReference, 'name' | 'kind' | 'mimeType' | 'facing'> {
+  const isOccupied = plan.occupied && index === 0
+  return {
+    name: isOccupied ? `${setName} occupants` : setName,
+    kind: 'object',
+    mimeType: plate.mimeType,
+    ...(isOccupied ? { facing: 'north' as const } : plateFacing(plate.view)),
+  }
+}
+
+export async function referenceMaterials(
   members: readonly CastMember[],
   set: ProjectSet | null,
   provider: 'google' | 'fal',
   budgets: { characters: number; objects: number },
   mocked: boolean,
   facing?: SetPlateDirection,
+  occupants?: boolean,
 ): Promise<{
   names: string[]
   setName: string | null
@@ -254,6 +284,9 @@ async function referenceMaterials(
    */
   people: { name: string; photos: number }[]
   setPlates: number
+  /** The occupied view travelled, and the occupants parsed from the set for the prompt's looks. */
+  occupied: boolean
+  occupants: { label: string; look: string }[]
   references: ImageReference[]
   referenceUrls: string[]
 }> {
@@ -262,17 +295,23 @@ async function referenceMaterials(
     setName: null,
     people: [] as { name: string; photos: number }[],
     setPlates: 0,
+    occupied: false,
+    occupants: [] as { label: string; look: string }[],
     references: [],
     referenceUrls: [],
   }
-  const plan = planStillReferences(members, set, budgets, facing)
+  const plan = planStillReferences(members, set, budgets, facing, occupants)
   const { photos, plates } = plan
-  if (photos.length === 0 && plates.length === 0) return none
+  // The looks are text, so they stamp even when no reference image travelled.
+  if (photos.length === 0 && plates.length === 0) return { ...none, occupants: plan.occupants }
   const names = plan.people.map((person) => person.name)
   const setName = plan.setName
   const plateName = setName ?? ''
   const people = plan.people
-  const setPlates = plates.length
+  // The occupied view is counted on its own, not as one of the room's plates.
+  const setPlates = plates.length - (plan.occupied ? 1 : 0)
+  const occupied = plan.occupied
+  const occupantList = plan.occupants
 
   if (mocked) {
     return {
@@ -280,6 +319,8 @@ async function referenceMaterials(
       setName,
       people,
       setPlates,
+      occupied,
+      occupants: occupantList,
       references: [
         ...photos.map(({ member, photo }) => ({
           name: member.name,
@@ -287,12 +328,9 @@ async function referenceMaterials(
           mimeType: photo.mimeType,
           data: 'bW9jaw==',
         })),
-        ...plates.map((plate) => ({
-          name: plateName,
-          kind: 'object' as const,
-          mimeType: plate.mimeType,
+        ...plates.map((plate, index) => ({
+          ...plateReference(plate, index, plan, plateName),
           data: 'bW9jaw==',
-          ...plateFacing(plate.view),
         })),
       ],
       referenceUrls: [
@@ -313,17 +351,23 @@ async function referenceMaterials(
           data: Buffer.from(object.bytes).toString('base64'),
         })
       }
-      for (const plate of plates) {
+      for (const [index, plate] of plates.entries()) {
         const object = await getObjectBytes(plate.r2Key)
         references.push({
-          name: plateName,
-          kind: 'object',
-          mimeType: plate.mimeType,
+          ...plateReference(plate, index, plan, plateName),
           data: Buffer.from(object.bytes).toString('base64'),
-          ...plateFacing(plate.view),
         })
       }
-      return { names, setName, people, setPlates, references, referenceUrls: [] }
+      return {
+        names,
+        setName,
+        people,
+        setPlates,
+        occupied,
+        occupants: occupantList,
+        references,
+        referenceUrls: [],
+      }
     }
     const referenceUrls: string[] = []
     for (const { photo } of photos) referenceUrls.push(await presignGet(photo.r2Key))
@@ -333,23 +377,20 @@ async function referenceMaterials(
       setName,
       people,
       setPlates,
+      occupied,
+      occupants: occupantList,
       references: [
         ...photos.map(({ member, photo }) => ({
           name: member.name,
           kind: 'character' as const,
           mimeType: photo.mimeType,
         })),
-        ...plates.map((plate) => ({
-          name: plateName,
-          kind: 'object' as const,
-          mimeType: plate.mimeType,
-          ...plateFacing(plate.view),
-        })),
+        ...plates.map((plate, index) => plateReference(plate, index, plan, plateName)),
       ],
       referenceUrls,
     }
   } catch (error) {
-    if (error instanceof ValidationError) return none
+    if (error instanceof ValidationError) return { ...none, occupants: plan.occupants }
     throw error
   }
 }
@@ -655,9 +696,10 @@ export async function generateStillsInScope(
     members,
     set,
     provider,
-    referenceBudgets(live.referenceLimits(route.model)),
+    referenceBudgets(live.referenceLimits(route.model), { occupants: stillOccupants(brief) }),
     mocked,
     brief.camera?.facing,
+    stillOccupants(brief),
   )
   // The house line names no lens (decision 275 final review): a set shot's
   // lens reaches the model once, in the camera sentence.
@@ -668,6 +710,8 @@ export async function generateStillsInScope(
     layout: namedSet?.layout ?? '',
     people: cast.people,
     set: cast.setName === null ? null : { name: cast.setName, plates: cast.setPlates },
+    occupants: cast.occupants,
+    occupiedTravelled: cast.occupied,
     kind,
     imageLook: scope.imageLook,
   })

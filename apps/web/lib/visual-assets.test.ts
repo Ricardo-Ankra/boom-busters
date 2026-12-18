@@ -16,6 +16,9 @@ import {
   seed,
   setCastPhotos,
   socialPosts,
+  setOccupiedPlate,
+  providerCredentials,
+  setCredential,
   setSetPlates,
   updateProjectSet,
   updateChannelSettings,
@@ -26,6 +29,7 @@ import { mockImageGen } from '@boom-busters/providers'
 import {
   DEFAULT_SETTINGS,
   DEFAULT_WORKSPACE_SETTINGS,
+  ValidationError,
   newId,
   PLATE_GENERATIONS,
   STILL_GENERATIONS,
@@ -41,18 +45,23 @@ import type {
 } from '@boom-busters/schemas'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { listLedger } from '@boom-busters/cost'
+import { eq } from 'drizzle-orm'
 import { db } from '@/lib/db'
+import { env } from '@/lib/env'
 import * as modelCatalogue from '@/lib/model-catalogue'
+import * as storage from '@/lib/storage'
 import { PHOTOGRAPH_LINE } from './photograph-lines'
 import { assembleStillPrompt, REFERENCE_MARKER } from './still-prompt'
 import {
   generateStillCandidates,
   generationsFor,
   plateEstimateUsd,
+  referenceMaterials,
   referenceBudgets,
   resolveSlotBrief,
   routeForBrief,
   setSheetEstimateUsd,
+  stillBriefPriceUsd,
   stillPromptFor,
   stillSlotEstimateUsd,
   stillsEstimateUsd,
@@ -898,6 +907,158 @@ References attached: 1 photograph of Emad Mostaque.`
       expect(sent.filter((r) => r.kind === 'object')).toHaveLength(1)
     })
 
+    describe('an occupants shot (set occupants)', () => {
+      async function kitchen() {
+        const room = await insertProjectSet(db, {
+          projectId: FIXTURE_PROJECT_ID,
+          name: 'Kitchen',
+          look: 'A tight kitchen.',
+        })
+        await updateProjectSet(db, room.id, {
+          occupants: 'the father: 50s, grey beard\nthe mother: 40s',
+        })
+        await setSetPlates(db, room.id, [
+          plate('k-north', 'north'),
+          plate('k-east', 'east'),
+          plate('k-south', 'south'),
+        ])
+        await setOccupiedPlate(db, room.id, plate('k-occupied', 'north'))
+      }
+      const occupantsStill = {
+        ...still,
+        depicts: [],
+        set: 'Kitchen',
+        occupants: true,
+        camera: { facing: 'east' as const, position: 'the sink', lens: '35mm' },
+      } as StillBrief
+
+      it('sends the occupied view to the generator as an object reference facing north', async () => {
+        await kitchen()
+
+        await generateStillCandidates(occupantsStill, FIXTURE_PROJECT_ID)
+
+        const request = generate.mock.calls[0]?.[0]
+        expect(request?.references?.map((r) => [r.name, r.kind, r.facing])).toEqual([
+          ['Kitchen occupants', 'object', 'north'],
+          ['Kitchen', 'object', 'east'],
+          ['Kitchen', 'object', 'south'],
+        ])
+        expect(request?.prompt).toContain(
+          'Occupants: the father: 50s, grey beard; the mother: 40s.',
+        )
+        expect(request?.prompt).toContain('with its occupants is for the people only')
+      })
+
+      it('previews exactly the prompt generation sends', async () => {
+        await kitchen()
+        const sets = await listProjectSets(db, FIXTURE_PROJECT_ID)
+        const settings = await getChannelSettings(db, FIRST_CHANNEL_ID)
+        const catalogue = await modelCatalogue.stillCatalogue({
+          routing: settings.modelRouting,
+          prices: DEFAULT_WORKSPACE_SETTINGS.modelPrices,
+        })
+        const preview = stillPromptFor(
+          occupantsStill,
+          [],
+          sets,
+          settings.modelRouting,
+          null,
+          catalogue,
+        )
+
+        await generateStillCandidates(occupantsStill, FIXTURE_PROJECT_ID)
+        expect(generate.mock.calls[0]?.[0]?.prompt).toBe(preview)
+      })
+
+      it('still stamps the occupants when storage cannot be read', async () => {
+        await kitchen()
+        const set = (await listProjectSets(db, FIXTURE_PROJECT_ID))[0] as ProjectSet
+        const unreadable = vi
+          .spyOn(storage, 'getObjectBytes')
+          .mockRejectedValue(new ValidationError('no bucket', { field: 'storage' }))
+
+        const materials = await referenceMaterials(
+          [],
+          set,
+          'google',
+          { characters: 3, objects: 3 },
+          false,
+          'east',
+          true,
+        ).finally(() => unreadable.mockRestore())
+
+        expect(materials.references).toEqual([])
+        expect(materials.occupied).toBe(false)
+        expect(materials.occupants.map((o) => o.label)).toEqual(['the father', 'the mother'])
+      })
+
+      it('sends the occupants line to the generator when storage cannot be read', async () => {
+        await kitchen()
+        vi.stubEnv('MOCK_PROVIDERS', '')
+        await setCredential(db, 'google', 'google-test-key', env.SECRETS_ENCRYPTION_KEY)
+        const unreadable = vi
+          .spyOn(storage, 'getObjectBytes')
+          .mockRejectedValue(new ValidationError('no bucket', { field: 'storage' }))
+        const real = modelCatalogue.stillGenerator
+        const sent: string[] = []
+        const capture = vi
+          .spyOn(modelCatalogue, 'stillGenerator')
+          .mockImplementation((provider, catalogue) => ({
+            ...real(provider, catalogue),
+            generate: async (request) => {
+              sent.push(request.prompt)
+              throw new Error('stop after capture')
+            },
+          }))
+        const route = { provider: 'google' as const, model: 'gemini-3-pro-image' }
+        try {
+          await expect(
+            generateStillCandidates(occupantsStill, FIXTURE_PROJECT_ID, route),
+          ).rejects.toThrow('stop after capture')
+        } finally {
+          capture.mockRestore()
+          unreadable.mockRestore()
+          await db.delete(providerCredentials).where(eq(providerCredentials.provider, 'google'))
+        }
+
+        expect(sent).toHaveLength(1)
+        expect(sent[0]).toContain('Occupants: the father: 50s, grey beard; the mother: 40s.')
+        expect(sent[0]).not.toContain('is for the people only')
+      })
+
+      it('prices an occupants still on three object references', async () => {
+        await kitchen()
+        const sets = await listProjectSets(db, FIXTURE_PROJECT_ID)
+        const settings = await getChannelSettings(db, FIRST_CHANNEL_ID)
+        const catalogue = await modelCatalogue.stillCatalogue({
+          routing: settings.modelRouting,
+          prices: DEFAULT_WORKSPACE_SETTINGS.modelPrices,
+        })
+        const route = { provider: 'fal' as const, model: catalogue.fal.models[0]?.id ?? '' }
+        const seen: number[] = []
+        vi.spyOn(catalogue.fal, 'referenceRoute').mockImplementation((_model, count) => {
+          seen.push(count)
+          return null
+        })
+        vi.spyOn(catalogue.fal, 'referenceLimits').mockReturnValue({
+          characters: 3,
+          objects: 10,
+          styles: 0,
+        })
+
+        stillBriefPriceUsd(occupantsStill, [], sets, settings.modelRouting, route, catalogue)
+        stillBriefPriceUsd(
+          { ...occupantsStill, occupants: undefined } as StillBrief,
+          [],
+          sets,
+          settings.modelRouting,
+          route,
+          catalogue,
+        )
+        expect(seen).toEqual([3, 2])
+      })
+    })
+
     it('counts people and room in one declaration, and says the photographs win', async () => {
       const member = await insertCastMember(db, {
         projectId: FIXTURE_PROJECT_ID,
@@ -1225,6 +1386,21 @@ describe('routeForBrief', () => {
     ).toEqual(routing.stillsLikeness)
   })
 
+  it('counts an occupied view as a set plate for a flagged still with occupants', () => {
+    const occupiedOnly = [
+      { name: 'Kitchen', plates: [], occupants: 'the father: 50s', occupiedPlate: {} },
+    ] as unknown as ProjectSet[]
+    const inKitchen = { ...still, depicts: [], set: 'Kitchen' }
+    expect(routeForBrief({ ...inKitchen, occupants: true }, cast, occupiedOnly, routing)).toEqual(
+      routing.stillsLikeness,
+    )
+    expect(routeForBrief(inKitchen, cast, occupiedOnly, routing)).toEqual(routing.stills)
+    const noOccupants = [{ ...occupiedOnly[0]!, occupants: '' }] as unknown as ProjectSet[]
+    expect(routeForBrief({ ...inKitchen, occupants: true }, cast, noOccupants, routing)).toEqual(
+      routing.stills,
+    )
+  })
+
   it('leaves a still of nobody, nowhere, on the ordinary route', () => {
     expect(routeForBrief({ ...still, depicts: [] }, cast, sets, routing)).toEqual(routing.stills)
   })
@@ -1426,5 +1602,11 @@ describeDb('a live-only route the cache no longer holds (decision 288)', () => {
 describe('generationsFor', () => {
   it('buys one image for a portrait', () => {
     expect(generationsFor('portrait')).toBe(1)
+  })
+
+  // Set occupants: the occupied view is bought like a plate, a pair to choose from.
+  it('buys a pair for an occupied view, as for a plate', () => {
+    expect(generationsFor('occupied')).toBe(generationsFor('plate'))
+    expect(generationsFor('occupied')).toBeGreaterThan(generationsFor('still'))
   })
 })

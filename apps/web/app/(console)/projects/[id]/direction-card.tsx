@@ -108,8 +108,16 @@ function parsePrincipal(line: string): Principal {
   return { name, role, depiction: kind, identityString, guardrail }
 }
 
-/** The form back into a book. Validation is the server action's (`DirectorsBookSchema`). */
-export function fromForm(form: DirectionForm): DirectorsBook {
+/**
+ * The form back into a book. Validation is the server action's
+ * (`DirectorsBookSchema`). `opened` is the book the card was opened with: the
+ * card does not edit occupants, so a location keeps the ones that book held,
+ * matched by name (trimmed, case-insensitive); a new or renamed location gets none.
+ */
+export function fromForm(form: DirectionForm, opened?: DirectorsBook | null): DirectorsBook {
+  const occupantsOf = new Map(
+    (opened?.locations ?? []).map((place) => [place.name.trim().toLowerCase(), place.occupants]),
+  )
   const [accent = '', temperature = '', ...note] = form.palette
     .split(';')
     .map((part) => part.trim())
@@ -131,7 +139,9 @@ export function fromForm(form: DirectionForm): DirectorsBook {
     principals: unlines(form.principals).map(parsePrincipal),
     locations: unlines(form.locations).map((line) => {
       const [name, look] = splitFirst(line, ':')
-      return { name, look }
+      // The card does not edit occupants; saving must not wipe what the book drafted
+      // (the set-occupants change).
+      return { name, look, occupants: occupantsOf.get(name.trim().toLowerCase()) ?? [] }
     }),
     chapters: unlines(form.chapters).map((line, index) => {
       const [family = 'environment', moodShift = '', keyImage = ''] = line
@@ -259,7 +269,7 @@ export function DirectionCard({
                 onClick={() =>
                   act(
                     'direction-save',
-                    () => saveDirectionAction(projectId, fromForm(form)),
+                    () => saveDirectionAction(projectId, fromForm(form, direction)),
                     'Direction saved',
                   )
                 }

@@ -25,6 +25,7 @@ import {
   noticesFor,
   postPublicUrl,
   REUSABLE_SLOT_TYPES,
+  setForBrief,
   SHOT_SLOT_TYPES,
   STILL_PROVIDERS,
   suggestEmphasis,
@@ -104,6 +105,7 @@ import {
 } from './visuals-actions'
 import { CameraRow } from './camera-row'
 import { DirectionCard } from './direction-card'
+import { OccupantsRow } from './occupants-row'
 import { GraphicPlan } from './graphic-plan'
 import {
   codeLogosFor,
@@ -1666,6 +1668,7 @@ function VisualBoardContent({
   colors,
   brand,
   setPhotos = [],
+  occupantSets = [],
   castMembers = [],
   notices = [],
   castMode = 'real',
@@ -1675,6 +1678,8 @@ function VisualBoardContent({
   colors: BrandChartColors
   brand: BrandKitStored
   setPhotos?: readonly SetPhotoGroup[]
+  /** Names of the sets that hold occupants; a still in one gets the occupants toggle (decision 549). */
+  occupantSets?: readonly string[]
   /** The project's cast, for a post card's "one of the cast?" question (decision 284). */
   castMembers?: readonly CastOption[]
   /**
@@ -2343,6 +2348,7 @@ function VisualBoardContent({
                 stillModelOptions={model.stillModelOptions}
                 sources={allSlots}
                 setPhotos={setPhotos}
+                occupantSets={occupantSets}
                 castMembers={castMembers}
                 notices={noticesFor(notices, 'slot', slot.id)}
               />
@@ -2522,6 +2528,7 @@ function SlotCard({
   stillModelOptions,
   sources,
   setPhotos,
+  occupantSets,
   castMembers,
   notices,
 }: {
@@ -2550,6 +2557,7 @@ function SlotCard({
   stillModelOptions: readonly StillModelOption[]
   sources: SlotView[]
   setPhotos: readonly SetPhotoGroup[]
+  occupantSets: readonly string[]
   castMembers: readonly CastOption[]
   /** What an answer for this slot repaired, or why a job on it stopped (decision 293). */
   notices: readonly Notice[]
@@ -2819,6 +2827,29 @@ function SlotCard({
             slotId={slot.id}
             projectId={projectId}
             camera={brief.camera}
+            busy={busy}
+            pressed={pressed}
+            act={act}
+          />
+        ) : null}
+
+        {/* The set's occupants (decision 549): only a still whose set holds
+            people can show them, so only then is there a choice to make. */}
+        {!linked &&
+        brief?.type === 'still' &&
+        brief.set &&
+        !slot.briefError &&
+        // A flag left on after the set's occupants were cleared stays
+        // switchable, or the owner could never turn it off.
+        (brief.occupants === true ||
+          setForBrief(
+            brief.set,
+            occupantSets.map((name) => ({ name })),
+          )) ? (
+          <OccupantsRow
+            slotId={slot.id}
+            projectId={projectId}
+            occupants={brief.occupants === true}
             busy={busy}
             pressed={pressed}
             act={act}

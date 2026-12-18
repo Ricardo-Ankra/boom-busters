@@ -20,6 +20,8 @@ import {
   peopleRules,
   referencesPrefix,
   GRAPHIC_INTENT_RULES,
+  GROUP_FRAMING_RULE,
+  SET_RULES,
   GRAPHIC_NOT_A_CHART,
   SHOT_LIST_FLOOR_TOKENS,
 } from './shotlist'
@@ -958,6 +960,46 @@ describe('buildShotListRequest with direction (decision 252)', () => {
       expect(referencesPrefix([], [{ name: 'C', look: 'A glass box.', layout: '' }])).toContain(
         '- C: A glass box.',
       )
+    })
+
+    it("lists a set's occupants for the planner", () => {
+      const text = referencesPrefix(
+        [],
+        [{ name: 'Kitchen', look: 'x', layout: '', occupants: 'the father: 50s\nthe mother: 40s' }],
+      )
+      expect(text).toContain('Occupants: the father (50s); the mother (40s)')
+      expect(referencesPrefix([], [{ name: 'Kitchen', look: 'x', layout: '' }])).not.toContain(
+        'Occupants',
+      )
+    })
+
+    it('lists a label-only occupant without empty brackets', () => {
+      const text = referencesPrefix(
+        [],
+        [{ name: 'Kitchen', look: 'x', layout: '', occupants: 'the father\nthe mother: 40s' }],
+      )
+      expect(text).toContain('Occupants: the father; the mother (40s)')
+      expect(text).not.toContain('()')
+    })
+
+    it('tells the planner to flag occupants and never describe them', () => {
+      expect(SET_RULES).toContain('"occupants": true')
+      expect(SET_RULES).toContain('by label')
+    })
+
+    it('frames group shots around at most three faces', () => {
+      expect(GROUP_FRAMING_RULE(3)).toContain('at most 3 cast members')
+      expect(withSets.system).toContain('at most 3 cast members')
+    })
+
+    it('limits cast faces only, never the occupants, and is sent without sets too', () => {
+      expect(GROUP_FRAMING_RULE(3)).not.toMatch(/occupant/i)
+      expect(buildShotListRequest(baseRequest()).system).toContain('at most 3 cast members')
+    })
+
+    it('offers the occupants field only when sets exist', () => {
+      expect(withSets.system).toContain('"occupants"?: true')
+      expect(buildShotListRequest(baseRequest()).system).not.toContain('"occupants"')
     })
 
     it('asks every still in a set for a camera, placed physically', () => {

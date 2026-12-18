@@ -274,6 +274,9 @@ const BriefPatchSchema = z.object({
   // A graphic's intent (decision 289); a brief type with no such field drops it.
   intent: z.string().trim().min(1).max(300).optional(),
   camera: SetCameraSchema.optional(),
+  // The shot shows its set's occupants (decision 549). False removes the key,
+  // so a brief the owner switched back off hashes as it did before.
+  occupants: z.boolean().optional(),
 })
 
 export async function editBriefAction(
@@ -306,9 +309,20 @@ export async function editBriefAction(
     if (linked) return linked
   }
 
+  // Occupants, like a camera, only mean something on a still in a named set.
+  if (parsedPatch.data.occupants === true) {
+    if (current.data.type !== 'still' || !current.data.set) {
+      return { ok: false, error: 'Only a still in a set can show its occupants.' }
+    }
+    const linked = await linkedSlotRefusal(slot)
+    if (linked) return linked
+  }
+
   // Merge only the fields this type actually has; then the WHOLE brief must
   // re-validate, so an edit can never store a shape the schema forbids.
-  const merged = ShotBriefSchema.safeParse({ ...current.data, ...cleanPatch(parsedPatch.data) })
+  const next: Record<string, unknown> = { ...current.data, ...cleanPatch(parsedPatch.data) }
+  if (parsedPatch.data.occupants === false) delete next.occupants
+  const merged = ShotBriefSchema.safeParse(next)
   if (!merged.success) return { ok: false, error: 'That edit does not fit this slot type.' }
 
   await updateSlotBrief(db, slotId, merged.data)
@@ -1008,10 +1022,10 @@ export async function attachGraphicLogosAction(
     : { ok: false, error: `A mark for "${missing}" is still missing.` }
 }
 
-function cleanPatch(patch: z.infer<typeof BriefPatchSchema>): Record<string, string> {
+function cleanPatch(patch: z.infer<typeof BriefPatchSchema>): Record<string, unknown> {
   return Object.fromEntries(
     Object.entries(patch).filter(([, value]) => value !== undefined && value !== ''),
-  ) as Record<string, string>
+  )
 }
 
 /**

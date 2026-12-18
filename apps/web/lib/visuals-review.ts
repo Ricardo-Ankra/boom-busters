@@ -47,6 +47,8 @@ import {
   normalisePostUrl,
   parsePostUrl,
   referencePhotos,
+  occupantWarnings,
+  parseOccupants,
   referenceWarnings,
   resolveBrandKit,
   repairSummary,
@@ -905,6 +907,18 @@ function backToPlanView(
   return { offered: true, blocked: backToPlanRefusal(state, options.liveRun ?? false) }
 }
 
+/**
+ * The sets that hold occupants, with whether each has its occupied view. A set
+ * with none can never owe one, so a flagged shot in it raises no warning.
+ */
+export function occupantSetViews(
+  sets: readonly Pick<ProjectSet, 'name' | 'occupants' | 'occupiedPlate'>[],
+): { name: string; occupiedView: boolean }[] {
+  return sets
+    .filter((set) => parseOccupants(set.occupants).length > 0)
+    .map((set) => ({ name: set.name, occupiedView: set.occupiedPlate !== null }))
+}
+
 export async function visualsReviewModel(
   db: Database,
   projectId: string,
@@ -1388,6 +1402,8 @@ export async function visualsReviewModel(
         cast.filter((member) => member.photos.length > 0).map((member) => member.name),
         sets.filter((set) => set.plates.length > 0).map((set) => set.name),
       ),
+      // Stills that show a room's occupants before its occupied view exists.
+      ...occupantWarnings(findingSlots, occupantSetViews(sets)),
       // An invented character with no portrait is drawn from words alone, so
       // its face drifts from still to still (spec section 4).
       ...cast

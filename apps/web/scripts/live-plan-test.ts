@@ -29,6 +29,7 @@ import {
   referenceBudgets,
   routeForBrief,
   setFrom,
+  stillOccupants,
 } from '@/lib/still-prompt'
 import { toScriptClaim } from '@/lib/script-claim'
 
@@ -187,7 +188,12 @@ async function main(): Promise<void> {
           claims,
           direction: book.success ? book.data : null,
           photographed: cast.filter((m) => m.photos.length > 0).map((m) => m.name),
-          sets: sets.map(({ name, look, layout }) => ({ name, look, layout })),
+          sets: sets.map(({ name, look, layout, occupants }) => ({
+            name,
+            look,
+            layout,
+            occupants,
+          })),
           logos: logos.map((row) => ({
             id: row.id,
             title: row.title ?? '',
@@ -210,8 +216,11 @@ async function main(): Promise<void> {
       const plan = planStillReferences(
         members,
         set,
-        referenceBudgets(geminiImageGen.referenceLimits(imageModel)),
+        referenceBudgets(geminiImageGen.referenceLimits(imageModel), {
+          occupants: stillOccupants(brief),
+        }),
         brief.camera?.facing,
+        stillOccupants(brief),
       )
       const prompt = assembleStillPrompt({
         scene: brief.prompt,
@@ -219,7 +228,12 @@ async function main(): Promise<void> {
         ...(brief.camera ? { camera: brief.camera } : {}),
         layout: setForBrief(brief.set, sets)?.layout ?? '',
         people: plan.people,
-        set: plan.setName === null ? null : { name: plan.setName, plates: plan.plates.length },
+        set:
+          plan.setName === null
+            ? null
+            : { name: plan.setName, plates: plan.plates.length - (plan.occupied ? 1 : 0) },
+        occupants: plan.occupants,
+        occupiedTravelled: plan.occupied,
       })
       const entry: PlanRunStill = {
         index,
