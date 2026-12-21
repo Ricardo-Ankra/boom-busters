@@ -16222,3 +16222,150 @@ Decisions made:
 **Ships with the Vercel deploy.** No migration, no stack deploy. On the
 embarrassing-moments film: at the plan, press "Redraft with a new cast and
 sets", then Re-plan shot list.
+
+## One style picture for every image on a painted channel (decision 552)
+
+Owner report, 2026-12-21: Teresa and Ricardo were drawn in different styles in
+"Why Do We Remember Embarrassing Moments for Years?". The film's cast photos
+came from three sources (the owner's uploaded picture, a portrait drawn under
+the old default line, and a sparse crayon portrait with a five-panel era
+strip), every still sent them as "for likeness only", and Gemini copies a
+reference's rendering along with its face. A written style line has no single
+target the way a photograph does. Two live tests (about $1.38) showed that one
+labelled style picture with no person in it fixes this on Gemini 3 Pro Image.
+Design: `docs/superpowers/specs/2026-12-21-channel-style-picture-design.md`.
+
+- [x] The bible field: `stylePicture`, null by default, else the R2 key,
+      content hash, mime type, width and height, in the Look section and read
+      as null from a stored bible without it. `ImageLook` carries it for
+      painting only and never for a photograph look. `CastPhoto` gains an
+      optional `styleKey` (the picture's hash joined to a short hash of the
+      style line, FNV-1a so the schemas package stays client-safe).
+- [x] Providers: `referenceLabel` has a drawing-style label for the channel's
+      style picture; Gemini 3.1 Flash Image takes one style slot
+      (`styles: 1`); Gemini 2.5 Flash Image and fal stay at none.
+- [x] Prompts: the painted likeness sentence says the references give the
+      face, hair, facial hair and glasses only and the person is redrawn in the
+      channel's style; `assembleStillPrompt` adds the style picture sentence;
+      the painted portrait line keeps a plain background but takes its light
+      and finish from the style picture; the portrait brief asks for one single
+      head-and-shoulders portrait with no panels, captions, dates or timelines.
+- [x] Stills: `planStillReferences` takes the look and reports whether the
+      picture travels, so the generator, the estimate and the board preview
+      agree. The picture is read from R2 inside the generating call and its
+      hash goes in the ledger meta. A route with no style slot draws without
+      it and says so on the board slot and the estimate line.
+- [x] Settings, Bible, Look: upload a style picture (presigned PUT plus
+      finalise), Draw style scenes (three candidates on Gemini 3 Pro Image from
+      the owner's upload or the recurring character's picture, about $0.45),
+      Remove. Settings, Models warns when a still route points at a model with
+      no style slot.
+- [x] Cast: a generated portrait is flagged "Drawn in an older style" when its
+      `styleKey` differs from the film's current one, or it has none and the
+      film has a picture. Uploaded photos and the owner's own picture are never
+      flagged. "Redraw portraits in the current style" draws one candidate per
+      flagged photo and the owner keeps or discards each. The recurring
+      character's card has the same.
+- [x] Tests: schemas, providers, prompts, runner, db, settings and cast
+      actions, board and card components, and `e2e/tests/painted-channel.spec.ts`.
+      The e2e run has no storage, so Draw style scenes is asserted as a
+      refusal in words.
+- [ ] **Live wording check on the branch's own prompt: not run, pending the
+      owner's say-so.** The plan's Task 8 step 4: build the three shots from
+      `assembleStillPrompt` (`styleTravels: true`) and `referenceLabel` and run
+      them on Gemini 3 Pro only (about $0.45, inside the $1 cap), then look at
+      the images.
+
+Decisions made:
+
+- **Thumbnails routed at Gemini 3.1 Flash change.** A thumbnail routed there
+  now sends its first style reference, where it sent none before, because Flash
+  has one style slot. Thumbnails still spend only their own references, never
+  the bible's picture.
+- **Parked runs audited, nothing moved.** Every `imageLookOf` and bible read
+  (`generateStillCandidates`, `stillsEstimateUsd`, `visuals-review`,
+  `buildSetSheet`, `drawCharacterCandidates`, `proposePaintedTheme`, the set
+  actions, `fetchPendingShot`, the teaser shot fetcher) already happens inside
+  the generating step or a request. The picture's bytes are read from R2 only
+  inside `referenceMaterials`, in the generating call. A bible without the field
+  reads as no picture, so a run parked before the deploy replays safely.
+- **The portrait brief's single-portrait line also reaches photograph
+  channels.** It was added to the shared brief. It asks for no panels,
+  captions or dates, which a photograph portrait never wanted; the photograph
+  lift fixtures for the picture, sentences and ledger keys are unchanged.
+- **Set sheets are drawn without the style picture.** `buildSetSheet` redraws
+  views from the set's own north plate, which now carries the picture's style,
+  so the sheet inherits it. If sheet views drift, the fix is one style
+  reference in `buildSetSheet`.
+- **Front-from-reference keeps no single-portrait line.** That view redraws an
+  uploaded picture, and the era strip came from a generated front.
+- **The style key is written on film portraits too**
+  (`lib/portrait-style-key.ts`, in `makePortrait` and `chooseCastPortraitAction`),
+  or every fresh portrait would read as stale.
+- **A mock style scene can be kept.** `chooseStyleSceneAction` accepts a
+  `data:` source URL under `MOCK_PROVIDERS` when there is no R2 key, so the mock
+  flow works end to end; the real path is unchanged.
+- **Style key hash.** A small pure-JS FNV-1a (32-bit, hex), not `node:crypto`,
+  because `channels.ts` reaches client bundles. A collision would hide one
+  style-line change from the flag (1 in 4 billion).
+- **When only the style picture travels** the inventory line reads
+  "References attached: the channel's style picture."; the style sentence
+  comes from `assembleStillPrompt`.
+- **Routing does not change.** A style picture alone does not move a plain
+  still to the likeness route.
+
+Follow-ups (deferred minors from review):
+
+- No test ties the drawing label to the send path; no test for the look plus
+  occupants sixth slot.
+- The `styleTravels` comment promises a picture check; Task 4 derives it from
+  `plan.style`.
+- `replaceGeneratedView` is used only by the redraw; `styleKey` is read at keep
+  time, not draw time. The fal style path is inert and its billed count ignores
+  the style reference.
+- The stale key comment at `packages/schemas/src/channels.ts` (the real key is
+  `boom-busters/channels/<id>/style/...`); `drawStyleScenes` reads the saved
+  bible's style line, not the open draft; the mime-from-object branch and the
+  running-job refusal are untested; the client's width and height are not
+  checked against the object; the mock data-URL keep has no size cap and records
+  an SVG as `image/png`.
+- The Models tab groups both warnings under the likeness row; the e2e draw
+  check relies on the earlier character test creating the row; a candidate with
+  no size sends width 0; upload failure paths have no unit test; the direction
+  warning sits at the top of the Direction card.
+- Redraw: the film's copy of the owner's upload is forgotten once the character
+  is redrawn or dismissed; the page flags profile, full and other views while
+  the redraw handles only front and three-quarter (share one predicate); the
+  three-quarter is conditioned on the old front in the same pass; redraws run
+  one after another in the request with no cap; the estimate multiplies one
+  sample brief's price by the count.
+
+Verification (2026-12-21, worktree database): typecheck, lint and format:check
+clean; every package suite green (schemas 1416, providers 2402, db 720,
+compositions 366, timeline 433, cost 42, case-finder 168, ui-tokens 30,
+llm-bridge 50; apps/web components 57, inngest 1201, app 2371, lib 2315 plus
+the two thumbnail-set tests that lose their compose steps in a full run and
+pass alone, 44 of 44). e2e in seven batches: all pass except the known local
+failures at master (channels "an incomplete bible shows its banner" and
+visual-board "a post card needs a date"). painted-channel passed in full here.
+
+**Ships with the Vercel deploy.** No migration (the bible and cast photos are
+jsonb), no stack deploy. Nothing changes on an existing film or channel by
+itself: with no style picture every prompt and request is what it was.
+
+**Open for the owner, after the deploy** (spec section 8), on the owner's
+say-so:
+
+1. In Settings, Bible, Look on Human Psychology Explained: Draw style scenes
+   from Ricardo's picture, pick one, save bible v10.
+2. Move the embarrassing-moments film onto v10 (a one-off guarded update in
+   the 2026-12-18 manner, after a read-only dry run).
+3. On the film's Cast card, Redraw portraits in the current style (Ricardo's
+   three-quarter view and Teresa's front; Ricardo's front is his own picture
+   and stays).
+4. Redraw the stills that show them, from the board.
+
+And the routing (spec section 7), in Settings, Models: stills that show the
+cast on Gemini 3 Pro Image; other stills on Gemini 3.1 Flash Image or Pro. The
+Models tab warns when a still route has no style slot. Also approve the live
+wording check above.
