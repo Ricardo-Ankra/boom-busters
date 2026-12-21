@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { mapNetworkError, throwForResponse } from '../llm/http'
-import { imageGenModel } from './types'
+import { imageGenModel, imageGenPrice } from './types'
 import type {
   FalDialect,
   ImageGenModel,
@@ -32,9 +32,13 @@ import type {
 
 /**
  * Prices are USD per image, rounded UP so the estimate errs against the
- * budget. dev and Krea: $0.025/megapixel and the 16:9 size is ~1.03 MP.
- * schnell: $0.003/megapixel. pro 1.1: a flat $0.04 per image. FLUX.2 dev:
- * $0.012/megapixel.
+ * budget. Read from fal's pricing API and model pages on 2026-12-21
+ * (decision 552): dev and Krea $0.025 per megapixel, schnell $0.003, pro 1.1
+ * $0.04 (per megapixel, not the flat per-image price it was once taken for),
+ * FLUX.2 dev $0.012. fal bills "by rounding up to the nearest megapixel" of
+ * 1024 by 1024, so the 1K frames (1344×768 and 1024×1024) are one megapixel
+ * and the 2K/4K frames (2048×1152, 2048×2048) up to four; `pricesBySize`
+ * carries the four.
  *
  * The list is a promise, not a preference: every id here has been checked
  * against fal's OpenAPI schema and carries a price the budget maths can
@@ -43,7 +47,9 @@ import type {
  * incompatible: FLUX.2 pro and FLUX1.1 ultra take no `num_images` (one image
  * per request), which breaks the N-variants call shape. Checked and absent:
  * every Imagen 4 id (`fal-ai/imagen4/preview` and variants) 404s on fal's
- * schema endpoint — withdrawn, so not offered.
+ * schema endpoint — withdrawn, so not offered. `fal-ai/imagen3` went the same
+ * way by 2026-12-21: its model page and pricing endpoint both 404. It stays
+ * listed so a route saved on it still shows what it is (retired).
  *
  * Two wire dialects behind one contract (`prompt` + `num_images` in,
  * `images[]` out): the FLUX family takes `image_size: 'landscape_16_9'` and
@@ -51,12 +57,31 @@ import type {
  * and a REAL `negative_prompt` field, so for it the brief's negative prompt
  * travels as itself rather than folded into an "Avoid:" clause.
  */
+/** Whole cents, rounded up; the float guard keeps 0.03 from becoming 0.04. */
+const upToCent = (usd: number) => Math.ceil(usd * 100 - 1e-9) / 100
+
+/** Megapixels fal bills for one output at a size: 1K frames are one, 2K/4K up to four. */
+const outputMegapixels = (size: ImageSize | undefined) => (size === '2K' || size === '4K' ? 4 : 1)
+
+const FLUX2_PER_MEGAPIXEL = 0.012
+
+function flux(id: string, label: string, perMegapixel: number): ImageGenModel {
+  const at = (size: ImageSize) => upToCent(perMegapixel * outputMegapixels(size))
+  return {
+    id,
+    label,
+    pricePerImage: at('1K'),
+    pricesBySize: { '1K': at('1K'), '2K': at('2K'), '4K': at('4K') },
+    dialect: 'flux',
+  }
+}
+
 export const FAL_MODELS: readonly ImageGenModel[] = [
-  { id: 'fal-ai/flux/dev', label: 'FLUX.1 dev', pricePerImage: 0.03, dialect: 'flux' },
-  { id: 'fal-ai/flux/schnell', label: 'FLUX.1 schnell', pricePerImage: 0.01, dialect: 'flux' },
-  { id: 'fal-ai/flux-pro/v1.1', label: 'FLUX1.1 pro', pricePerImage: 0.04, dialect: 'flux' },
-  { id: 'fal-ai/flux-2', label: 'FLUX.2 dev', pricePerImage: 0.02, dialect: 'flux' },
-  { id: 'fal-ai/flux/krea', label: 'FLUX.1 Krea dev', pricePerImage: 0.03, dialect: 'flux' },
+  flux('fal-ai/flux/dev', 'FLUX.1 dev', 0.025),
+  flux('fal-ai/flux/schnell', 'FLUX.1 schnell', 0.003),
+  flux('fal-ai/flux-pro/v1.1', 'FLUX1.1 pro', 0.04),
+  flux('fal-ai/flux-2', 'FLUX.2 dev', FLUX2_PER_MEGAPIXEL),
+  flux('fal-ai/flux/krea', 'FLUX.1 Krea dev', 0.025),
   { id: 'fal-ai/imagen3', label: 'Imagen 3', pricePerImage: 0.05, dialect: 'aspect-negative' },
 ]
 
@@ -82,8 +107,10 @@ export const FAL_MODELS: readonly ImageGenModel[] = [
  * a reference itself.
  *
  * Prices are per image, rounded up: Kontext pro $0.04, Kontext max multi
- * $0.08, FLUX.2 edit the FLUX.2 megapixel rate with headroom for the
- * reference inputs it also bills.
+ * $0.08 (fal's pricing API, 2026-12-21). FLUX.2 edit bills $0.012 "per
+ * megapixel of input and output", every input resized to one megapixel, so
+ * its price is worked out per call from the reference count and the size
+ * (decision 552); the flat $0.03 it carried covered one reference at 1K.
  */
 const KONTEXT_SINGLE = {
   id: 'fal-ai/flux-pro/kontext',
@@ -95,7 +122,16 @@ const KONTEXT_MULTI = {
   label: 'FLUX.1 Kontext max, multi',
   pricePerImage: 0.08,
 } as const
-const FLUX2_EDIT = { id: 'fal-ai/flux-2/edit', label: 'FLUX.2 edit', pricePerImage: 0.03 } as const
+const FLUX2_EDIT = {
+  id: 'fal-ai/flux-2/edit',
+  label: 'FLUX.2 edit',
+  /** One reference at 1K; a call's own price comes from `flux2EditPrice`. */
+  pricePerImage: 0.03,
+} as const
+
+/** FLUX.2 edit for one output: its megapixels plus one per reference. */
+const flux2EditPrice = (refs: number, size: ImageSize | undefined) =>
+  upToCent(FLUX2_PER_MEGAPIXEL * (outputMegapixels(size) + refs))
 
 export const FAL_REFERENCE_MODELS = {
   single: KONTEXT_SINGLE,
@@ -119,9 +155,14 @@ type ReferenceRoute = ImageGenModel & { wireDialect: ReferenceDialect }
  * none to carry. Imagen has no reference endpoint of its own on fal, so it
  * borrows Kontext: a likeness the producer asked for beats staying in family.
  */
-function resolveReferenceRoute(modelId: string, refs: number): ReferenceRoute | null {
+function resolveReferenceRoute(
+  modelId: string,
+  refs: number,
+  size?: ImageSize,
+): ReferenceRoute | null {
   if (refs === 0) return null
-  if (FLUX2_MODELS.has(modelId)) return { ...FLUX2_EDIT, wireDialect: 'flux2-edit' }
+  if (FLUX2_MODELS.has(modelId))
+    return { ...FLUX2_EDIT, pricePerImage: flux2EditPrice(refs, size), wireDialect: 'flux2-edit' }
   return refs === 1
     ? { ...KONTEXT_SINGLE, wireDialect: 'kontext' }
     : { ...KONTEXT_MULTI, wireDialect: 'kontext' }
@@ -191,7 +232,7 @@ export function createFalImageGen(models: readonly ImageGenModel[] = FAL_MODELS)
           : request.prompt
 
       const referenceUrls = request.referenceUrls ?? []
-      const conditioned = resolveReferenceRoute(model.id, referenceUrls.length)
+      const conditioned = resolveReferenceRoute(model.id, referenceUrls.length, request.size)
 
       const body = conditioned
         ? conditioned.wireDialect === 'flux2-edit'
@@ -255,8 +296,9 @@ export function createFalImageGen(models: readonly ImageGenModel[] = FAL_MODELS)
           width: image.width ?? (square ? 1024 : aspectSized ? IMAGEN_WIDTH : 1344),
           height: image.height ?? (square ? 1024 : aspectSized ? IMAGEN_HEIGHT : 768),
         })),
-        estimatedCostUsd:
-          (conditioned ? conditioned.pricePerImage : model.pricePerImage) * parsed.images.length,
+        estimatedCostUsd: conditioned
+          ? conditioned.pricePerImage * parsed.images.length
+          : imageGenPrice(adapter, parsed.images.length, model.id, request.size),
       }
     },
 
@@ -271,8 +313,8 @@ export function createFalImageGen(models: readonly ImageGenModel[] = FAL_MODELS)
     },
 
     /** The same routing the call uses, so the estimate names the endpoint billed. */
-    referenceRoute(modelId, referenceCount) {
-      const route = resolveReferenceRoute(imageGenModel(adapter, modelId).id, referenceCount)
+    referenceRoute(modelId, referenceCount, size) {
+      const route = resolveReferenceRoute(imageGenModel(adapter, modelId).id, referenceCount, size)
       return route ? { id: route.id, label: route.label, pricePerImage: route.pricePerImage } : null
     },
 

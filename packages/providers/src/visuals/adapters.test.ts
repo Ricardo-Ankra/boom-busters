@@ -1,6 +1,7 @@
 import { RateLimitError, TransientProviderError, ValidationError } from '@boom-busters/schemas'
 import { describe, expect, it } from 'vitest'
 import { FAL_MODELS, FAL_REFERENCE_MODELS, createFalImageGen, falImageGen } from './fal'
+import { imageGenPrice } from './types'
 import { mockImageGen } from './mock'
 import { pexelsStock } from './pexels'
 import { pixabayStock } from './pixabay'
@@ -656,6 +657,48 @@ describe('falImageGen', () => {
     })
     // What it declares is what it calls.
     expect(falImageGen.referenceRoute?.('fal-ai/flux-2', 2)?.id).toBe('fal-ai/flux-2/edit')
+  })
+
+  /**
+   * fal bills FLUX per megapixel, rounded up to whole ones of 1024 by 1024
+   * (decision 552): the 1K frames are one, the 2K/4K frames up to four.
+   */
+  it.each([
+    ['fal-ai/flux/dev', 0.03, 0.1],
+    ['fal-ai/flux/krea', 0.03, 0.1],
+    ['fal-ai/flux/schnell', 0.01, 0.02],
+    ['fal-ai/flux-pro/v1.1', 0.04, 0.16],
+    ['fal-ai/flux-2', 0.02, 0.05],
+  ] as const)('prices %s at %s for 1K and %s for 2K or 4K', (id, small, large) => {
+    expect(imageGenPrice(falImageGen, 1, id, '1K')).toBeCloseTo(small)
+    expect(imageGenPrice(falImageGen, 1, id, '2K')).toBeCloseTo(large)
+    expect(imageGenPrice(falImageGen, 1, id, '4K')).toBeCloseTo(large)
+    expect(imageGenPrice(falImageGen, 1, id)).toBeCloseTo(small)
+  })
+
+  it('prices FLUX.2 edit by its references and its size: $0.012 a megapixel in and out', () => {
+    const price = (refs: number, size?: '1K' | '4K') =>
+      falImageGen.referenceRoute?.('fal-ai/flux-2', refs, size)?.pricePerImage
+    expect(price(1)).toBeCloseTo(0.03) // 2 MP, $0.024
+    expect(price(5)).toBeCloseTo(0.08) // 6 MP, $0.072
+    expect(price(1, '4K')).toBeCloseTo(0.06) // 5 MP, $0.06
+    expect(price(5, '4K')).toBeCloseTo(0.11) // 9 MP, $0.108
+    // Kontext is a flat price per image whatever is asked.
+    expect(falImageGen.referenceRoute?.('fal-ai/flux/dev', 1, '4K')?.pricePerImage).toBe(0.04)
+  })
+
+  it('records a 4K call at the 4K price, not the 1K one', async () => {
+    const result = await falImageGen.generate(
+      { prompt: 'x', count: 1, model: 'fal-ai/flux/dev', size: '4K' },
+      {
+        apiKey: 'k',
+        fetchImpl: (async () =>
+          new Response(JSON.stringify({ images: [{ url: 'https://x/1.png' }] }), {
+            status: 200,
+          })) as typeof fetch,
+      },
+    )
+    expect(result.estimatedCostUsd).toBeCloseTo(0.1)
   })
 
   it('offers exactly the schema-checked FLUX variants — the list is a promise', () => {

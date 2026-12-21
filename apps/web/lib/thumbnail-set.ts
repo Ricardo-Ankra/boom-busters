@@ -554,7 +554,7 @@ export async function paintThumbnailPicture(
             attached: { people, stills: objectShots.length, styles: styleShots.length },
           })
 
-    const billed = live.referenceRoute?.(route.model, referenceUrls.length) ?? null
+    const billed = live.referenceRoute?.(route.model, referenceUrls.length, '2K') ?? null
     const adapter = stillGenerator(provider, catalogue)
     let generated: { url: string }
     try {

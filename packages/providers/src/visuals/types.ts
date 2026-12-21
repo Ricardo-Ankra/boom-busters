@@ -205,7 +205,12 @@ export interface ImageGenProvider {
    * estimate, and an estimate for the wrong endpoint under-reserves by two to
    * four times. Null means the routed model runs as itself.
    */
-  referenceRoute?(modelId: string | undefined, referenceCount: number): ImageGenModel | null
+  referenceRoute?(
+    modelId: string | undefined,
+    referenceCount: number,
+    /** The output size asked for; fal's FLUX.2 edit bills by output megapixels too. */
+    size?: ImageSize,
+  ): ImageGenModel | null
   verifyKey(apiKey: string, options?: Omit<StockCallOptions, 'apiKey'>): Promise<void>
 }
 
