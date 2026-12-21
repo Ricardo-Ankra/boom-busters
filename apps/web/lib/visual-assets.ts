@@ -1170,7 +1170,8 @@ export async function resolveSlotBrief(input: {
   }
 }
 
-function withChoice(candidates: SlotCandidate[]): SlotResolution {
+/** Ranks a drawn still's candidates: the first is chosen, none is a placeholder. Shared with the batch collect. */
+export function withChoice(candidates: SlotCandidate[]): SlotResolution {
   const [top, ...rest] = candidates
   if (!top) return { candidates: [], status: 'placeholder' }
 
