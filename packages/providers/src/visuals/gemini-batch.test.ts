@@ -71,6 +71,16 @@ describe('supportsStillBatch', () => {
     expect(supportsStillBatch('fal-ai/nano-banana')).toBe(false)
   })
 
+  it('is false for the three models decisions 551 and 552 added (ruling R14)', () => {
+    for (const id of [
+      'gemini-nano-banana-3',
+      'gemini-nano-banana-2.1',
+      'gemini-3.1-flash-lite-image',
+    ]) {
+      expect(supportsStillBatch(id)).toBe(false)
+    }
+  })
+
   it('prices a batch at half the instant rate', () => {
     expect(GEMINI_BATCH_PRICE_FACTOR).toBe(0.5)
   })

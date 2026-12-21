@@ -97,7 +97,7 @@ export async function buildSetSheet(
   const mocked = mockProvidersEnabled()
   // The endpoint that is actually billed: on fal the plate leaves the routed
   // model for its reference endpoint; Gemini takes it inline on the same model.
-  const billed = live.referenceRoute?.(route.model, 1) ?? null
+  const billed = live.referenceRoute?.(route.model, 1, '4K') ?? null
 
   let sheet: Buffer
   let sheetType = 'image/png'

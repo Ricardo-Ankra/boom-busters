@@ -146,11 +146,14 @@ describe('routing the set sheet generator (decision 275)', () => {
 
     const select = screen.getByRole('combobox', { name: 'Set sheets model' })
     expect(select).toHaveValue('gemini-3-pro-image')
-    // Only the Gemini 3 models: 2.5 Flash has one small output size, and a
-    // sheet is cut into four plates.
+    // Only the models that make 4K: 2.5 Flash has one small output size, and
+    // a sheet is cut into four plates. Nano Banana 3 makes 4K (decision 551),
+    // and so does 2.1; Flash Lite Image has a 1K price only (decision 552).
     expect(Array.from(select.querySelectorAll('option')).map((option) => option.value)).toEqual([
       'gemini-3.1-flash-image',
       'gemini-3-pro-image',
+      'gemini-nano-banana-3',
+      'gemini-nano-banana-2.1',
       'gemini-9-flash-image',
     ])
 

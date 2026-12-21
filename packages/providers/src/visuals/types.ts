@@ -247,7 +247,12 @@ export interface ImageGenProvider {
    * estimate, and an estimate for the wrong endpoint under-reserves by two to
    * four times. Null means the routed model runs as itself.
    */
-  referenceRoute?(modelId: string | undefined, referenceCount: number): ImageGenModel | null
+  referenceRoute?(
+    modelId: string | undefined,
+    referenceCount: number,
+    /** The output size asked for; fal's FLUX.2 edit bills by output megapixels too. */
+    size?: ImageSize,
+  ): ImageGenModel | null
   /**
    * What a batched still costs against the instant price, when this provider
    * has a batch service (Gemini's Batch API). Absent means it has none.

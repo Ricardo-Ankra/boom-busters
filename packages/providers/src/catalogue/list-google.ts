@@ -19,6 +19,13 @@ const PageSchema = z.object({
 
 const EXCLUDED = ['embedding', 'tts', 'audio', 'live', 'aqa']
 
+/**
+ * Image models were all `-image` ids until Google named its newer ones after
+ * the product (`gemini-nano-banana-3`, `nano-banana-pro-preview`), which then
+ * landed in the LLM rows and never in Stills (decision 551).
+ */
+const isImageModel = (id: string) => id.includes('-image') || id.includes('banana')
+
 export async function listGoogleModels(
   apiKey: string,
   options: ListOptions,
@@ -40,7 +47,7 @@ export async function listGoogleModels(
         provider: 'google',
         id,
         label: model.displayName ?? id,
-        kind: id.includes('-image') ? 'image' : 'llm',
+        kind: isImageModel(id) ? 'image' : 'llm',
         preview: /-preview|-exp/.test(id),
         contextTokens: model.inputTokenLimit ?? null,
         maxOutputTokens: model.outputTokenLimit ?? null,

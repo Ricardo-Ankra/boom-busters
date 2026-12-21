@@ -27,6 +27,14 @@ import type {
  * (cache reads 0.25 and 1), Sonnet 5.5 at 2 and 10, Sonnet 4.6 and 4.5 at 3
  * and 15. Opus 4.5 to 4.8 cost what Opus 5 costs, so their family prices them.
  *
+ * Re-checked 2026-12-21 (decision 552): Sonnet 5.5's cache reads are 0.10
+ * (0.05x input), not 0.20. Added Fable 5.2 at 8 and 40 (cache reads 0.20,
+ * writes 10) and Haiku 5.5 at 0.10 and 0.50 (cache reads 0.01, writes
+ * 0.125). Haiku 5.5 costs five times that on a prompt over 100,000 tokens;
+ * a price here has one tier, so it carries the short-prompt one, the common
+ * case for this app's prompts. Opus 5.6 and Sonnet 5.6 are priced by
+ * their families at Opus 5 and Sonnet 5, at or above their list prices.
+ *
  * Order matters twice: the first model of the top tier is the router's
  * cross-provider fallback and the default when a route switches provider, so
  * Opus 5 stays first; Verify spends one token on the LAST model, so Haiku
@@ -78,6 +86,16 @@ export const ANTHROPIC_MODELS: readonly KnownModel[] = [
     supportsBatch: true,
   },
   {
+    id: 'claude-fable-5-2',
+    label: 'Fable 5.2',
+    tier: 0,
+    inputPerMTok: 8,
+    outputPerMTok: 40,
+    cachedInputPerMTok: 0.2,
+    cacheWritePerMTok: 10,
+    supportsBatch: true,
+  },
+  {
     id: 'claude-sonnet-5',
     label: 'Sonnet 5',
     tier: 1,
@@ -93,7 +111,7 @@ export const ANTHROPIC_MODELS: readonly KnownModel[] = [
     tier: 1,
     inputPerMTok: 2,
     outputPerMTok: 10,
-    cachedInputPerMTok: 0.2,
+    cachedInputPerMTok: 0.1,
     cacheWritePerMTok: 2.5,
     supportsBatch: true,
   },
@@ -115,6 +133,16 @@ export const ANTHROPIC_MODELS: readonly KnownModel[] = [
     outputPerMTok: 15,
     cachedInputPerMTok: 0.3,
     cacheWritePerMTok: 3.75,
+    supportsBatch: true,
+  },
+  {
+    id: 'claude-haiku-5-5',
+    label: 'Haiku 5.5',
+    tier: 2,
+    inputPerMTok: 0.1,
+    outputPerMTok: 0.5,
+    cachedInputPerMTok: 0.01,
+    cacheWritePerMTok: 0.125,
     supportsBatch: true,
   },
   {

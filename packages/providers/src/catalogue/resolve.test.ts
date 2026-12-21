@@ -55,7 +55,7 @@ describe('resolveLlmModel (decision 288)', () => {
   })
 
   it('treats missing prices as no overrides', () => {
-    expect(resolveLlmModel('openai', 'gpt-5.5', undefined)?.source).toBe('family')
+    expect(resolveLlmModel('openai', 'gpt-5.7', undefined)?.source).toBe('family')
   })
 })
 

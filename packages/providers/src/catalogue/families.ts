@@ -51,6 +51,13 @@ const claudeLine = (line: string) => (id: string) =>
  * list, 2026-10-06), so the Sonnet family starts at 5: a 4.x Sonnet is priced
  * from the catalogue or by hand, never guessed from Sonnet 5.
  */
+/** `-pro` costs six times its line or more; codex and search are other products. */
+const NO_FAMILY_OPENAI = /-(?:pro|codex|search)(?:-|$)/
+
+/** A gpt-5 or later id carrying one line's suffix, outside the hand-priced ones. */
+const openAiLine = (suffix: string) => (id: string) =>
+  /^gpt-(?:[5-9]|\d{2,})/.test(id) && id.includes(suffix) && !NO_FAMILY_OPENAI.test(id)
+
 const sonnetFiveOn = (id: string) => claudeLine('sonnet')(id) && !/^claude-sonnet-4(?:-|$)/.test(id)
 
 const LLM_FAMILIES: Record<LlmProvider, readonly FamilyRule[]> = {
@@ -72,20 +79,20 @@ const LLM_FAMILIES: Record<LlmProvider, readonly FamilyRule[]> = {
     },
   ],
   openai: [
-    {
-      family: 'gpt-5-mini',
-      matches: (id) => id.startsWith('gpt-5') && id.includes('-mini'),
-      representative: 'gpt-5-mini',
-    },
+    // Each line is priced at its dearest catalogued member (decision 552), so
+    // a new id is never estimated below its siblings. Every `-pro` costs six
+    // times its line or more and has no family: priced by hand.
+    { family: 'astra', matches: openAiLine('-astra'), representative: 'gpt-6-astra' },
+    { family: 'sol', matches: openAiLine('-sol'), representative: 'gpt-5.6-sol' },
+    { family: 'terra', matches: openAiLine('-terra'), representative: 'gpt-5.6-terra' },
+    { family: 'luna', matches: openAiLine('-luna'), representative: 'gpt-5.6-luna' },
+    { family: 'gpt-5-mini', matches: openAiLine('-mini'), representative: 'gpt-5.4-mini' },
+    { family: 'gpt-5-nano', matches: openAiLine('-nano'), representative: 'gpt-5.4-nano' },
     {
       family: 'gpt-5',
-      // gpt-5-pro costs $15/$120, far above gpt-5: priced by hand.
-      matches: (id) =>
-        id.startsWith('gpt-5') &&
-        !id.includes('-mini') &&
-        !id.includes('-nano') &&
-        !id.includes('-pro'),
-      representative: 'gpt-5',
+      // Any other gpt-5 id, the lines above having taken theirs.
+      matches: (id) => id.startsWith('gpt-5') && !NO_FAMILY_OPENAI.test(id),
+      representative: 'gpt-5.5',
     },
   ],
   google: [

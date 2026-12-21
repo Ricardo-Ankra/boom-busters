@@ -79,6 +79,9 @@ describe('geminiImageGen', () => {
       'gemini-2.5-flash-image',
       'gemini-3.1-flash-image',
       'gemini-3-pro-image',
+      'gemini-nano-banana-3',
+      'gemini-nano-banana-2.1',
+      'gemini-3.1-flash-lite-image',
     ])
   })
 
@@ -256,6 +259,11 @@ describe('referenceLimits', () => {
       characters: 5,
       objects: 6,
       styles: 3,
+    })
+    expect(geminiImageGen.referenceLimits('gemini-nano-banana-3')).toEqual({
+      characters: 4,
+      objects: 10,
+      styles: 0,
     })
   })
 
@@ -499,10 +507,53 @@ describe('Gemini 3 options (decision 275)', () => {
     ).toBeNull()
   })
 
+  // A refused request with imageSize '9K' listed 1K, 2K, 4K, 8K as its sizes
+  // (2026-12-21). Its thinking config is unproven without a paid call, so it
+  // gets Google's default level (decision 551).
+  it('asks Nano Banana 3 for the size and leaves its reasoning at the default', async () => {
+    const calls: { url: string; body: unknown }[] = []
+    await geminiImageGen.generate(
+      { prompt: 'x', count: 1, model: 'gemini-nano-banana-3', size: '2K' },
+      { apiKey: 'k', fetchImpl: fetchRecording(calls, IMAGE_REPLY) },
+    )
+    expect(calls[0]?.url).toContain('gemini-nano-banana-3:generateContent')
+    expect(bodyOf(calls).generationConfig).toEqual({
+      imageConfig: { aspectRatio: '16:9', imageSize: '2K' },
+    })
+  })
+
+  it('asks Nano Banana 2.1 for the size, and Flash Lite Image for none', async () => {
+    const calls: { url: string; body: unknown }[] = []
+    await geminiImageGen.generate(
+      { prompt: 'x', count: 1, model: 'gemini-nano-banana-2.1', size: '4K' },
+      { apiKey: 'k', fetchImpl: fetchRecording(calls, IMAGE_REPLY) },
+    )
+    await geminiImageGen.generate(
+      { prompt: 'x', count: 1, model: 'gemini-3.1-flash-lite-image', size: '4K' },
+      { apiKey: 'k', fetchImpl: fetchRecording(calls, IMAGE_REPLY) },
+    )
+    expect(bodyOf(calls).generationConfig).toEqual({
+      imageConfig: { aspectRatio: '16:9', imageSize: '4K' },
+    })
+    expect((calls[1]?.body as { generationConfig: unknown }).generationConfig).toEqual({
+      imageConfig: { aspectRatio: '16:9' },
+    })
+  })
+
   it('prices each size from the published rates, rounded up', async () => {
+    // Nano Banana 3: $0.0336, $0.0504, $0.113 on Google's page (decision 551).
+    expect(imageGenPrice(geminiImageGen, 1, 'gemini-nano-banana-3', '1K')).toBeCloseTo(0.04)
+    expect(imageGenPrice(geminiImageGen, 1, 'gemini-nano-banana-3', '2K')).toBeCloseTo(0.06)
+    expect(imageGenPrice(geminiImageGen, 1, 'gemini-nano-banana-3', '4K')).toBeCloseTo(0.12)
     expect(imageGenPrice(geminiImageGen, 1, 'gemini-3.1-flash-image', '1K')).toBeCloseTo(0.07)
     expect(imageGenPrice(geminiImageGen, 1, 'gemini-3.1-flash-image', '4K')).toBeCloseTo(0.16)
     expect(imageGenPrice(geminiImageGen, 1, 'gemini-3-pro-image', '4K')).toBeCloseTo(0.24)
+    // 3 Pro: $0.134 at 1K and 2K (decision 552), so 0.14, not 0.15.
+    expect(imageGenPrice(geminiImageGen, 1, 'gemini-3-pro-image', '1K')).toBeCloseTo(0.14)
+    expect(imageGenPrice(geminiImageGen, 1, 'gemini-3-pro-image', '2K')).toBeCloseTo(0.14)
+    expect(imageGenPrice(geminiImageGen, 1, 'gemini-nano-banana-2.1', '4K')).toBeCloseTo(0.12)
+    // Flash Lite Image has a 1K price only, and renders at 1K whatever is asked.
+    expect(imageGenPrice(geminiImageGen, 1, 'gemini-3.1-flash-lite-image', '4K')).toBeCloseTo(0.04)
     expect(imageGenPrice(geminiImageGen, 2, 'gemini-2.5-flash-image', '4K')).toBeCloseTo(0.08)
     const result = await geminiImageGen.generate(
       { prompt: 'x', count: 1, model: 'gemini-3-pro-image', size: '4K' },
