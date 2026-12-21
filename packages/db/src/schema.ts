@@ -43,6 +43,7 @@ import type {
   RenderPart,
   Series,
   Settings,
+  StillRoute,
   TalkingPoint,
   WordTiming,
   WorkspaceSettings,
@@ -1620,6 +1621,59 @@ export const renders = pgTable(
     index('renders_broker_idx').on(t.brokerRenderId),
   ],
 )
+
+/**
+ * One Gemini batch job a Fetch visuals run sends. The row exists before the
+ * job is sent (state `sending`) so a crash between the spend and the record
+ * cannot lose it; later steps wait on, collect, resume and show it.
+ */
+export const STILL_BATCH_STATES = [
+  'sending',
+  'sent',
+  'done',
+  'collected',
+  'expired',
+  'failed',
+  'cancelled',
+  'finish-now',
+  'abandoned',
+] as const
+export type StillBatchRowState = (typeof STILL_BATCH_STATES)[number]
+
+export interface StillBatchItem {
+  slotId: string
+  key: string
+  briefHash: string
+  route: StillRoute
+}
+
+export const stillBatches = pgTable(
+  'still_batches',
+  {
+    id: id(),
+    projectId: text('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    runId: text('run_id').notNull(),
+    batchName: text('batch_name'),
+    model: text('model').notNull(),
+    items: jsonb('items').$type<StillBatchItem[]>().notNull(),
+    state: text('state').$type<StillBatchRowState>().notNull().default('sending'),
+    ledgerId: text('ledger_id'),
+    reservedUsd: usd('reserved_usd').notNull().default('0'),
+    sentAt: timestamp('sent_at', { withTimezone: true }),
+    settledAt: timestamp('settled_at', { withTimezone: true }),
+    collectedAt: timestamp('collected_at', { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index('still_batches_project_state_idx').on(t.projectId, t.state),
+    index('still_batches_state_idx').on(t.state),
+  ],
+)
+
+export type StillBatchRow = typeof stillBatches.$inferSelect
 
 // ---------------------------------------------------------------------------
 // Publish
