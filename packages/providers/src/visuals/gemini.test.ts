@@ -71,6 +71,7 @@ describe('geminiImageGen', () => {
       'gemini-2.5-flash-image',
       'gemini-3.1-flash-image',
       'gemini-3-pro-image',
+      'gemini-nano-banana-3',
     ])
   })
 
@@ -238,6 +239,11 @@ describe('referenceLimits', () => {
       characters: 5,
       objects: 6,
       styles: 3,
+    })
+    expect(geminiImageGen.referenceLimits('gemini-nano-banana-3')).toEqual({
+      characters: 4,
+      objects: 10,
+      styles: 0,
     })
   })
 
@@ -467,7 +473,26 @@ describe('Gemini 3 options (decision 275)', () => {
     expect(bodyOf(calls).generationConfig).toEqual({ imageConfig: { aspectRatio: '16:9' } })
   })
 
+  // A refused request with imageSize '9K' listed 1K, 2K, 4K, 8K as its sizes
+  // (2026-12-21). Its thinking config is unproven without a paid call, so it
+  // gets Google's default level (decision 551).
+  it('asks Nano Banana 3 for the size and leaves its reasoning at the default', async () => {
+    const calls: { url: string; body: unknown }[] = []
+    await geminiImageGen.generate(
+      { prompt: 'x', count: 1, model: 'gemini-nano-banana-3', size: '2K' },
+      { apiKey: 'k', fetchImpl: fetchRecording(calls, IMAGE_REPLY) },
+    )
+    expect(calls[0]?.url).toContain('gemini-nano-banana-3:generateContent')
+    expect(bodyOf(calls).generationConfig).toEqual({
+      imageConfig: { aspectRatio: '16:9', imageSize: '2K' },
+    })
+  })
+
   it('prices each size from the published rates, rounded up', async () => {
+    // Nano Banana 3: $0.0336, $0.0504, $0.113 on Google's page (decision 551).
+    expect(imageGenPrice(geminiImageGen, 1, 'gemini-nano-banana-3', '1K')).toBeCloseTo(0.04)
+    expect(imageGenPrice(geminiImageGen, 1, 'gemini-nano-banana-3', '2K')).toBeCloseTo(0.06)
+    expect(imageGenPrice(geminiImageGen, 1, 'gemini-nano-banana-3', '4K')).toBeCloseTo(0.12)
     expect(imageGenPrice(geminiImageGen, 1, 'gemini-3.1-flash-image', '1K')).toBeCloseTo(0.07)
     expect(imageGenPrice(geminiImageGen, 1, 'gemini-3.1-flash-image', '4K')).toBeCloseTo(0.16)
     expect(imageGenPrice(geminiImageGen, 1, 'gemini-3-pro-image', '4K')).toBeCloseTo(0.24)

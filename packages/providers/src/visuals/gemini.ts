@@ -51,6 +51,11 @@ import type {
  * settings fold forward via `LEGACY_STILL_MODEL_IDS`. gemini-3.1-flash-lite-
  * image is served too but is absent here until it has a price worth
  * trusting — an unpriced model would walk through every budget cap.
+ *
+ * Nano Banana 3 (decision 551) is the first image model whose id drops
+ * `-image`. Google's pricing page (2026-12-21): $30/1M image tokens, so
+ * $0.0336 at 1K, $0.0504 at 2K, $0.113 at 4K, each rounded up. It also
+ * serves 8K, which `ImageSize` does not offer.
  */
 export const GEMINI_IMAGE_MODELS: readonly ImageGenModel[] = [
   { id: 'gemini-2.5-flash-image', label: 'Gemini 2.5 Flash Image', pricePerImage: 0.04 },
@@ -66,6 +71,12 @@ export const GEMINI_IMAGE_MODELS: readonly ImageGenModel[] = [
     pricePerImage: 0.15,
     pricesBySize: { '1K': 0.15, '2K': 0.15, '4K': 0.24 },
   },
+  {
+    id: 'gemini-nano-banana-3',
+    label: 'Nano Banana 3',
+    pricePerImage: 0.04,
+    pricesBySize: { '1K': 0.04, '2K': 0.06, '4K': 0.12 },
+  },
 ]
 
 const endpoint = (model: string) =>
@@ -75,10 +86,17 @@ const endpoint = (model: string) =>
 const ASPECT_RATIO = '16:9'
 
 /** Models that take `imageConfig.imageSize`; 2.5 Flash has one size and would be refused. */
-const SIZED_MODELS = new Set(['gemini-3.1-flash-image', 'gemini-3-pro-image'])
+const SIZED_MODELS = new Set([
+  'gemini-3.1-flash-image',
+  'gemini-3-pro-image',
+  'gemini-nano-banana-3',
+])
 /**
  * Models that take `thinkingConfig`. The API errors when it is set on a model
  * without thinking, and 3 Pro always reasons without being asked (decision 275).
+ * Nano Banana 3 documents thinking levels, but whether it accepts this exact
+ * config can only be learned from a paid call, so it runs at Google's default
+ * (medium) until one shows it does (decision 551).
  */
 const THINKING_MODELS = new Set(['gemini-3.1-flash-image'])
 
@@ -124,6 +142,8 @@ const REFERENCE_LIMITS: Record<string, ReferenceLimits> = {
   'gemini-2.5-flash-image': UNDOCUMENTED_LIMITS,
   'gemini-3.1-flash-image': { characters: 4, objects: 10, styles: 0 },
   'gemini-3-pro-image': { characters: 5, objects: 6, styles: 3 },
+  // The same column of Google's table as 3.1 Flash (read 2026-12-21).
+  'gemini-nano-banana-3': { characters: 4, objects: 10, styles: 0 },
 }
 
 /**

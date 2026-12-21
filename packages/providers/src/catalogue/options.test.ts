@@ -146,6 +146,16 @@ describe('buildModelOptions (decision 288)', () => {
     )
   })
 
+  it('offers Nano Banana 3 as a priced still, not an LLM (decision 551)', () => {
+    const built = options()
+    expect(built.image.google.find((o) => o.id === 'gemini-nano-banana-3')).toMatchObject({
+      status: 'catalogue',
+      selectable: true,
+      price: { kind: 'image', pricePerImage: 0.04 },
+    })
+    expect(built.llm.google.some((o) => o.id === 'gemini-nano-banana-3')).toBe(false)
+  })
+
   it('shows a fal endpoint it cannot send as incompatible', () => {
     const listed = [
       ...mockListedModels('fal'),
