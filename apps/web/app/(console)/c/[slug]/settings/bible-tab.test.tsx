@@ -40,6 +40,13 @@ vi.mock('./channel-character-actions', () => ({
   styleFromCharacterAction: (...args: unknown[]) => styleFromCharacterAction(...args),
 }))
 const styleFromCharacterAction = vi.fn()
+vi.mock('./style-picture-actions', () => ({
+  createStylePictureUploadAction: vi.fn(),
+  finaliseStylePictureAction: vi.fn(),
+  drawStyleScenesAction: vi.fn(),
+  chooseStyleSceneAction: vi.fn(),
+  removeStylePictureAction: vi.fn(),
+}))
 const refresh = vi.fn()
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), refresh }) }))
 const toast = vi.fn()
@@ -575,6 +582,86 @@ describe('BibleTab', () => {
       unmount()
       renderTab(null)
       expect(screen.queryByText('Painted style')).toBeNull()
+    })
+
+    describe('the style picture', () => {
+      const STYLE_PICTURE = {
+        r2Key: 'boom-busters/style/01J00000000000000000000001/abc.png',
+        contentHash: 'abc',
+        mimeType: 'image/png' as const,
+        width: 1344,
+        height: 768,
+      }
+      const paintedWithPicture = {
+        ...FIRST_CHANNEL_BIBLE,
+        medium: 'painting' as const,
+        stylePicture: STYLE_PICTURE,
+      }
+
+      it('is absent for a photograph, in the read view and while editing', async () => {
+        renderTab(null)
+        expect(screen.queryByRole('button', { name: 'Upload style picture' })).toBeNull()
+        await userEvent.click(screen.getByRole('button', { name: 'Edit Look' }))
+        expect(screen.queryByRole('button', { name: 'Upload style picture' })).toBeNull()
+      })
+
+      it('shows for a painted channel with its picture and Remove', () => {
+        render(
+          <BibleTab
+            channel={CHANNEL}
+            draft={null}
+            versions={[]}
+            currentVersion={{
+              id: '01J00000000000000000000009',
+              version: 3,
+              bible: paintedWithPicture,
+            }}
+            vidiqReady={false}
+            archived={false}
+            stylePictureUrls={{ abc: 'https://r2.example/style.png' }}
+          />,
+        )
+        expect(screen.getByRole('button', { name: 'Upload style picture' })).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: 'Remove style picture' })).toBeInTheDocument()
+        expect(screen.getByRole('img', { name: 'The channel style picture' })).toHaveAttribute(
+          'src',
+          'https://r2.example/style.png',
+        )
+      })
+
+      it('appears in the editor once Painting is picked', async () => {
+        renderTab(null)
+        await userEvent.click(screen.getByRole('button', { name: 'Edit Look' }))
+        await userEvent.selectOptions(screen.getByLabelText('Medium'), 'painting')
+        expect(screen.getByRole('button', { name: 'Upload style picture' })).toBeInTheDocument()
+      })
+
+      it('is never sent in a section patch', async () => {
+        editBibleSectionAction.mockResolvedValue({ ok: true, draft: draftOf() })
+        render(
+          <BibleTab
+            channel={CHANNEL}
+            draft={null}
+            versions={[]}
+            currentVersion={{
+              id: '01J00000000000000000000009',
+              version: 3,
+              bible: paintedWithPicture,
+            }}
+            vidiqReady={false}
+            archived={false}
+          />,
+        )
+        await userEvent.click(screen.getByRole('button', { name: 'Edit Look' }))
+        const line = screen.getByLabelText('Painted style')
+        await userEvent.clear(line)
+        await userEvent.type(line, 'Loose gouache.')
+        await userEvent.click(screen.getByRole('button', { name: 'Done editing Look' }))
+        expect(editBibleSectionAction).toHaveBeenCalledTimes(1)
+        const patch = editBibleSectionAction.mock.calls[0]![2] as Record<string, unknown>
+        expect(patch).toMatchObject({ paintedStyleLine: 'Loose gouache.' })
+        expect('stylePicture' in patch).toBe(false)
+      })
     })
 
     it("writes Painted style from the recurring character's picture, then saves it on Done", async () => {

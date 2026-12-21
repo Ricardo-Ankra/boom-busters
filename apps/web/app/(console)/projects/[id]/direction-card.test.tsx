@@ -325,4 +325,20 @@ describe('DirectionCard notices (decision 293)', () => {
       )
     })
   })
+  describe('the style picture warning', () => {
+    const SENTENCE =
+      "Stills of the cast on this route are drawn without the channel's style picture. Route them at Gemini 3 Pro Image."
+
+    it('shows each sentence it is given', () => {
+      render(
+        <DirectionCard projectId={PROJECT} direction={book} act={act} styleWarnings={[SENTENCE]} />,
+      )
+      expect(screen.getByText(SENTENCE)).toBeInTheDocument()
+    })
+
+    it('shows none by default', () => {
+      render(<DirectionCard projectId={PROJECT} direction={book} act={act} />)
+      expect(screen.queryByText(/style picture/)).toBeNull()
+    })
+  })
 })

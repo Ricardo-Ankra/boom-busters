@@ -1,5 +1,11 @@
 import { buildModelOptions, mockListedModels } from '@boom-busters/providers'
-import { DEFAULT_SETTINGS, EMPTY_MODEL_PRICES, type Settings } from '@boom-busters/schemas'
+import {
+  DEFAULT_SETTINGS,
+  EMPTY_BIBLE,
+  EMPTY_MODEL_PRICES,
+  type ChannelBible,
+  type Settings,
+} from '@boom-busters/schemas'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -41,6 +47,13 @@ vi.mock('./bible-actions', () => ({
   restoreBibleVersionAction: vi.fn(),
   viewBibleVersionAction: vi.fn(),
   previewStagePromptAction: vi.fn(async () => ({ ok: true, text: '' })),
+}))
+vi.mock('./style-picture-actions', () => ({
+  createStylePictureUploadAction: vi.fn(),
+  finaliseStylePictureAction: vi.fn(),
+  drawStyleScenesAction: vi.fn(),
+  chooseStyleSceneAction: vi.fn(),
+  removeStylePictureAction: vi.fn(),
 }))
 vi.mock('./channel-actions', () => ({
   createChannelAction: vi.fn(),
@@ -128,12 +141,13 @@ beforeEach(() => {
 function renderModelsTab(
   options = modelOptions(),
   settings: Settings = structuredClone(DEFAULT_SETTINGS),
+  bible: ChannelBible = EMPTY_BIBLE,
 ) {
   return render(
     <SettingsForm
       channelId="01J00000000000000000000001"
       channelSlug="first"
-      channel={FIXTURE_CHANNEL_VIEW}
+      channel={{ ...FIXTURE_CHANNEL_VIEW, bible }}
       initialSettings={settings}
       modelOptions={options}
     />,
@@ -599,5 +613,81 @@ describe('Models tab follow-ups (decision 288)', () => {
         '2 fal.ai endpoints are listed but not compatible: they make one image per request, or take an input this app cannot send.',
       ),
     ).toBeInTheDocument()
+  })
+})
+
+describe('the style picture warning', () => {
+  const PAINTED: ChannelBible = {
+    ...EMPTY_BIBLE,
+    medium: 'painting',
+    stylePicture: {
+      r2Key: 'boom-busters/style/01J00000000000000000000001/abc.png',
+      contentHash: 'abc',
+      mimeType: 'image/png',
+      width: 1344,
+      height: 768,
+    },
+  }
+  const LIKENESS_WARNING =
+    "Stills of the cast on this route are drawn without the channel's style picture. Route them at Gemini 3 Pro Image."
+  const STILLS_WARNING =
+    "Other stills on this route are drawn without the channel's style picture. Route them at Gemini 3 Pro Image or Gemini 3.1 Flash Image."
+
+  function routed(
+    stills: Settings['modelRouting']['stills'],
+    stillsLikeness: Settings['modelRouting']['stillsLikeness'],
+  ): Settings {
+    const settings = structuredClone(DEFAULT_SETTINGS)
+    settings.modelRouting.stills = stills
+    settings.modelRouting.stillsLikeness = stillsLikeness
+    return settings
+  }
+
+  it('warns when the likeness route is on fal', () => {
+    renderModelsTab(
+      modelOptions(),
+      routed(
+        { provider: 'google', model: 'gemini-3-pro-image' },
+        { provider: 'fal', model: 'fal-ai/flux/dev' },
+      ),
+      PAINTED,
+    )
+    expect(screen.getByText(LIKENESS_WARNING)).toBeInTheDocument()
+    expect(screen.queryByText(STILLS_WARNING)).toBeNull()
+  })
+
+  it('warns when the plain stills route is on Gemini 2.5 Flash Image', () => {
+    renderModelsTab(
+      modelOptions(),
+      routed({ provider: 'google', model: 'gemini-2.5-flash-image' }, null),
+      PAINTED,
+    )
+    expect(screen.getByText(STILLS_WARNING)).toBeInTheDocument()
+    expect(screen.queryByText(LIKENESS_WARNING)).toBeNull()
+  })
+
+  it('says nothing when both routes take the picture', () => {
+    renderModelsTab(
+      modelOptions(),
+      routed(
+        { provider: 'google', model: 'gemini-3.1-flash-image' },
+        { provider: 'google', model: 'gemini-3-pro-image' },
+      ),
+      PAINTED,
+    )
+    expect(screen.queryByText(LIKENESS_WARNING)).toBeNull()
+    expect(screen.queryByText(STILLS_WARNING)).toBeNull()
+  })
+
+  it('says nothing on a photograph channel', () => {
+    renderModelsTab(
+      modelOptions(),
+      routed(
+        { provider: 'google', model: 'gemini-2.5-flash-image' },
+        { provider: 'fal', model: 'fal-ai/flux/dev' },
+      ),
+    )
+    expect(screen.queryByText(LIKENESS_WARNING)).toBeNull()
+    expect(screen.queryByText(STILLS_WARNING)).toBeNull()
   })
 })

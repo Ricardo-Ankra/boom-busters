@@ -199,6 +199,8 @@ function metaFor(key: string): FieldMeta {
 export function initialFormValues(section: BibleSection, bible: ChannelBible): FormValues {
   const values: FormValues = {}
   for (const key of BIBLE_SECTIONS[section]) {
+    // The style picture has buttons of its own; it is never a form value.
+    if (key === 'stylePicture') continue
     const { kind } = metaFor(key)
     const value = bible[key]
     if (kind === 'lines') values[key] = (value as string[]).join('\n')
@@ -218,6 +220,8 @@ export function initialFormValues(section: BibleSection, bible: ChannelBible): F
 export function formPatch(section: BibleSection, values: FormValues): Record<string, unknown> {
   const patch: Record<string, unknown> = {}
   for (const key of BIBLE_SECTIONS[section]) {
+    // The server refuses a patch that carries it: it is set by its own buttons.
+    if (key === 'stylePicture') continue
     const value = values[key]
     const { kind } = metaFor(key)
     if (kind === 'lines') {
@@ -385,12 +389,15 @@ export function SectionView({
   readings = NO_READINGS,
   space,
   pace,
+  stylePictureField,
 }: {
   section: BibleSection
   bible: ChannelBible
   flags: TooCloseFlags
   disabled: boolean
   onDraftSlot: (slotId: string) => void
+  /** The Look card's style picture field, shown for a painted channel. */
+  stylePictureField?: React.ReactNode
   /** The latest VidIQ reading of each keyword, by lower-cased keyword. */
   readings?: KeywordReadings
   /** Each format's search-space readings and the Analyse button; absent shows neither. */
@@ -402,6 +409,11 @@ export function SectionView({
     <div className="flex flex-col gap-3">
       {BIBLE_SECTIONS[section].map((key) => {
         if (key === 'paintedStyleLine' && bible.medium !== 'painting') return null
+        if (key === 'stylePicture') {
+          return bible.medium === 'painting' && stylePictureField ? (
+            <React.Fragment key={key}>{stylePictureField}</React.Fragment>
+          ) : null
+        }
         const meta = metaFor(key)
         const value = bible[key]
         if (meta.kind === 'examples') {
@@ -546,6 +558,7 @@ export function SectionEditor({
   onChange,
   pace,
   styleFromPicture,
+  stylePictureField,
 }: {
   section: BibleSection
   values: FormValues
@@ -558,6 +571,8 @@ export function SectionEditor({
   pace?: MeasuredPaceView | null
   /** The Look card's button that writes Painted style from the recurring character's picture. */
   styleFromPicture?: StyleFromPicture
+  /** The Look card's style picture field, shown while Medium is Painting. */
+  stylePictureField?: React.ReactNode
 }) {
   const id = React.useId()
   const [writingStyle, setWritingStyle] = React.useState(false)
@@ -565,6 +580,11 @@ export function SectionEditor({
     <div className="flex flex-col gap-3">
       {BIBLE_SECTIONS[section].map((key) => {
         if (key === 'paintedStyleLine' && values.medium !== 'painting') return null
+        if (key === 'stylePicture') {
+          return values.medium === 'painting' && stylePictureField ? (
+            <React.Fragment key={key}>{stylePictureField}</React.Fragment>
+          ) : null
+        }
         const meta = metaFor(key)
         const value = values[key]
         const fieldId = `${id}-${key}`

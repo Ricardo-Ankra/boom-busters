@@ -1692,6 +1692,7 @@ function VisualBoardContent({
   castMembers = [],
   notices = [],
   castMode = 'real',
+  styleWarnings = [],
 }: {
   projectId: string
   model: VisualsReviewModel
@@ -1709,6 +1710,8 @@ function VisualBoardContent({
   notices?: readonly Notice[]
   /** The channel's cast mode, for the Direction card's characters field. */
   castMode?: CastMode
+  /** Still routes that cannot carry the film's style picture (its frozen bible's), for the Direction card. */
+  styleWarnings?: readonly string[]
 }) {
   const router = useRouter()
   const { toast } = useToast()
@@ -1927,6 +1930,7 @@ function VisualBoardContent({
             act={act}
             notices={noticesFor(notices, 'direction')}
             castMode={castMode}
+            styleWarnings={styleWarnings}
           />
           <Card>
             <CardHeader>

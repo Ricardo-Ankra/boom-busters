@@ -1,6 +1,8 @@
 'use client'
 
 import {
+  falImageGen,
+  geminiImageGen,
   isStale,
   type ModelOption,
   type ModelOptions,
@@ -13,6 +15,7 @@ import {
   STILL_PROVIDERS,
   type LlmProvider,
   type LlmTask,
+  type ImageLook,
   type Settings,
   type SettingsPatch,
   type ShortPictures,
@@ -26,7 +29,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Label, Select } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { useToast } from '@/components/ui/toast'
+import { routeStyleWarnings } from '@/lib/style-routes'
 import { refreshModelListsAction } from './model-actions'
+
+/** The adapters' own reference limits: all the warning needs, and fixed per model family. */
+const LIMIT_CATALOGUE = { google: geminiImageGen, fal: falImageGen }
 
 /**
  * Settings → Models (decision 288). Every row, LLM and image alike, offers
@@ -156,11 +163,14 @@ export function ModelsTab({
   saving,
   commit,
   options,
+  look = { medium: 'photograph' },
 }: {
   settings: Settings
   saving: boolean
   commit: (patch: SettingsPatch, optimistic: Settings) => Promise<unknown>
   options: ModelOptions
+  /** How the channel's saved bible draws its images, for the style picture warning. */
+  look?: ImageLook
 }) {
   const router = useRouter()
   const { toast } = useToast()
@@ -591,6 +601,11 @@ export function ModelsTab({
 
           {likeness ? renderNotes(likenessOptions, likeness.model, likenessSelected) : null}
         </div>
+        {routeStyleWarnings(settings.modelRouting, LIMIT_CATALOGUE, look).map((warning) => (
+          <p key={warning} className="text-[12px] text-[var(--color-warning)]">
+            {warning}
+          </p>
+        ))}
         <p className="text-[12px] text-[var(--color-text-muted)]">
           A still counts as showing the cast when it depicts someone the Cast card holds a
           photograph of. Their photos go to this generator; every other still goes to the row above.

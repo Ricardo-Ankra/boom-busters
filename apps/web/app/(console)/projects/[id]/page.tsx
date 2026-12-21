@@ -70,7 +70,12 @@ import type { SetPhotoGroup } from './visual-board'
 import { VoiceReview } from './voice-review'
 import { CastCard } from './cast-card'
 import { SetCard } from './set-card'
-import { plateEstimateUsd, setSheetEstimateUsd, stillsEstimateUsd } from '@/lib/visual-assets'
+import {
+  plateEstimateUsd,
+  setSheetEstimateUsd,
+  stillsEstimateUsd,
+  styleRouteWarningsFor,
+} from '@/lib/visual-assets'
 import { occupiedViewBrief, presignSetPlateUrls, setPlateBrief } from '@/lib/set-plates'
 import { StageBanner } from './stage-banner'
 import {
@@ -180,6 +185,8 @@ export default async function ProjectPage({
         ])
       : [[], []]
   const plateEstimate = showCast ? await plateEstimateUsd(channel.channelId) : 0
+  // From the film's frozen bible (`channel.bible`), the look its pictures are drawn in.
+  const styleWarnings = await styleRouteWarningsFor(channel.channelId, channel.bible)
   const sheetEstimate = showCast ? await setSheetEstimateUsd(channel.channelId) : 0
   // Another view carries the set's plates, so it is priced as the still it
   // is, on whichever route a still of that set would take (decision 273),
@@ -666,6 +673,7 @@ export default async function ProjectPage({
           // Every card on the board picks its own notices (decision 293).
           notices={notices}
           castMode={castMode}
+          styleWarnings={styleWarnings}
           colors={{
             accent: settings.brandKit.colors.accent,
             surface: settings.brandKit.colors.surface,

@@ -95,6 +95,13 @@ vi.mock('./logo-actions', () => ({
   setChannelMarkAction: vi.fn(),
 }))
 
+vi.mock('./style-picture-actions', () => ({
+  createStylePictureUploadAction: vi.fn(),
+  finaliseStylePictureAction: vi.fn(),
+  drawStyleScenesAction: vi.fn(),
+  chooseStyleSceneAction: vi.fn(),
+  removeStylePictureAction: vi.fn(),
+}))
 vi.mock('./voice-actions', () => ({
   listAuditionVoices: () => listAuditionVoices(),
   cachedAuditions: (...args: unknown[]) => cachedAuditions(...args),

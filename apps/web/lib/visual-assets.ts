@@ -26,6 +26,7 @@ import {
 import { SOCIAL_FRAMES, socialSlotIssues } from '@boom-busters/compositions/social'
 import type {
   CastMember,
+  ChannelBible,
   ImageLook,
   ModelRouting,
   ProjectSet,
@@ -78,6 +79,7 @@ import {
   stillOccupants,
 } from '@/lib/still-prompt'
 import { styleLeftOut, styleLeftOutNote } from '@/lib/style-left-out'
+import { routeStyleWarnings } from '@/lib/style-routes'
 import type { StillKind } from '@/lib/still-prompt'
 import { getObjectBytes, presignGet, putObject, stillKey, storageConfigured } from '@/lib/storage'
 
@@ -576,6 +578,22 @@ export async function requireVisualKeys(types: ReadonlySet<ShotBrief['type']>): 
 /** A channel's routing with the workspace's prices: what a catalogue is built from. */
 async function catalogueInputs(settings: Settings): Promise<CatalogueInputs> {
   return { routing: settings.modelRouting, prices: (await getWorkspace(db)).settings.modelPrices }
+}
+
+/**
+ * The warnings for a painted film whose still routes cannot carry the style
+ * picture. Read from the bible the film froze, not the channel's current one:
+ * the film is drawn from the former.
+ */
+export async function styleRouteWarningsFor(
+  channelId: string,
+  frozenBible: ChannelBible,
+): Promise<string[]> {
+  const look = imageLookOf(frozenBible)
+  if (look.medium !== 'painting' || !look.stylePicture) return []
+  const settings = await getChannelSettings(db, channelId)
+  const catalogue = await stillCatalogue(await catalogueInputs(settings))
+  return routeStyleWarnings(settings.modelRouting, catalogue, look)
 }
 
 export async function plateEstimateUsd(channelId: string): Promise<number> {

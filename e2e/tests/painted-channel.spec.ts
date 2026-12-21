@@ -68,6 +68,29 @@ async function dropChannel(): Promise<void> {
   }
 }
 
+/** Puts a stand-in picture on the channel's character, or takes it off, so a draw has a source to read. */
+async function setCharacterReference(on: boolean): Promise<void> {
+  const { createDb } = await import('@boom-busters/db')
+  const { e2eDatabaseUrl } = await import('../database')
+  const connection = createDb(e2eDatabaseUrl(), { max: 1 })
+  try {
+    const reference = on
+      ? JSON.stringify({
+          r2Key: 'boom-busters/channels/none/characters/none/reference/stand-in.png',
+          contentHash: 'a'.repeat(64),
+          mimeType: 'image/png',
+          width: 800,
+          height: 1000,
+          view: 'front',
+          origin: 'uploaded',
+        })
+      : null
+    await connection.sql`update channel_characters set reference = ${reference}::jsonb where channel_id in (select id from channels where slug = ${SLUG})`
+  } finally {
+    await connection.sql.end({ timeout: 5 })
+  }
+}
+
 async function createPaintedChannel(): Promise<void> {
   await dropChannel()
   await withDb(async (db) => {
@@ -212,6 +235,60 @@ test.describe('a painted channel', () => {
     await expect(page.getByText('Could not upload the picture').first()).toBeVisible({
       timeout: 15_000,
     })
+  })
+
+  test('the Look card offers the style picture buttons, and says in words why nothing is stored', async ({
+    page,
+  }) => {
+    await page.goto(bibleTab)
+    await openCard(page, 'Look')
+    await expect(
+      page.getByRole('button', { name: 'Upload style picture', exact: true }),
+    ).toBeVisible()
+    const draw = page.getByRole('button', { name: /^Draw style scenes/ })
+    await expect(draw).toBeVisible()
+    await expect(draw).toContainText('est. $0.45')
+    await expect(page.getByRole('button', { name: 'Remove style picture' })).toHaveCount(0)
+    await expect(
+      page.getByText(
+        "Every portrait, set and still on this channel is drawn in this picture's style. Use a scene with no people in it.",
+      ),
+    ).toBeVisible()
+
+    // The character has no picture yet, so there is nothing to draw from.
+    await draw.click()
+    await expect(
+      page.getByRole('alert').filter({
+        hasText: 'Upload a style picture or a picture of the recurring character first.',
+      }),
+    ).toBeVisible({ timeout: 15_000 })
+
+    // With a picture of the character on file there is a source, and R2 is blank:
+    // the draw is refused for lack of storage, in words, and nothing is drawn.
+    await setCharacterReference(true)
+    try {
+      await page.goto(bibleTab)
+      await openCard(page, 'Look')
+      await page.getByRole('button', { name: /^Draw style scenes/ }).click()
+      await expect(
+        page.getByRole('alert').filter({ hasText: 'Picture uploads need R2 configured' }),
+      ).toBeVisible({ timeout: 15_000 })
+      await expect(page.getByRole('button', { name: 'Use this one' })).toHaveCount(0)
+    } finally {
+      await setCharacterReference(false)
+    }
+
+    // An upload goes the same way: refused in words at the first step.
+    await page.goto(bibleTab)
+    await openCard(page, 'Look')
+    await page.getByLabel('Style picture file').setInputFiles({
+      name: 'style.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47]),
+    })
+    await expect(
+      page.getByRole('alert').filter({ hasText: 'Picture uploads need R2 configured' }),
+    ).toBeVisible({ timeout: 15_000 })
   })
 
   test('the Brand Kit tab offers the painted theme card and the Graphic ground, and Paper sticks', async ({
