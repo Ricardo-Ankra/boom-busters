@@ -9,6 +9,7 @@ import type {
   ImageGenRequest,
   ImageGenResult,
   ImageReference,
+  GeminiStillBody,
   ImageSize,
   ReferenceLimits,
   StockCallOptions,
@@ -193,6 +194,137 @@ const ResponseSchema = z.object({
   promptFeedback: z.object({ blockReason: z.string().optional() }).optional(),
 })
 
+/**
+ * The `GenerateContentRequest` body for one still. The instant path posts it
+ * as the request body and the batch path as one input line's `request`, so a
+ * still is the same whichever way it is bought. Throws the reference-limit
+ * `ValidationError`s, so a batch line that could never be generated is refused
+ * before it is submitted.
+ */
+export function geminiStillBody(
+  request: ImageGenRequest,
+  modelId: string,
+  models: readonly ImageGenModel[] = GEMINI_IMAGE_MODELS,
+): GeminiStillBody {
+  const model = models.find((candidate) => candidate.id === modelId)
+  if (!model) {
+    throw new Error(
+      `google does not offer the image model "${modelId}" — ` +
+        `fix modelRouting.stills in Settings → Models.`,
+    )
+  }
+
+  const references = request.references ?? []
+  if (references.some((reference) => !reference.data)) {
+    throw new ValidationError(
+      'Gemini takes reference photos inline; a reference without bytes cannot be sent.',
+      { field: 'references' },
+    )
+  }
+  const limits = REFERENCE_LIMITS[flagsOf(model.id)] ?? UNDOCUMENTED_LIMITS
+  // The picture a change edits spends none of the three budgets (below).
+  const bases = references.filter((reference) => reference.kind === 'base')
+  if (bases.length > 1) {
+    throw new ValidationError(`A request edits one picture; this one carries ${bases.length}.`, {
+      field: 'references',
+    })
+  }
+  const characters = references.filter((reference) => reference.kind === 'character')
+  const objects = references.filter((reference) => reference.kind === 'object')
+  const styles = references.filter((reference) => reference.kind === 'style')
+  if (characters.length > limits.characters) {
+    throw new ValidationError(
+      `${model.label} takes at most ${limits.characters} reference photographs of people in ` +
+        `one still; this brief shows ${characters.length}. Plan the group anonymously or ` +
+        `split the shot.`,
+      { field: 'references' },
+    )
+  }
+  if (objects.length > limits.objects) {
+    throw new ValidationError(
+      limits.objects === 0
+        ? `${model.label} takes no set plates. Route this slot at a Gemini 3 model, or drop ` +
+            `the set from the brief.`
+        : `${model.label} takes at most ${limits.objects} set plates in one still; this brief ` +
+            `carries ${objects.length}.`,
+      { field: 'references' },
+    )
+  }
+
+  if (styles.length > limits.styles) {
+    throw new ValidationError(
+      limits.styles === 0
+        ? `${model.label} takes no style references. Route thumbnails at Gemini 3 Pro Image, ` +
+            `or switch the references off.`
+        : `${model.label} takes at most ${limits.styles} style references; this request ` +
+            `carries ${styles.length}.`,
+      { field: 'references' },
+    )
+  }
+
+  // One clean sentence (decision 287): a prompt or list ending in a full
+  // stop used to leave "..", the join the fold added on top of it.
+  const trimmed = (text: string) => text.trim().replace(/[\s.]+$/, '')
+  const prompt = request.negativePrompt
+    ? `${trimmed(request.prompt)}. Avoid: ${trimmed(request.negativePrompt)}.`
+    : request.prompt
+
+  // The picture to edit leads: the model reads it first, then the faces.
+  const ordered = [...bases, ...characters, ...objects, ...styles]
+
+  return {
+    // Characters first, then objects, then the words about them
+    // (decision 253, amended 264): the model reads the faces, then
+    // the room, then what to do with them. Each image is preceded by
+    // a line saying what it is for (decision 273).
+    contents: [
+      {
+        parts: [
+          ...ordered.flatMap((reference, at) => [
+            { text: referenceLabel(reference, at + 1, ordered.length) },
+            { inlineData: { mimeType: reference.mimeType, data: reference.data ?? '' } },
+          ]),
+          { text: prompt },
+        ],
+      },
+    ],
+    generationConfig: {
+      imageConfig: {
+        aspectRatio: request.aspect ?? ASPECT_RATIO,
+        ...(request.size && SIZED_MODELS.has(flagsOf(model.id)) ? { imageSize: request.size } : {}),
+      },
+      ...(THINKING_MODELS.has(flagsOf(model.id))
+        ? { thinkingConfig: { thinkingLevel: 'HIGH' } }
+        : {}),
+    },
+  }
+}
+
+/**
+ * The image in a parsed `GenerateContentResponse`, from the instant call or
+ * from a batch output line's `response`. A reply with no image part is the
+ * model answering in prose, or a blocked prompt: a policy refusal either way,
+ * and a human's problem (decision 252), never a retry. Thrown rather than
+ * skipped so the slot fails loudly instead of quietly generating fewer variants.
+ */
+export function readGeminiStill(
+  parsedResponse: unknown,
+  modelId: string,
+): { mimeType: string; data: string } {
+  const parsed = ResponseSchema.parse(parsedResponse)
+  const image = (parsed.candidates ?? [])
+    .flatMap((candidate) => candidate.content?.parts ?? [])
+    .filter((part) => part.inlineData && part.thought !== true)
+    .at(-1)?.inlineData
+  if (!image) {
+    const reason = parsed.promptFeedback?.blockReason
+      ? `blocked the prompt (${parsed.promptFeedback.blockReason})`
+      : 'returned no image for this prompt'
+    throw new ContentPolicyError('google', `${reason} (model ${modelId})`)
+  }
+  return image
+}
+
 export function createGeminiImageGen(
   models: readonly ImageGenModel[] = GEMINI_IMAGE_MODELS,
 ): ImageGenProvider {
@@ -208,65 +340,10 @@ export function createGeminiImageGen(
       // Resolved (and refused, on an unknown id) before any call is made.
       const model = imageGenModel(adapter, request.model)
 
-      const references = request.references ?? []
-      if (references.some((reference) => !reference.data)) {
-        throw new ValidationError(
-          'Gemini takes reference photos inline; a reference without bytes cannot be sent.',
-          { field: 'references' },
-        )
-      }
-      const limits = adapter.referenceLimits(request.model)
-      // The picture a change edits spends none of the three budgets (below).
-      const bases = references.filter((reference) => reference.kind === 'base')
-      if (bases.length > 1) {
-        throw new ValidationError(
-          `A request edits one picture; this one carries ${bases.length}.`,
-          { field: 'references' },
-        )
-      }
-      const characters = references.filter((reference) => reference.kind === 'character')
-      const objects = references.filter((reference) => reference.kind === 'object')
-      const styles = references.filter((reference) => reference.kind === 'style')
-      if (characters.length > limits.characters) {
-        throw new ValidationError(
-          `${model.label} takes at most ${limits.characters} reference photographs of people in ` +
-            `one still; this brief shows ${characters.length}. Plan the group anonymously or ` +
-            `split the shot.`,
-          { field: 'references' },
-        )
-      }
-      if (objects.length > limits.objects) {
-        throw new ValidationError(
-          limits.objects === 0
-            ? `${model.label} takes no set plates. Route this slot at a Gemini 3 model, or drop ` +
-                `the set from the brief.`
-            : `${model.label} takes at most ${limits.objects} set plates in one still; this brief ` +
-                `carries ${objects.length}.`,
-          { field: 'references' },
-        )
-      }
-
-      if (styles.length > limits.styles) {
-        throw new ValidationError(
-          limits.styles === 0
-            ? `${model.label} takes no style references. Route thumbnails at Gemini 3 Pro Image, ` +
-                `or switch the references off.`
-            : `${model.label} takes at most ${limits.styles} style references; this request ` +
-                `carries ${styles.length}.`,
-          { field: 'references' },
-        )
-      }
-
-      // One clean sentence (decision 287): a prompt or list ending in a full
-      // stop used to leave "..", the join the fold added on top of it.
-      const trimmed = (text: string) => text.trim().replace(/[\s.]+$/, '')
-      const prompt = request.negativePrompt
-        ? `${trimmed(request.prompt)}. Avoid: ${trimmed(request.negativePrompt)}.`
-        : request.prompt
+      // Built (and every reference limit enforced) before any call is made.
+      const body = JSON.stringify(geminiStillBody(request, model.id, models))
 
       const fetchImpl = options.fetchImpl ?? fetch
-      // The picture to edit leads: the model reads it first, then the faces.
-      const ordered = [...bases, ...characters, ...objects, ...styles]
 
       const one = async (): Promise<{ url: string; width: number; height: number }> => {
         let response: Response
@@ -277,36 +354,7 @@ export function createGeminiImageGen(
               'x-goog-api-key': apiKey,
               'Content-Type': 'application/json',
             },
-            body: JSON.stringify({
-              // Characters first, then objects, then the words about them
-              // (decision 253, amended 264): the model reads the faces, then
-              // the room, then what to do with them. Each image is preceded by
-              // a line saying what it is for (decision 273).
-              contents: [
-                {
-                  parts: [
-                    ...ordered.flatMap((reference, at) => [
-                      { text: referenceLabel(reference, at + 1, ordered.length) },
-                      {
-                        inlineData: { mimeType: reference.mimeType, data: reference.data ?? '' },
-                      },
-                    ]),
-                    { text: prompt },
-                  ],
-                },
-              ],
-              generationConfig: {
-                imageConfig: {
-                  aspectRatio: request.aspect ?? ASPECT_RATIO,
-                  ...(request.size && SIZED_MODELS.has(flagsOf(model.id))
-                    ? { imageSize: request.size }
-                    : {}),
-                },
-                ...(THINKING_MODELS.has(flagsOf(model.id))
-                  ? { thinkingConfig: { thinkingLevel: 'HIGH' } }
-                  : {}),
-              },
-            }),
+            body,
             ...(options.signal ? { signal: options.signal } : {}),
           })
         } catch (cause) {
@@ -314,21 +362,7 @@ export function createGeminiImageGen(
         }
         if (!response.ok) await throwForResponse('google', response)
 
-        const parsed = ResponseSchema.parse(await response.json())
-        const image = (parsed.candidates ?? [])
-          .flatMap((candidate) => candidate.content?.parts ?? [])
-          .filter((part) => part.inlineData && part.thought !== true)
-          .at(-1)?.inlineData
-        if (!image) {
-          // A 200 with no image part is the model answering in prose, or a
-          // blocked prompt: a policy refusal either way, and a human's problem
-          // (decision 252), never a retry. Thrown rather than skipped so the
-          // slot fails loudly instead of quietly generating fewer variants.
-          const reason = parsed.promptFeedback?.blockReason
-            ? `blocked the prompt (${parsed.promptFeedback.blockReason})`
-            : 'returned no image for this prompt'
-          throw new ContentPolicyError('google', `${reason} (model ${model.id})`)
-        }
+        const image = readGeminiStill(await response.json(), model.id)
 
         const size = request.size && SIZED_MODELS.has(flagsOf(model.id)) ? request.size : '1K'
         return {

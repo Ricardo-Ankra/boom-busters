@@ -1,7 +1,14 @@
 import { ContentPolicyError, ValidationError } from '@boom-busters/schemas'
 import { describe, expect, it, vi } from 'vitest'
 import { falImageGen } from './fal'
-import { GEMINI_IMAGE_MODELS, createGeminiImageGen, geminiImageGen, referenceLabel } from './gemini'
+import {
+  GEMINI_IMAGE_MODELS,
+  createGeminiImageGen,
+  geminiImageGen,
+  geminiStillBody,
+  readGeminiStill,
+  referenceLabel,
+} from './gemini'
 import { imageGenPrice } from './types'
 
 /**
@@ -129,7 +136,12 @@ describe('geminiImageGen', () => {
         prompt: 'Emad Mostaque, the person in the reference photo, at a desk',
         count: 1,
         references: [
-          { name: 'Emad Mostaque', kind: 'character', mimeType: 'image/jpeg', data: 'QUJD' },
+          {
+            name: 'Emad Mostaque',
+            kind: 'character',
+            mimeType: 'image/jpeg' as const,
+            data: 'QUJD',
+          },
         ],
       },
       { apiKey: 'key', fetchImpl: fetchRecording(calls, IMAGE_REPLY) },
@@ -156,7 +168,12 @@ describe('geminiImageGen', () => {
         model: 'gemini-3.1-flash-image',
         references: [
           { name: 'The boardroom', kind: 'object', mimeType: 'image/png', data: 'UExU' },
-          { name: 'Emad Mostaque', kind: 'character', mimeType: 'image/jpeg', data: 'QUJD' },
+          {
+            name: 'Emad Mostaque',
+            kind: 'character',
+            mimeType: 'image/jpeg' as const,
+            data: 'QUJD',
+          },
         ],
       },
       { apiKey: 'key', fetchImpl: fetchRecording(calls, IMAGE_REPLY) },
@@ -622,5 +639,62 @@ describe('the picture to edit', () => {
       ),
     ).rejects.toThrow('A request edits one picture; this one carries 2.')
     expect(fetchImpl).not.toHaveBeenCalled()
+  })
+})
+
+describe('one still body for the instant and batch paths', () => {
+  it('geminiStillBody is the body generate() sends', async () => {
+    const calls: { url: string; body: unknown }[] = []
+    const request = {
+      prompt: 'A room. ',
+      negativePrompt: 'text.',
+      count: 1,
+      size: '1K' as const,
+      model: 'gemini-3.1-flash-image',
+      references: [
+        { name: 'Maya', kind: 'character' as const, mimeType: 'image/jpeg' as const, data: 'QUJD' },
+      ],
+    }
+    await geminiImageGen.generate(request, {
+      apiKey: 'k',
+      fetchImpl: fetchRecording(calls, IMAGE_REPLY),
+    })
+    expect(calls[0]?.body).toEqual(geminiStillBody(request, 'gemini-3.1-flash-image'))
+  })
+
+  it('geminiStillBody throws the reference-limit errors', () => {
+    const faces = Array.from({ length: 6 }, (_, n) => ({
+      name: `p${n}`,
+      kind: 'character' as const,
+      mimeType: 'image/jpeg' as const,
+      data: 'QUJD',
+    }))
+    expect(() =>
+      geminiStillBody(
+        { prompt: 'x', count: 1, model: 'gemini-3-pro-image', references: faces },
+        'gemini-3-pro-image',
+      ),
+    ).toThrow(ValidationError)
+  })
+
+  it('readGeminiStill returns the last non-thought image', () => {
+    expect(readGeminiStill(IMAGE_REPLY, 'm')).toEqual({
+      mimeType: 'image/png',
+      data: PNG_BASE64,
+    })
+  })
+
+  it('readGeminiStill throws ContentPolicyError naming the block reason', () => {
+    expect(() => readGeminiStill({ promptFeedback: { blockReason: 'SAFETY' } }, 'm')).toThrow(
+      /blocked the prompt \(SAFETY\)/,
+    )
+  })
+
+  it('readGeminiStill throws ContentPolicyError for a prose-only reply', () => {
+    const prose = { candidates: [{ content: { parts: [{ text: 'I cannot draw that.' }] } }] }
+    expect(() => readGeminiStill(prose, 'm')).toThrow(ContentPolicyError)
+    expect(() => readGeminiStill(prose, 'm')).toThrow(
+      /returned no image for this prompt \(model m\)/,
+    )
   })
 })

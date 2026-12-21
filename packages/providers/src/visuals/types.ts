@@ -175,6 +175,12 @@ export interface ReferenceLimits {
   styles: number
 }
 
+/** One Gemini still's `GenerateContentRequest` body; the instant and batch paths send the same one. */
+export interface GeminiStillBody {
+  contents: unknown[]
+  generationConfig: Record<string, unknown>
+}
+
 export interface ImageGenProvider {
   readonly id: ImageGenProviderId
   /** The provider, human-readable — the model labels name the models. */
