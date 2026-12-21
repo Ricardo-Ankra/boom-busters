@@ -22,6 +22,8 @@ import {
   setProjectVoiceSpeed,
   setSlotResolution,
   setVisualsJob,
+  setVisualsPhase,
+  updateSlotBrief,
   shotSlots,
   truncateRunMirror,
   updateProjectSet,
@@ -1343,6 +1345,12 @@ describeDb('visuals-runner (mock mode)', () => {
   describe('still batches', () => {
     const MODEL = 'gemini-3.1-flash-image'
     const fresh = () => new InngestTestEngine({ function: visualsRunner })
+    // A live Fetch visuals run is in the plan phase with its stage running (the runner
+    // sets the phase, `closeReviewGate` the status); a replay after the gate is in `board`.
+    beforeEach(async () => {
+      await setProjectStage(db, FIXTURE_PROJECT_ID, { stage: 'visuals', stageStatus: 'running' })
+      await setVisualsPhase(db, FIXTURE_PROJECT_ID, 'plan')
+    })
     const resume: [{ name: string; data: Record<string, unknown> }] = [
       { name: 'visuals/fetch.resume', data: { projectId: FIXTURE_PROJECT_ID } },
     ]
@@ -1610,8 +1618,48 @@ describeDb('visuals-runner (mock mode)', () => {
         new Set([0, 1]),
       )
       expect([...new Set(order)]).toEqual(['still-batch-wait-0'])
-      expect(stillBatches.collect).toHaveBeenCalledTimes(1)
-      expect(stillBatches.collect).toHaveBeenCalledWith(batchId(0))
+      // The previous test's run may still be draining in the background and the harness
+      // may run a handler again, so the batches collected are what count, not the calls.
+      expect(new Set(stillBatches.collect.mock.calls.map(([id]) => id))).toEqual(
+        new Set([batchId(0)]),
+      )
+    })
+
+    it('draws a placeholder and a redrafted still instantly, and sends nothing, when a run parked at the gate replays in the board phase', async () => {
+      const { stills } = await seedBoard(2, 0)
+      // The memoised `load-plan` board: both slots as they stood when the run parked.
+      const memoised = (await listShotSlots(db, FIXTURE_PROJECT_ID)).map((slot) => ({
+        id: slot.id,
+        brief: slot.brief,
+        route: slot.route,
+      }))
+      // One is a placeholder the owner left; the other was redrafted at the board.
+      await setSlotResolution(db, stills[0]!, { candidates: [], status: 'placeholder' })
+      await setSlotResolution(db, stills[1]!, {
+        status: 'resolved',
+        candidates: [],
+        answered: { brief: memoised[1]!.brief, route: memoised[1]!.route },
+      })
+      await updateSlotBrief(db, stills[1]!, {
+        ...(memoised[1]!.brief as ReturnType<typeof stillBrief>),
+        prompt: 'A redrafted shot of the audit office.',
+      })
+      await setVisualsPhase(db, FIXTURE_PROJECT_ID, 'board')
+      planGroups([stills])
+
+      const { error, ctx } = await fresh().executeStep('open-gate', {
+        events: resume,
+        steps: [{ id: 'load-plan', handler: () => memoised }],
+      })
+
+      expect(error).toBeUndefined()
+      expect(stillBatches.plan).not.toHaveBeenCalled()
+      expect(stillBatches.send).not.toHaveBeenCalled()
+      expect(stillBatches.collect).not.toHaveBeenCalled()
+      // The pre-branch path: every owed slot goes through its own instant resolve step.
+      for (const id of stills) {
+        expect(ctx.step.run).toHaveBeenCalledWith(`resolve-${id}`, expect.any(Function))
+      }
     })
 
     it('sends nothing for stills a run parked before this deploy already drew', async () => {

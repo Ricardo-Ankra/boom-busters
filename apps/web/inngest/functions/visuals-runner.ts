@@ -55,6 +55,7 @@ import { runLanes, SHOT_LIST_LANES } from '../lib/lanes'
 import { chunk, withinFailureTolerance } from '../lib/narration'
 import { RESOLUTION_CONCURRENCY, RESOLUTION_STEP_SLOTS, timedParagraphs } from '../lib/shot-list'
 import type { OwedSlot } from '../lib/still-batches'
+import { isFetching } from '@/lib/visuals-fetching'
 import { collectStillBatch, planStillBatches, sendStillBatch } from '../lib/still-batches'
 import { perSlotStepsFit, rowAnswers, stepSlots, visualsOtherSteps } from '../lib/slot-steps'
 import { narrationGaps, timingFindings } from '../lib/timing-findings'
@@ -581,6 +582,16 @@ export const visualsRunner = inngest.createFunction(
       owedBoard.length === 0
         ? { batches: [], instant: [], adopt: [] }
         : await step.run('plan-still-batches', async () => {
+            // Only a live fetch batches. A run parked at the visuals gate before batches
+            // existed replays from the top when the owner approves: the project is in the
+            // board phase, the checker never signals it, and a batch bought here would
+            // stall the approved board for 25 hours. It draws instantly, as it did before.
+            // Read inside the step (a run's own id counts as live), by the checker's own
+            // predicate, so the two cannot disagree about what a fetch is.
+            const project = await getProject(db, projectId)
+            if (!isFetching(project?.visualsPhase ?? null, project, true)) {
+              return { batches: [], adopt: [], instant: owedBoard.map((slot) => slot.id) }
+            }
             const answered = new Set<string>()
             for (const slot of owedBoard) {
               if (rowAnswers(await getShotSlot(db, slot.id), slot)) answered.add(slot.id)
