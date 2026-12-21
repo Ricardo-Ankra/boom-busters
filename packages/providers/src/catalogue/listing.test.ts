@@ -159,6 +159,18 @@ describe('listProviderModels (decision 288)', () => {
                   displayName: 'Gemini 9 Pro Image',
                   supportedGenerationMethods: ['generateContent'],
                 },
+                // Ids as Google's own list served them on 2026-12-21: named
+                // after the product, with no "-image" (decision 551).
+                {
+                  name: 'models/gemini-nano-banana-3',
+                  displayName: 'Nano Banana 3',
+                  supportedGenerationMethods: ['generateContent'],
+                },
+                {
+                  name: 'models/nano-banana-pro-preview',
+                  displayName: 'Nano Banana Pro',
+                  supportedGenerationMethods: ['generateContent'],
+                },
               ],
             }
           : {
@@ -194,6 +206,8 @@ describe('listProviderModels (decision 288)', () => {
       ['gemini-9-flash', 'llm', false],
       ['gemini-9-pro-preview', 'llm', true],
       ['gemini-9-pro-image', 'image', false],
+      ['gemini-nano-banana-3', 'image', false],
+      ['nano-banana-pro-preview', 'image', true],
     ])
   })
 
