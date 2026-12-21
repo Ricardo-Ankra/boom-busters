@@ -166,6 +166,13 @@ export const VisualsReplanRequestedSchema = z.object({
    * event queued before job ids existed still parses, and releases nothing.
    */
   jobId: UlidSchema.optional(),
+  /**
+   * A redraft that starts the cast and the sets over (decision 550): the
+   * people and sets the producer removed are forgotten, so the book is not
+   * handed their names and what it writes is cast and built as new. Read for
+   * `direction` only.
+   */
+  fresh: z.boolean().optional(),
 })
 
 /**

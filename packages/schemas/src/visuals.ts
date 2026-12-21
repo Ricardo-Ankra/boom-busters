@@ -768,6 +768,8 @@ export const VisualsJobSchema = z.object({
   op: z.enum(VISUALS_JOB_OPS),
   jobId: UlidSchema,
   startedAt: z.iso.datetime(),
+  /** A `direction` job that starts the cast and the sets over (decision 550). */
+  fresh: z.boolean().optional(),
 })
 export type VisualsJob = z.infer<typeof VisualsJobSchema>
 export type VisualsJobOp = VisualsJob['op']

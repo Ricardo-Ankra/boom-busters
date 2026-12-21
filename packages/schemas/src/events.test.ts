@@ -210,6 +210,16 @@ describe('job ids on the side-job events (decision 286)', () => {
     expect(VisualsReplanRequestedSchema.parse({ projectId, op: 'repair' }).jobId).toBeUndefined()
   })
 
+  it('carries whether a redraft starts the cast and the sets over (decision 550)', () => {
+    expect(
+      VisualsReplanRequestedSchema.parse({ projectId, op: 'direction', fresh: true }).fresh,
+    ).toBe(true)
+    expect(VisualsReplanRequestedSchema.parse({ projectId, op: 'direction' }).fresh).toBeUndefined()
+    expect(
+      VisualsReplanRequestedSchema.safeParse({ projectId, op: 'direction', fresh: 'yes' }).success,
+    ).toBe(false)
+  })
+
   it('refuses a job id that is not an id', () => {
     expect(
       VisualsRedirectRequestedSchema.safeParse({ projectId, slotId, jobId: 'not-an-id' }).success,

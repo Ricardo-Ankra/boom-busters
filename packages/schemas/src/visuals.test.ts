@@ -963,6 +963,14 @@ describe('job stamps (decision 286)', () => {
       false,
     )
   })
+
+  it('marks a redraft that starts the cast and the sets over (decision 550)', () => {
+    const jobId = newId()
+    expect(VisualsJobSchema.parse({ op: 'direction', jobId, startedAt, fresh: true }).fresh).toBe(
+      true,
+    )
+    expect(VisualsJobSchema.parse({ op: 'direction', jobId, startedAt }).fresh).toBeUndefined()
+  })
 })
 
 describe('an undesigned graphic (decision 289)', () => {
