@@ -66,6 +66,7 @@ import {
   stillBatchLine,
   stillBriefPriceUsd,
   stillPromptFor,
+  stillRouteResolver,
   stillScopeForProject,
   stillSlotEstimateUsd,
   stillsEstimateUsd,
@@ -1495,6 +1496,63 @@ References attached: 1 photograph of Emad Mostaque.`
           await routeStill(plain, scope, { provider: 'google', model: 'gemini-retired' }),
         ).toEqual(derived)
         expect((await prepareStill(plain, scope, { stored })).route).toEqual(stored)
+      })
+
+      it('never serialises the decrypted key with the prepared still', async () => {
+        vi.stubEnv('MOCK_PROVIDERS', '')
+        await setCredential(db, 'google', 'google-test-key-9f3', env.SECRETS_ENCRYPTION_KEY)
+        try {
+          const scope = await stillScopeForProject(FIXTURE_PROJECT_ID)
+
+          const prepared = await prepareStill({ ...still, depicts: [] } as StillBrief, scope)
+
+          expect(prepared.apiKey()).toBe('google-test-key-9f3')
+          expect(JSON.stringify(prepared)).not.toContain('google-test-key-9f3')
+        } finally {
+          await db.delete(providerCredentials).where(eq(providerCredentials.provider, 'google'))
+        }
+      })
+
+      it('refuses a batch line for a still that is not routed to google', async () => {
+        const scope = await stillScopeForProject(FIXTURE_PROJECT_ID)
+        const prepared = await prepareStill(still, scope)
+
+        expect(() => stillBatchLine({ ...prepared, provider: 'fal' }, 'k')).toThrow(/google/)
+      })
+
+      it('resolves routes over one catalogue, the same as routeStill', async () => {
+        const scope = await stillScopeForProject(FIXTURE_PROJECT_ID)
+        const plain = { ...still, depicts: [] } as StillBrief
+        const derived = scope.settings.modelRouting.stills
+        const stored = {
+          provider: 'google' as const,
+          model:
+            derived.model === 'gemini-2.5-flash-image'
+              ? 'gemini-3.1-flash-image'
+              : 'gemini-2.5-flash-image',
+        }
+        const retired = { provider: 'google' as const, model: 'gemini-retired' }
+        const build = vi.spyOn(modelCatalogue, 'stillCatalogue')
+        build.mockClear()
+
+        const resolve = await stillRouteResolver(scope, [stored, null, retired])
+        const viaResolver = [
+          resolve(plain, stored),
+          resolve(plain, null),
+          resolve(plain),
+          resolve(plain, retired),
+        ]
+        expect(build).toHaveBeenCalledTimes(1)
+
+        build.mockClear()
+        const viaRouteStill = [
+          await routeStill(plain, scope, stored),
+          await routeStill(plain, scope, null),
+          await routeStill(plain, scope),
+          await routeStill(plain, scope, retired),
+        ]
+        expect(viaResolver).toEqual(viaRouteStill)
+        expect(viaResolver).toEqual([stored, derived, derived, derived])
       })
 
       it('reads a project scope once and keys stored bytes by project', async () => {

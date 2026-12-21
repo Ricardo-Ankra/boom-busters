@@ -654,7 +654,8 @@ export async function generateStillsInScope(
 ): Promise<SlotCandidate[]> {
   const prepared = await prepareStill(brief, scope, options)
   const { projectId, channelId } = scope
-  const { adapter, apiKey, billed, live, route, provider, count, prompt, request } = prepared
+  const apiKey = prepared.apiKey()
+  const { adapter, billed, live, route, provider, count, prompt, request } = prepared
 
   const result = await withCost(
     db,
@@ -693,6 +694,9 @@ export async function generateStillsInScope(
  * prompt and the exact request the adapter is handed. The instant path draws
  * from it directly; the batch path turns it into one batch line, so a still is
  * the same request whichever way it is bought.
+ *
+ * Never return one from an Inngest `step.run`: it carries reference photo
+ * bytes, and step output is persisted in the run history.
  */
 export interface PreparedStill {
   route: StillRoute
@@ -710,7 +714,8 @@ export interface PreparedStill {
   /** The live adapter over the catalogue: prices, limits and the model list a batch line resolves against. */
   live: ImageGenProvider
   billed: { id: string; label: string; pricePerImage: number } | null
-  apiKey: string | undefined
+  /** A method over a closure, so JSON.stringify drops the decrypted key. */
+  apiKey(): string | undefined
   count: number
   mocked: boolean
   /** The brief's own prompt, for the stored candidate's summary. */
@@ -727,8 +732,21 @@ export async function routeStill(
   scope: StillScope,
   stored?: StillRoute | null,
 ): Promise<StillRoute> {
-  const catalogue = await stillCatalogue(await catalogueInputs(scope.settings), [stored])
-  return routeWith(brief, scope, stored, catalogue)
+  const resolve = await stillRouteResolver(scope, [stored])
+  return resolve(brief, stored)
+}
+
+/**
+ * Routes many slots over one catalogue: built once (with every stored route
+ * passed in, so a routed-only model is offered), then a synchronous resolver
+ * with the same rule as `routeStill`. For a whole film's slots in one step.
+ */
+export async function stillRouteResolver(
+  scope: StillScope,
+  storedRoutes: readonly (StillRoute | null | undefined)[],
+): Promise<(brief: StillBrief, stored?: StillRoute | null) => StillRoute> {
+  const catalogue = await stillCatalogue(await catalogueInputs(scope.settings), storedRoutes)
+  return (brief, stored) => routeWith(brief, scope, stored, catalogue)
 }
 
 function routeWith(
@@ -858,7 +876,7 @@ export async function prepareStill(
     adapter,
     live,
     billed,
-    apiKey,
+    apiKey: () => apiKey,
     count,
     mocked,
     briefPrompt: brief.prompt,
@@ -867,6 +885,11 @@ export async function prepareStill(
 
 /** One still as one line of a Gemini batch: the same body the instant adapter would post. */
 export function stillBatchLine(prepared: PreparedStill, key: string): StillBatchLine {
+  if (prepared.provider !== 'google') {
+    throw new Error(
+      `A still routed to ${prepared.provider} cannot be a Gemini batch line; only google stills batch.`,
+    )
+  }
   return {
     key,
     body: geminiStillBody(prepared.request, prepared.route.model, prepared.live.models),
