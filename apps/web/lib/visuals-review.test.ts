@@ -28,8 +28,10 @@ import {
   clearVoiceResped,
   setProjectVoiceSpeed,
   setVisualsJob,
+  setSlotRoute,
+  updateChannelSettings,
 } from '@boom-busters/db'
-import { mockDirectorsBook } from '@boom-busters/providers'
+import { GEMINI_BATCH_PRICE_FACTOR, mockDirectorsBook } from '@boom-busters/providers'
 import { db } from '@/lib/db'
 import {
   needsExcerptIn,
@@ -41,8 +43,10 @@ import {
   DEFAULT_SETTINGS,
   DirectorsBookSchema,
   excerptPlacement,
+  FIRST_CHANNEL_ID,
   JOB_STALE_MS,
   newId,
+  STILL_GENERATIONS,
   resolveBrandKit,
 } from '@boom-busters/schemas'
 import type { CastMember, SocialBrief, SocialPostRecord } from '@boom-busters/schemas'
@@ -58,6 +62,7 @@ import {
   visualsReviewModel,
 } from './visuals-review'
 import { REPLAN_LOCK_MAX_MS, slotWritingJob } from './replan-running'
+import { stillsEstimateUsd } from './visual-assets'
 
 /**
  * What the board shows for a social slot (decision 284, spec 8.4 and 9),
@@ -514,6 +519,62 @@ describeDb('respedSincePlan on the board model (voice speed)', () => {
     ).toBe(true)
     expect((await visualsReviewModel(db, FIXTURE_PROJECT_ID, { phase: 'board' })).liveRun).toBe(
       false,
+    )
+  })
+})
+
+describeDb('the fetch estimate on the board model (batched stills)', () => {
+  const still = (coversText: string) => ({
+    type: 'still' as const,
+    coversText,
+    description: 'a boardroom, empty',
+    motion: { kind: 'static' as const },
+    transition: 'cut' as const,
+    prompt: 'a boardroom, empty',
+  })
+
+  it('quotes Google stills at the batch rate and a fal still at its own price', async () => {
+    await seed(db)
+    await db.delete(shotSlots)
+    await updateChannelSettings(db, FIRST_CHANNEL_ID, {
+      modelRouting: {
+        stills: { provider: 'google', model: 'gemini-3.1-flash-image' },
+        stillsLikeness: null,
+      },
+    })
+    const script = await createScriptVersion(db, FIXTURE_PROJECT_ID)
+    const chapter = await saveChapter(db, {
+      scriptId: script.id,
+      index: 0,
+      title: 'The audit',
+      contentMd: 'One.\n\nTwo.\n\nThree.',
+      estRuntimeSec: 20,
+    })
+    await replaceShotList(
+      db,
+      FIXTURE_PROJECT_ID,
+      ['One.', 'Two.', 'Three.'].map((text, index) => ({
+        chapterId: chapter.id,
+        index,
+        type: 'still' as const,
+        brief: still(text),
+        startMs: index * 6_000,
+        durationMs: 6_000,
+      })),
+    )
+    const slots = await listShotSlots(db, FIXTURE_PROJECT_ID)
+    await setSlotRoute(db, slots[2]!.id, { provider: 'fal', model: 'fal-ai/flux/dev' })
+
+    const falPrice = await stillsEstimateUsd([still('Three.')], FIXTURE_PROJECT_ID, [
+      { provider: 'fal', model: 'fal-ai/flux/dev' },
+    ])
+    expect(falPrice).toBeGreaterThan(0)
+
+    const { fetchEstimateUsd } = await visualsReviewModel(db, FIXTURE_PROJECT_ID, {
+      phase: 'plan',
+    })
+    expect(fetchEstimateUsd).toBeCloseTo(
+      2 * 0.07 * GEMINI_BATCH_PRICE_FACTOR * STILL_GENERATIONS + falPrice,
     )
   })
 })

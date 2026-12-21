@@ -2,6 +2,7 @@ import { ContentPolicyError, ValidationError } from '@boom-busters/schemas'
 import { z } from 'zod'
 import { geminiImageFamily } from '../catalogue/families'
 import { mapNetworkError, throwForResponse } from '../llm/http'
+import { GEMINI_BATCH_PRICE_FACTOR, supportsStillBatch } from './gemini-batch-models'
 import { imageGenModel, imageGenPrice } from './types'
 import type {
   ImageGenModel,
@@ -332,6 +333,8 @@ export function createGeminiImageGen(
     id: 'google',
     label: 'Gemini via Google',
     models,
+    batchPriceFactor: GEMINI_BATCH_PRICE_FACTOR,
+    supportsBatch: supportsStillBatch,
 
     async generate(request: ImageGenRequest, options: StockCallOptions): Promise<ImageGenResult> {
       const apiKey = options.apiKey

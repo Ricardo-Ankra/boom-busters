@@ -25,7 +25,7 @@ import {
   updateWorkspace,
   upsertAssetByHash,
 } from '@boom-busters/db'
-import { mockImageGen } from '@boom-busters/providers'
+import { GEMINI_BATCH_PRICE_FACTOR, mockImageGen } from '@boom-busters/providers'
 import {
   DEFAULT_SETTINGS,
   DEFAULT_WORKSPACE_SETTINGS,
@@ -477,6 +477,67 @@ describeDb('generateStillCandidates with the cast', () => {
         0,
       )
       expect(await stillsEstimateUsd([], FIXTURE_PROJECT_ID)).toBe(0)
+    })
+
+    describe('a batched fetch', () => {
+      const google = { provider: 'google' as const, model: 'gemini-3.1-flash-image' }
+      const fal = { provider: 'fal' as const, model: 'fal-ai/flux/dev' }
+
+      it('prices a Google still at the batch rate only when asked for batched', async () => {
+        const instant = await stillsEstimateUsd([plain], FIXTURE_PROJECT_ID, [google])
+        const batched = await stillsEstimateUsd([plain], FIXTURE_PROJECT_ID, [google], 'still', {
+          batched: true,
+        })
+        expect(instant).toBeCloseTo(0.07 * STILL_GENERATIONS)
+        expect(batched).toBeCloseTo(0.07 * GEMINI_BATCH_PRICE_FACTOR * STILL_GENERATIONS)
+      })
+
+      it('prices a fal still the same either way', async () => {
+        const instant = await stillsEstimateUsd([plain], FIXTURE_PROJECT_ID, [fal])
+        const batched = await stillsEstimateUsd([plain], FIXTURE_PROJECT_ID, [fal], 'still', {
+          batched: true,
+        })
+        expect(instant).toBeGreaterThan(0)
+        expect(batched).toBe(instant)
+      })
+
+      it('prices a Google model that cannot batch at the instant price', async () => {
+        const catalogue = await modelCatalogue.stillCatalogue({
+          routing: (await getChannelSettings(db, FIRST_CHANNEL_ID)).modelRouting,
+          prices: DEFAULT_WORKSPACE_SETTINGS.modelPrices,
+        })
+        const route = { provider: 'google' as const, model: 'gemini-3.1-flash-image' }
+        vi.spyOn(catalogue.google, 'supportsBatch').mockReturnValue(false)
+        const settings = await getChannelSettings(db, FIRST_CHANNEL_ID)
+        const price = (batched: boolean) =>
+          stillBriefPriceUsd(plain, [], [], settings.modelRouting, route, catalogue, 'still', {
+            batched,
+          })
+        expect(price(true)).toBeCloseTo(price(false))
+      })
+
+      it('never batches a still on the reference endpoint', async () => {
+        const catalogue = await modelCatalogue.stillCatalogue({
+          routing: (await getChannelSettings(db, FIRST_CHANNEL_ID)).modelRouting,
+          prices: DEFAULT_WORKSPACE_SETTINGS.modelPrices,
+        })
+        const settings = await getChannelSettings(db, FIRST_CHANNEL_ID)
+        // Google carries a batch price; a billed reference route must still win.
+        Object.assign(catalogue.google, {
+          referenceRoute: () => ({ id: 'x', label: 'x', pricePerImage: 0.2 }),
+        })
+        const price = stillBriefPriceUsd(
+          plain,
+          [],
+          [],
+          settings.modelRouting,
+          { provider: 'google', model: 'gemini-3.1-flash-image' },
+          catalogue,
+          'still',
+          { batched: true },
+        )
+        expect(price).toBeCloseTo(0.2 * STILL_GENERATIONS)
+      })
     })
 
     it('quotes what the run then spends, for the same brief', async () => {

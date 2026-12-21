@@ -240,6 +240,13 @@ export interface ImageGenProvider {
    * four times. Null means the routed model runs as itself.
    */
   referenceRoute?(modelId: string | undefined, referenceCount: number): ImageGenModel | null
+  /**
+   * What a batched still costs against the instant price, when this provider
+   * has a batch service (Gemini's Batch API). Absent means it has none.
+   */
+  readonly batchPriceFactor?: number
+  /** Whether a still on this model can ride a batch. Absent means none can. */
+  supportsBatch?(modelId: string): boolean
   verifyKey(apiKey: string, options?: Omit<StockCallOptions, 'apiKey'>): Promise<void>
 }
 
@@ -270,4 +277,20 @@ export function imageGenPrice(
 ): number {
   const model = imageGenModel(provider, modelId)
   return ((size ? model.pricesBySize?.[size] : undefined) ?? model.pricePerImage) * count
+}
+
+/**
+ * USD for stills drawn through the provider's batch service, at 1K: the
+ * instant price times the batch factor. Null when the provider has no batch
+ * price or cannot batch this model, so the caller falls back to the instant
+ * price.
+ */
+export function stillBatchPrice(
+  provider: ImageGenProvider,
+  count: number,
+  modelId: string,
+): number | null {
+  const factor = provider.batchPriceFactor
+  if (factor === undefined || provider.supportsBatch?.(modelId) !== true) return null
+  return imageGenPrice(provider, count, modelId, '1K') * factor
 }

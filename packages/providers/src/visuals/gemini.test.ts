@@ -9,7 +9,8 @@ import {
   readGeminiStill,
   referenceLabel,
 } from './gemini'
-import { imageGenPrice } from './types'
+import { GEMINI_BATCH_PRICE_FACTOR } from './gemini-batch-models'
+import { imageGenPrice, stillBatchPrice } from './types'
 
 /**
  * Against a recorded response shape, like every adapter test: the JSON is
@@ -482,6 +483,20 @@ describe('Gemini 3 options (decision 275)', () => {
       { apiKey: 'k', fetchImpl: fetchRecording(calls, IMAGE_REPLY) },
     )
     expect(bodyOf(calls).generationConfig).toEqual({ imageConfig: { aspectRatio: '16:9' } })
+  })
+
+  it('prices a batched still at the batch factor, and only where a batch can run', () => {
+    expect(stillBatchPrice(geminiImageGen, 2, 'gemini-3.1-flash-image')).toBeCloseTo(
+      0.07 * GEMINI_BATCH_PRICE_FACTOR * 2,
+    )
+    expect(stillBatchPrice(falImageGen, 1, 'fal-ai/flux/dev')).toBeNull()
+    expect(
+      stillBatchPrice(
+        { ...geminiImageGen, supportsBatch: () => false },
+        1,
+        'gemini-3.1-flash-image',
+      ),
+    ).toBeNull()
   })
 
   it('prices each size from the published rates, rounded up', async () => {

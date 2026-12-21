@@ -48,6 +48,7 @@ import {
   mockProvidersEnabled,
   mockScores,
   parseScores,
+  stillBatchPrice,
   stockAdapter,
 } from '@boom-busters/providers'
 import type {
@@ -115,6 +116,7 @@ export function stillBriefPriceUsd(
   stored: StillRoute | null | undefined,
   catalogue: Record<StillProvider, ImageGenProvider>,
   kind: StillKind = 'still',
+  options: { batched?: boolean } = {},
 ): number {
   const count = generationsFor(kind)
   const members = depictedFrom(brief, cast)
@@ -129,7 +131,10 @@ export function stillBriefPriceUsd(
   const set = setFrom(brief, sets)
   const plan = planStillReferences(members, set, budgets, brief.camera?.facing, occupants)
   const billed = live.referenceRoute?.(route.model, plan.photos.length + plan.plates.length) ?? null
-  return billed ? billed.pricePerImage * count : imageGenPrice(live, count, route.model, '1K')
+  // A still on a billed reference endpoint is never batched.
+  if (billed) return billed.pricePerImage * count
+  const batch = options.batched ? stillBatchPrice(live, count, route.model) : null
+  return batch ?? imageGenPrice(live, count, route.model, '1K')
 }
 
 /**
@@ -156,12 +161,17 @@ export function generationsFor(kind: StillKind): number {
  *
  * `kind` is the still's kind: the set card prices another view of a set
  * through here, and a plate buys more images than a board still.
+ *
+ * `options.batched` quotes a still whose route can batch at the batch rate:
+ * the plan screen's fetch sends those in one batch. A single redraw is
+ * instant and stays at the full price.
  */
 export async function stillsEstimateUsd(
   briefs: readonly ShotBrief[],
   projectId: string,
   routes?: readonly (StillRoute | null | undefined)[],
   kind: StillKind = 'still',
+  options: { batched?: boolean } = {},
 ): Promise<number> {
   const stills = briefs
     .map((brief, at) => ({ brief, stored: routes?.[at] ?? null }))
@@ -179,7 +189,7 @@ export async function stillsEstimateUsd(
   const cast = await listCastMembers(db, projectId)
   const sets = await listProjectSets(db, projectId)
   const prices = stills.map(({ brief, stored }) =>
-    stillBriefPriceUsd(brief, cast, sets, routing, stored, catalogue, kind),
+    stillBriefPriceUsd(brief, cast, sets, routing, stored, catalogue, kind, options),
   )
   return round4(prices.reduce((total, price) => total + price, 0))
 }

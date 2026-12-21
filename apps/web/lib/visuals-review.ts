@@ -1265,6 +1265,8 @@ export async function visualsReviewModel(
     toFetchEntries.map((entry) => entry.brief),
     projectId,
     toFetchEntries.map((entry) => entry.route),
+    'still',
+    { batched: true },
   )
 
   const direction = ((): DirectorsBook | null => {
