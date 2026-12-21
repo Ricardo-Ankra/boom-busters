@@ -48,14 +48,21 @@ import type {
  * every image model on this API is Gemini-family via `generateContent`, and
  * the `:predict` call answered 404. Imagen now lives behind Vertex AI's
  * separate auth world, which this app does not speak. Retired ids stored in
- * settings fold forward via `LEGACY_STILL_MODEL_IDS`. gemini-3.1-flash-lite-
- * image is served too but is absent here until it has a price worth
- * trusting — an unpriced model would walk through every budget cap.
+ * settings fold forward via `LEGACY_STILL_MODEL_IDS`.
  *
  * Nano Banana 3 (decision 551) is the first image model whose id drops
  * `-image`. Google's pricing page (2026-12-21): $30/1M image tokens, so
  * $0.0336 at 1K, $0.0504 at 2K, $0.113 at 4K, each rounded up. It also
  * serves 8K, which `ImageSize` does not offer.
+ *
+ * Re-read 2026-12-21 (decision 552): 3 Pro is $0.134 at 1K and 2K, so $0.14,
+ * not the $0.15 it carried. Nano Banana 2.1 costs what Nano Banana 3 costs.
+ * 3.1 Flash Lite Image ("Nano Banana 2 Lite") is $0.0336 at 1K, and the page
+ * prices no other size; it takes 1K to 4K, so it is sent no size at all and
+ * renders at its 1K default, the only size with a published price. 2.5 Flash
+ * Image is deprecated, shutting down 2027-03-15. `nano-banana-pro-preview`
+ * and `gemini-3-pro-image-preview` have no row of their own; they are
+ * previews of 3 Pro Image, which is priced.
  */
 export const GEMINI_IMAGE_MODELS: readonly ImageGenModel[] = [
   { id: 'gemini-2.5-flash-image', label: 'Gemini 2.5 Flash Image', pricePerImage: 0.04 },
@@ -68,14 +75,26 @@ export const GEMINI_IMAGE_MODELS: readonly ImageGenModel[] = [
   {
     id: 'gemini-3-pro-image',
     label: 'Gemini 3 Pro Image',
-    pricePerImage: 0.15,
-    pricesBySize: { '1K': 0.15, '2K': 0.15, '4K': 0.24 },
+    pricePerImage: 0.14,
+    pricesBySize: { '1K': 0.14, '2K': 0.14, '4K': 0.24 },
   },
   {
     id: 'gemini-nano-banana-3',
     label: 'Nano Banana 3',
     pricePerImage: 0.04,
     pricesBySize: { '1K': 0.04, '2K': 0.06, '4K': 0.12 },
+  },
+  {
+    id: 'gemini-nano-banana-2.1',
+    label: 'Nano Banana 2.1',
+    pricePerImage: 0.04,
+    pricesBySize: { '1K': 0.04, '2K': 0.06, '4K': 0.12 },
+  },
+  {
+    id: 'gemini-3.1-flash-lite-image',
+    label: 'Gemini 3.1 Flash Lite Image',
+    pricePerImage: 0.04,
+    pricesBySize: { '1K': 0.04 },
   },
 ]
 
@@ -90,6 +109,7 @@ const SIZED_MODELS = new Set([
   'gemini-3.1-flash-image',
   'gemini-3-pro-image',
   'gemini-nano-banana-3',
+  'gemini-nano-banana-2.1',
 ])
 /**
  * Models that take `thinkingConfig`. The API errors when it is set on a model
@@ -144,6 +164,7 @@ const REFERENCE_LIMITS: Record<string, ReferenceLimits> = {
   'gemini-3-pro-image': { characters: 5, objects: 6, styles: 3 },
   // The same column of Google's table as 3.1 Flash (read 2026-12-21).
   'gemini-nano-banana-3': { characters: 4, objects: 10, styles: 0 },
+  'gemini-nano-banana-2.1': { characters: 4, objects: 10, styles: 0 },
 }
 
 /**
