@@ -279,6 +279,16 @@ describe('sectionProgress', () => {
     ).toBe('44 of 44 examples written')
   })
 
+  test('counts the style picture on a painted channel only', () => {
+    const total = (medium: 'photograph' | 'painting') =>
+      Number(
+        /of (\d+) filled/.exec(sectionProgress({ ...FIRST_CHANNEL_BIBLE, medium }, 'look'))![1],
+      )
+    // A painted channel adds the medium itself (counted once chosen away from the default)
+    // and the style picture; a photograph channel counts neither.
+    expect(total('painting')).toBe(total('photograph') + 2)
+  })
+
   test('leaves the default research profile out of the Identity count, and counts science', () => {
     expect(
       sectionProgress({ ...FIRST_CHANNEL_BIBLE, researchProfile: 'investigation' }, 'identity'),

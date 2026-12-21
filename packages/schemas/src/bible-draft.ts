@@ -100,6 +100,8 @@ export function sectionProgress(bible: ChannelBible, section: BibleSection): str
       (key !== 'researchProfile' || bible.researchProfile !== 'investigation') &&
       (key !== 'castMode' || bible.castMode !== 'real') &&
       (key !== 'medium' || bible.medium !== 'photograph') &&
+      // Only a painted channel shows the style picture field.
+      (key !== 'stylePicture' || bible.medium === 'painting') &&
       (key !== 'paintedStyleLine' || !isDefaultPaintedLine(bible.paintedStyleLine)),
   )
   const filled = keys.filter((key) => {
