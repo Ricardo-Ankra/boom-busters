@@ -1,5 +1,5 @@
 {
-  "id": "57cc93ad-33a1-4b0a-b898-f17c54638879",
+  "id": "aa3037d5-4bea-4262-a15d-b8010e040bf1",
   "prevId": "ec41fc56-a063-461f-b6f6-69381e211d4b",
   "version": "7",
   "dialect": "postgresql",
@@ -5889,7 +5889,8 @@
         },
         "state": {
           "name": "state",
-          "type": "text",
+          "type": "still_batch_state",
+          "typeSchema": "public",
           "primaryKey": false,
           "notNull": true,
           "default": "'sending'"
@@ -7435,6 +7436,21 @@
         "approved",
         "failed",
         "cancelled"
+      ]
+    },
+    "public.still_batch_state": {
+      "name": "still_batch_state",
+      "schema": "public",
+      "values": [
+        "sending",
+        "sent",
+        "done",
+        "collected",
+        "expired",
+        "failed",
+        "cancelled",
+        "finish-now",
+        "abandoned"
       ]
     },
     "public.verdict_kind": {

@@ -1,3 +1,4 @@
+CREATE TYPE "public"."still_batch_state" AS ENUM('sending', 'sent', 'done', 'collected', 'expired', 'failed', 'cancelled', 'finish-now', 'abandoned');--> statement-breakpoint
 CREATE TABLE "still_batches" (
 	"id" text PRIMARY KEY NOT NULL,
 	"project_id" text NOT NULL,
@@ -5,7 +6,7 @@ CREATE TABLE "still_batches" (
 	"batch_name" text,
 	"model" text NOT NULL,
 	"items" jsonb NOT NULL,
-	"state" text DEFAULT 'sending' NOT NULL,
+	"state" "still_batch_state" DEFAULT 'sending' NOT NULL,
 	"ledger_id" text,
 	"reserved_usd" numeric(12, 4) DEFAULT '0' NOT NULL,
 	"sent_at" timestamp with time zone,

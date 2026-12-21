@@ -59,7 +59,7 @@ export async function markStillBatchSent(
   await db
     .update(stillBatches)
     .set({ batchName, state: 'sent', sentAt: new Date() })
-    .where(eq(stillBatches.id, id))
+    .where(and(eq(stillBatches.id, id), eq(stillBatches.state, 'sending')))
 }
 
 /** A collected row is final: a late state report never overwrites it. */

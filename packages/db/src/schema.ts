@@ -1639,6 +1639,7 @@ export const STILL_BATCH_STATES = [
   'abandoned',
 ] as const
 export type StillBatchRowState = (typeof STILL_BATCH_STATES)[number]
+export const stillBatchStateEnum = pgEnum('still_batch_state', STILL_BATCH_STATES)
 
 export interface StillBatchItem {
   slotId: string
@@ -1658,7 +1659,7 @@ export const stillBatches = pgTable(
     batchName: text('batch_name'),
     model: text('model').notNull(),
     items: jsonb('items').$type<StillBatchItem[]>().notNull(),
-    state: text('state').$type<StillBatchRowState>().notNull().default('sending'),
+    state: stillBatchStateEnum('state').notNull().default('sending'),
     ledgerId: text('ledger_id'),
     reservedUsd: usd('reserved_usd').notNull().default('0'),
     sentAt: timestamp('sent_at', { withTimezone: true }),

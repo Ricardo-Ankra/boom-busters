@@ -84,6 +84,28 @@ suite('still batch bookkeeping', () => {
     expect(sent?.sentAt).toBeInstanceOf(Date)
   })
 
+  it('does not move a settled row back to sent on a late markStillBatchSent', async () => {
+    const row = await make()
+    await markStillBatchSent(db, row.id, 'batches/abc')
+    await setStillBatchState(db, row.id, 'done')
+    await markStillBatchSent(db, row.id, 'batches/late')
+    const after = await getStillBatch(db, row.id)
+    expect(after?.state).toBe('done')
+    expect(after?.batchName).toBe('batches/abc')
+  })
+
+  it.each(['done', 'expired', 'failed', 'cancelled', 'finish-now'] as const)(
+    'stamps settledAt for %s',
+    async (state) => {
+      const row = await make()
+      const at = new Date('2026-12-21T11:00:00Z')
+      await setStillBatchState(db, row.id, state, at)
+      const settled = await getStillBatch(db, row.id)
+      expect(settled?.state).toBe(state)
+      expect(settled?.settledAt?.toISOString()).toBe(at.toISOString())
+    },
+  )
+
   it('stamps settledAt when a batch settles, but not for sent', async () => {
     const row = await make()
     await setStillBatchState(db, row.id, 'sent')
