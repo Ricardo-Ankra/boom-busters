@@ -304,6 +304,12 @@ describe('job stamps as the board reads them (decision 286)', () => {
   it('passes a project stamp through the same way', () => {
     expect(visualsJobView({ op: 'shots', jobId, startedAt })).toEqual({ op: 'shots', startedAt })
     expect(visualsJobView({ op: 'replan', jobId, startedAt })).toBeNull()
+    // A redraft that starts the cast and the sets over says so (decision 550).
+    expect(visualsJobView({ op: 'direction', jobId, startedAt, fresh: true })).toEqual({
+      op: 'direction',
+      startedAt,
+      fresh: true,
+    })
   })
 
   it('reads a fetch as running only at the plan phase with a live stage', () => {

@@ -2173,6 +2173,16 @@ export async function redraftDirectionAction(projectId: string): Promise<ActionR
   return sendReplan(projectId, 'direction')
 }
 
+/**
+ * Redraft the book and start the cast and the sets over (decision 550). The
+ * people and sets the producer removed are forgotten, so the book is not
+ * handed their names and what it writes is cast and built as new. Whatever is
+ * still on the Cast and Sets cards is kept. The same one model call.
+ */
+export async function redraftDirectionFreshAction(projectId: string): Promise<ActionResult> {
+  return sendReplan(projectId, 'direction', { fresh: true })
+}
+
 /** Plan every chapter again from the saved book. Pre-fetched slots are discarded. */
 export async function replanShotsAction(projectId: string): Promise<ActionResult> {
   return sendReplan(projectId, 'shots')
@@ -2189,6 +2199,8 @@ export async function repairPlanAction(projectId: string): Promise<ActionResult>
 async function sendReplan(
   projectId: string,
   op: 'direction' | 'shots' | 'repair',
+  /** `fresh`: a redraft that starts the cast and the sets over (decision 550). */
+  options: { fresh?: boolean } = {},
 ): Promise<ActionResult> {
   await requireOwner()
   const invalid = badIds(projectId)
@@ -2204,10 +2216,14 @@ async function sendReplan(
   // it must not run over takes a re-speed is still rewriting.
   if (await respeedRunning(db, projectId)) return { ok: false, error: RESPEED_RUNNING }
 
-  const job: VisualsJob = { op, jobId: newId(), startedAt: new Date().toISOString() }
+  // Carried only when set, so an ordinary job and its event read as they always have.
+  const fresh = options.fresh ? { fresh: true as const } : {}
+  const job: VisualsJob = { op, jobId: newId(), startedAt: new Date().toISOString(), ...fresh }
   await setVisualsJob(db, projectId, job)
   try {
-    await inngest.send(events.visualsReplanRequested.create({ projectId, op, jobId: job.jobId }))
+    await inngest.send(
+      events.visualsReplanRequested.create({ projectId, op, jobId: job.jobId, ...fresh }),
+    )
   } catch (error) {
     console.error('[visuals] could not send replan', error)
     await setVisualsJob(db, projectId, null)

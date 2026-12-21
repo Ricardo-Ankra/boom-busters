@@ -16157,3 +16157,68 @@ itself: add occupants on the set card, generate the occupied view, press
 
 **Open for the owner:** approve the live occupants test (about $0.49, inside
 the $1 cap), then judge the four stills and the two group stills by eye.
+
+## Redraft with a new cast and sets (decision 550)
+
+On 2026-12-21 the owner removed the whole cast and every set of "Why Do We
+Remember Embarrassing Moments for Years?" and redrafted the book, expecting
+new characters and sets. The book came back naming only removed people (Helen,
+Daniel) and twelve removed sets, and the cards offered only Restore. Three
+decisions add up to that: a redraft is handed every removed set (535) and
+removed person (536) by name, and a removed name the book writes again stays
+removed (291). Removing and redrafting could never give a new cast. The film
+also held 26 removed sets from three earlier drafts, all sent to the book as
+"already built", and the channel's character, once removed from a film, was
+never seeded again, so the book fell back to Helen as the viewer.
+
+- [x] `forgetRemovedCast` and `forgetRemovedSets` (db): delete a project's
+      removed rows, live ones untouched, names returned in list order.
+      `forgetRemovedCast(..., 'channel-character')` forgets that one row only.
+      `listSetsForBook(..., { removed: false })` lists the live sets alone.
+- [x] `visuals/replan.requested` and the plan job stamp carry an optional
+      `fresh`, read for `direction` only.
+- [x] `draftDirectorsBook(projectId, bridgeJob, { fresh: true })`: the book is
+      told only the live cast and sets; in an invented film the removed
+      channel character is forgotten first, so it is seeded again with its
+      photos and the book is told its protagonist; once the new book is
+      stored, every removed person and set is forgotten and the seeders add
+      what the book names.
+- [x] `redraftDirectionFreshAction`, and "Redraft with a new cast and sets" on
+      the Direction card beside "Redraft direction", with its own confirm
+      sentence, spinner key (`direction-fresh`) and plan-card words.
+- [x] The Cast and Sets cards say, under the restore line, that Restore brings
+      back the same ones and where new ones come from.
+- [x] Tests: db (forgetting, a forgotten name seeded as new, the channel
+      character alone, the live-only list), schemas, the draft (the request
+      names nothing removed, new rows for a name the book writes again, a
+      stopped redraft forgets nothing, an ordinary redraft unchanged, the
+      channel character cast again), the replanner, the action, the card and
+      the board. The plan e2e checks the button is not offered before the
+      first book, which is the state its seeded film is in.
+
+Decisions made:
+
+- **Only removed rows are forgotten.** People and sets still on the cards are
+  kept and sent to the book as before. Replacing a live one means removing it
+  first; a button that also threw away live photographs and plates would be
+  too easy to press.
+- **Forgotten after the book is stored, not before.** A redraft that stops
+  keeps the old book, and the old book's names must stay removed with it, or
+  the next run of the stage would seed them back from the stored book. The
+  channel's character is the one exception: it is forgotten first, since the
+  book must be told its protagonist, and a film getting its viewer back is
+  harmless when the redraft then stops.
+- **The ordinary redraft is unchanged.** Decisions 535 and 536 still hold
+  there: it keeps names, so a renamed Helen is not cast twice.
+- **Not offered before the first book.** With no book there is nothing to
+  start over from.
+- **All removed kinds go.** In an invented film the removed real people are
+  deleted too; nothing seeds them there.
+- **The portraits are named, not priced.** A redraft already draws a portrait
+  for each character it adds (spec section 4), and here new characters are the
+  point, so in an invented film the confirm sentence says each one costs
+  extra. No figure: nothing on the Cast card prices a portrait either.
+
+**Ships with the Vercel deploy.** No migration, no stack deploy. On the
+embarrassing-moments film: at the plan, press "Redraft with a new cast and
+sets", then Re-plan shot list.

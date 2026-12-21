@@ -82,6 +82,7 @@ import {
   reopenVisualsAction,
   backToPlanAction,
   redraftDirectionAction,
+  redraftDirectionFreshAction,
   replanShotsAction,
   replanStretchAction,
   retypeSlotAction,
@@ -1205,6 +1206,23 @@ describeDb('Back to plan (decision 534)', () => {
     expect(inngest.send.mock.calls[0]?.[0]).toMatchObject({
       name: 'visuals/replan.requested',
       data: { projectId: FIXTURE_PROJECT_ID, op: 'direction' },
+    })
+    // An ordinary redraft never starts the cast and the sets over.
+    expect(inngest.send.mock.calls[0]?.[0].data).not.toHaveProperty('fresh')
+    expect((await getProject(db, FIXTURE_PROJECT_ID))?.visualsJob).not.toHaveProperty('fresh')
+  })
+
+  it('redrafts with a new cast and sets, and says so on the event and the job (decision 550)', async () => {
+    expect(await redraftDirectionFreshAction(FIXTURE_PROJECT_ID)).toMatchObject({ ok: false })
+    expect(await backToPlanAction(FIXTURE_PROJECT_ID)).toEqual({ ok: true })
+    expect(await redraftDirectionFreshAction(FIXTURE_PROJECT_ID)).toEqual({ ok: true })
+    expect(inngest.send.mock.calls[0]?.[0]).toMatchObject({
+      name: 'visuals/replan.requested',
+      data: { projectId: FIXTURE_PROJECT_ID, op: 'direction', fresh: true },
+    })
+    expect((await getProject(db, FIXTURE_PROJECT_ID))?.visualsJob).toMatchObject({
+      op: 'direction',
+      fresh: true,
     })
   })
 

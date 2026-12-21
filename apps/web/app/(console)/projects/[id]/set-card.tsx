@@ -191,6 +191,13 @@ export function SetCard({
               Removed, but still in the Director&apos;s Book: {restorable.join(', ')}.
             </p>
           ) : null}
+          {/* Restore was read as the only way on (decision 550): say where new sets come from. */}
+          {restorable.length > 0 ? (
+            <p className="mt-1 text-[12px] text-[var(--color-text-secondary)]">
+              Restore brings back the same sets. For new ones, press Redraft with a new cast and
+              sets on the Direction card.
+            </p>
+          ) : null}
         </div>
         <div className="flex flex-wrap gap-2">
           {restorable.length > 0 ? (

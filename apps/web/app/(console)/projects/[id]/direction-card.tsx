@@ -7,13 +7,20 @@ import { Notices } from '@/components/notices'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { ConfirmButton } from '@/components/confirm-button'
-import { redraftDirectionAction, saveDirectionAction, type ActionResult } from './visuals-actions'
+import {
+  redraftDirectionAction,
+  redraftDirectionFreshAction,
+  saveDirectionAction,
+  type ActionResult,
+} from './visuals-actions'
 
 /**
  * The Director's Book on the plan screen (decision 252). Text areas for the
  * prose fields, one item per line for the lists, one row per principal. Save
  * is free and feeds the next re-plan; Redraft is the paid button here,
- * confirming what it throws away. Re-planning the shot list sits on the Shot
+ * confirming what it throws away, and "Redraft with a new cast and sets"
+ * (decision 550) is the same call with the producer's removals forgotten, the
+ * only way to people and sets the book has not named before. Re-planning the shot list sits on the Shot
  * plan card beside "Fetch visuals" (decision 252, amended): it acts on the
  * plan, not on the book, and that is where the producer is looking when they
  * decide the plan reads wrong.
@@ -173,7 +180,7 @@ export function DirectionCard({
   direction: DirectorsBook | null
   /** Any plan-card action in flight: both buttons stand down until it lands. */
   busy?: boolean
-  /** Which of the two is in flight (`direction-save` or `direction-redraft`), so only it spins. */
+  /** Which one is in flight (`direction-save`, `direction-redraft` or `direction-fresh`), so only it spins. */
   pressed?: string | null
   act: Act
   /** What the book's repair trimmed, or why a redraft stopped (decision 293). */
@@ -289,6 +296,32 @@ export function DirectionCard({
                     'direction-redraft',
                     () => redraftDirectionAction(projectId),
                     'Redrafting the direction',
+                  )
+                }
+              />
+              {/* The redraft above keeps the names of everyone and every set
+                  the producer removed, so they stay removed; this one starts
+                  them over (decision 550). */}
+              <ConfirmButton
+                variant="outline"
+                confirmVariant="primary"
+                busy={pressed === 'direction-fresh'}
+                disabled={busy}
+                label={`Redraft with a new cast and sets · ${REDRAFT_ESTIMATE}`}
+                confirmLabel="Start over now"
+                consequence={
+                  'One model call rewrites the whole book. Your edits to the book are replaced. Everyone and every set you removed from this film is forgotten, so the book writes new ones. The people and sets still on the Cast and Sets cards are kept.' +
+                  // The redraft draws a portrait for each character it adds
+                  // (spec section 4), and here new characters are the point.
+                  (castMode === 'invented'
+                    ? ' Each new character then gets a generated portrait, which costs extra.'
+                    : '')
+                }
+                onConfirm={() =>
+                  act(
+                    'direction-fresh',
+                    () => redraftDirectionFreshAction(projectId),
+                    'Redrafting the direction with a new cast and sets',
                   )
                 }
               />

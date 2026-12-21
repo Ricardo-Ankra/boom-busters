@@ -46,10 +46,11 @@ import { perSlotStepsFit, replanOtherSteps } from '../lib/slot-steps'
 import { narrationGaps } from '../lib/timing-findings'
 
 /**
- * visuals-replanner (decision 252). The plan screen's two model-backed
- * buttons: Redraft direction (replaces the book; the owner's edits go) and
+ * visuals-replanner (decision 252). The plan screen's model-backed
+ * buttons: Redraft direction (replaces the book; the owner's edits go), its
+ * twin that also starts the cast and the sets over (decision 550), and
  * Re-plan shot list (replaces every slot from the stored book; anything
- * pre-fetched during plan review is discarded). Both run only while the
+ * pre-fetched during plan review is discarded). All run only while the
  * project sits at the plan checkpoint, and the parked visuals-runner is
  * untouched: it re-reads the slots when the plan is approved, exactly as the
  * staged-visuals design already requires.
@@ -127,7 +128,7 @@ export const visualsReplanner = inngest.createFunction(
     triggers: [events.visualsReplanRequested],
   },
   async ({ event, step, runId }) => {
-    const { projectId, op, jobId } = parseEventData('visuals/replan.requested', event.data)
+    const { projectId, op, jobId, fresh } = parseEventData('visuals/replan.requested', event.data)
     const ctx: GateContext = { inngestRunId: runId, functionId: FUNCTION_ID, projectId }
 
     const result = await (async () => {
@@ -157,7 +158,9 @@ export const visualsReplanner = inngest.createFunction(
             | { ok: false; stopped: string }
           > => {
             try {
-              await draftDirectorsBook(projectId, bridgeJob)
+              // `fresh` starts the cast and the sets over (decision 550). It is
+              // the event's own, so every step of this redraft reads the same.
+              await draftDirectorsBook(projectId, bridgeJob, { fresh: fresh === true })
               return { ok: true as const }
             } catch (error) {
               if (error instanceof BudgetExceededError) {

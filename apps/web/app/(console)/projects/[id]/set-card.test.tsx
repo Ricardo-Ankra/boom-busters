@@ -109,6 +109,12 @@ describe('SetCard', () => {
     expect(
       screen.getByText("Removed, but still in the Director's Book: The lobby."),
     ).toBeInTheDocument()
+    // Restore is not the only way on: new sets come from the other redraft (decision 550).
+    expect(
+      screen.getByText(
+        'Restore brings back the same sets. For new ones, press Redraft with a new cast and sets on the Direction card.',
+      ),
+    ).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Restore 1 set from the book' }))
     expect(actions.restoreSetsFromBookAction).toHaveBeenCalledWith(PROJECT)
     await waitFor(() =>
@@ -129,6 +135,7 @@ describe('SetCard', () => {
       />,
     )
     expect(screen.queryByRole('button', { name: /from the book/ })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Redraft with a new cast and sets/)).not.toBeInTheDocument()
   })
 
   it('renders each set with its plate count', () => {

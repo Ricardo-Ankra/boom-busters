@@ -1,9 +1,12 @@
 // @vitest-environment node
 
 import {
+  castMembers,
   createScriptVersion,
   deleteCastMember,
   deleteProjectSet,
+  dismissCastMember,
+  dismissProjectSet,
   FIXTURE_PROJECT_ID,
   getProject,
   insertCastMember,
@@ -12,6 +15,7 @@ import {
   listProjectNotices,
   listProjectSets,
   listShotSlots,
+  projectSets,
   replaceNotices,
   replaceShotList,
   requireTestDatabase,
@@ -140,11 +144,12 @@ const TEXT_DESIGN = {
 function replanEvent(
   op: 'direction' | 'shots' | 'repair',
   jobId?: string,
+  extra: Record<string, unknown> = {},
 ): [{ name: string; data: Record<string, unknown> }] {
   return [
     {
       name: 'visuals/replan.requested',
-      data: { projectId: FIXTURE_PROJECT_ID, op, ...(jobId ? { jobId } : {}) },
+      data: { projectId: FIXTURE_PROJECT_ID, op, ...(jobId ? { jobId } : {}), ...extra },
     },
   ]
 }
@@ -688,6 +693,67 @@ describeDb('visuals-replanner (mock mode)', () => {
     })
     expect((await listShotSlots(db, FIXTURE_PROJECT_ID))[0]?.brief['description']).toBe('old plan')
   })
+
+  describe('op direction, starting the cast and the sets over (decision 550)', () => {
+    const setRows = () =>
+      db
+        .select({ name: projectSets.name, dismissedAt: projectSets.dismissedAt })
+        .from(projectSets)
+        .where(eq(projectSets.projectId, FIXTURE_PROJECT_ID))
+    const castRows = () =>
+      db
+        .select({ name: castMembers.name, dismissedAt: castMembers.dismissedAt })
+        .from(castMembers)
+        .where(eq(castMembers.projectId, FIXTURE_PROJECT_ID))
+
+    beforeEach(async () => {
+      await db.delete(projectSets).where(eq(projectSets.projectId, FIXTURE_PROJECT_ID))
+      await db.delete(castMembers).where(eq(castMembers.projectId, FIXTURE_PROJECT_ID))
+      const lobby = await insertProjectSet(db, {
+        projectId: FIXTURE_PROJECT_ID,
+        name: 'The old lobby',
+        look: 'marble',
+      })
+      await dismissProjectSet(db, lobby.id)
+      const emad = await insertCastMember(db, {
+        projectId: FIXTURE_PROJECT_ID,
+        name: 'Emad Mostaque',
+        role: 'Founder',
+      })
+      await dismissCastMember(db, emad.id)
+    })
+    afterEach(async () => {
+      await db.delete(projectSets).where(eq(projectSets.projectId, FIXTURE_PROJECT_ID))
+      await db.delete(castMembers).where(eq(castMembers.projectId, FIXTURE_PROJECT_ID))
+    })
+
+    it('an ordinary redraft keeps what the producer removed', async () => {
+      const { result } = await engine.execute({ events: replanEvent('direction') })
+      expect(result).toMatchObject({ outcome: 'redrafted' })
+      expect((await setRows()).filter((row) => row.dismissedAt !== null)).toHaveLength(1)
+      expect((await castRows()).filter((row) => row.dismissedAt !== null)).toHaveLength(1)
+    })
+
+    it('a fresh redraft forgets it, and the book names none of it', async () => {
+      const { result } = await engine.execute({
+        events: replanEvent('direction', undefined, { fresh: true }),
+      })
+      expect(result).toMatchObject({ outcome: 'redrafted' })
+
+      expect((await setRows()).filter((row) => row.dismissedAt !== null)).toEqual([])
+      expect((await castRows()).filter((row) => row.dismissedAt !== null)).toEqual([])
+      const book = (await getProject(db, FIXTURE_PROJECT_ID))?.direction as {
+        locations: { name: string }[]
+        principals: { name: string }[]
+      }
+      expect(book.locations.map((location) => location.name)).toEqual(['[mock] Headquarters'])
+      expect(book.principals.map((principal) => principal.name)).not.toContain('Emad Mostaque')
+      expect((await listProjectSets(db, FIXTURE_PROJECT_ID)).map((set) => set.name)).toEqual([
+        '[mock] Headquarters',
+      ])
+    })
+  })
+
   it('op direction: a book the bridge is still writing is collected in a later step (decision 524)', async () => {
     vi.stubEnv('MOCK_PROVIDERS', '')
     const book = mockDirectorsBook({ caseTitle: 'collected', chapterCount: 1 })

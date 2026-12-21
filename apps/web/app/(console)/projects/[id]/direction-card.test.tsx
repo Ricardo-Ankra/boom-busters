@@ -8,11 +8,13 @@ import { DirectionCard, fromForm, toForm } from './direction-card'
 
 const saveDirectionAction = vi.fn()
 const redraftDirectionAction = vi.fn()
+const redraftDirectionFreshAction = vi.fn()
 const replanShotsAction = vi.fn()
 
 vi.mock('./visuals-actions', () => ({
   saveDirectionAction: (...args: unknown[]) => saveDirectionAction(...args),
   redraftDirectionAction: (...args: unknown[]) => redraftDirectionAction(...args),
+  redraftDirectionFreshAction: (...args: unknown[]) => redraftDirectionFreshAction(...args),
   replanShotsAction: (...args: unknown[]) => replanShotsAction(...args),
 }))
 
@@ -29,6 +31,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   saveDirectionAction.mockResolvedValue({ ok: true })
   redraftDirectionAction.mockResolvedValue({ ok: true })
+  redraftDirectionFreshAction.mockResolvedValue({ ok: true })
   replanShotsAction.mockResolvedValue({ ok: true })
 })
 
@@ -76,6 +79,56 @@ describe('DirectionCard', () => {
     expect(screen.getByText(/Your edits to the book are replaced/)).toBeVisible()
     await userEvent.click(screen.getByRole('button', { name: 'Redraft now' }))
     expect(redraftDirectionAction).toHaveBeenCalledWith(PROJECT)
+  })
+
+  it('offers a priced redraft with a new cast and sets that names what is forgotten (decision 550)', async () => {
+    render(<DirectionCard projectId={PROJECT} direction={book} act={act} />)
+    await userEvent.click(
+      screen.getByRole('button', { name: /Redraft with a new cast and sets · ≈\$0\.05/ }),
+    )
+    expect(
+      screen.getByText(/Everyone and every set you removed from this film is forgotten/),
+    ).toBeVisible()
+    expect(screen.getByText(/still on the Cast and Sets cards are kept/)).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: 'Start over now' }))
+    expect(redraftDirectionFreshAction).toHaveBeenCalledWith(PROJECT)
+    expect(redraftDirectionAction).not.toHaveBeenCalled()
+    expect(act).toHaveBeenCalledWith(
+      'direction-fresh',
+      expect.any(Function),
+      'Redrafting the direction with a new cast and sets',
+    )
+  })
+
+  it('says an invented film pays for a portrait of each new character, and a real one does not', async () => {
+    const { unmount } = render(<DirectionCard projectId={PROJECT} direction={book} act={act} />)
+    await userEvent.click(screen.getByRole('button', { name: /Redraft with a new cast and sets/ }))
+    expect(screen.queryByText(/generated portrait/)).toBeNull()
+    unmount()
+
+    render(<DirectionCard projectId={PROJECT} direction={book} act={act} castMode="invented" />)
+    await userEvent.click(screen.getByRole('button', { name: /Redraft with a new cast and sets/ }))
+    expect(
+      screen.getByText(/Each new character then gets a generated portrait, which costs extra\./),
+    ).toBeVisible()
+  })
+
+  it('spins the new-cast redraft alone while it runs', () => {
+    render(
+      <DirectionCard
+        projectId={PROJECT}
+        direction={book}
+        busy
+        pressed="direction-fresh"
+        act={act}
+      />,
+    )
+    const fresh = screen.getByRole('button', { name: /Redraft with a new cast and sets/ })
+    expect(fresh).toHaveAttribute('aria-busy', 'true')
+    const redraft = screen.getByRole('button', { name: /Redraft direction/ })
+    expect(redraft).toBeDisabled()
+    expect(redraft).not.toHaveAttribute('aria-busy')
+    expect(screen.getByRole('button', { name: 'Save direction' })).toBeDisabled()
   })
 
   it('leaves re-planning to the Shot plan card, where the plan is', () => {
@@ -134,6 +187,8 @@ describe('DirectionCard', () => {
     expect(screen.getByText(/No direction has been written for this film yet/)).toBeVisible()
     expect(screen.queryByRole('button', { name: 'Save direction' })).toBeNull()
     expect(screen.getByRole('button', { name: /Redraft direction/ })).toBeVisible()
+    // Nothing to start over from before the first book.
+    expect(screen.queryByRole('button', { name: /new cast and sets/ })).toBeNull()
   })
 })
 

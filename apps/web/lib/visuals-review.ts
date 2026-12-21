@@ -164,6 +164,8 @@ export interface VisualsJobView {
    * long after the board's staleness window.
    */
   running?: boolean
+  /** A redraft that starts the cast and the sets over (decision 550). */
+  fresh?: boolean
 }
 
 /** A stored slot stamp, or null; one that fails its schema is no job. */
@@ -174,7 +176,9 @@ export function slotJobView(raw: unknown): SlotJobView | null {
 
 export function visualsJobView(raw: unknown): VisualsJobView | null {
   const parsed = VisualsJobSchema.safeParse(raw)
-  return parsed.success ? { op: parsed.data.op, startedAt: parsed.data.startedAt } : null
+  if (!parsed.success) return null
+  const { op, startedAt, fresh } = parsed.data
+  return { op, startedAt, ...(fresh ? { fresh: true } : {}) }
 }
 
 // In a module of its own so an Inngest function can read it without this

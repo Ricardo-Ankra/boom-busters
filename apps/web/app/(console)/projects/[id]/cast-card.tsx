@@ -173,6 +173,13 @@ export function CastCard({
               Removed, but still in the Director&apos;s Book: {restorable.join(', ')}.
             </p>
           ) : null}
+          {/* Restore was read as the only way on (decision 550): say where a new cast comes from. */}
+          {restorable.length > 0 ? (
+            <p className="mt-1 text-[12px] text-[var(--color-text-secondary)]">
+              Restore brings back the same people. For new ones, press Redraft with a new cast and
+              sets on the Direction card.
+            </p>
+          ) : null}
         </div>
         <div className="flex flex-wrap gap-2">
           {restorable.length > 0 && !invented ? (

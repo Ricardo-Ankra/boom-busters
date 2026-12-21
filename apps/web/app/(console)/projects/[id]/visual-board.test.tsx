@@ -2,7 +2,12 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SOCIAL_TOO_LONG } from '@boom-busters/compositions/social'
-import { FAL_MODELS, GEMINI_IMAGE_MODELS, X_POST_MISSING } from '@boom-busters/providers'
+import {
+  FAL_MODELS,
+  GEMINI_IMAGE_MODELS,
+  mockDirectorsBook,
+  X_POST_MISSING,
+} from '@boom-busters/providers'
 import { DEFAULT_SETTINGS, JOB_STALE_MS } from '@boom-busters/schemas'
 import type { Notice, ShotBrief } from '@boom-busters/schemas'
 import type { SlotView, VisualsReviewModel } from '@/lib/visuals-review'
@@ -65,6 +70,7 @@ vi.mock('./visuals-actions', () => ({
   dismissRetypeAction: (...args: unknown[]) => dismissRetypeAction(...args),
   saveDirectionAction: (...args: unknown[]) => saveDirectionAction(...args),
   redraftDirectionAction: (...args: unknown[]) => redraftDirectionAction(...args),
+  redraftDirectionFreshAction: vi.fn(),
   replanShotsAction: (...args: unknown[]) => replanShotsAction(...args),
   repairPlanAction: (...args: unknown[]) => repairPlanAction(...args),
   redirectSceneAction: (...args: unknown[]) => redirectSceneAction(...args),
@@ -4403,6 +4409,53 @@ describe('background jobs on the board (decision 286)', () => {
     for (const fetch of screen.getAllByRole('button', { name: 'Fetch this slot' })) {
       expect(fetch).toBeDisabled()
     }
+  })
+
+  describe('a redraft in flight on the Direction card (decision 550)', () => {
+    const book = mockDirectorsBook({ caseTitle: 'Wirecard', chapterCount: 1 })
+    const board = (job: NonNullable<VisualsReviewModel['job']>) =>
+      render(
+        <VisualBoard
+          projectId={PROJECT}
+          channelId={CHANNEL}
+          model={model([stockSlot], { phase: 'plan', direction: book, job })}
+          colors={COLORS}
+          brand={BRAND}
+        />,
+      )
+
+    it('spins the new-cast redraft and says what it replaces', () => {
+      board({ op: 'direction', startedAt: ago(65_000), fresh: true })
+
+      expect(
+        screen.getByText(
+          `Redrafting the direction with a new cast and sets, started ${timecode(65_000)} ago. The book above is replaced when it lands, and what it names is added to the Cast and Sets cards.`,
+        ),
+      ).toBeInTheDocument()
+      expect(
+        screen.getByRole('button', { name: /Redraft with a new cast and sets/ }),
+      ).toHaveAttribute('aria-busy', 'true')
+      const redraft = screen.getByRole('button', { name: /Redraft direction/ })
+      expect(redraft).toBeDisabled()
+      expect(redraft).not.toHaveAttribute('aria-busy')
+    })
+
+    it('spins the ordinary redraft for an ordinary redraft', () => {
+      board({ op: 'direction', startedAt: ago(65_000) })
+
+      expect(
+        screen.getByText(
+          `Redrafting the direction, started ${timecode(65_000)} ago. The book above is replaced when it lands.`,
+        ),
+      ).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /Redraft direction/ })).toHaveAttribute(
+        'aria-busy',
+        'true',
+      )
+      const fresh = screen.getByRole('button', { name: /Redraft with a new cast and sets/ })
+      expect(fresh).toBeDisabled()
+      expect(fresh).not.toHaveAttribute('aria-busy')
+    })
   })
 
   it('keeps the board locked for a re-plan still running past the stale limit (decision 530)', () => {
