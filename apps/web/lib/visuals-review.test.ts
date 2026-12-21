@@ -688,9 +688,25 @@ describeDb('the still batch line on the board model (batched stills)', () => {
     expect(model.stillBatches).toMatchObject({ stills: 2, batches: 2, back: 1, heldUsd: 0.1 })
     expect(full).toBeGreaterThan(0)
     expect(model.stillBatches!.finishNowUsd).toBeCloseTo(full)
+    expect(model.stillBatches!.finishable).toBe(true)
     const sentAt = (await getStillBatch(db, first.id))!.sentAt!.toISOString()
     expect(model.stillBatches!.sentAt).toBe(sentAt)
     expect(model.stillBatches!.halfPrice).toBe(GEMINI_BATCH_PRICE_FACTOR === 0.5)
+  })
+
+  it('prices only sent rows and does not offer Finish now for a row still sending', async () => {
+    const { projectId, slots } = await makeProject()
+    await createStillBatch(db, {
+      projectId,
+      runId: 'run-1',
+      model: route.model,
+      items: [{ slotId: slots[0]!.id, key: 'a', briefHash: 'h', route }],
+      ledgerId: null,
+      reservedUsd: '0.0500',
+    })
+    const model = await visualsReviewModel(db, projectId, { phase: 'plan' })
+    expect(model.stillBatches).toMatchObject({ stills: 1, batches: 1, finishNowUsd: 0 })
+    expect(model.stillBatches!.finishable).toBe(false)
   })
 
   it('leaves collected rows out', async () => {

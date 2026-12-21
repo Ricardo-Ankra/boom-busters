@@ -2841,6 +2841,24 @@ describeDb('Finish now at full price (batched stills)', () => {
     log.mockRestore()
   })
 
+  it('returns the Inngest message when an event cannot be sent, and leaves the rows finish-now', async () => {
+    const projectId = await makeProject()
+    const sentRow = await row(projectId, 'sent')
+    inngest.send.mockRejectedValue(new Error('no inngest'))
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+
+    expect(await finishStillBatchesNow(projectId)).toEqual({
+      ok: false,
+      error:
+        'The batches were stopped, but Inngest could not be reached to carry on. ' +
+        'The five-minute check will pick them up, or press Stop and run again.',
+    })
+
+    expect((await getStillBatch(db, sentRow))!.state).toBe('finish-now')
+    expect(batch.cancel).toHaveBeenCalledTimes(1)
+    log.mockRestore()
+  })
+
   it('does nothing when no row is sent', async () => {
     const projectId = await makeProject()
     const done = await row(projectId, 'done')

@@ -1,5 +1,6 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { renderToString } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SOCIAL_TOO_LONG } from '@boom-busters/compositions/social'
 import {
@@ -4526,6 +4527,7 @@ describe('background jobs on the board (decision 286)', () => {
       sentAt,
       heldUsd: 1.2,
       finishNowUsd: 2.4,
+      finishable: true,
       halfPrice: true,
     }
     const renderBoard = (stillBatches: VisualsReviewModel['stillBatches']) =>
@@ -4570,6 +4572,46 @@ describe('background jobs on the board (decision 286)', () => {
       expect(
         screen.getByText("Drawing 40 stills at the batch price with Google's batch service."),
       ).toBeInTheDocument()
+    })
+
+    it('says "1 still" and "of 1 batch" in the singular', () => {
+      renderBoard({ ...batches, stills: 1, batches: 1, back: 0 })
+      expect(
+        screen.getByText("Drawing 1 still at half price with Google's batch service."),
+      ).toBeInTheDocument()
+      expect(screen.getByText(/ · 0 of 1 batch back · usually/)).toBeInTheDocument()
+    })
+
+    it('offers no Finish now while every open row is still being sent', () => {
+      renderBoard({ ...batches, back: 0, finishable: false })
+      expect(screen.getByText(/^Sent 09:05 · 0 of 2 batches back/)).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /Finish now at full price/ })).toBeNull()
+    })
+
+    it("reads the time on the browser's clock after mount, never from the server render", () => {
+      // The server's timezone must not decide the time: it renders a placeholder,
+      // and the browser fills in its own local time once mounted.
+      const html = renderToString(
+        <VisualBoard
+          projectId={PROJECT}
+          channelId={CHANNEL}
+          model={model([planned], { phase: 'plan', fetching: true, stillBatches: batches })}
+          colors={COLORS}
+          brand={BRAND}
+        />,
+      )
+      expect(html).toContain('Sent --:--')
+      expect(html).not.toContain('09:05')
+
+      const hours = vi.spyOn(Date.prototype, 'getHours').mockReturnValue(14)
+      const minutes = vi.spyOn(Date.prototype, 'getMinutes').mockReturnValue(37)
+      try {
+        renderBoard(batches)
+        expect(screen.getByText(/^Sent 14:37 · 1 of 2 batches back/)).toBeInTheDocument()
+      } finally {
+        hours.mockRestore()
+        minutes.mockRestore()
+      }
     })
 
     it('shows no batch line while there are no open batches', () => {

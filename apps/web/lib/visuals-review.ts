@@ -434,6 +434,8 @@ export interface StillBatchLine {
   sentAt: string
   heldUsd: number
   finishNowUsd: number
+  /** At least one open row is `sent`: the only rows Finish now can act on. */
+  finishable: boolean
   halfPrice: boolean
 }
 
@@ -484,7 +486,7 @@ export interface VisualsReviewModel {
    * the rows Google has settled; `sentAt` is when the first went out (ISO).
    * `heldUsd` is the batch-price reservations the open rows still hold.
    * `finishNowUsd` is the full, unbatched price of the stills in the rows not
-   * yet settled (the ones Finish now redraws). `halfPrice` is whether the
+   * yet settled; only `sent` rows count, the ones Finish now redraws. `halfPrice` is whether the
    * batch factor is a half, which decides how the banner words the price.
    */
   stillBatches: StillBatchLine | null
@@ -1300,7 +1302,8 @@ export async function visualsReviewModel(
   const unsettled = openBatches.filter((row) => !SETTLED_BATCH.includes(row.state))
   const slotById = new Map(rows.map((row, at) => [row.id, { row, brief: briefs[at]! }]))
   let finishNowUsd = 0
-  for (const row of unsettled) {
+  const sentRows = openBatches.filter((row) => row.state === 'sent')
+  for (const row of sentRows) {
     for (const item of row.items) {
       const held = slotById.get(item.slotId)
       if (!held?.brief.success || held.brief.data.type !== 'still') continue
@@ -1331,6 +1334,7 @@ export async function visualsReviewModel(
             ),
           ),
           finishNowUsd: round4(finishNowUsd),
+          finishable: sentRows.length > 0,
           halfPrice: GEMINI_BATCH_PRICE_FACTOR === 0.5,
         }
 
