@@ -393,8 +393,10 @@ short string).
   `{"file":{"display_name":"..."}}`; read `x-goog-upload-url` from the response
   headers; POST the bytes there with `X-Goog-Upload-Offset: 0` and
   `X-Goog-Upload-Command: upload, finalize`. The reply holds `file.name`
-  (files/xxxx). The uploaded input file reports an `expirationTime` 48 hours
-  out at upload (the later metadata read showed 30 days).
+  (files/xxxx). Observed retention figures conflict: the upload reply reported
+  an `expirationTime` 48 hours out, and a metadata read about 15 minutes later
+  showed 30 days for the same input file. Neither is relied on (see the Output
+  bullet).
 - **Create.** POST `/v1beta/models/{model}:batchGenerateContent` with
   `{"batch":{"display_name":"...","input_config":{"file_name":"files/xxxx"}}}`.
   Returns a long-running operation: `name` is `batches/{id}`,
@@ -410,8 +412,12 @@ short string).
   `/download/v1beta/files/batch-{id}:download?alt=media` and the key header.
   `metadata.batchStats` gives `requestCount` and `successfulRequestCount` (and
   `failedRequestCount`). The output file's metadata shows no `expirationTime`;
-  Google's stated figure for generated files is 48 hours, so use 48 hours as
-  the "abandoned" bound (the batch job itself also expires at 48 hours).
+  Google's stated figure for generated files is 48 hours, but that was not
+  observed, so it is unverified. Use 48 hours as the "abandoned" bound anyway,
+  chosen as the conservative one: it is the shortest figure seen anywhere, and
+  the batch job itself also expires at 48 hours. The cost of being too short is
+  an abandoned row that could have been collected; being too long risks a
+  collect that finds the file gone.
 - **Output line shape.** `{"response": <GenerateContentResponse>, "key": "..."}`.
   Line order matched input order here, but read by `key`. An image:
   `candidates[0].content.parts[0].inlineData` with `mimeType` image/jpeg and
@@ -427,21 +433,25 @@ short string).
   "no image part" branch already covers it. It is still billed for the
   thinking tokens (488 here). A `promptFeedback.blockReason` line was not
   produced; keep the existing handling for it.
-- **Per-request error.** None observed (validation failures reject at create).
-  Handle a line with a top-level `error` object and no `response` as that
-  still's failure; its inner shape is undocumented.
+- **Per-request error.** No error line was observed (validation failures
+  reject at create). Handling a line with a top-level `error` object and no
+  `response` as that still's failure is an assumption, taken from the batch
+  guide's sample parser; its inner shape is undocumented. Task 3's parser tests
+  will use a synthetic error line, labelled as an assumption in the test.
 - **Cancel.** POST `/v1beta/batches/{id}:cancel` returns `{}`; the next GET shows
   `BATCH_STATE_CANCELLED`, `done: true`, an `error` of `code 13 ... failed
   without error` (ignore it), and `failedRequestCount` equal to the request
   count. A job cancelled while RUNNING with all four requests still pending
   returned no responses file, so cancel gave nothing back. Whether a job
   cancelled part-way keeps its finished results was not tested (the test job had
-  finished none). Plan on cancel returning nothing: the third fallback above
-  applies, and Finish now and Stop state that unreturned stills are drawn again
+  finished none). Plan on cancel returning nothing: the third fallback in "Settled after the
+  builder check", item 3 (a cancelled job returns nothing) applies, and Finish now and Stop state that unreturned stills are drawn again
   at full price.
 - **Turnaround.** A 3-request job created at 17:33:08 UTC was RUNNING within
   minutes and SUCCEEDED at 17:46:33, about 13.5 minutes. Google's stated target
-  is up to 24 hours. A 4-request job reached RUNNING within a minute of create.
+  is up to 24 hours. A 4-request job reached RUNNING within a minute of create. This is a
+  single 3-request sample, not a distribution: real fetches of dozens of stills
+  may be slower or faster, so design the wait around the 24-hour target.
 - **Limits and extras.** Input file up to 2 GB; inline requests under 20 MB.
   Webhooks exist (`batch.succeeded`, `batch.failed`) but are not needed with the
   scheduled checker.
