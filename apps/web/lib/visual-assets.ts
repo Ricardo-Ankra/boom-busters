@@ -128,7 +128,8 @@ export function stillBriefPriceUsd(
   const budgets = referenceBudgets(live.referenceLimits(route.model), { occupants })
   const set = setFrom(brief, sets)
   const plan = planStillReferences(members, set, budgets, brief.camera?.facing, occupants)
-  const billed = live.referenceRoute?.(route.model, plan.photos.length + plan.plates.length) ?? null
+  const billed =
+    live.referenceRoute?.(route.model, plan.photos.length + plan.plates.length, '1K') ?? null
   return billed ? billed.pricePerImage * count : imageGenPrice(live, count, route.model, '1K')
 }
 
@@ -491,7 +492,7 @@ export async function setSheetEstimateUsd(channelId: string): Promise<number> {
   if (!adapterOffers(route, catalogue)) return 0
   // The plate always rides as a reference (decision 297): on fal that is a
   // different, dearer endpoint than the routed model, and it is what is billed.
-  const billed = catalogue[route.provider].referenceRoute?.(route.model, 1) ?? null
+  const billed = catalogue[route.provider].referenceRoute?.(route.model, 1, '4K') ?? null
   return round4(billed ? billed.pricePerImage : routePriceUsd(catalogue, route, 1, '4K'))
 }
 
@@ -724,7 +725,7 @@ export async function generateStillsInScope(
    * (decision 253, amended). Null everywhere else, including Gemini, which
    * takes its references inline on the same model.
    */
-  const billed = live.referenceRoute?.(route.model, cast.referenceUrls.length) ?? null
+  const billed = live.referenceRoute?.(route.model, cast.referenceUrls.length, '1K') ?? null
   const count = options.count ?? generationsFor(kind)
 
   const result = await withCost(

@@ -11,8 +11,19 @@ import type {
 /**
  * Google Gemini adapter.
  *
- * PRICES ARE PROVISIONAL — see the note in `anthropic.ts`. Confirm against the
- * current price list before the first live run.
+ * Prices are Google's paid-tier Standard prices per million tokens, read from
+ * ai.google.dev/gemini-api/docs/pricing on 2026-12-21 (decision 552). Until
+ * then they were placeholders, and some were a third of the real figure.
+ *
+ * - The page names no alias. `gemini-pro-latest` is priced as 3.1 Pro, the
+ *   only text Pro on the page (prompts up to 200k; above that it costs 4/18).
+ * - 3.6 and 3.8 Flash are 0.75/3.75 until 2026-12-31 and 1.50/7.50 from
+ *   2027-01-01. The 2027 price is the one here: it is ten days off, and an
+ *   estimate that runs high for ten days beats one that runs low after.
+ * - 3.5 Flash is listed by the API but has no row on the page. It is priced
+ *   as 3.6 Flash, its successor, until Google publishes one.
+ * - Gemini 4 Argon and Gemini 4 Helium are listed with no row either, and stay
+ *   unpriced; the workspace Prices tab takes the owner's figure for them.
  *
  * **The ids are not provisional any more.** They were, and they were wrong:
  * `gemini-3-pro` and `gemini-3-flash` never existed, so the first real key ever
@@ -48,36 +59,90 @@ export const GOOGLE_MODELS: readonly KnownModel[] = [
     id: 'gemini-pro-latest',
     label: 'Gemini Pro (latest)',
     tier: 0,
-    inputPerMTok: 1.25,
-    outputPerMTok: 10,
-    cachedInputPerMTok: 0.31,
+    inputPerMTok: 2,
+    outputPerMTok: 12,
+    cachedInputPerMTok: 0.2,
+    supportsBatch: true,
+  },
+  {
+    id: 'gemini-4-carbon',
+    label: 'Gemini 4 Carbon',
+    tier: 0,
+    inputPerMTok: 4,
+    outputPerMTok: 20,
+    cachedInputPerMTok: 0.2,
+    supportsBatch: true,
+  },
+  {
+    id: 'gemini-4-neon',
+    label: 'Gemini 4 Neon',
+    tier: 0,
+    inputPerMTok: 3,
+    outputPerMTok: 15,
+    cachedInputPerMTok: 0.15,
     supportsBatch: true,
   },
   {
     id: 'gemini-3.6-flash',
     label: 'Gemini 3.6 Flash',
     tier: 1,
-    inputPerMTok: 0.5,
-    outputPerMTok: 2,
-    cachedInputPerMTok: 0.125,
+    inputPerMTok: 1.5,
+    outputPerMTok: 7.5,
+    cachedInputPerMTok: 0.15,
+    supportsBatch: true,
+  },
+  {
+    id: 'gemini-3.8-flash',
+    label: 'Gemini 3.8 Flash',
+    tier: 1,
+    inputPerMTok: 1.5,
+    outputPerMTok: 7.5,
+    cachedInputPerMTok: 0.15,
+    supportsBatch: true,
+  },
+  {
+    id: 'gemini-4-hydrogen',
+    label: 'Gemini 4 Hydrogen',
+    tier: 1,
+    inputPerMTok: 1.5,
+    outputPerMTok: 7.5,
+    cachedInputPerMTok: 0.075,
+    supportsBatch: true,
+  },
+  {
+    id: 'gemini-helium',
+    label: 'Gemini Helium',
+    tier: 1,
+    inputPerMTok: 1.5,
+    outputPerMTok: 7.5,
+    cachedInputPerMTok: 0.075,
     supportsBatch: true,
   },
   {
     id: 'gemini-3.5-flash',
     label: 'Gemini 3.5 Flash',
     tier: 2,
-    inputPerMTok: 0.35,
+    inputPerMTok: 1.5,
+    outputPerMTok: 7.5,
+    cachedInputPerMTok: 0.15,
+    supportsBatch: true,
+  },
+  {
+    id: 'gemini-3.1-flash-lite',
+    label: 'Gemini 3.1 Flash Lite',
+    tier: 3,
+    inputPerMTok: 0.25,
     outputPerMTok: 1.5,
-    cachedInputPerMTok: 0.09,
+    cachedInputPerMTok: 0.025,
     supportsBatch: true,
   },
   {
     id: 'gemini-3.5-flash-lite',
     label: 'Gemini 3.5 Flash Lite',
     tier: 3,
-    inputPerMTok: 0.1,
-    outputPerMTok: 0.4,
-    cachedInputPerMTok: 0.025,
+    inputPerMTok: 0.3,
+    outputPerMTok: 2.5,
+    cachedInputPerMTok: 0.03,
     supportsBatch: true,
   },
 ]

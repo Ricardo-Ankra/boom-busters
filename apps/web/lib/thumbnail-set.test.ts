@@ -301,7 +301,8 @@ describeDb('thumbnail set (mock mode)', () => {
   }
 
   it("estimates three images at the routed model's 2K price", async () => {
-    expect(await thumbnailSetEstimateUsd(FIRST_CHANNEL_ID, 3)).toBeCloseTo(0.45, 4)
+    // gemini-3-pro-image at 2K: $0.134, so $0.14 (decision 552).
+    expect(await thumbnailSetEstimateUsd(FIRST_CHANNEL_ID, 3)).toBeCloseTo(0.42, 4)
   })
 
   describe('planning', () => {

@@ -431,16 +431,16 @@ describeDb('generateStillCandidates with the cast', () => {
       })
       await setCastPhotos(db, emad.id, [photo('front-1', 'front')])
 
-      // gemini-2.5-flash-image $0.04, gemini-3-pro-image $0.15, two
+      // gemini-2.5-flash-image $0.04, gemini-3-pro-image $0.14, two
       // generations per slot: one likeness still and three plain ones.
       const briefs = [still, plain, plain, plain]
-      const expected = (0.15 + 0.04 * 3) * STILL_GENERATIONS
+      const expected = (0.14 + 0.04 * 3) * STILL_GENERATIONS
       expect(await stillsEstimateUsd(briefs, FIXTURE_PROJECT_ID)).toBeCloseTo(expected)
 
       // Cheaper than quoting every still at the likeness route, which is
       // exactly the over-statement this replaced.
       expect(await stillsEstimateUsd(briefs, FIXTURE_PROJECT_ID)).toBeLessThan(
-        0.15 * 4 * STILL_GENERATIONS,
+        0.14 * 4 * STILL_GENERATIONS,
       )
     })
 
@@ -467,7 +467,7 @@ describeDb('generateStillCandidates with the cast', () => {
         depicts: ['Emad Mostaque, founder and former CEO of Stability AI'],
       }
       expect(await stillsEstimateUsd([withRole], FIXTURE_PROJECT_ID)).toBeCloseTo(
-        0.15 * STILL_GENERATIONS,
+        0.14 * STILL_GENERATIONS,
       )
     })
 
@@ -1484,7 +1484,7 @@ describeDb('the route stored on a slot wins', () => {
     const stored = { provider: 'google' as const, model: 'gemini-3-pro-image' }
     expect(
       await stillsEstimateUsd([{ ...still, depicts: [] }], FIXTURE_PROJECT_ID, [stored]),
-    ).toBeCloseTo(0.15 * STILL_GENERATIONS)
+    ).toBeCloseTo(0.14 * STILL_GENERATIONS)
   })
 
   it('prices a still routed at a live fal model from the cache (decision 288)', async () => {
@@ -1571,7 +1571,8 @@ describeDb('a live-only route the cache no longer holds (decision 288)', () => {
    * Decision 297: a set sheet on fal always carries the plate as a reference,
    * so what is billed is the reference endpoint the routed model hands it to
    * (Kontext pro for FLUX.1, flux-2/edit for FLUX.2), never the routed
-   * text-to-image price.
+   * text-to-image price. flux-2/edit bills its megapixels in and out: a 4K
+   * sheet is four out plus the plate's one, at $0.012 (decision 552).
    */
   it('prices a fal set sheet at the reference endpoint its model hands the plate to', async () => {
     await updateChannelSettings(db, FIRST_CHANNEL_ID, {
@@ -1581,7 +1582,7 @@ describeDb('a live-only route the cache no longer holds (decision 288)', () => {
     await updateChannelSettings(db, FIRST_CHANNEL_ID, {
       modelRouting: { setSheet: { provider: 'fal', model: 'fal-ai/flux-2' } },
     })
-    expect(await setSheetEstimateUsd(FIRST_CHANNEL_ID)).toBeCloseTo(0.03)
+    expect(await setSheetEstimateUsd(FIRST_CHANNEL_ID)).toBeCloseTo(0.06)
   })
 
   it('prices a route nothing resolves at $0 rather than taking the page down, and refuses to spend on it', async () => {

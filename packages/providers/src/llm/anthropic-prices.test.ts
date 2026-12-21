@@ -9,8 +9,11 @@ import { topModel } from './registry'
  * (platform.claude.com/docs/en/about-claude/pricing): input, output and cache
  * read, per million tokens. A live id the catalogue does not hold is priced
  * by its family; these are the prices the ledger must settle at either way.
+ * Re-read 2026-12-21 (decision 552): Sonnet 5.5's cache reads are 0.10, and
+ * Fable 5.2 and Haiku 5.5 joined.
  */
 const PUBLISHED: readonly [id: string, input: number, output: number, cached: number][] = [
+  ['claude-fable-5-2', 8, 40, 0.2],
   ['claude-fable-5-1', 10, 50, 0.25],
   ['claude-fable-5', 10, 50, 1],
   ['claude-opus-5-5', 4, 20, 0.2],
@@ -19,10 +22,11 @@ const PUBLISHED: readonly [id: string, input: number, output: number, cached: nu
   ['claude-opus-4-7', 5, 25, 0.5],
   ['claude-opus-4-6', 5, 25, 0.5],
   ['claude-opus-4-5-20251101', 5, 25, 0.5],
-  ['claude-sonnet-5-5', 2, 10, 0.2],
+  ['claude-sonnet-5-5', 2, 10, 0.1],
   ['claude-sonnet-5', 2, 10, 0.2],
   ['claude-sonnet-4-6', 3, 15, 0.3],
   ['claude-sonnet-4-5-20250929', 3, 15, 0.3],
+  ['claude-haiku-5-5', 0.1, 0.5, 0.01],
   ['claude-haiku-4-5-20251001', 1, 5, 0.1],
 ]
 

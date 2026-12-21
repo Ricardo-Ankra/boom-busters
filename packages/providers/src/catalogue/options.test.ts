@@ -243,7 +243,7 @@ describe('saved routes the lists no longer hold (decision 288 follow-up)', () =>
     expect(google.filter((o) => o.id === 'gemini-8-pro-image')).toEqual([
       expect.objectContaining({
         status: 'retired',
-        price: expect.objectContaining({ pricePerImage: 0.15 }),
+        price: expect.objectContaining({ pricePerImage: 0.14 }),
       }),
     ])
   })
