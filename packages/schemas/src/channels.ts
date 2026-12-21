@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { EXAMPLE_SLOT_IDS, type BibleInUse } from './bible-slots'
+import { CastPhotoMimeSchema } from './cast'
 import { FIRST_CHANNEL_EXAMPLES } from './first-channel-examples'
 import { defaultFormat, FormatsSchema } from './formats'
 import { UlidSchema } from './ids'
@@ -55,6 +56,17 @@ export const CAST_MODES = ['real', 'invented'] as const
 export const CastModeSchema = z.enum(CAST_MODES)
 export type CastMode = z.infer<typeof CastModeSchema>
 
+/** The one picture a painted channel sends with every image it draws, stored in R2. */
+export const StylePictureSchema = z.object({
+  /** boom-busters/style/<channelId>/<contentHash>.<ext> */
+  r2Key: z.string().min(1),
+  contentHash: z.string().min(1),
+  mimeType: CastPhotoMimeSchema,
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+})
+export type StylePicture = z.infer<typeof StylePictureSchema>
+
 /**
  * The channel bible: the per-channel facts the prompts used to hard-code.
  * Every field defaults to empty so a new channel starts as a blank form.
@@ -108,6 +120,7 @@ export const ChannelBibleSchema = z
     castMode: CastModeSchema.default('real'),
     medium: MediumSchema.default('photograph'),
     paintedStyleLine: z.string().max(PAINTED_STYLE_LINE_MAX).default(DEFAULT_PAINTED_STYLE_LINE),
+    stylePicture: StylePictureSchema.nullable().default(null),
     examples: z.record(z.string().regex(SLOT_ID_PATTERN), z.string().max(6000)).default({}),
     hooks: z.array(BibleExampleEntrySchema).max(12).default([]),
     openings: z.array(BibleExampleEntrySchema).max(12).default([]),
@@ -186,7 +199,8 @@ export const ChannelBibleReadSchema = z.preprocess(
 )
 
 /** How a channel's images look: a photograph, or a painting with its style line. */
-export type ImageLook = { medium: 'photograph' } | { medium: 'painting'; styleLine: string }
+export type ImageLook =
+  { medium: 'photograph' } | { medium: 'painting'; styleLine: string; stylePicture?: StylePicture }
 
 /** The bible's image look; a painting with an empty line uses the default line. */
 export function imageLookOf(bible: ChannelBible): ImageLook {
@@ -194,7 +208,27 @@ export function imageLookOf(bible: ChannelBible): ImageLook {
   return {
     medium: 'painting',
     styleLine: bible.paintedStyleLine.trim() || DEFAULT_PAINTED_STYLE_LINE,
+    ...(bible.stylePicture ? { stylePicture: bible.stylePicture } : {}),
   }
+}
+
+/** FNV-1a, 32 bit, as 8 hex characters. Pure JS: this file is imported by client components. */
+function fnv1a(text: string): string {
+  let hash = 0x811c9dc5
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i)
+    hash = Math.imul(hash, 0x01000193) >>> 0
+  }
+  return hash.toString(16).padStart(8, '0')
+}
+
+/**
+ * The style a portrait was drawn under: null for a photograph, else the style
+ * picture's hash and the style line's hash. It changes when either changes.
+ */
+export function styleKeyOf(look: ImageLook): string | null {
+  if (look.medium !== 'painting') return null
+  return `${look.stylePicture?.contentHash ?? 'none'}:${fnv1a(look.styleLine)}`
 }
 
 export type StrokeRole = 'primary' | 'accent' | 'textPrimary' | 'textSecondary'
@@ -270,7 +304,14 @@ export const BIBLE_SECTIONS: Record<BibleSection, readonly (keyof ChannelBible)[
   ],
   formats: ['formats'],
   voice: ['narrationRegister', 'voiceDos', 'voiceDonts', 'hedgingRules', 'scriptRulesMd'],
-  look: ['visualRegister', 'castMode', 'medium', 'paintedStyleLine', 'directionRulesMd'],
+  look: [
+    'visualRegister',
+    'castMode',
+    'medium',
+    'paintedStyleLine',
+    'stylePicture',
+    'directionRulesMd',
+  ],
   examples: ['examples'],
   hooks: ['hooks', 'openings', 'shortHooks', 'titles'],
   search: ['language', 'country', 'channelTags', 'channelHashtag'],
@@ -343,6 +384,7 @@ export const FIRST_CHANNEL_BIBLE: ChannelBible = {
   castMode: 'real',
   medium: 'photograph',
   paintedStyleLine: DEFAULT_PAINTED_STYLE_LINE,
+  stylePicture: null,
   titleStyle: 'Sober, specific, curiosity-driven',
   ctaLine: 'The full story is on the channel',
   caseCategories: [

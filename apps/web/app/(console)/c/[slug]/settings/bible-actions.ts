@@ -443,7 +443,11 @@ export async function copyBibleFromChannelAction(
 
   const copied: Partial<Record<keyof ChannelBible, unknown>> = {}
   for (const section of chosen) {
-    for (const key of BIBLE_SECTIONS[section]) copied[key] = version.bible[key]
+    for (const key of BIBLE_SECTIONS[section]) {
+      // The style picture belongs to the target channel's own R2 folder.
+      if (key === 'stylePicture') continue
+      copied[key] = version.bible[key]
+    }
   }
   const next = { ...open.draft.bible, ...copied } as ChannelBible
 

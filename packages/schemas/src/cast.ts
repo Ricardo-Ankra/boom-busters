@@ -43,6 +43,8 @@ export const CastPhotoSchema = z.object({
   /** Where the producer found it. Provenance, not a licence: the photo is conditioning input, never output. */
   sourceUrl: z.string().url().optional(),
   origin: z.enum(CAST_PHOTO_ORIGINS).default('uploaded'),
+  /** The style a generated portrait was drawn under (see styleKeyOf); absent for an upload or a photograph channel. */
+  styleKey: z.string().min(1).optional(),
 })
 export type CastPhoto = z.infer<typeof CastPhotoSchema>
 

@@ -49,6 +49,8 @@ const FIELD_NOTES: Record<keyof ChannelBible, string> = {
     '"photograph" or "painting": "painting" when the films are painted illustrations rather than photographic stills',
   paintedStyleLine:
     'string: up to 400 characters naming the qualities of the painted look (brushwork, texture, palette, light), never objects; read only for "painting"',
+  stylePicture:
+    "never drafted: the producer uploads the channel's style picture, and a draft leaves it as it is",
   examples: 'object keyed by example id (see the examples listed below)',
   hooks:
     'array of up to 12 entries { text: string, note: string, drawnFrom: [{ videoId, channel, title }] }: opening hook lines for cases this channel could make',
@@ -91,6 +93,9 @@ function required(key: keyof ChannelBible): z.ZodType {
   return field instanceof z.ZodDefault ? (field.removeDefault() as z.ZodType) : field
 }
 
+/** Bible fields the model never drafts: a draft keeps the current value. */
+export const NOT_DRAFTED_KEYS: readonly (keyof ChannelBible)[] = ['stylePicture']
+
 /**
  * The keys a unit writes: its section's, or only the one `only` names.
  *
@@ -102,7 +107,7 @@ export function unitKeys(
   unit: BibleDraftUnit,
   only?: keyof ChannelBible,
 ): readonly (keyof ChannelBible)[] {
-  const keys = BIBLE_SECTIONS[unit.section]
+  const keys = BIBLE_SECTIONS[unit.section].filter((key) => !NOT_DRAFTED_KEYS.includes(key))
   if (only === undefined) return keys
   if (unit.section === 'examples' || !keys.includes(only)) {
     throw new Error(`${only} is not a field the ${unit.section} unit can draft alone`)

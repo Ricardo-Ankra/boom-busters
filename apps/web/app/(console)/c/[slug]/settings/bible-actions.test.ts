@@ -920,6 +920,35 @@ describeDb('copying the bible from another channel', () => {
     expect(result.draft).toEqual(draft)
   })
 
+  it("leaves the target's style picture alone when it copies the look section", async () => {
+    const picture = (name: string) => ({
+      r2Key: `boom-busters/style/x/${name}.png`,
+      contentHash: name,
+      mimeType: 'image/png' as const,
+      width: 800,
+      height: 600,
+    })
+    const source = await makeChannel('Source')
+    await saveBibleVersion(
+      db,
+      source.id,
+      {
+        ...ChannelBibleSchema.parse({}),
+        medium: 'painting',
+        paintedStyleLine: 'Gouache.',
+        stylePicture: picture('theirs'),
+      },
+      'v2',
+    )
+    const target = await makeChannel('Target')
+
+    const result = await copyBibleFromChannelAction(target.id, source.id, ['look'])
+    expect(result.ok).toBe(true)
+    const draft = (await getBibleDraft(db, target.id))!
+    expect(draft.bible.paintedStyleLine).toBe('Gouache.')
+    expect(draft.bible.stylePicture).toBeNull()
+  })
+
   it('copies formats, the channel hashtag and the footer', async () => {
     const source = await makeChannel('Source')
     await saveBibleVersion(

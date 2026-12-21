@@ -133,6 +133,11 @@ describe('sectionIsEmpty', () => {
     expect(sectionIsEmpty({ ...EMPTY_BIBLE, researchProfile: 'science' }, 'identity')).toBe(false)
   })
 
+  test('a null style picture leaves the look section as empty as it was', () => {
+    expect(EMPTY_BIBLE.stylePicture).toBeNull()
+    expect(sectionIsEmpty(EMPTY_BIBLE, 'look')).toBe(true)
+  })
+
   test('identity is not empty when only case categories are set', () => {
     const bible = { ...EMPTY_BIBLE, caseCategories: [{ key: 'a', label: 'A', keywords: [] }] }
     expect(sectionIsEmpty(bible, 'identity')).toBe(false)
