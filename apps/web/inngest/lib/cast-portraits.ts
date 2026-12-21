@@ -8,6 +8,7 @@ import {
 import { DirectorsBookSchema } from '@boom-busters/schemas'
 import { db } from '@/lib/db'
 import { generatePortraitCandidates, storeCastPortrait } from '@/lib/cast-portraits'
+import { portraitStyleKey } from '@/lib/portrait-style-key'
 import { storageConfigured } from '@/lib/storage'
 
 /**
@@ -67,11 +68,17 @@ export async function makePortrait(
     r2Key = candidate.r2Key
     // A generated candidate always carries its size; the fallback satisfies the type.
     const sized = { ...candidate, width: candidate.width ?? 1024, height: candidate.height ?? 1024 }
+    // Read inside this step, from the frozen bible, like the generation above.
+    const styleKey = await portraitStyleKey(member.projectId)
+    const store = () =>
+      styleKey
+        ? storeCastPortrait(member, sized, 'front', { styleKey })
+        : storeCastPortrait(member, sized, 'front')
     try {
-      await storeCastPortrait(member, sized, 'front')
+      await store()
     } catch {
       // Once more with the same candidate: it is already paid for.
-      await storeCastPortrait(member, sized, 'front')
+      await store()
     }
     return { ok: true }
   } catch (error) {

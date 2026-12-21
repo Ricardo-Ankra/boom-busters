@@ -91,18 +91,27 @@ export function uploadedFrontOf(member: Pick<CastMember, 'photos'>): CastPhoto |
 
 /**
  * Keep a chosen candidate as a generated cast photo. A generated front photo
- * may be replaced on request; an uploaded one never is. Refuses past the
+ * may be replaced on request (`replaceGeneratedFront`), or the generated photo
+ * of whichever view is kept (`replaceGeneratedView`); an uploaded one never is.
+ * `styleKey` is the style the portrait was drawn under, stored on the photo. Refuses past the
  * photo limit; the same bytes twice change nothing.
  */
 export async function storeCastPortrait(
   member: CastMember,
   candidate: { r2Key?: string | null; sourceUrl: string; width: number; height: number },
   view: PortraitView,
-  options: { replaceGeneratedFront?: boolean } = {},
+  options: {
+    replaceGeneratedFront?: boolean
+    replaceGeneratedView?: boolean
+    styleKey?: string
+  } = {},
 ): Promise<CastMember> {
-  const replacing = options.replaceGeneratedFront && view === 'front'
+  // A redraw replaces the generated photo of its own view; the older option
+  // names only the front, and stays for the callers that use it.
+  const replacing =
+    options.replaceGeneratedView || (options.replaceGeneratedFront && view === 'front')
   const kept = replacing
-    ? member.photos.filter((photo) => !(photo.view === 'front' && photo.origin === 'generated'))
+    ? member.photos.filter((photo) => !(photo.view === view && photo.origin === 'generated'))
     : member.photos
   if (kept.length >= MAX_CAST_PHOTOS) {
     throw new ValidationError(`${member.name} can keep at most ${MAX_CAST_PHOTOS} photos.`, {
@@ -136,6 +145,7 @@ export async function storeCastPortrait(
     height: candidate.height,
     view,
     origin: 'generated',
+    ...(options.styleKey ? { styleKey: options.styleKey } : {}),
   }
   const updated = await setCastPhotos(db, member.id, [...kept, photo])
   // The replaced portraits' objects are orphans now; a failed delete costs

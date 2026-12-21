@@ -38,10 +38,12 @@ import {
 import type {
   CastMember,
   GraphicBrief,
+  ImageLook,
   ModelRouting,
   ProjectSet,
   SocialBrief,
   StillBrief,
+  StillRoute,
 } from '@boom-busters/schemas'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { listLedger } from '@boom-busters/cost'
@@ -51,9 +53,16 @@ import { env } from '@/lib/env'
 import * as modelCatalogue from '@/lib/model-catalogue'
 import * as storage from '@/lib/storage'
 import { PHOTOGRAPH_LINE } from './photograph-lines'
-import { assembleStillPrompt, REFERENCE_MARKER } from './still-prompt'
+import {
+  assembleStillPrompt,
+  REFERENCE_MARKER,
+  STYLE_PICTURE_NAME,
+  STYLE_PICTURE_SENTENCE,
+} from './still-prompt'
+import type { StillScope } from './visual-assets'
 import {
   generateStillCandidates,
+  generateStillsInScope,
   generationsFor,
   plateEstimateUsd,
   referenceMaterials,
@@ -64,6 +73,7 @@ import {
   stillBriefPriceUsd,
   stillPromptFor,
   stillSlotEstimateUsd,
+  stillStyleNote,
   stillsEstimateUsd,
 } from './visual-assets'
 
@@ -1598,6 +1608,281 @@ describeDb('a live-only route the cache no longer holds (decision 288)', () => {
     await expect(
       generateStillCandidates({ ...still, depicts: [] }, FIXTURE_PROJECT_ID),
     ).rejects.toThrow(/does not offer the image model "gemini-unknown-image"/)
+  })
+})
+
+/**
+ * The channel's style picture rides with every image a painted channel draws
+ * (spec 2026-12-21): one `kind: 'style'` reference after the people and plates,
+ * one prompt sentence, and a ledger note either way.
+ */
+describeDb('the channel style picture travels with every image', () => {
+  const generate = vi.spyOn(mockImageGen, 'generate')
+  const picture = {
+    r2Key: 'boom-busters/style/c1/pic1.png',
+    contentHash: 'pic1',
+    mimeType: 'image/png' as const,
+    width: 800,
+    height: 600,
+  }
+  const painted: ImageLook = {
+    medium: 'painting',
+    styleLine: 'Soft gouache.',
+    stylePicture: picture,
+  }
+  const proRoute = { provider: 'google' as const, model: 'gemini-3-pro-image' }
+  const flash25Route = { provider: 'google' as const, model: 'gemini-2.5-flash-image' }
+  const plain: StillBrief = { ...still, depicts: [] }
+
+  async function scopeFor(look: ImageLook, route: StillRoute): Promise<StillScope> {
+    const settings = await getChannelSettings(db, FIRST_CHANNEL_ID)
+    return {
+      settings: {
+        ...settings,
+        modelRouting: { ...settings.modelRouting, stills: route, stillsLikeness: null },
+      },
+      imageLook: look,
+      projectId: FIXTURE_PROJECT_ID,
+      channelId: null,
+      cast: [],
+      sets: [],
+      storeKey: (hash) => `boom-busters/stills/${FIXTURE_PROJECT_ID}/${hash}.png`,
+    }
+  }
+
+  async function ledgerMeta(): Promise<Record<string, unknown>> {
+    const [entry] = await listLedger(db, { projectId: FIXTURE_PROJECT_ID, limit: 1 })
+    return entry?.meta ?? {}
+  }
+
+  beforeEach(async () => {
+    vi.stubEnv('MOCK_PROVIDERS', '1')
+    generate.mockClear()
+    await seed(db)
+    await updateWorkspace(db, { budgets: { monthlyCeilingUsd: 100 } })
+    for (const member of await listCastMembers(db, FIXTURE_PROJECT_ID)) {
+      await deleteCastMember(db, member.id)
+    }
+    for (const set of await listProjectSets(db, FIXTURE_PROJECT_ID)) {
+      await deleteProjectSet(db, set.id)
+    }
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it.each(['still', 'portrait', 'plate'] as const)(
+    'ends a %s request with the style picture and names it in the prompt',
+    async (kind) => {
+      await generateStillsInScope(plain, await scopeFor(painted, proRoute), { kind })
+
+      const request = generate.mock.calls[0]?.[0]
+      expect(request?.references?.at(-1)).toEqual(
+        expect.objectContaining({
+          name: STYLE_PICTURE_NAME,
+          kind: 'style',
+          styleFor: 'drawing',
+        }),
+      )
+      expect(request?.prompt).toContain(STYLE_PICTURE_SENTENCE)
+      const meta = await ledgerMeta()
+      expect(meta['stylePicture']).toBe('pic1')
+      expect(meta['styleLeftOut']).toBeUndefined()
+    },
+  )
+
+  it('sends the style picture after the people', async () => {
+    const emad = await insertCastMember(db, {
+      projectId: FIXTURE_PROJECT_ID,
+      name: 'Emad Mostaque',
+      role: 'Founder',
+    })
+    await setCastPhotos(db, emad.id, [photo('front-1', 'front')])
+    const scope = await scopeFor(painted, proRoute)
+    await generateStillsInScope(still, {
+      ...scope,
+      cast: await listCastMembers(db, FIXTURE_PROJECT_ID),
+    })
+
+    const kinds = generate.mock.calls[0]?.[0]?.references?.map((reference) => reference.kind)
+    expect(kinds).toEqual(['character', 'style'])
+    expect(generate.mock.calls[0]?.[0]?.prompt).toContain(STYLE_PICTURE_NAME)
+  })
+
+  it('leaves a photograph channel exactly as it was', async () => {
+    await generateStillsInScope(plain, await scopeFor({ medium: 'photograph' }, proRoute))
+
+    const request = generate.mock.calls[0]?.[0]
+    expect(request?.references).toBeUndefined()
+    expect(request?.prompt).not.toContain(STYLE_PICTURE_SENTENCE)
+    const meta = await ledgerMeta()
+    expect(meta['stylePicture']).toBeUndefined()
+    expect(meta['styleLeftOut']).toBeUndefined()
+  })
+
+  it('draws without the picture, and says so in the ledger, on a model that takes none', async () => {
+    await generateStillsInScope(plain, await scopeFor(painted, flash25Route))
+
+    const request = generate.mock.calls[0]?.[0]
+    expect(request?.references).toBeUndefined()
+    expect(request?.prompt).not.toContain(STYLE_PICTURE_SENTENCE)
+    const meta = await ledgerMeta()
+    expect(meta['styleLeftOut']).toBe(true)
+    expect(meta['stylePicture']).toBeUndefined()
+  })
+
+  it('draws without the picture on a fal route', async () => {
+    await generateStillsInScope(
+      plain,
+      await scopeFor(painted, { provider: 'fal', model: 'fal-ai/flux-2' }),
+    )
+
+    const request = generate.mock.calls[0]?.[0]
+    expect(request?.references).toBeUndefined()
+    expect((await ledgerMeta())['styleLeftOut']).toBe(true)
+  })
+
+  it('previews, prices and generates on the same answer about the style picture', async () => {
+    for (const [route, travels] of [
+      [proRoute, true],
+      [flash25Route, false],
+    ] as const) {
+      generate.mockClear()
+      const scope = await scopeFor(painted, route)
+      const catalogue = await modelCatalogue.stillCatalogue({
+        routing: scope.settings.modelRouting,
+        prices: DEFAULT_WORKSPACE_SETTINGS.modelPrices,
+      })
+      const preview = stillPromptFor(
+        plain,
+        [],
+        [],
+        scope.settings.modelRouting,
+        null,
+        catalogue,
+        painted,
+      )
+      expect(preview.includes(STYLE_PICTURE_SENTENCE)).toBe(travels)
+      expect(
+        stillBriefPriceUsd(
+          plain,
+          [],
+          [],
+          scope.settings.modelRouting,
+          null,
+          catalogue,
+          'still',
+          painted,
+        ),
+      ).toBeGreaterThan(0)
+
+      await generateStillsInScope(plain, scope)
+      expect(generate.mock.calls[0]?.[0]?.prompt).toBe(preview)
+    }
+  })
+
+  it('names the board note only when the routed model takes no picture', async () => {
+    const settings = await getChannelSettings(db, FIRST_CHANNEL_ID)
+    const catalogue = await modelCatalogue.stillCatalogue({
+      routing: settings.modelRouting,
+      prices: DEFAULT_WORKSPACE_SETTINGS.modelPrices,
+    })
+    const routing = { ...settings.modelRouting, stills: flash25Route, stillsLikeness: null }
+    const label = catalogue.google.models.find((model) => model.id === flash25Route.model)?.label
+    expect(stillStyleNote(plain, [], [], routing, null, catalogue, painted)).toBe(
+      `Drawn without the channel's style picture: ${label} takes none. ` +
+        'Route stills at Gemini 3 Pro Image in Settings, Models.',
+    )
+    expect(
+      stillStyleNote(plain, [], [], { ...routing, stills: proRoute }, null, catalogue, painted),
+    ).toBeNull()
+    expect(
+      stillStyleNote(plain, [], [], routing, null, catalogue, { medium: 'photograph' }),
+    ).toBeNull()
+  })
+
+  describe('referenceMaterials', () => {
+    const budgets = { characters: 3, objects: 2, styles: 1 }
+
+    it('sends the picture alone when nothing else travels', async () => {
+      const materials = await referenceMaterials(
+        [],
+        null,
+        'google',
+        budgets,
+        true,
+        undefined,
+        false,
+        painted,
+      )
+      expect(materials.references).toEqual([
+        expect.objectContaining({ kind: 'style', styleFor: 'drawing', name: STYLE_PICTURE_NAME }),
+      ])
+      expect(materials.style).toBe(true)
+      expect(materials.styleLeftOut).toBe(false)
+    })
+
+    it('falls back to no picture, never a failed slot, when the picture cannot be read', async () => {
+      const emad = await insertCastMember(db, {
+        projectId: FIXTURE_PROJECT_ID,
+        name: 'Emad Mostaque',
+        role: 'Founder',
+      })
+      await setCastPhotos(db, emad.id, [photo('front-1', 'front')])
+      const members = await listCastMembers(db, FIXTURE_PROJECT_ID)
+      const read = vi.spyOn(storage, 'getObjectBytes').mockImplementation(async (key: string) => {
+        if (key === picture.r2Key) throw new Error('gone')
+        return { bytes: new Uint8Array([1]), contentType: 'image/jpeg' } as never
+      })
+      try {
+        const materials = await referenceMaterials(
+          members,
+          null,
+          'google',
+          budgets,
+          false,
+          undefined,
+          false,
+          painted,
+        )
+        expect(materials.references.map((reference) => reference.kind)).toEqual(['character'])
+        expect(materials.style).toBe(false)
+        expect(materials.styleLeftOut).toBe(true)
+      } finally {
+        read.mockRestore()
+      }
+    })
+
+    it('builds the prompt after the read, so it never names a picture that did not travel', async () => {
+      vi.stubEnv('MOCK_PROVIDERS', '')
+      await setCredential(db, 'google', 'google-test-key', env.SECRETS_ENCRYPTION_KEY)
+      const unreadable = vi.spyOn(storage, 'getObjectBytes').mockRejectedValue(new Error('gone'))
+      const real = modelCatalogue.stillGenerator
+      const sent: { prompt: string; references: number }[] = []
+      const capture = vi
+        .spyOn(modelCatalogue, 'stillGenerator')
+        .mockImplementation((provider, catalogue) => ({
+          ...real(provider, catalogue),
+          generate: async (request) => {
+            sent.push({ prompt: request.prompt, references: request.references?.length ?? 0 })
+            throw new Error('stop after capture')
+          },
+        }))
+      try {
+        await expect(
+          generateStillsInScope(plain, await scopeFor(painted, proRoute)),
+        ).rejects.toThrow('stop after capture')
+      } finally {
+        capture.mockRestore()
+        unreadable.mockRestore()
+        await db.delete(providerCredentials).where(eq(providerCredentials.provider, 'google'))
+      }
+      expect(sent).toHaveLength(1)
+      expect(sent[0]?.references).toBe(0)
+      expect(sent[0]?.prompt).not.toContain(STYLE_PICTURE_SENTENCE)
+      expect(sent[0]?.prompt).not.toContain(STYLE_PICTURE_NAME)
+    })
   })
 })
 

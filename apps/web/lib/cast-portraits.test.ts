@@ -265,6 +265,34 @@ describe('storeCastPortrait', () => {
     expect(stored).toBe(m)
     expect(dbMock.setCastPhotos).not.toHaveBeenCalled()
   })
+  it('stores the style a portrait was drawn under', async () => {
+    const stored = await storeCastPortrait(member([]), candidateOf(bytes), 'front', {
+      styleKey: 'abc:123',
+    })
+    expect(stored.photos).toEqual([expect.objectContaining({ styleKey: 'abc:123' })])
+  })
+  it('stores no style key when none is given', async () => {
+    const stored = await storeCastPortrait(member([]), candidateOf(bytes), 'front')
+    expect('styleKey' in (stored.photos[0] as object)).toBe(false)
+  })
+  it('replaces only the generated photo of the named view', async () => {
+    const m = member([
+      photo('up-front', 'front', 'uploaded'),
+      photo('gen-front', 'front', 'generated'),
+      photo('gen-tq', 'three-quarter', 'generated'),
+    ])
+    const redrawn = await storeCastPortrait(
+      m,
+      candidateOf(Buffer.from('portrait-three')),
+      'three-quarter',
+      { replaceGeneratedView: true, styleKey: 'abc:123' },
+    )
+    expect(redrawn.photos.map((p) => p.contentHash).sort()).toEqual(
+      ['gen-front', 'up-front', hashOf(Buffer.from('portrait-three'))].sort(),
+    )
+    expect(redrawn.photos.find((p) => p.view === 'three-quarter')?.styleKey).toBe('abc:123')
+    expect(storage.deletes).toEqual(['k/gen-tq'])
+  })
   it('refuses when storage is not configured', async () => {
     storage.configured = false
     await expect(storeCastPortrait(member([]), candidateOf(bytes), 'front')).rejects.toThrow(/R2/)

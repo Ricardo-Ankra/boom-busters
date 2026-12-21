@@ -42,6 +42,7 @@ import {
   storeCastPortrait,
   uploadedFrontOf,
 } from '@/lib/cast-portraits'
+import { portraitStyleKey } from '@/lib/portrait-style-key'
 import { db } from '@/lib/db'
 import { recordRepairs } from '@/lib/notices'
 import { fetchRemoteImage } from '@/lib/remote-image'
@@ -250,8 +251,10 @@ export async function chooseCastPortraitAction(input: {
     return { ok: false, error: 'Remove the uploaded photo to keep a generated one.' }
   }
   try {
+    const styleKey = await portraitStyleKey(member.projectId)
     await storeCastPortrait(member, input, input.view, {
       replaceGeneratedFront: input.view === 'front',
+      ...(styleKey ? { styleKey } : {}),
     })
     refresh(member.projectId)
     return { ok: true }

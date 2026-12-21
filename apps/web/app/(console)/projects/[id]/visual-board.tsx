@@ -4272,6 +4272,9 @@ function BriefEditor({
               </pre>
             </details>
           ) : null}
+          {slot.styleNote ? (
+            <p className="text-[12px] text-[var(--color-text-secondary)]">{slot.styleNote}</p>
+          ) : null}
         </>
       ) : null}
       {brief.type === 'still' || brief.type === 'hero' ? (

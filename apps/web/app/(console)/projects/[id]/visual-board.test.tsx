@@ -220,6 +220,7 @@ const stockSlot: SlotView = {
   briefError: undefined,
   scene: null,
   promptSent: null,
+  styleNote: null,
   stillEstimateUsd: null,
   candidates: [
     {
@@ -293,6 +294,7 @@ const chartSlot: SlotView = {
   briefError: undefined,
   scene: null,
   promptSent: null,
+  styleNote: null,
   stillEstimateUsd: null,
   candidates: [],
   extraCandidates: 0,
@@ -333,6 +335,7 @@ const headlineSlot: SlotView = {
   briefError: undefined,
   scene: null,
   promptSent: null,
+  styleNote: null,
   stillEstimateUsd: null,
   candidates: [],
   extraCandidates: 0,
@@ -402,6 +405,7 @@ const graphicSlot: SlotView = {
   briefError: undefined,
   scene: null,
   promptSent: null,
+  styleNote: null,
   stillEstimateUsd: null,
   candidates: [],
   extraCandidates: 0,
@@ -468,6 +472,7 @@ const brokenSlot: SlotView = {
   briefError: 'This brief no longer matches its schema and cannot be rendered or re-fetched as is.',
   scene: null,
   promptSent: null,
+  styleNote: null,
   stillEstimateUsd: null,
   candidates: [],
   extraCandidates: 0,
@@ -2575,6 +2580,37 @@ describe('the board edits the scene and shows the prompt sent (decision 287)', (
     )
   })
 
+  it('says under the prompt when the routed model draws without the style picture', async () => {
+    const note =
+      "Drawn without the channel's style picture: Gemini 2.5 Flash Image takes none. " +
+      'Route stills at Gemini 3 Pro Image in Settings, Models.'
+    render(
+      <VisualBoard
+        projectId={PROJECT}
+        channelId={CHANNEL}
+        model={model([{ ...promptSentSlot, styleNote: note }])}
+        colors={COLORS}
+        brand={BRAND}
+      />,
+    )
+    await userEvent.click(screen.getByRole('button', { name: /Edit brief/ }))
+    expect(screen.getByText(note)).toBeVisible()
+  })
+
+  it('shows no style note when the picture travels', async () => {
+    render(
+      <VisualBoard
+        projectId={PROJECT}
+        channelId={CHANNEL}
+        model={model([promptSentSlot])}
+        colors={COLORS}
+        brand={BRAND}
+      />,
+    )
+    await userEvent.click(screen.getByRole('button', { name: /Edit brief/ }))
+    expect(screen.queryByText(/Drawn without the channel's style picture/)).toBeNull()
+  })
+
   it('has nothing to disclose when the slot carries no prompt preview yet', async () => {
     const noPreview: SlotView = { ...promptSentSlot, promptSent: null }
     render(
@@ -3095,6 +3131,7 @@ const socialSlot: SlotView = {
   briefError: undefined,
   scene: null,
   promptSent: null,
+  styleNote: null,
   stillEstimateUsd: null,
   candidates: [],
   extraCandidates: 0,

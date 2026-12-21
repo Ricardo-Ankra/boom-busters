@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import { listLedger, truncateLedger } from '@boom-busters/cost'
 import {
   channelCharacters,
+  createChannel,
   createChannelCharacter,
   getActiveChannelCharacter,
   requireTestDatabase,
@@ -15,8 +16,12 @@ import {
 import { MOCK_CHARACTER_STYLE, mockImageGen } from '@boom-busters/providers'
 import {
   BudgetExceededError,
+  DEFAULT_SETTINGS,
+  EMPTY_BIBLE,
   FIRST_CHANNEL_ID,
+  imageLookOf,
   newId,
+  styleKeyOf,
   ValidationError,
 } from '@boom-busters/schemas'
 import type { CastPhoto } from '@boom-busters/schemas'
@@ -379,6 +384,56 @@ describeDb('channel character actions (mock mode)', () => {
       const active = await getActiveChannelCharacter(db, CHANNEL)
       expect(active!.photos.map((p) => p.view)).toEqual(['front'])
       expect(active!.photos[0]!.contentHash).toBe(hashOf(mockBytes))
+    })
+
+    it('stamps the portrait with the style it was drawn under', async () => {
+      const channel = await createChannel(db, {
+        name: 'Painted',
+        handle: null,
+        slug: `ch-${Math.random().toString(36).slice(2, 9)}`,
+        settings: DEFAULT_SETTINGS,
+        bible: {
+          ...EMPTY_BIBLE,
+          medium: 'painting',
+          paintedStyleLine: 'Soft gouache.',
+          stylePicture: {
+            r2Key: 'boom-busters/style/c1/pic1.png',
+            contentHash: 'pic1',
+            mimeType: 'image/png',
+            width: 800,
+            height: 600,
+          },
+        },
+      })
+      const character = await createChannelCharacter(db, {
+        channelId: channel.id,
+        role: 'the viewer',
+        ...INPUT,
+      })
+      try {
+        const expected = styleKeyOf(imageLookOf(channel.bible))
+        expect(expected).not.toBeNull()
+        expect(
+          (await chooseCharacterCandidateAction(channel.id, character.id, mockCandidate)).ok,
+        ).toBe(true)
+        const front = (await getActiveChannelCharacter(db, channel.id))!.photos[0]!
+        expect(front.styleKey).toBe(expected)
+
+        expect((await drawThreeQuarterAction(channel.id, character.id)).ok).toBe(true)
+        const turned = (await getActiveChannelCharacter(db, channel.id))!.photos.find(
+          (p) => p.view === 'three-quarter',
+        )
+        expect(turned?.styleKey).toBe(expected)
+      } finally {
+        await db.delete(channelCharacters).where(eq(channelCharacters.channelId, channel.id))
+      }
+    })
+
+    it('leaves the style key off on a photograph channel', async () => {
+      const character = await makeCharacter()
+      await chooseCharacterCandidateAction(CHANNEL, character.id, mockCandidate)
+      const front = (await getActiveChannelCharacter(db, CHANNEL))!.photos[0]!
+      expect('styleKey' in front).toBe(false)
     })
 
     it('refuses a candidate with no usable size', async () => {

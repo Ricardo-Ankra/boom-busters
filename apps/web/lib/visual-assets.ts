@@ -40,6 +40,7 @@ import type {
   StillProvider,
   StillRoute,
   StockBrief,
+  StylePicture,
 } from '@boom-busters/schemas'
 import {
   buildScoringRequest,
@@ -64,7 +65,7 @@ import { env } from '@/lib/env'
 import { callForAnswer } from '@/lib/answer'
 import { completeForProject } from '@/lib/answer-call'
 import { requireCompleteBible } from '@/inngest/lib/channel'
-import { stillCatalogue, stillGenerator } from '@/lib/model-catalogue'
+import { stillCatalogue, stillGenerator, stillModelOptions } from '@/lib/model-catalogue'
 import type { CatalogueInputs } from '@/lib/model-catalogue'
 import {
   assembleStillPrompt,
@@ -73,8 +74,10 @@ import {
   referenceBudgets,
   routeForBrief,
   setFrom,
+  STYLE_PICTURE_NAME,
   stillOccupants,
 } from '@/lib/still-prompt'
+import { styleLeftOut, styleLeftOutNote } from '@/lib/style-left-out'
 import type { StillKind } from '@/lib/still-prompt'
 import { getObjectBytes, presignGet, putObject, stillKey, storageConfigured } from '@/lib/storage'
 
@@ -115,6 +118,7 @@ export function stillBriefPriceUsd(
   stored: StillRoute | null | undefined,
   catalogue: Record<StillProvider, ImageGenProvider>,
   kind: StillKind = 'still',
+  imageLook?: ImageLook,
 ): number {
   const count = generationsFor(kind)
   const members = depictedFrom(brief, cast)
@@ -127,7 +131,14 @@ export function stillBriefPriceUsd(
   const occupants = stillOccupants(brief)
   const budgets = referenceBudgets(live.referenceLimits(route.model), { occupants })
   const set = setFrom(brief, sets)
-  const plan = planStillReferences(members, set, budgets, brief.camera?.facing, occupants)
+  const plan = planStillReferences(
+    members,
+    set,
+    budgets,
+    brief.camera?.facing,
+    imageLook,
+    occupants,
+  )
   const billed = live.referenceRoute?.(route.model, plan.photos.length + plan.plates.length) ?? null
   return billed ? billed.pricePerImage * count : imageGenPrice(live, count, route.model, '1K')
 }
@@ -170,7 +181,8 @@ export async function stillsEstimateUsd(
         entry.brief.type === 'still',
     )
   if (stills.length === 0) return 0
-  const { settings } = await channelForProject(db, projectId)
+  const { settings, bible } = await channelForProject(db, projectId)
+  const look = imageLookOf(bible)
   const routing = settings.modelRouting
   const catalogue = await stillCatalogue(
     { routing, prices: (await getWorkspace(db)).settings.modelPrices },
@@ -179,7 +191,7 @@ export async function stillsEstimateUsd(
   const cast = await listCastMembers(db, projectId)
   const sets = await listProjectSets(db, projectId)
   const prices = stills.map(({ brief, stored }) =>
-    stillBriefPriceUsd(brief, cast, sets, routing, stored, catalogue, kind),
+    stillBriefPriceUsd(brief, cast, sets, routing, stored, catalogue, kind, look),
   )
   return round4(prices.reduce((total, price) => total + price, 0))
 }
@@ -211,6 +223,7 @@ export function stillPromptFor(
     setFrom(brief, sets),
     referenceBudgets(limits, { occupants: stillOccupants(brief) }),
     brief.camera?.facing,
+    imageLook,
     stillOccupants(brief),
   )
   return assembleStillPrompt({
@@ -226,7 +239,36 @@ export function stillPromptFor(
     occupants: plan.occupants,
     occupiedTravelled: plan.occupied,
     ...(imageLook ? { imageLook } : {}),
+    styleTravels: plan.style,
   })
+}
+
+/**
+ * The board's note under "Prompt sent to the model" when the routed model has
+ * no style slot, so a painted channel's style picture is left out: the same
+ * route and limits `stillPromptFor` previews on, the model named as the board's
+ * own select names it. Null when the picture travels or there is none.
+ */
+export function stillStyleNote(
+  brief: StillBrief,
+  cast: readonly CastMember[],
+  sets: readonly ProjectSet[],
+  routing: ModelRouting,
+  stored: StillRoute | null,
+  catalogue: Record<StillProvider, ImageGenProvider>,
+  imageLook: ImageLook,
+): string | null {
+  const derived = routeForBrief(brief, cast, sets, routing)
+  const route = stored && adapterOffers(stored, catalogue) ? stored : derived
+  const live = catalogue[route.provider]
+  const limits: ReferenceLimits = adapterOffers(route, catalogue)
+    ? live.referenceLimits(route.model)
+    : live.referenceLimits()
+  const label =
+    stillModelOptions(catalogue).find(
+      (option) => option.provider === route.provider && option.id === route.model,
+    )?.label ?? route.model
+  return styleLeftOutNote(imageLook, limits, label)
 }
 
 /**
@@ -265,14 +307,27 @@ function plateReference(
   }
 }
 
+/** The channel's style picture as a reference: followed for line, colour, shading and finish only. */
+function styleReference(
+  picture: StylePicture,
+): Pick<ImageReference, 'name' | 'kind' | 'mimeType' | 'styleFor'> {
+  return {
+    name: STYLE_PICTURE_NAME,
+    kind: 'style',
+    mimeType: picture.mimeType,
+    styleFor: 'drawing',
+  }
+}
+
 export async function referenceMaterials(
   members: readonly CastMember[],
   set: ProjectSet | null,
   provider: 'google' | 'fal',
-  budgets: { characters: number; objects: number },
+  budgets: { characters: number; objects: number; styles?: number },
   mocked: boolean,
   facing?: SetPlateDirection,
   occupants?: boolean,
+  look?: ImageLook,
 ): Promise<{
   names: string[]
   setName: string | null
@@ -289,6 +344,10 @@ export async function referenceMaterials(
   occupants: { label: string; look: string }[]
   references: ImageReference[]
   referenceUrls: string[]
+  /** The channel's style picture travelled as the last reference. */
+  style: boolean
+  /** The picture was planned but could not be read, so the image is drawn without it. */
+  styleLeftOut: boolean
 }> {
   const none = {
     names: [],
@@ -299,11 +358,16 @@ export async function referenceMaterials(
     occupants: [] as { label: string; look: string }[],
     references: [],
     referenceUrls: [],
+    style: false,
+    styleLeftOut: false,
   }
-  const plan = planStillReferences(members, set, budgets, facing, occupants)
+  const plan = planStillReferences(members, set, budgets, facing, look, occupants)
   const { photos, plates } = plan
+  const picture = plan.style && look?.medium === 'painting' ? (look.stylePicture ?? null) : null
   // The looks are text, so they stamp even when no reference image travelled.
-  if (photos.length === 0 && plates.length === 0) return { ...none, occupants: plan.occupants }
+  if (photos.length === 0 && plates.length === 0 && !picture) {
+    return { ...none, occupants: plan.occupants }
+  }
   const names = plan.people.map((person) => person.name)
   const setName = plan.setName
   const plateName = setName ?? ''
@@ -332,11 +396,15 @@ export async function referenceMaterials(
           ...plateReference(plate, index, plan, plateName),
           data: 'bW9jaw==',
         })),
+        ...(picture ? [{ ...styleReference(picture), data: 'bW9jaw==' }] : []),
       ],
       referenceUrls: [
         ...photos.map(({ photo }) => `mock://${photo.r2Key}`),
         ...plates.map((plate) => `mock://${plate.r2Key}`),
+        ...(picture ? [`mock://${picture.r2Key}`] : []),
       ],
+      style: picture !== null,
+      styleLeftOut: false,
     }
   }
   try {
@@ -358,6 +426,21 @@ export async function referenceMaterials(
           data: Buffer.from(object.bytes).toString('base64'),
         })
       }
+      // The picture is read last and alone: a picture that cannot be read costs
+      // the picture, never the people and plates already read, and never the slot.
+      let style = false
+      if (picture) {
+        try {
+          const object = await getObjectBytes(picture.r2Key)
+          references.push({
+            ...styleReference(picture),
+            data: Buffer.from(object.bytes).toString('base64'),
+          })
+          style = true
+        } catch (error) {
+          console.error('[stills] the style picture could not be read', picture.r2Key, error)
+        }
+      }
       return {
         names,
         setName,
@@ -367,11 +450,22 @@ export async function referenceMaterials(
         occupants: occupantList,
         references,
         referenceUrls: [],
+        style,
+        styleLeftOut: picture !== null && !style,
       }
     }
     const referenceUrls: string[] = []
     for (const { photo } of photos) referenceUrls.push(await presignGet(photo.r2Key))
     for (const plate of plates) referenceUrls.push(await presignGet(plate.r2Key))
+    let styleUrl: string | null = null
+    if (picture) {
+      try {
+        styleUrl = await presignGet(picture.r2Key)
+      } catch (error) {
+        console.error('[stills] the style picture could not be read', picture.r2Key, error)
+      }
+    }
+    if (styleUrl !== null) referenceUrls.push(styleUrl)
     return {
       names,
       setName,
@@ -386,11 +480,18 @@ export async function referenceMaterials(
           mimeType: photo.mimeType,
         })),
         ...plates.map((plate, index) => plateReference(plate, index, plan, plateName)),
+        ...(picture && styleUrl !== null ? [styleReference(picture)] : []),
       ],
       referenceUrls,
+      style: styleUrl !== null,
+      styleLeftOut: picture !== null && styleUrl === null,
     }
   } catch (error) {
-    if (error instanceof ValidationError) return { ...none, occupants: plan.occupants }
+    // The people and plates could not be read: the slot draws from text, and
+    // the picture that was planned went with them.
+    if (error instanceof ValidationError) {
+      return { ...none, occupants: plan.occupants, styleLeftOut: picture !== null }
+    }
     throw error
   }
 }
@@ -692,17 +793,23 @@ export async function generateStillsInScope(
   // same rule as the price estimate: budgets are configuration that outlives
   // a test run.
   const live = catalogue[provider]
+  const limits = live.referenceLimits(route.model)
   const cast = await referenceMaterials(
     members,
     set,
     provider,
-    referenceBudgets(live.referenceLimits(route.model), { occupants: stillOccupants(brief) }),
+    referenceBudgets(limits, { occupants: stillOccupants(brief) }),
     mocked,
     brief.camera?.facing,
     stillOccupants(brief),
+    scope.imageLook,
   )
+  // Said in the ledger either way: the model has no style slot, or the picture
+  // was planned and could not be read.
+  const styleLeftOutOnRecord = cast.styleLeftOut || styleLeftOut(scope.imageLook, limits)
   // The house line names no lens (decision 275 final review): a set shot's
-  // lens reaches the model once, in the camera sentence.
+  // lens reaches the model once, in the camera sentence. Built after the
+  // references are read, so the prompt never names a picture that did not travel.
   const prompt = assembleStillPrompt({
     scene: brief.prompt,
     ...(brief.shotSize ? { shotSize: brief.shotSize } : {}),
@@ -714,6 +821,7 @@ export async function generateStillsInScope(
     occupiedTravelled: cast.occupied,
     kind,
     imageLook: scope.imageLook,
+    styleTravels: cast.style,
   })
 
   /**
@@ -748,6 +856,10 @@ export async function generateStillsInScope(
         // cap left no plate actually attached (decision 264): the brief
         // named a room, and that is worth keeping on the record.
         ...(set ? { set: set.name } : {}),
+        ...(cast.style && scope.imageLook.medium === 'painting' && scope.imageLook.stylePicture
+          ? { stylePicture: scope.imageLook.stylePicture.contentHash }
+          : {}),
+        ...(styleLeftOutOnRecord ? { styleLeftOut: true } : {}),
       },
     },
     async () => {
