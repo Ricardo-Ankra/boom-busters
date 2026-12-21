@@ -43,6 +43,7 @@ const storage = vi.hoisted(() => ({
   heads: new Map<string, number>(),
   objects: new Map<string, Uint8Array>(),
   copies: [] as { from: string; to: string }[],
+  puts: [] as { key: string; contentType: string }[],
   deletes: [] as string[],
 }))
 vi.mock('@/lib/storage', async (original) => {
@@ -56,7 +57,8 @@ vi.mock('@/lib/storage', async (original) => {
       const size = storage.heads.get(key)
       return size === undefined ? undefined : { size, contentType: undefined }
     },
-    putObject: async (key: string, bytes: Buffer) => {
+    putObject: async (key: string, bytes: Buffer, contentType: string) => {
+      storage.puts.push({ key, contentType })
       storage.objects.set(key, new Uint8Array(bytes))
       return { key }
     },
@@ -113,6 +115,7 @@ describeDb('the style picture actions (mock mode)', () => {
     storage.heads = new Map()
     storage.objects = new Map()
     storage.copies = []
+    storage.puts = []
     storage.deletes = []
     generate.mockClear()
     vi.mocked(generateStillsInScope).mockClear()
@@ -328,6 +331,62 @@ describeDb('the style picture actions (mock mode)', () => {
       expect((await getBibleDraft(db, mine.id))!.bible.stylePicture).toEqual(
         before!.bible.stylePicture,
       )
+    })
+
+    describe('a mock candidate, kept from its data URL', () => {
+      const BYTES = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>')
+      const dataUrl = `data:image/svg+xml;base64,${BYTES.toString('base64')}`
+
+      it('stores the decoded bytes at the style key and writes the draft', async () => {
+        const channel = await makeChannel()
+        const result = await chooseStyleSceneAction(channel.id, {
+          r2Key: undefined,
+          sourceUrl: dataUrl,
+          width: 400,
+          height: 300,
+        })
+        expect(result.ok).toBe(true)
+        const hash = createHash('sha256').update(BYTES).digest('hex')
+        const target = `boom-busters/channels/${channel.id}/style/${hash}.png`
+        expect(storage.puts.map((put) => put.key)).toEqual([target])
+        expect(Buffer.from(storage.objects.get(target)!).equals(BYTES)).toBe(true)
+        expect(storage.copies).toEqual([])
+        expect((await getBibleDraft(db, channel.id))!.bible.stylePicture).toMatchObject({
+          r2Key: target,
+          contentHash: hash,
+          width: 400,
+          height: 300,
+        })
+      })
+
+      it('is refused when mock mode is off', async () => {
+        vi.stubEnv('MOCK_PROVIDERS', '')
+        const channel = await makeChannel()
+        await openBibleDraft(db, channel.id)
+        const result = await chooseStyleSceneAction(channel.id, {
+          sourceUrl: dataUrl,
+          width: 400,
+          height: 300,
+        })
+        expect(result).toMatchObject({ ok: false })
+        expect(storage.puts).toEqual([])
+        expect((await getBibleDraft(db, channel.id))!.bible.stylePicture).toBeNull()
+      })
+
+      it('is refused when an r2Key outside this channel sits beside it', async () => {
+        const mine = await makeChannel()
+        const other = await makeChannel()
+        await openBibleDraft(db, mine.id)
+        const result = await chooseStyleSceneAction(mine.id, {
+          r2Key: `boom-busters/channels/${other.id}/style-candidates/${'d'.repeat(64)}.png`,
+          sourceUrl: dataUrl,
+          width: 400,
+          height: 300,
+        })
+        expect(result).toMatchObject({ ok: false })
+        expect(storage.puts).toEqual([])
+        expect((await getBibleDraft(db, mine.id))!.bible.stylePicture).toBeNull()
+      })
     })
 
     it('says when the candidate is gone', async () => {

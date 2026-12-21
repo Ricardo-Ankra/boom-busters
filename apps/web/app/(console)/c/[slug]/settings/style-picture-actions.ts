@@ -1,6 +1,7 @@
 'use server'
 
 import { currentBible, getActiveChannelCharacter, getBibleDraft } from '@boom-busters/db'
+import { mockProvidersEnabled } from '@boom-busters/providers'
 import {
   BudgetExceededError,
   castPhotoExtension,
@@ -15,6 +16,7 @@ import { revalidatePath } from 'next/cache'
 import { auth } from '@/auth'
 import { errorSection } from '@/lib/bible-draft-keys'
 import { openForChange, writeChange } from '@/lib/bible-draft-change'
+import { candidateBytes } from '@/lib/candidate-bytes'
 import { styleSourceOf } from '@/lib/channel-character'
 import { findChannel, writeRefusalFor } from '@/lib/channel-lookup'
 import { db } from '@/lib/db'
@@ -26,6 +28,7 @@ import {
   getObjectBytes,
   headObject,
   presignPut,
+  putObject,
   storageConfigured,
 } from '@/lib/storage'
 
@@ -211,27 +214,47 @@ export async function drawStyleScenesAction(
   }
 }
 
+/** The type a data: URL names for itself, when it is one a style picture may be; else PNG, the generator's own. */
+function mimeOfDataUrl(url: string): 'image/jpeg' | 'image/png' | 'image/webp' {
+  const named = /^data:([^;,]+)/.exec(url)?.[1]
+  const parsed = CastPhotoMimeSchema.safeParse(named)
+  return parsed.success ? parsed.data : 'image/png'
+}
+
 /**
  * Keep one drawn scene as the style picture. The client names the candidate,
- * never a place to read from: the key must sit under this channel's own
- * style-candidates prefix once normalised. The size comes from the client; the
- * type comes from the stored object, never from the client.
+ * never a place to read from: a key must sit under this channel's own
+ * style-candidates prefix once normalised, and a key outside it is refused
+ * whatever else comes with it. Under mock providers only, a candidate with no
+ * key is read from its own `data:` thumbnail (decoded in place, never fetched)
+ * and stored at the style key. The size comes from the client; the type comes
+ * from the stored object, or the data URL's own type, never from the client.
  */
 export async function chooseStyleSceneAction(
   channelId: string,
-  candidate: { r2Key: string; width: number; height: number },
+  candidate: { r2Key?: string | null; sourceUrl?: string; width: number; height: number },
 ): Promise<Changed> {
   await requireOwner()
   const channel = await writableSlug(channelId)
   if ('ok' in channel) return channel
-  const key = typeof candidate.r2Key === 'string' ? candidate.r2Key : ''
-  if (
-    key === '' ||
-    key.includes('\\') ||
-    posix.normalize(key) !== key ||
-    !key.startsWith(styleCandidatePrefix(channelId))
-  ) {
-    return { ok: false, error: 'That style scene is not one this channel drew.' }
+  const NOT_OURS: Failure = { ok: false, error: 'That style scene is not one this channel drew.' }
+  const hasKey = typeof candidate.r2Key === 'string' && candidate.r2Key !== ''
+  const key = hasKey ? candidate.r2Key! : ''
+  const inline =
+    !hasKey &&
+    mockProvidersEnabled() &&
+    typeof candidate.sourceUrl === 'string' &&
+    candidate.sourceUrl.startsWith('data:')
+  if (hasKey) {
+    if (
+      key.includes('\\') ||
+      posix.normalize(key) !== key ||
+      !key.startsWith(styleCandidatePrefix(channelId))
+    ) {
+      return NOT_OURS
+    }
+  } else if (!inline) {
+    return NOT_OURS
   }
   const width = dimension(candidate.width)
   const height = dimension(candidate.height)
@@ -242,17 +265,31 @@ export async function chooseStyleSceneAction(
 
   let picture: StylePicture
   try {
-    const object = await getObjectBytes(key)
-    const stored = CastPhotoMimeSchema.safeParse(object.contentType)
-    const mimeType = stored.success ? stored.data : mimeOfKey(key)
-    const contentHash = createHash('sha256').update(object.bytes).digest('hex')
-    const target = channelStylePictureKey({
-      channelId,
-      hash: contentHash,
-      ext: castPhotoExtension(mimeType),
-    })
-    await copyObject(key, target)
-    picture = { r2Key: target, contentHash, mimeType, width, height }
+    if (inline) {
+      const bytes = await candidateBytes('', { r2Key: null, sourceUrl: candidate.sourceUrl! })
+      if (!bytes) throw new Error('unreadable')
+      const mimeType = mimeOfDataUrl(candidate.sourceUrl!)
+      const contentHash = createHash('sha256').update(bytes).digest('hex')
+      const target = channelStylePictureKey({
+        channelId,
+        hash: contentHash,
+        ext: castPhotoExtension(mimeType),
+      })
+      await putObject(target, bytes, mimeType)
+      picture = { r2Key: target, contentHash, mimeType, width, height }
+    } else {
+      const object = await getObjectBytes(key)
+      const stored = CastPhotoMimeSchema.safeParse(object.contentType)
+      const mimeType = stored.success ? stored.data : mimeOfKey(key)
+      const contentHash = createHash('sha256').update(object.bytes).digest('hex')
+      const target = channelStylePictureKey({
+        channelId,
+        hash: contentHash,
+        ext: castPhotoExtension(mimeType),
+      })
+      await copyObject(key, target)
+      picture = { r2Key: target, contentHash, mimeType, width, height }
+    }
   } catch {
     return { ok: false, error: 'That style scene is no longer available; draw them again.' }
   }
