@@ -16222,3 +16222,46 @@ Decisions made:
 **Ships with the Vercel deploy.** No migration, no stack deploy. On the
 embarrassing-moments film: at the plan, press "Redraft with a new cast and
 sets", then Re-plan shot list.
+
+## Nano Banana 3 in the Google stills list (decision 551)
+
+Google released Nano Banana 3 on 2026-12-08 as `gemini-nano-banana-3`. The
+owner found it missing from the Google stills dropdown. The live list served
+it, but the listing called a Google id an image model only when it held
+`-image`, so it was filed as an LLM. `gemini-nano-banana-2.1` and
+`nano-banana-pro-preview` went the same way. On fal, `google/nano-banana-3`
+is greyed out for another reason: fal prices it in "units", not per image,
+so it needs a price set by hand. That is working as designed.
+
+- [x] `listGoogleModels`: an id holding `-image` or `banana` is an image
+      model.
+- [x] `gemini-nano-banana-3` joins the Gemini image catalogue at $0.04 (1K),
+      $0.06 (2K), $0.12 (4K), sized, with 4 character and 10 object
+      references.
+- [x] Tests: the listing splits the two product-named ids as images, the
+      adapter sends the size and no thinking config, the prices, the
+      reference limits, and the option is priced and selectable.
+
+Decisions made:
+
+- **Prices from Google's pricing page**, read 2026-12-21: $30 per million
+  image tokens, $0.0336, $0.0504 and $0.113 per image, rounded up to the cent
+  like every other row. 8K ($0.3402) is served but `ImageSize` does not offer
+  it.
+- **Sizes checked for free.** A request asking for `imageSize` 9K was
+  refused with "Supported values are: 1K, 2K, 4K, 8K", so the field is read.
+  A refused request is not billed.
+- **No thinking config.** Google documents minimal, medium and high levels,
+  but the free probe cannot tell whether this model takes the config: the
+  size check runs first, and 3 Pro, which rejects thinking, passed it too.
+  It runs at Google's default (medium) until a paid call shows `HIGH` is
+  accepted.
+- **No family rule for "banana".** `nano-banana-pro-preview` would then be
+  priced like Nano Banana 3, at about a third of Pro's price. Nano Banana 2.1
+  and the Pro preview show as needing a price.
+- **Reference limits from Google's table**, which puts Nano Banana 3 in the
+  same column as 3.1 Flash: 10 objects, 4 characters, no style references.
+
+**Ships with the Vercel deploy.** No migration, no stack deploy. After the
+deploy, press Refresh model lists in Settings, then pick Nano Banana 3 for
+Stills.
