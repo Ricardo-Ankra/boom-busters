@@ -172,7 +172,14 @@ interface Lock {
 const useSlotLock = (): SlotLock => React.useContext(SlotLockContext)
 
 /** The plan card's own keys: while any is in flight, none of them is offered. */
-const PLAN_KEYS = ['plan', 'repair', 'replan', 'direction-save', 'direction-redraft'] as const
+const PLAN_KEYS = [
+  'plan',
+  'repair',
+  'replan',
+  'direction-save',
+  'direction-redraft',
+  'direction-fresh',
+] as const
 
 /**
  * The server's clock, carried forward here (decision 286): the model's
@@ -233,6 +240,19 @@ const PLAN_JOB_WORDS: Record<VisualsJobOp, { doing: string; then: string }> = {
   },
   fetch: { doing: 'Sending the fetch', then: '' },
 }
+
+/** A redraft that starts the cast and the sets over (decision 550) has its own button and words. */
+const FRESH_REDRAFT_PRESS = 'direction-fresh'
+const FRESH_REDRAFT_WORDS = {
+  doing: 'Redrafting the direction with a new cast and sets',
+  then: ' The book above is replaced when it lands, and what it names is added to the Cast and Sets cards.',
+}
+const isFreshRedraft = (job: { op: VisualsJobOp; fresh?: boolean }) =>
+  job.op === 'direction' && job.fresh === true
+const planJobPress = (job: { op: VisualsJobOp; fresh?: boolean }) =>
+  isFreshRedraft(job) ? FRESH_REDRAFT_PRESS : PLAN_JOB_PRESS[job.op]
+const planJobWords = (job: { op: VisualsJobOp; fresh?: boolean }) =>
+  isFreshRedraft(job) ? FRESH_REDRAFT_WORDS : PLAN_JOB_WORDS[job.op]
 
 /** What a card says while its own job runs. */
 function slotJobWords(job: SlotJobView, now: number, planning: boolean): string {
@@ -1780,7 +1800,7 @@ function VisualBoardContent({
     // A re-plan the run mirror holds alive locks however old its stamp (decision 530).
     model.job && (model.job.running || jobIsLive(model.job.startedAt, now)) ? model.job : null
   const boardLocked = model.fetching || boardJob !== null
-  const boardPress = model.fetching ? 'plan' : boardJob ? PLAN_JOB_PRESS[boardJob.op] : null
+  const boardPress = model.fetching ? 'plan' : boardJob ? planJobPress(boardJob) : null
   const planPressed = (key: string) => locks.has(key) || boardPress === key
 
   const planBusy = PLAN_KEYS.some((key) => locks.has(key)) || boardLocked
@@ -1900,7 +1920,9 @@ function VisualBoardContent({
                 ? 'direction-save'
                 : planPressed('direction-redraft')
                   ? 'direction-redraft'
-                  : null
+                  : planPressed('direction-fresh')
+                    ? 'direction-fresh'
+                    : null
             }
             act={act}
             notices={noticesFor(notices, 'direction')}
@@ -1927,9 +1949,9 @@ function VisualBoardContent({
                 </p>
               ) : boardJob ? (
                 <p className="text-[13px] text-[var(--color-text-primary)]" role="status">
-                  {PLAN_JOB_WORDS[boardJob.op].doing}, started{' '}
+                  {planJobWords(boardJob).doing}, started{' '}
                   {timecode(jobAgeMs(boardJob.startedAt, now))} ago.
-                  {PLAN_JOB_WORDS[boardJob.op].then}
+                  {planJobWords(boardJob).then}
                 </p>
               ) : (
                 <p className="text-[13px] text-[var(--color-text-secondary)]">

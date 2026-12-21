@@ -110,6 +110,12 @@ test.describe('the Direction card (decision 252)', () => {
   test('sits on the plan screen and offers a priced redraft', async ({ page }) => {
     await expect(page.getByText('Direction', { exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: /Redraft direction · ≈\$0\.05/ })).toBeVisible()
+    // The seeded film has no book yet, so there is nothing to start over from:
+    // the redraft with a new cast and sets is not offered (decision 550).
+    await expect(page.getByText(/No direction has been written for this film yet/)).toBeVisible()
+    await expect(
+      page.getByRole('button', { name: /Redraft with a new cast and sets/ }),
+    ).toHaveCount(0)
     // Re-planning belongs to the plan, so it sits with the fetch, not here.
     await expect(page.getByRole('button', { name: /Re-plan shot list/ })).toBeVisible()
   })

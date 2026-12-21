@@ -95,6 +95,12 @@ describe('CastCard', () => {
     expect(
       screen.getByText("Removed, but still in the Director's Book: Emad Mostaque, Prem Akkaraju."),
     ).toBeInTheDocument()
+    // Restore is not the only way on: a new cast comes from the other redraft (decision 550).
+    expect(
+      screen.getByText(
+        'Restore brings back the same people. For new ones, press Redraft with a new cast and sets on the Direction card.',
+      ),
+    ).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Restore 2 from the book' }))
     expect(actions.restoreCastFromBookAction).toHaveBeenCalledWith(PROJECT)
     await waitFor(() =>
@@ -107,6 +113,7 @@ describe('CastCard', () => {
   it('offers no restore when the book names no one removed', () => {
     render(<CastCard projectId={PROJECT} members={[emad]} photoUrls={{}} restorable={[]} />)
     expect(screen.queryByRole('button', { name: /from the book/ })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Redraft with a new cast and sets/)).not.toBeInTheDocument()
   })
 
   it('collapses to faces and names, and opens for editing', async () => {
