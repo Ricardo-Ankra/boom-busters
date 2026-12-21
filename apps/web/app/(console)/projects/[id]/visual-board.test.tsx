@@ -27,6 +27,7 @@ const createOwnUploadAction = vi.fn()
 const finaliseOwnUploadAction = vi.fn()
 const addSlotImageFromUrlAction = vi.fn()
 const approvePlanAction = vi.fn()
+const finishStillBatchesNow = vi.fn()
 const retypeSlotAction = vi.fn()
 const retypeToHeadlineAction = vi.fn()
 const rebriefSlotAction = vi.fn()
@@ -64,6 +65,7 @@ vi.mock('./visuals-actions', () => ({
   finaliseOwnUploadAction: (...args: unknown[]) => finaliseOwnUploadAction(...args),
   addSlotImageFromUrlAction: (...args: unknown[]) => addSlotImageFromUrlAction(...args),
   approvePlanAction: (...args: unknown[]) => approvePlanAction(...args),
+  finishStillBatchesNow: (...args: unknown[]) => finishStillBatchesNow(...args),
   retypeSlotAction: (...args: unknown[]) => retypeSlotAction(...args),
   retypeToHeadlineAction: (...args: unknown[]) => retypeToHeadlineAction(...args),
   rebriefSlotAction: (...args: unknown[]) => rebriefSlotAction(...args),
@@ -517,6 +519,7 @@ function model(slots: SlotView[], overrides: Partial<VisualsReviewModel> = {}): 
     toDesign: 0,
     stillsToFetch: slots.filter((slot) => slot.needsFetch && slot.type === 'still').length,
     fetchEstimateUsd: 0,
+    stillBatches: null,
     direction: null,
     warnings: [],
     slotNotes: {},
@@ -4506,6 +4509,75 @@ describe('background jobs on the board (decision 286)', () => {
     const fetch = screen.getByRole('button', { name: /Fetch visuals/ })
     expect(fetch).toBeDisabled()
     expect(fetch).toHaveAttribute('aria-busy', 'true')
+  })
+
+  describe('the still batch line (batched stills)', () => {
+    const planned: SlotView = {
+      ...stockSlot,
+      status: 'unresolved',
+      candidates: [],
+      needsFetch: true,
+    }
+    const sentAt = new Date(2026, 11, 21, 9, 5).toISOString()
+    const batches = {
+      stills: 40,
+      batches: 2,
+      back: 1,
+      sentAt,
+      heldUsd: 1.2,
+      finishNowUsd: 2.4,
+      halfPrice: true,
+    }
+    const renderBoard = (stillBatches: VisualsReviewModel['stillBatches']) =>
+      render(
+        <VisualBoard
+          projectId={PROJECT}
+          channelId={CHANNEL}
+          model={model([planned], { phase: 'plan', fetching: true, stillBatches })}
+          colors={COLORS}
+          brand={BRAND}
+        />,
+      )
+
+    it('says what is happening and offers Finish now at full price, behind a confirmation', async () => {
+      finishStillBatchesNow.mockResolvedValue({ ok: true })
+      renderBoard(batches)
+
+      expect(
+        screen.getByText("Drawing 40 stills at half price with Google's batch service."),
+      ).toBeInTheDocument()
+      expect(
+        screen.getByText(
+          'Sent 09:05 · 1 of 2 batches back · usually minutes to a few hours, at most 24 h · $1.20 held against the budget.',
+        ),
+      ).toBeInTheDocument()
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Finish now at full price · about $2.40' }),
+      )
+      expect(finishStillBatchesNow).not.toHaveBeenCalled()
+      expect(
+        screen.getByText(
+          'Stills Google has not handed back yet are drawn again now at full price, about $2.40. Stills already back are kept.',
+        ),
+      ).toBeInTheDocument()
+
+      await userEvent.click(screen.getByRole('button', { name: /^Finish now$/ }))
+      expect(finishStillBatchesNow).toHaveBeenCalledWith(PROJECT)
+    })
+
+    it('says "at the batch price" when the batch factor is not a half', () => {
+      renderBoard({ ...batches, halfPrice: false })
+      expect(
+        screen.getByText("Drawing 40 stills at the batch price with Google's batch service."),
+      ).toBeInTheDocument()
+    })
+
+    it('shows no batch line while there are no open batches', () => {
+      renderBoard(null)
+      expect(screen.getByText('Fetching visuals: 1 slot still to land.')).toBeInTheDocument()
+      expect(screen.queryByText(/batch service/)).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /Finish now at full price/ })).toBeNull()
+    })
   })
 
   it('says the graphics are being designed while the planning run designs them (decision 510)', () => {

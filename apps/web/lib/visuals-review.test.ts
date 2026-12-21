@@ -4,6 +4,13 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import {
   channelForProject,
   claimTake,
+  createCase,
+  createChannel,
+  createProjectFromCase,
+  createStillBatch,
+  getStillBatch,
+  markStillBatchSent,
+  setStillBatchState,
   createScriptVersion,
   currentBible,
   deleteCastMember,
@@ -31,6 +38,7 @@ import {
   setSlotRoute,
   updateChannelSettings,
 } from '@boom-busters/db'
+import { reserve } from '@boom-busters/cost'
 import { GEMINI_BATCH_PRICE_FACTOR, mockDirectorsBook } from '@boom-busters/providers'
 import { db } from '@/lib/db'
 import {
@@ -41,7 +49,9 @@ import {
 } from '@boom-busters/compositions/social'
 import {
   DEFAULT_SETTINGS,
+  defaultFormat,
   DirectorsBookSchema,
+  EMPTY_BIBLE,
   excerptPlacement,
   FIRST_CHANNEL_ID,
   JOB_STALE_MS,
@@ -576,6 +586,125 @@ describeDb('the fetch estimate on the board model (batched stills)', () => {
     expect(fetchEstimateUsd).toBeCloseTo(
       2 * 0.07 * GEMINI_BATCH_PRICE_FACTOR * STILL_GENERATIONS + falPrice,
     )
+  })
+})
+
+describeDb('the still batch line on the board model (batched stills)', () => {
+  const still = (coversText: string) => ({
+    type: 'still' as const,
+    coversText,
+    description: 'a boardroom, empty',
+    motion: { kind: 'static' as const },
+    transition: 'cut' as const,
+    prompt: 'a boardroom, empty',
+  })
+  const route = { provider: 'google' as const, model: 'gemini-3.1-flash-image' }
+
+  /** Its own project with two still slots, never the shared fixture. */
+  async function makeProject() {
+    const channel = await createChannel(db, {
+      name: 'Batch line',
+      handle: null,
+      slug: `bl-${Math.random().toString(36).slice(2, 8)}`,
+      settings: {
+        ...DEFAULT_SETTINGS,
+        modelRouting: { ...DEFAULT_SETTINGS.modelRouting, stills: route, stillsLikeness: null },
+      },
+      bible: { ...EMPTY_BIBLE, language: 'en', formats: [defaultFormat('Main')] },
+    })
+    const kase = await createCase(db, {
+      title: 'Batch',
+      category: 'collapse',
+      channelId: channel.id,
+    })
+    const project = await createProjectFromCase(db, { caseId: kase.id, title: 'Batch' })
+    const script = await createScriptVersion(db, project.id)
+    const chapter = await saveChapter(db, {
+      scriptId: script.id,
+      index: 0,
+      title: 'One',
+      contentMd: 'One.\n\nTwo.',
+      estRuntimeSec: 12,
+    })
+    await replaceShotList(
+      db,
+      project.id,
+      ['One.', 'Two.'].map((text, index) => ({
+        chapterId: chapter.id,
+        index,
+        type: 'still' as const,
+        brief: still(text),
+        startMs: index * 6_000,
+        durationMs: 6_000,
+      })),
+    )
+    return { projectId: project.id, slots: await listShotSlots(db, project.id) }
+  }
+
+  async function reservation(projectId: string): Promise<string> {
+    return reserve(
+      db,
+      {
+        provider: 'google',
+        operation: 'image.generate.batch',
+        projectId,
+        estimateUsd: 0.05,
+        meta: { batch: true },
+      },
+      { monthlyCeilingUsd: 1_000_000 },
+    )
+  }
+
+  it('is null when no still batch row is open', async () => {
+    const { projectId } = await makeProject()
+    const model = await visualsReviewModel(db, projectId, { phase: 'plan' })
+    expect(model.stillBatches).toBeNull()
+  })
+
+  it('counts a done row as back and prices only the unsettled row at the full price', async () => {
+    const { projectId, slots } = await makeProject()
+    const first = await createStillBatch(db, {
+      projectId,
+      runId: 'run-1',
+      model: route.model,
+      items: [{ slotId: slots[0]!.id, key: 'a', briefHash: 'h', route }],
+      ledgerId: await reservation(projectId),
+      reservedUsd: '0.0500',
+    })
+    const second = await createStillBatch(db, {
+      projectId,
+      runId: 'run-1',
+      model: route.model,
+      items: [{ slotId: slots[1]!.id, key: 'b', briefHash: 'h', route }],
+      ledgerId: await reservation(projectId),
+      reservedUsd: '0.0500',
+    })
+    await markStillBatchSent(db, first.id, 'batches/a')
+    await markStillBatchSent(db, second.id, 'batches/b')
+    await setStillBatchState(db, first.id, 'done')
+
+    const full = await stillsEstimateUsd([still('Two.')], projectId, [route])
+    const model = await visualsReviewModel(db, projectId, { phase: 'plan' })
+    expect(model.stillBatches).toMatchObject({ stills: 2, batches: 2, back: 1, heldUsd: 0.1 })
+    expect(full).toBeGreaterThan(0)
+    expect(model.stillBatches!.finishNowUsd).toBeCloseTo(full)
+    const sentAt = (await getStillBatch(db, first.id))!.sentAt!.toISOString()
+    expect(model.stillBatches!.sentAt).toBe(sentAt)
+    expect(model.stillBatches!.halfPrice).toBe(GEMINI_BATCH_PRICE_FACTOR === 0.5)
+  })
+
+  it('leaves collected rows out', async () => {
+    const { projectId, slots } = await makeProject()
+    const row = await createStillBatch(db, {
+      projectId,
+      runId: 'run-1',
+      model: route.model,
+      items: [{ slotId: slots[0]!.id, key: 'a', briefHash: 'h', route }],
+      ledgerId: null,
+      reservedUsd: '0.0500',
+    })
+    await setStillBatchState(db, row.id, 'collected')
+    expect((await visualsReviewModel(db, projectId, { phase: 'plan' })).stillBatches).toBeNull()
   })
 })
 
