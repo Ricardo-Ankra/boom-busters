@@ -1,6 +1,8 @@
 import {
   castHasChannelCharacter,
   channelForProject,
+  forgetRemovedCast,
+  forgetRemovedSets,
   getActiveChannelCharacter,
   getLatestScript,
   getProject,
@@ -171,7 +173,20 @@ const OutlineTensionSchema = z
   })
   .loose()
 
-export async function loadDirectionInputs(projectId: string): Promise<{
+/**
+ * How a book is drafted. `fresh` is the redraft that starts the cast and the
+ * sets over (decision 550): the book is not told what the producer removed,
+ * and once it is stored the removals are forgotten, so everything it names is
+ * cast and built as new.
+ */
+export interface DraftOptions {
+  fresh?: boolean
+}
+
+export async function loadDirectionInputs(
+  projectId: string,
+  options: DraftOptions = {},
+): Promise<{
   caseTitle: string
   centralQuestion: string | undefined
   chapters: DirectionChapterInput[]
@@ -225,8 +240,9 @@ export async function loadDirectionInputs(projectId: string): Promise<{
     claims,
     cast,
     photographed,
-    sets: await listSetsForBook(db, projectId),
-    removedCast: await listRemovedCastForBook(db, projectId),
+    // A redraft that starts over is told only what is still on the cards.
+    sets: await listSetsForBook(db, projectId, { removed: !options.fresh }),
+    removedCast: options.fresh ? [] : await listRemovedCastForBook(db, projectId),
   }
 }
 
@@ -323,8 +339,17 @@ export async function draftDirectorsBook(
    * held to the step as before.
    */
   bridgeJob?: StepBridgeJob,
+  /**
+   * `fresh` starts the cast and the sets over (decision 550). The removals are
+   * forgotten only after the new book is stored: a redraft that stops keeps
+   * the old book, and the old book's names must stay removed with it. Only
+   * the channel's character is forgotten first, since the book has to be told
+   * its protagonist before it is written. Every call of one redraft sends the
+   * same request, so a bridge job collected across steps reads one answer.
+   */
+  options: DraftOptions = {},
 ): Promise<DirectorsBook> {
-  const inputs = await loadDirectionInputs(projectId)
+  const inputs = await loadDirectionInputs(projectId, options)
   // Read here, inside the step that drafts, never from an earlier step's output.
   // The gate sits before the mock branch.
   const frozen = requireCompleteBible(await channelForProject(db, projectId))
@@ -333,6 +358,9 @@ export async function draftDirectorsBook(
   let cast = inputs.cast
   let protagonist: BookProtagonist | undefined
   if (frozen.bible.castMode === 'invented') {
+    // A removed channel character is never seeded again; starting over
+    // forgets that removal, so the film gets its viewer back with its photos.
+    if (options.fresh) await forgetRemovedCast(db, projectId, 'channel-character')
     await seedChannelCharacter(projectId, frozen.channelId)
     const members = await listCastMembers(db, projectId)
     const channelMember = members.find((member) => member.channelCharacterId)
@@ -387,6 +415,13 @@ export async function draftDirectorsBook(
   // retires the last book's notice (decision 293). Written here, inside the
   // step that drafted it, so nothing new crosses a step boundary.
   await recordRepairs({ projectId, subject: 'direction', subjectId: null }, repairs)
+  // Starting over (decision 550): with the new book stored, nothing remembers
+  // who and what the producer removed, so the seeders below add every name the
+  // book writes, a name a removed row carried included.
+  if (options.fresh) {
+    await forgetRemovedCast(db, projectId)
+    await forgetRemovedSets(db, projectId)
+  }
   await seedCast(projectId, frozen.bible.castMode, book)
   // The book's locations are the film's sets, exactly as its principals are
   // the film's cast (decision 264). Seeded once; the producer's removals stick.

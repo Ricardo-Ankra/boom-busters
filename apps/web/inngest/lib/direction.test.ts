@@ -627,6 +627,207 @@ describeDb('direction helpers (mock mode)', () => {
     }
   })
 
+  describe('a redraft that starts the cast and the sets over (decision 550)', () => {
+    const person = (name: string, role: string) => ({
+      name,
+      role,
+      identityString: `${name}'s new look`,
+      guardrail: 'never mocked',
+    })
+
+    /** No cast and no set rows at all, removed ones included. */
+    async function emptyFilm(): Promise<void> {
+      await db.delete(castMembers).where(eq(castMembers.projectId, FIXTURE_PROJECT_ID))
+      await db.delete(projectSets).where(eq(projectSets.projectId, FIXTURE_PROJECT_ID))
+    }
+
+    /** Daniel live and Helen removed; the dinner table built and the kitchen removed. */
+    async function removedHelenAndKitchen(): Promise<{ helenId: string; kitchenId: string }> {
+      await insertCastMember(db, {
+        projectId: FIXTURE_PROJECT_ID,
+        name: 'Daniel',
+        role: 'friend',
+        kind: 'invented',
+      })
+      const helen = await insertCastMember(db, {
+        projectId: FIXTURE_PROJECT_ID,
+        name: 'Helen',
+        role: 'the viewer',
+        kind: 'invented',
+      })
+      await dismissCastMember(db, helen.id)
+      await insertProjectSet(db, {
+        projectId: FIXTURE_PROJECT_ID,
+        name: 'The dinner table',
+        look: 'a long oak table',
+      })
+      const kitchen = await insertProjectSet(db, {
+        projectId: FIXTURE_PROJECT_ID,
+        name: "Helen's kitchen",
+        look: 'a narrow galley kitchen',
+      })
+      await dismissProjectSet(db, kitchen.id)
+      return { helenId: helen.id, kitchenId: kitchen.id }
+    }
+
+    const removedCastNames = async () =>
+      (
+        await db
+          .select({ name: castMembers.name, dismissedAt: castMembers.dismissedAt })
+          .from(castMembers)
+          .where(eq(castMembers.projectId, FIXTURE_PROJECT_ID))
+      )
+        .filter((row) => row.dismissedAt !== null)
+        .map((row) => row.name)
+    const removedSetNames = async () =>
+      (
+        await db
+          .select({ name: projectSets.name, dismissedAt: projectSets.dismissedAt })
+          .from(projectSets)
+          .where(eq(projectSets.projectId, FIXTURE_PROJECT_ID))
+      )
+        .filter((row) => row.dismissedAt !== null)
+        .map((row) => row.name)
+
+    it('keeps the removed names from the book, and casts and builds what it writes as new', async () => {
+      await emptyFilm()
+      frozenCastMode.value = 'invented'
+      try {
+        const { helenId, kitchenId } = await removedHelenAndKitchen()
+
+        const inputs = await loadDirectionInputs(FIXTURE_PROJECT_ID, { fresh: true })
+        expect(inputs.removedCast).toEqual([])
+        expect(inputs.sets).toEqual([{ name: 'The dinner table', look: 'a long oak table' }])
+
+        // The live route. The book happens to write a Helen and a kitchen of its
+        // own: with the removals forgotten they are new, not offered for restore.
+        vi.stubEnv('MOCK_PROVIDERS', '')
+        callLlm.mockReset()
+        callLlm.mockResolvedValueOnce({
+          text: JSON.stringify({
+            ...mockDirectorsBook({ caseTitle: 'x', chapterCount: 1, castMode: 'invented' }),
+            characters: [person('Helen', 'the viewer'), person('Daniel', 'friend')],
+            locations: [
+              { name: 'The dinner table', look: 'a long oak table' },
+              { name: "Helen's kitchen", look: 'a bright kitchen, new' },
+            ],
+          }),
+        })
+        const book = await draftDirectorsBook(FIXTURE_PROJECT_ID, undefined, { fresh: true })
+
+        const request = callLlm.mock.calls[0]?.[0] as {
+          system: string
+          messages: { content: string }[]
+        }
+        const sent = request.system + request.messages.map((message) => message.content).join('\n')
+        expect(sent).not.toContain('Removed from the cast')
+        expect(sent).not.toContain("Helen's kitchen")
+        expect(sent).toContain('- The dinner table. Look: a long oak table')
+
+        const cast = await listCastMembers(db, FIXTURE_PROJECT_ID)
+        expect(cast.map((member) => member.name)).toEqual(['Daniel', 'Helen'])
+        const helen = cast.find((member) => member.name === 'Helen')!
+        expect(helen.id).not.toBe(helenId)
+        expect(helen).toMatchObject({ identityString: "Helen's new look", photos: [] })
+        const sets = await listProjectSets(db, FIXTURE_PROJECT_ID)
+        expect(sets.map((set) => set.name)).toEqual(['The dinner table', "Helen's kitchen"])
+        const kitchen = sets.find((set) => set.name === "Helen's kitchen")!
+        expect(kitchen.id).not.toBe(kitchenId)
+        expect(kitchen.look).toBe('a bright kitchen, new')
+
+        expect(await removedCastNames()).toEqual([])
+        expect(await removedSetNames()).toEqual([])
+        expect(await restorableCastNames(db, FIXTURE_PROJECT_ID, book.characters)).toEqual([])
+      } finally {
+        await emptyFilm()
+      }
+    })
+
+    it('forgets nothing when the redraft stops, so the book that is kept still matches', async () => {
+      await emptyFilm()
+      frozenCastMode.value = 'invented'
+      try {
+        await removedHelenAndKitchen()
+        vi.stubEnv('MOCK_PROVIDERS', '')
+        callLlm.mockReset()
+        callLlm.mockResolvedValue({ text: 'This is not a book.' })
+
+        await expect(
+          draftDirectorsBook(FIXTURE_PROJECT_ID, undefined, { fresh: true }),
+        ).rejects.toThrow(NonRetriableError)
+
+        expect(await removedCastNames()).toEqual(['Helen'])
+        expect(await removedSetNames()).toEqual(["Helen's kitchen"])
+      } finally {
+        await emptyFilm()
+      }
+    })
+
+    it('an ordinary redraft still remembers them', async () => {
+      await emptyFilm()
+      frozenCastMode.value = 'invented'
+      try {
+        await removedHelenAndKitchen()
+        await draftDirectorsBook(FIXTURE_PROJECT_ID)
+        expect(await removedCastNames()).toEqual(['Helen'])
+        expect(await removedSetNames()).toEqual(["Helen's kitchen"])
+      } finally {
+        await emptyFilm()
+      }
+    })
+
+    it("casts the channel's character again when the producer had removed it", async () => {
+      await emptyFilm()
+      frozenCastMode.value = 'invented'
+      const { channelId } = await channelForProject(db, FIXTURE_PROJECT_ID)
+      const character = await createChannelCharacter(db, {
+        channelId,
+        name: 'Mara',
+        role: 'the viewer, painted',
+        identityString: 'a quiet figure in a grey coat',
+        guardrail: 'never mocked',
+      })
+      await setChannelCharacterPhotos(db, character.id, [
+        {
+          r2Key: 'boom-busters/channels/c/characters/k/f1.png',
+          contentHash: 'f1',
+          mimeType: 'image/png' as const,
+          width: 1024,
+          height: 1024,
+          view: 'front' as const,
+          origin: 'generated' as const,
+        },
+      ])
+      try {
+        await draftDirectorsBook(FIXTURE_PROJECT_ID)
+        const [first] = await listCastMembers(db, FIXTURE_PROJECT_ID)
+        expect(first!.name).toBe('Mara')
+        await dismissCastMember(db, first!.id)
+
+        // An ordinary redraft leaves the film without its viewer.
+        await draftDirectorsBook(FIXTURE_PROJECT_ID)
+        expect(
+          (await listCastMembers(db, FIXTURE_PROJECT_ID)).filter((m) => m.channelCharacterId),
+        ).toEqual([])
+
+        const book = await draftDirectorsBook(FIXTURE_PROJECT_ID, undefined, { fresh: true })
+        const mara = (await listCastMembers(db, FIXTURE_PROJECT_ID)).find(
+          (member) => member.channelCharacterId === character.id,
+        )
+        expect(mara).toMatchObject({ name: 'Mara', kind: 'invented' })
+        expect(mara!.id).not.toBe(first!.id)
+        expect(mara!.photos.map((photo) => photo.r2Key)).toEqual([
+          `boom-busters/cast/${FIXTURE_PROJECT_ID}/f1.png`,
+        ])
+        // The book was told she is cast (the mock lists the cast in its order).
+        expect(book.characters.map((c) => c.name)).toContain('Mara')
+      } finally {
+        await emptyFilm()
+        await db.delete(channelCharacters).where(eq(channelCharacters.id, character.id))
+      }
+    })
+  })
+
   it('names the photographed cast for the shot list, and only them', async () => {
     for (const member of await listCastMembers(db, FIXTURE_PROJECT_ID)) {
       await deleteCastMember(db, member.id)
