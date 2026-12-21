@@ -4,9 +4,11 @@ import type { CastPhoto, Character } from '@boom-busters/schemas'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import { createCase, truncateCases } from './cases'
 import {
+  castHasChannelCharacter,
   castMemberByXHandle,
   deleteCastMember,
   dismissCastMember,
+  forgetRemovedCast,
   getCastMember,
   insertCastMember,
   listCastMembers,
@@ -494,6 +496,97 @@ suite('cast members', () => {
       await createProjectFromCase(db, { caseId: otherKase.id, title: 'Another film' })
     ).id
     expect(await castMemberByXHandle(db, otherProjectId, 'EMostaque')).toBeNull()
+  })
+
+  describe('forgetting removed people (decision 550)', () => {
+    const maya: Character = {
+      name: 'Maya',
+      role: 'the viewer',
+      identityString: 'a woman in a green coat',
+      guardrail: '',
+    }
+
+    it('deletes every removed member of this project, and no live one', async () => {
+      await insertCastMember(db, { projectId, name: 'Prem Akkaraju', role: 'CEO' })
+      const emad = await insertCastMember(db, { projectId, name: 'Emad Mostaque', role: 'Founder' })
+      const helen = await insertCastMember(db, { projectId, name: 'Helen', role: 'the viewer' })
+      await dismissCastMember(db, emad.id)
+      await dismissCastMember(db, helen.id)
+      const other = await createProjectFromCase(db, {
+        caseId: (
+          await createCase(db, {
+            channelId: (await ensureFirstChannel(db)).id,
+            title: 'Another',
+            category: 'collapse',
+          })
+        ).id,
+        title: 'Another',
+      })
+      const stranger = await insertCastMember(db, { projectId: other.id, name: 'Helen', role: 'x' })
+      await dismissCastMember(db, stranger.id)
+
+      expect(await forgetRemovedCast(db, projectId)).toEqual(['Emad Mostaque', 'Helen'])
+
+      expect((await listCastMembers(db, projectId)).map((m) => m.name)).toEqual(['Prem Akkaraju'])
+      expect(await listDismissedCastNames(db, projectId)).toEqual([])
+      expect(await listDismissedCastNames(db, other.id)).toEqual(['Helen'])
+      expect(await forgetRemovedCast(db, projectId)).toEqual([])
+    })
+
+    it('lets the book cast a forgotten name as someone new', async () => {
+      await seedCastFromCharacters(db, projectId, [maya])
+      const [first] = await listCastMembers(db, projectId)
+      await dismissCastMember(db, first!.id)
+      expect(await seedCastFromCharacters(db, projectId, [maya])).toEqual([])
+
+      await forgetRemovedCast(db, projectId)
+
+      const [again] = await seedCastFromCharacters(db, projectId, [maya])
+      expect(again).toMatchObject({ name: 'Maya', kind: 'invented', photos: [] })
+      expect(again!.id).not.toBe(first!.id)
+    })
+
+    it("forgets only the channel's character when asked for it alone", async () => {
+      const channel = await ensureFirstChannel(db)
+      const character = await createChannelCharacter(db, {
+        channelId: channel.id,
+        name: 'Mara',
+        role: 'the viewer',
+        identityString: 'a quiet figure in a grey coat',
+        guardrail: '',
+      })
+      try {
+        const mara = await seedCastFromChannelCharacter(db, projectId, character, [])
+        const helen = await insertCastMember(db, { projectId, name: 'Helen', role: 'a friend' })
+        await dismissCastMember(db, mara!.id)
+        await dismissCastMember(db, helen.id)
+
+        expect(await forgetRemovedCast(db, projectId, 'channel-character')).toEqual(['Mara'])
+
+        expect(await listDismissedCastNames(db, projectId)).toEqual(['Helen'])
+        expect(await castHasChannelCharacter(db, projectId, character)).toBe(false)
+      } finally {
+        await db.delete(channelCharacters).where(eq(channelCharacters.id, character.id))
+      }
+    })
+
+    it("leaves the channel's character alone while it is live", async () => {
+      const channel = await ensureFirstChannel(db)
+      const character = await createChannelCharacter(db, {
+        channelId: channel.id,
+        name: 'Mara',
+        role: 'the viewer',
+        identityString: 'a quiet figure in a grey coat',
+        guardrail: '',
+      })
+      try {
+        await seedCastFromChannelCharacter(db, projectId, character, [])
+        expect(await forgetRemovedCast(db, projectId, 'channel-character')).toEqual([])
+        expect(await castHasChannelCharacter(db, projectId, character)).toBe(true)
+      } finally {
+        await db.delete(channelCharacters).where(eq(channelCharacters.id, character.id))
+      }
+    })
   })
 
   it('deletes a member, and the project deletion cascades the rest', async () => {

@@ -9,9 +9,11 @@ import { projectSets } from './schema'
 import { createProjectFromCase, deleteProjectsExcept } from './projects'
 import {
   dismissProjectSet,
+  forgetRemovedSets,
   getProjectSet,
   insertProjectSet,
   listProjectSets,
+  listSetsForBook,
   restorableSetNames,
   restoreSetsFromLocations,
   seedSetsFromLocations,
@@ -319,6 +321,56 @@ suite('project sets', () => {
     expect(added).toEqual([])
     expect(await listProjectSets(db, projectId)).toEqual([])
     expect(await getProjectSet(db, gone.id)).toBeNull()
+  })
+
+  describe('forgetting removed sets (decision 550)', () => {
+    const locations = [
+      { name: 'The lobby', look: 'marble floor, a glass revolving door' },
+      { name: 'The trading floor', look: 'cold blue light, rows of monitors' },
+    ]
+
+    it('deletes every removed set of this project, and no live one', async () => {
+      await seedSetsFromLocations(db, projectId, locations)
+      const [lobby] = await listProjectSets(db, projectId)
+      await dismissProjectSet(db, lobby!.id)
+      const park = await insertProjectSet(db, { projectId, name: 'The car park', look: 'x' })
+      await dismissProjectSet(db, park.id)
+
+      expect(await forgetRemovedSets(db, projectId)).toEqual(['The lobby', 'The car park'])
+
+      expect((await listProjectSets(db, projectId)).map((set) => set.name)).toEqual([
+        'The trading floor',
+      ])
+      expect(await restorableSetNames(db, projectId, locations)).toEqual([])
+      expect(await forgetRemovedSets(db, projectId)).toEqual([])
+    })
+
+    it('lets the book build a forgotten name as a new set', async () => {
+      await seedSetsFromLocations(db, projectId, locations)
+      const [lobby] = await listProjectSets(db, projectId)
+      await dismissProjectSet(db, lobby!.id)
+      expect(await seedSetsFromLocations(db, projectId, locations)).toEqual([])
+
+      await forgetRemovedSets(db, projectId)
+
+      const [again] = await seedSetsFromLocations(db, projectId, locations)
+      expect(again).toMatchObject({ name: 'The lobby', look: locations[0]!.look, plates: [] })
+      expect(again!.id).not.toBe(lobby!.id)
+    })
+
+    it('lists only the live sets for a book that starts over', async () => {
+      await seedSetsFromLocations(db, projectId, locations)
+      const [lobby] = await listProjectSets(db, projectId)
+      await dismissProjectSet(db, lobby!.id)
+
+      expect((await listSetsForBook(db, projectId)).map((set) => set.name)).toEqual([
+        'The trading floor',
+        'The lobby',
+      ])
+      expect(await listSetsForBook(db, projectId, { removed: false })).toEqual([
+        { name: 'The trading floor', look: locations[1]!.look },
+      ])
+    })
   })
 
   describe('restoring removed sets from the book (decision 291)', () => {

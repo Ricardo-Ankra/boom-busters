@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, sql } from 'drizzle-orm'
+import { and, asc, eq, isNotNull, isNull, sql } from 'drizzle-orm'
 import {
   MAX_SET_PLATES,
   ProjectSetSchema,
@@ -57,10 +57,14 @@ export async function listProjectSets(db: Database, projectId: string): Promise<
  * them for the same rooms: the seeder matches by exact name, so a renamed room
  * came back as a second set, and a removed one came back live under a new name.
  * A removed set the book names again stays removed and is offered for restore.
+ *
+ * `removed: false` leaves the removed sets out, for a redraft that starts the
+ * sets over (decision 550): the book is told only the rooms still built.
  */
 export async function listSetsForBook(
   db: Database,
   projectId: string,
+  options: { removed?: boolean } = {},
 ): Promise<{ name: string; look: string }[]> {
   const rows = await db
     .select({
@@ -73,7 +77,7 @@ export async function listSetsForBook(
     .orderBy(asc(projectSets.createdAt), asc(projectSets.id))
   const ordered = [
     ...rows.filter((row) => row.dismissedAt === null),
-    ...rows.filter((row) => row.dismissedAt !== null),
+    ...(options.removed === false ? [] : rows.filter((row) => row.dismissedAt !== null)),
   ]
   const seen = new Set<string>()
   const sets: { name: string; look: string }[] = []
@@ -260,6 +264,23 @@ export async function dismissProjectSet(db: Database, id: string): Promise<void>
 /** Hard delete, for tests and for tearing a project's sets down completely. */
 export async function deleteProjectSet(db: Database, id: string): Promise<void> {
   await db.delete(projectSets).where(eq(projectSets.id, id))
+}
+
+/**
+ * Forget the sets the producer removed (decision 550), `forgetRemovedCast`
+ * with different nouns: their rows are deleted, so a redraft that starts the
+ * sets over is not handed the old names and builds what it writes as new.
+ * Live sets are never touched. The plates went at removal, so no object is
+ * orphaned. Returns the names forgotten, in the sets' order.
+ */
+export async function forgetRemovedSets(db: Database, projectId: string): Promise<string[]> {
+  const rows = await db
+    .delete(projectSets)
+    .where(and(eq(projectSets.projectId, projectId), isNotNull(projectSets.dismissedAt)))
+    .returning({ id: projectSets.id, name: projectSets.name, createdAt: projectSets.createdAt })
+  return rows
+    .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id))
+    .map((row) => row.name)
 }
 
 /**

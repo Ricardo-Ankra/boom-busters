@@ -249,6 +249,38 @@ export async function deleteCastMember(db: Database, id: string): Promise<void> 
 }
 
 /**
+ * Forget the people the producer removed (decision 550): their rows are
+ * deleted, so nothing remembers the names. A redraft that starts the cast
+ * over calls this, since a remembered name is handed back to the book and
+ * then stays removed (decisions 536, 291), which leaves no way to a new cast.
+ * Live members are never touched. The photos went at removal, so no object
+ * is orphaned.
+ *
+ * `only: 'channel-character'` forgets just the channel's recurring character,
+ * so the book's draft seeds it again before anything else is forgotten.
+ * Returns the names forgotten, in the cast's order.
+ */
+export async function forgetRemovedCast(
+  db: Database,
+  projectId: string,
+  only?: 'channel-character',
+): Promise<string[]> {
+  const rows = await db
+    .delete(castMembers)
+    .where(
+      and(
+        eq(castMembers.projectId, projectId),
+        isNotNull(castMembers.dismissedAt),
+        only === 'channel-character' ? isNotNull(castMembers.channelCharacterId) : undefined,
+      ),
+    )
+    .returning({ id: castMembers.id, name: castMembers.name, createdAt: castMembers.createdAt })
+  return rows
+    .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id))
+    .map((row) => row.name)
+}
+
+/**
  * The X handle this person posts under (decision 284). Stored lower case
  * without a leading `@`, whatever case or form the owner typed it in, so the
  * social card's avatar lookup (`castMemberByXHandle`) is a plain equality
