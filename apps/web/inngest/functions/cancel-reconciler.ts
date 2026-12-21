@@ -1,8 +1,15 @@
-import { cancelRunsForProject, clearProjectJobs, markProjectCancelled } from '@boom-busters/db'
+import {
+  cancelRunsForProject,
+  clearProjectJobs,
+  listProjectOpenStillBatches,
+  markProjectCancelled,
+  setStillBatchState,
+} from '@boom-busters/db'
 import { db } from '@/lib/db'
 import { notify } from '@/lib/notify'
 import { inngest } from '../client'
 import { events } from '../events'
+import { batchService } from '../lib/still-batches'
 import { resolveRunRowId } from '../middleware/run-mirror'
 
 /**
@@ -57,6 +64,33 @@ export const cancelReconciler = inngest.createFunction(
         projectId,
       })
       return cancelRunsForProject(db, projectId, { exceptRunId: ownRunRow })
+    })
+
+    // Stop the Google jobs the stopped fetch left running, so they stop costing
+    // money. The rows stay uncollected: a later Fetch visuals adopts them. A
+    // `sending` row has no job name yet and is left to the checker's stale rule.
+    await step.run('cancel-still-batches', async () => {
+      const open = (await listProjectOpenStillBatches(db, projectId)).filter(
+        (row) => row.state === 'sent' && row.batchName !== null,
+      )
+      if (open.length === 0) return
+      let service: Awaited<ReturnType<typeof batchService>>
+      try {
+        service = await batchService()
+      } catch (error) {
+        console.error('[cancel-reconciler] no batch service:', (error as Error).message)
+        return
+      }
+      for (const row of open) {
+        try {
+          await service.api.cancel(row.batchName!, service.options)
+        } catch (error) {
+          // One refusal must not fail Stop or hide the others.
+          console.error('[cancel-reconciler] still batch cancel failed:', (error as Error).message)
+          continue
+        }
+        await setStillBatchState(db, row.id, 'cancelled')
+      }
     })
 
     return { projectId, reason, runsClosed: closed }

@@ -11,6 +11,7 @@ import { draftRunner } from './draft-runner'
 import { failureMirror } from './failure-mirror'
 import { keywordMeasurer } from './keyword-measurer'
 import { linkCommentRunner } from './link-comment-runner'
+import { stillBatchChecker } from './still-batch-checker'
 import { motionDerivationCancelled, motionExemplarDeriver } from './motion-exemplar-deriver'
 import { motionExemplarRefiner } from './motion-exemplar-refiner'
 import { motionReferenceReader } from './motion-reference-reader'
@@ -102,6 +103,7 @@ export const functions = [
   teaserShotFetcher,
   publishRunner,
   linkCommentRunner,
+  stillBatchChecker,
   thumbnailSetRunner,
 ]
 
@@ -120,6 +122,7 @@ export {
   failureMirror,
   keywordMeasurer,
   linkCommentRunner,
+  stillBatchChecker,
   motionDerivationCancelled,
   motionExemplarDeriver,
   motionExemplarRefiner,

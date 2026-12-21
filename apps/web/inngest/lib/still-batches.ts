@@ -166,7 +166,7 @@ export async function planStillBatches(
 // The batch service
 // ---------------------------------------------------------------------------
 
-async function batchService(): Promise<{ api: StillBatchApi; options: StockCallOptions }> {
+export async function batchService(): Promise<{ api: StillBatchApi; options: StockCallOptions }> {
   if (mockProvidersEnabled()) return { api: mockStillBatch, options: {} }
   const { google } = await visualCredentials(db, env.SECRETS_ENCRYPTION_KEY)
   if (!google) {

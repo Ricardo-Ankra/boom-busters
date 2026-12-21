@@ -106,6 +106,9 @@ const SINGLETONS: Record<string, { key: string; mode: 'cancel' } | null> = {
   //   record; its `concurrency: [{ limit: 1 }]` queues a manual request behind a
   //   sweep, and a post is idempotent: a posted record is no longer due.
   'link-comment-runner': null,
+  // - still-batch-checker is a cron with no event data; `concurrency: [{ limit: 1 }]`
+  //   stops overlapping ticks, and every step is idempotent per row.
+  'still-batch-checker': null,
   'analytics-runner': null,
   'bible-drafter': null,
   'bible-researcher': null,
