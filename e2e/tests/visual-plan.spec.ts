@@ -215,7 +215,7 @@ test.describe('a graphic slot (decision 268, Plan B)', () => {
       waiting.getByRole('button', { name: 'Add logo for Acme Capital (E2E)' }),
     ).toBeVisible()
     await expect(waiting.getByText('logo: Acme Capital (E2E) (upload)')).toBeVisible()
-    // The PRICE is unchanged at $0.07 (the still is the only paid slot):
+    // The PRICE is $0.04, the batch rate (the still is the only paid slot):
     // "a graphic costs nothing to fetch" is true of the money. It is not
     // true of the slot count: the resolved graphic never counts (nothing is
     // owed), but the placeholder one still reads as "not resolved" the same

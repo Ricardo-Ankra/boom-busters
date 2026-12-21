@@ -16223,7 +16223,7 @@ Decisions made:
 embarrassing-moments film: at the plan, press "Redraft with a new cast and
 sets", then Re-plan shot list.
 
-## Fetch visuals batches its Google stills at half price (decision 552)
+## Fetch visuals batches its Google stills at half price (decision 553)
 
 Fetch visuals drew every still one request at a time at the standard rate.
 Google's Batch API prices the same image calls at 50% in exchange for a wait of
