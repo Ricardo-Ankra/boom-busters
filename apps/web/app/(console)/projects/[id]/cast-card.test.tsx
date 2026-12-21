@@ -17,6 +17,8 @@ const actions = vi.hoisted(() => ({
   generateCastPortraitAction: vi.fn(),
   chooseCastPortraitAction: vi.fn(),
   addCharacterAction: vi.fn(),
+  redrawPortraitsAction: vi.fn(),
+  keepRedrawnPortraitAction: vi.fn(),
 }))
 vi.mock('./cast-actions', () => actions)
 
@@ -499,6 +501,109 @@ describe('CastCard', () => {
       renderInvented([maya], ['Dev'])
       await userEvent.click(screen.getByRole('button', { name: 'Restore from the book' }))
       expect(actions.restoreCastFromBookAction).toHaveBeenCalledWith(PROJECT)
+    })
+
+    describe('portraits drawn in an older style', () => {
+      const redrawn = {
+        id: 'cand-2',
+        provider: 'gemini',
+        kind: 'image',
+        sourceUrl: 'https://img/redrawn.png',
+        thumbUrl: 'https://img/redrawn-thumb.png',
+        r2Key: 'boom-busters/stills/p/redrawn.png',
+        width: 1024,
+        height: 1024,
+      }
+      const renderFlagged = (flagged: string[] = ['gen1']) =>
+        render(
+          <CastCard
+            projectId={PROJECT}
+            members={[maya]}
+            photoUrls={{ gen1: 'https://img/gen1' }}
+            castMode="invented"
+            outOfStyleHashes={flagged}
+            redrawPortraitPriceUsd={0.15}
+          />,
+        )
+
+      it('shows the badge and the redraw button with its estimate only when something is flagged', () => {
+        renderFlagged()
+        expect(screen.getAllByText('Drawn in an older style')).toHaveLength(1)
+        expect(
+          screen.getByRole('button', {
+            name: 'Redraw portraits in the current style · est. $0.15',
+          }),
+        ).toBeInTheDocument()
+      })
+
+      it('prices the button by the flagged count', () => {
+        const second = { ...maya.photos[0]!, contentHash: 'gen2', view: 'three-quarter' as const }
+        render(
+          <CastCard
+            projectId={PROJECT}
+            members={[{ ...maya, photos: [...maya.photos, second] }]}
+            photoUrls={{}}
+            castMode="invented"
+            outOfStyleHashes={['gen1', 'gen2']}
+            redrawPortraitPriceUsd={0.15}
+          />,
+        )
+        expect(
+          screen.getByRole('button', {
+            name: 'Redraw portraits in the current style · est. $0.30',
+          }),
+        ).toBeInTheDocument()
+      })
+
+      it('shows neither when nothing is flagged', () => {
+        renderFlagged([])
+        expect(screen.queryByText('Drawn in an older style')).toBeNull()
+        expect(screen.queryByRole('button', { name: /Redraw portraits/ })).toBeNull()
+      })
+
+      it('shows each redraw beside its photo; Keep sends the candidate', async () => {
+        actions.redrawPortraitsAction.mockResolvedValue({
+          ok: true,
+          redraws: [{ memberId: maya.id, view: 'front', candidate: redrawn }],
+        })
+        renderFlagged()
+        await userEvent.click(screen.getByRole('button', { name: /Redraw portraits/ }))
+        expect(actions.redrawPortraitsAction).toHaveBeenCalledWith(PROJECT)
+        await userEvent.click(await screen.findByRole('button', { name: 'Keep' }))
+        expect(actions.keepRedrawnPortraitAction).toHaveBeenCalledWith({
+          memberId: maya.id,
+          view: 'front',
+          r2Key: redrawn.r2Key,
+          sourceUrl: redrawn.sourceUrl,
+          width: 1024,
+          height: 1024,
+        })
+        await waitFor(() => expect(screen.queryByRole('button', { name: 'Keep' })).toBeNull())
+      })
+
+      it('Discard removes the redraw without calling an action', async () => {
+        actions.redrawPortraitsAction.mockResolvedValue({
+          ok: true,
+          redraws: [{ memberId: maya.id, view: 'front', candidate: redrawn }],
+        })
+        renderFlagged()
+        await userEvent.click(screen.getByRole('button', { name: /Redraw portraits/ }))
+        await userEvent.click(await screen.findByRole('button', { name: 'Discard' }))
+        expect(actions.keepRedrawnPortraitAction).not.toHaveBeenCalled()
+        expect(screen.queryByRole('button', { name: 'Keep' })).toBeNull()
+        expect(screen.queryByRole('button', { name: 'Discard' })).toBeNull()
+      })
+
+      it('says why when the redraw is refused', async () => {
+        actions.redrawPortraitsAction.mockResolvedValue({ ok: false, error: 'Nope.' })
+        renderFlagged()
+        await userEvent.click(screen.getByRole('button', { name: /Redraw portraits/ }))
+        await waitFor(() =>
+          expect(toast).toHaveBeenCalledWith(
+            expect.objectContaining({ title: 'That did not work', description: 'Nope.' }),
+          ),
+        )
+      })
     })
   })
 })

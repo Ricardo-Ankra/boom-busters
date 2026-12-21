@@ -3,9 +3,11 @@
 import {
   channelForProject,
   dismissCastMember,
+  getActiveChannelCharacter,
   getCastMember,
   getProject,
   insertCastMember,
+  listCastMembers,
   restoreCastFromPrincipals,
   setCastPhotos,
   updateCastMember,
@@ -23,6 +25,7 @@ import {
   CastPhotoMimeSchema,
   CastPhotoViewSchema,
   DirectorsBookSchema,
+  imageLookOf,
   MAX_CAST_PHOTOS,
   referencePhotos,
   UlidSchema,
@@ -39,9 +42,13 @@ import { makePortrait } from '@/inngest/lib/cast-portraits'
 import {
   generatedFrontOf,
   generatePortraitCandidates,
+  portraitBrief,
+  portraitEraRules,
   storeCastPortrait,
   uploadedFrontOf,
 } from '@/lib/cast-portraits'
+import type { PortraitView } from '@/lib/cast-portraits'
+import { isOutOfStyle, ownPicturesOf } from '@/lib/portrait-style'
 import { portraitStyleKey } from '@/lib/portrait-style-key'
 import { db } from '@/lib/db'
 import { recordRepairs } from '@/lib/notices'
@@ -54,8 +61,10 @@ import {
   headObject,
   presignPut,
   putObject,
+  stillKey,
   storageConfigured,
 } from '@/lib/storage'
+import { generateStillsInScope } from '@/lib/visual-assets'
 
 /**
  * The Cast card's buttons (decision 253): add a person, upload their
@@ -254,6 +263,149 @@ export async function chooseCastPortraitAction(input: {
     const styleKey = await portraitStyleKey(member.projectId)
     await storeCastPortrait(member, input, input.view, {
       replaceGeneratedFront: input.view === 'front',
+      ...(styleKey ? { styleKey } : {}),
+    })
+    refresh(member.projectId)
+    return { ok: true }
+  } catch (error) {
+    return failure(error, 'The portrait could not be saved.')
+  }
+}
+
+/**
+ * One redraw of a portrait drawn under an older style: the member, the view it
+ * would replace, and the candidate to review. Nothing is stored until
+ * `keepRedrawnPortraitAction`.
+ */
+interface PortraitRedraw {
+  memberId: string
+  view: PortraitView
+  candidate: SlotCandidate
+}
+
+/**
+ * Redraw every generated portrait that was drawn under an older style, one
+ * candidate each, from the member's own face: the front from the existing front
+ * as the reference, a three-quarter view from the current front. The channel's
+ * style picture travels with each call (the generator adds it). A portrait the
+ * owner supplied, or the copy of one, is never redrawn. Candidates only: the
+ * owner keeps or discards each.
+ */
+export async function redrawPortraitsAction(
+  projectId: string,
+): Promise<ActionResult & { redraws?: PortraitRedraw[] }> {
+  await requireOwner()
+  const invalid = badIds(projectId)
+  if (invalid) return invalid
+  if (!(await getProject(db, projectId)))
+    return { ok: false, error: 'This project no longer exists.' }
+  try {
+    const frozen = await channelForProject(db, projectId)
+    const look = imageLookOf(frozen.bible)
+    const character = await getActiveChannelCharacter(db, frozen.channelId)
+    const members = (await listCastMembers(db, projectId)).filter(
+      (member) => member.kind === 'invented',
+    )
+    const jobs: { member: CastMember; view: PortraitView; from: CastPhoto | undefined }[] = []
+    for (const member of members) {
+      const own = ownPicturesOf(member, character)
+      const front = member.photos.find((photo) => photo.view === 'front')
+      for (const photo of member.photos) {
+        if (photo.view !== 'front' && photo.view !== 'three-quarter') continue
+        if (!isOutOfStyle(photo, look, own)) continue
+        // An angle is drawn from the front; without one there is nothing to draw it from.
+        if (photo.view === 'three-quarter' && !front) continue
+        jobs.push({ member, view: photo.view, from: front })
+      }
+    }
+    if (jobs.length === 0) {
+      return { ok: false, error: 'Every portrait is already in the current style.' }
+    }
+    if (!storageConfigured()) return { ok: false, error: NO_STORAGE }
+
+    const eraRules = await portraitEraRules(projectId)
+    const redraws: PortraitRedraw[] = []
+    let firstFailure: string | undefined
+    for (const { member, view, from } of jobs) {
+      // Only the front rides as the reference, never the older portrait being replaced.
+      const drawn: CastMember = { ...member, photos: from ? [from] : [] }
+      try {
+        const [candidate] = await generateStillsInScope(
+          portraitBrief(drawn, view === 'front' ? 'front-from-reference' : view, eraRules),
+          {
+            settings: frozen.settings,
+            imageLook: look,
+            projectId,
+            channelId: null,
+            cast: [drawn],
+            sets: [],
+            storeKey: (contentHash) => stillKey({ projectId, contentHash }),
+          },
+          { kind: 'portrait' },
+        )
+        if (candidate) redraws.push({ memberId: member.id, view, candidate })
+        else firstFailure ??= 'No portrait came back. Try again.'
+      } catch (error) {
+        firstFailure ??= failure(error, 'The portrait could not be generated.').error
+      }
+    }
+    if (redraws.length === 0) {
+      return { ok: false, error: firstFailure ?? 'No portrait came back. Try again.' }
+    }
+    return {
+      ok: true,
+      redraws,
+      ...(firstFailure ? { warning: `Some portraits were not redrawn: ${firstFailure}` } : {}),
+    }
+  } catch (error) {
+    return failure(error, 'The portraits could not be redrawn.')
+  }
+}
+
+/**
+ * Keep one redraw: it replaces the generated photo of its own view and records
+ * the style it was drawn under. The client names the candidate, never a place
+ * to read from; `storeCastPortrait` reads it through `candidateBytes`, which
+ * refuses any key outside this project's stills prefix.
+ */
+export async function keepRedrawnPortraitAction(input: {
+  memberId: string
+  view: 'front' | 'three-quarter'
+  r2Key?: string | null
+  sourceUrl: string
+  width: number
+  height: number
+}): Promise<ActionResult> {
+  await requireOwner()
+  const invalid = badIds(input.memberId)
+  if (invalid) return invalid
+  if (
+    (input.view !== 'front' && input.view !== 'three-quarter') ||
+    !Number.isInteger(input.width) ||
+    input.width <= 0 ||
+    !Number.isInteger(input.height) ||
+    input.height <= 0
+  ) {
+    return { ok: false, error: 'That candidate could not be recorded.' }
+  }
+  const member = await getCastMember(db, input.memberId)
+  if (!member) return { ok: false, error: 'This cast member no longer exists.' }
+  if (member.kind !== 'invented') {
+    return { ok: false, error: 'Only an invented cast member has a generated portrait.' }
+  }
+  try {
+    // The owner's own picture is never replaced, even when it sits in the film as a generated copy.
+    const { channelId } = await channelForProject(db, member.projectId)
+    const own = ownPicturesOf(member, await getActiveChannelCharacter(db, channelId))
+    const replaced = member.photos.find(
+      (photo) => photo.view === input.view && photo.origin === 'generated',
+    )
+    if (replaced && own.has(replaced.contentHash)) {
+      return { ok: false, error: 'That is your own picture; it is kept as it is.' }
+    }
+    const styleKey = await portraitStyleKey(member.projectId)
+    await storeCastPortrait(member, input, input.view, {
+      replaceGeneratedView: true,
       ...(styleKey ? { styleKey } : {}),
     })
     refresh(member.projectId)

@@ -4,6 +4,7 @@ import {
   BIBLE_SECTION_ORDER,
   EXAMPLE_SLOT_IDS,
   bibleSaveBlockers,
+  imageLookOf,
   isBibleComplete,
   jobIsRunning,
   liveFlags,
@@ -469,6 +470,7 @@ export function BibleTab({
               photoUrls={characterPhotoUrls}
               disabled={archived}
               castMode={bible.castMode}
+              styleLook={imageLookOf(currentVersion.bible)}
             />
           ) : null}
         </React.Fragment>

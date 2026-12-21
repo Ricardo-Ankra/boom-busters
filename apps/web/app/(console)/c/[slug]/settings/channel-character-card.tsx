@@ -5,7 +5,13 @@ import {
   CAST_IDENTITY_MAX,
   CHANNEL_CHARACTER_NAME_MAX,
 } from '@boom-busters/schemas'
-import type { CastMode, CastPhoto, ChannelCharacter, SlotCandidate } from '@boom-busters/schemas'
+import type {
+  CastMode,
+  CastPhoto,
+  ChannelCharacter,
+  ImageLook,
+  SlotCandidate,
+} from '@boom-busters/schemas'
 import * as React from 'react'
 import { candidateThumb } from '@/components/candidate-media'
 import { ConfirmButton } from '@/components/confirm-button'
@@ -14,6 +20,7 @@ import { Input, Label } from '@/components/ui/input'
 import { useToast } from '@/components/ui/toast'
 import { fingerprint } from '@/lib/client-hash'
 import { readImageSize, toUploadableImage } from '@/lib/client-image'
+import { isOutOfStyle, ownPicturesOf } from '@/lib/portrait-style'
 import {
   chooseCharacterCandidateAction,
   createCharacterReferenceUploadAction,
@@ -104,6 +111,7 @@ export function ChannelCharacterCard({
   photoUrls: initialUrls,
   disabled,
   castMode,
+  styleLook,
 }: {
   channelId: string
   /** The channel's Cast setting as shown now; the character is only used for Invented characters. */
@@ -113,6 +121,8 @@ export function ChannelCharacterCard({
   photoUrls: PhotoUrls
   /** The channel is archived, or another change is in flight. */
   disabled: boolean
+  /** The channel's image look now, to flag portraits drawn under an older style. */
+  styleLook?: ImageLook
 }) {
   const { toast } = useToast()
   const idPrefix = React.useId()
@@ -305,6 +315,12 @@ export function ChannelCharacterCard({
   const front = character ? photoOfView(character, 'front') : undefined
   const threeQuarter = character ? photoOfView(character, 'three-quarter') : undefined
   const reference = character?.reference ?? null
+  // Judged against the channel's current look; the owner's own pictures are never flagged.
+  const ownPictures = character
+    ? ownPicturesOf({ channelCharacterId: character.id }, character)
+    : null
+  const older = (photo: CastPhoto | undefined): boolean =>
+    Boolean(styleLook && photo && ownPictures && isOutOfStyle(photo, styleLook, ownPictures))
   const canDraw = reference !== null || (character?.identityString.trim() ?? '') !== ''
 
   const field = (key: keyof Form) => ({
@@ -489,12 +505,14 @@ export function ChannelCharacterCard({
               photo={front}
               url={front ? urls[front.contentHash] : null}
               view="front"
+              outOfStyle={older(front)}
             />
             <Picture
               name={character.name}
               photo={threeQuarter}
               url={threeQuarter ? urls[threeQuarter.contentHash] : null}
               view="three-quarter"
+              outOfStyle={older(threeQuarter)}
             />
           </div>
 
@@ -645,11 +663,13 @@ function Picture({
   photo,
   url,
   view,
+  outOfStyle = false,
 }: {
   name: string
   photo: CastPhoto | undefined
   url: string | null | undefined
   view: 'reference' | 'front' | 'three-quarter'
+  outOfStyle?: boolean
 }) {
   const label =
     view === 'reference' ? 'Your picture' : view === 'front' ? 'Front view' : 'Three-quarter view'
@@ -673,6 +693,11 @@ function Picture({
         </div>
       )}
       <span className={mutedClass}>{label}</span>
+      {outOfStyle ? (
+        <span className="w-fit rounded-[4px] bg-[var(--color-surface-2)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--color-warning)]">
+          Drawn in an older style
+        </span>
+      ) : null}
     </div>
   )
 }

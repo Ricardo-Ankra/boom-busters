@@ -2,6 +2,7 @@ import {
   approvedTalkingPointSet,
   currentBible,
   shortsEnabledForProject,
+  getActiveChannelCharacter,
   getChannel,
   getDossier,
   listDossierDocumentSummaries,
@@ -37,6 +38,8 @@ import {
   noticesFor,
   parseOccupants,
 } from '@boom-busters/schemas'
+import { portraitBrief } from '@/lib/cast-portraits'
+import { isOutOfStyle, ownPicturesOf } from '@/lib/portrait-style'
 import { presignGet, storageConfigured } from '@/lib/storage'
 import { notFound } from 'next/navigation'
 import { ActivityList } from '@/components/activity-list'
@@ -185,6 +188,30 @@ export default async function ProjectPage({
         ])
       : [[], []]
   const plateEstimate = showCast ? await plateEstimateUsd(channel.channelId) : 0
+  // Generated portraits drawn under an older style than the film's frozen look, judged
+  // against the film's own bible. A copy of the channel character's own picture is never one.
+  const outOfStyleHashes: string[] = []
+  let redrawPortraitPriceUsd = 0
+  if (showCast && castMode === 'invented') {
+    const look = imageLookOf(channel.bible)
+    const character = await getActiveChannelCharacter(db, channel.channelId)
+    for (const member of cast.filter((entry) => entry.kind === 'invented')) {
+      const own = ownPicturesOf(member, character)
+      for (const photo of member.photos) {
+        if (isOutOfStyle(photo, look, own)) outOfStyleHashes.push(photo.contentHash)
+      }
+    }
+    const sample = cast.find((entry) => entry.kind === 'invented')
+    if (outOfStyleHashes.length > 0 && sample) {
+      // One portrait on the portrait route, the price every portrait button is bought at.
+      redrawPortraitPriceUsd = await stillsEstimateUsd(
+        [portraitBrief(sample, 'front-from-reference')],
+        project.id,
+        undefined,
+        'portrait',
+      )
+    }
+  }
   // From the film's frozen bible (`channel.bible`), the look its pictures are drawn in.
   const styleWarnings = await styleRouteWarningsFor(channel.channelId, channel.bible)
   const sheetEstimate = showCast ? await setSheetEstimateUsd(channel.channelId) : 0
@@ -600,6 +627,8 @@ export default async function ProjectPage({
           restorable={restorableCast}
           notices={notices}
           castMode={castMode}
+          outOfStyleHashes={outOfStyleHashes}
+          redrawPortraitPriceUsd={redrawPortraitPriceUsd}
         />
       ) : null}
 
