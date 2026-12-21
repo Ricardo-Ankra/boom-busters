@@ -16222,3 +16222,64 @@ Decisions made:
 **Ships with the Vercel deploy.** No migration, no stack deploy. On the
 embarrassing-moments film: at the plan, press "Redraft with a new cast and
 sets", then Re-plan shot list.
+
+## Fetch visuals batches its Google stills at half price (decision 552)
+
+Fetch visuals drew every still one request at a time at the standard rate.
+Google's Batch API prices the same image calls at 50% in exchange for a wait of
+minutes to hours, and a fetch is not something the owner watches. Fetch now
+sends its Google-routed stills as Gemini batch jobs, waits, and collects them.
+The spike (2026-12-21, about $0.07 spent) showed the instant request body is
+accepted unchanged in a batch line, a 3-request job finished in about 13.5
+minutes, and Google's stated target is up to 24 hours.
+
+- [x] Task 1: live API spike, go. Output fixture kept.
+- [x] Task 2: one Gemini request body for the instant and batch paths.
+- [x] Task 3: the Gemini batch client and a stateless mock.
+- [x] Task 4: the `still_batches` table and its queries.
+- [x] Task 5: the fetch estimate prices batched stills at the batch rate.
+- [x] Task 6: prepare and store a still, split out of the instant path.
+- [x] Task 7: send and collect one batch.
+- [x] Task 8: the visuals runner plans batches, waits and collects.
+- [x] Task 9: a 5-minute checker signals finished batches; Stop cancels them.
+- [x] Task 10: the board shows the batches and offers Finish now at full price.
+- [x] Task 11: end to end, this record, and the whole suite.
+
+Decisions made:
+
+- **Price factor 0.5.** `GEMINI_BATCH_PRICE_FACTOR` is documented in Google's
+  batch guide for all three models, but the pricing page lists a Batch table
+  only for `gemini-2.5-flash-image` and the newer Nano Banana rows, and the
+  API returns no cost to check. After the first real batch, compare Google's
+  billing page. Batch models are `gemini-3.1-flash-image`,
+  `gemini-2.5-flash-image` and `gemini-3-pro-image`.
+- **Jobs hold 25 stills each.** A fetch of many stills sends several jobs.
+- **A send Google rejects falls back to instant drawing at full price.** A 400
+  on the input file fails the whole create, so one bad line cannot lose the
+  rest silently.
+- **A job's display name is its row id.** A retried send looks for the job
+  Google already took instead of buying the stills twice.
+- **The reservation is held across the wait.** On collect it settles for the
+  images returned. Abandoning a done row counts the output file. A file that
+  is gone settles the full reservation, marked unreconciled. Rows with no
+  output release in full.
+- **The checker re-sends the settled signal.** Every 5 minutes it signals
+  each finished row until it is collected. A stale `sending` row is looked up
+  by name, or abandoned after 1 hour. Settled rows with no live run are
+  abandoned after 48 hours; Google's retention is unverified.
+- **Stop cancels sent jobs, and the rows stay.** A later fetch adopts them.
+  Cancel returns nothing from a job that has not finished, so unreturned
+  stills are drawn again at full price.
+- **Finish now at full price acts only on sent rows.** It cancels them, and
+  the run redraws what Google had not returned.
+- **A run parked before the deploy re-plans without buying stills it already
+  drew.**
+- **Stays instant:** redraft and regenerate of one slot (the owner is waiting
+  on it), portraits and plates (the next step needs them at once), thumbnails,
+  Shorts, the stretch re-plan, and the fal reference route (Batch is Google's
+  API only).
+
+**Ships with the Vercel deploy and a migration.** The migration adds
+`still_batches`; the production build applies it. The 5-minute checker is
+registered by the Inngest sync after the deploy. After the first real fetch,
+compare the charge on Google's billing page with the half price shown.

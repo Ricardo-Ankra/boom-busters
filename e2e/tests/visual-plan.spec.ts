@@ -43,9 +43,10 @@ test.describe('the shot plan checkpoint', () => {
     // stock does, so it counts here despite Fetch visuals having nothing to
     // spend on it; the real repair is the card's own "Add logo for …"
     // button. The price is still exactly the still's alone: a graphic and a
-    // stock both fetch for free.
+    // stock both fetch for free. The still is Google-routed, so it is priced at
+    // the batch rate (half of $0.07, rounded up), as Fetch sends it as a batch.
     await expect(
-      page.getByRole('button', { name: 'Fetch visuals · 3 slots · est. $0.07' }),
+      page.getByRole('button', { name: 'Fetch visuals · 3 slots · est. $0.04' }),
     ).toBeVisible()
     await expect(page.getByText('planned').first()).toBeVisible()
     // The plan bar owns approval; the generic gate bar would speak an event
@@ -222,7 +223,7 @@ test.describe('a graphic slot (decision 268, Plan B)', () => {
     // touch it, even though the only real fix is the upload button above.
     // See the plan-checkpoint test in this file for the same count.
     await expect(
-      page.getByRole('button', { name: 'Fetch visuals · 3 slots · est. $0.07' }),
+      page.getByRole('button', { name: 'Fetch visuals · 3 slots · est. $0.04' }),
     ).toBeVisible()
     await expectHitTargets(page)
   })
