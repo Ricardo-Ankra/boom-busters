@@ -181,6 +181,34 @@ export interface GeminiStillBody {
   generationConfig: Record<string, unknown>
 }
 
+export type StillBatchState =
+  'pending' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'expired'
+
+/** One request in a batch: the caller's key, and the same body the instant path sends. */
+export interface StillBatchLine {
+  key: string
+  body: GeminiStillBody
+}
+
+export type StillBatchOutcome =
+  | { key: string; kind: 'image'; mimeType: string; data: string }
+  | { key: string; kind: 'refused'; reason: string }
+  | { key: string; kind: 'error'; message: string }
+
+export interface StillBatchApi {
+  submit(
+    input: { model: string; displayName: string; lines: readonly StillBatchLine[] },
+    options: StockCallOptions,
+  ): Promise<{ batchName: string }>
+  status(
+    batchName: string,
+    options: StockCallOptions,
+  ): Promise<{ state: StillBatchState; outputFile: string | null }>
+  cancel(batchName: string, options: StockCallOptions): Promise<void>
+  /** Streams the output file one line at a time; never buffers the whole file. */
+  outcomes(outputFile: string, options: StockCallOptions): AsyncIterable<StillBatchOutcome>
+}
+
 export interface ImageGenProvider {
   readonly id: ImageGenProviderId
   /** The provider, human-readable — the model labels name the models. */
