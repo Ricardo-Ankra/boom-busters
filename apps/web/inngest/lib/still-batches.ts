@@ -44,7 +44,9 @@ import {
 import type { StillScope } from '@/lib/visual-assets'
 import { budgetGateData } from './gates'
 import { chunk } from './narration'
-import { rowAnswers } from './slot-steps'
+import { rowAnswers, STILL_BATCH_SIZE } from './slot-steps'
+
+export { STILL_BATCH_SIZE }
 
 /**
  * Sending and collecting one Gemini still batch (batched stills design). Every
@@ -53,8 +55,8 @@ import { rowAnswers } from './slot-steps'
  * ever leaves this file, because Inngest persists step output in run history.
  */
 
-/** Stills in one Gemini job: keeps the output file near 50 MB, which one step can stream. */
-export const STILL_BATCH_SIZE = 25
+// STILL_BATCH_SIZE (25 stills a Gemini job) keeps the output file near 50 MB, which one
+// step can stream. It is defined in `slot-steps.ts` so the step count can use it.
 
 /** The size the Gemini adapter reports for a 16:9 still at 1K. */
 const STILL_1K = { width: 1344, height: 768 } as const

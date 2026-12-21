@@ -51,10 +51,10 @@ describe('the counting helpers', () => {
   it('visuals: its fixed steps, the terminal, the stopped store, one per chapter and three per designed slot', () => {
     const of = (chapters: number, designedSlots: number, storeEach: boolean) =>
       visualsOtherSteps({ chapters, designedSlots, storeEach })
-    expect(of(0, 0, true)).toBe(21)
-    expect(of(0, 0, false)).toBe(20)
-    expect(of(15, 40, true)).toBe(21 + 15 + 3 * 40)
-    expect(of(15, 40, false)).toBe(20 + 2 * 15 + 2 * 40)
+    expect(of(0, 0, true)).toBe(22)
+    expect(of(0, 0, false)).toBe(21)
+    expect(of(15, 40, true)).toBe(22 + 15 + 3 * 40)
+    expect(of(15, 40, false)).toBe(21 + 2 * 15 + 2 * 40)
   })
   it('re-plan (decision 529): its fixed steps, the terminal, the stopped store, one per chapter and two per designed slot', () => {
     const of = (chapters: number, designedSlots: number, storeEach: boolean) =>

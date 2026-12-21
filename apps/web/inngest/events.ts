@@ -28,6 +28,7 @@ import {
   TeaserRebuildRequestedSchema,
   TeaserShotsRequestedSchema,
   ThumbnailSetRequestedSchema,
+  StillBatchSettledSchema,
   VisualsFetchResumedSchema,
   VisualsPlanApprovedSchema,
   VisualsRebriefRequestedSchema,
@@ -111,6 +112,9 @@ export const events = {
   }),
   visualsFetchResumed: eventType('visuals/fetch.resume', {
     schema: VisualsFetchResumedSchema,
+  }),
+  stillBatchSettled: eventType('visuals/still-batch.settled', {
+    schema: StillBatchSettledSchema,
   }),
   visualsRetypeRequested: eventType('visuals/retype.requested', {
     schema: VisualsRetypeRequestedSchema,

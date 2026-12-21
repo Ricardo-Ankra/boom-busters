@@ -139,6 +139,16 @@ export const VisualsFetchResumedSchema = z.object({
 })
 
 /**
+ * A Gemini still batch has left its pending states (done, failed, expired or
+ * cancelled). Sent by the batch checker; the visuals runner waits on it with
+ * the batch id, then collects, which reads Google's state itself.
+ */
+export const StillBatchSettledSchema = z.object({
+  ...projectRef,
+  batchId: UlidSchema,
+})
+
+/**
  * Change one slot's type (still → stock, still → map, …). Handled by the
  * slot-retyper: mechanical when the target's fields derive from the shared
  * description, one small model call when the target needs structured data
@@ -542,6 +552,7 @@ export const EVENT_SCHEMAS = {
   'visuals/refetch.requested': VisualsRefetchRequestedSchema,
   'visuals/plan.approved': VisualsPlanApprovedSchema,
   'visuals/fetch.resume': VisualsFetchResumedSchema,
+  'visuals/still-batch.settled': StillBatchSettledSchema,
   'visuals/retype.requested': VisualsRetypeRequestedSchema,
   'visuals/replan.requested': VisualsReplanRequestedSchema,
   'visuals/stretch.requested': VisualsStretchRequestedSchema,
