@@ -20,6 +20,7 @@ import {
   setProjectStage,
   clearVoiceResped,
   setProjectVoiceSpeed,
+  setSlotResolution,
   setVisualsJob,
   shotSlots,
   truncateRunMirror,
@@ -1449,10 +1450,26 @@ describeDb('visuals-runner (mock mode)', () => {
       ]
     }
 
-    // The harness cannot drive a run past `step.waitForEvent` (see demo-pipeline.test.ts):
-    // a mocked wait result reaches the SDK as a promise, which fails event validation.
-    // So a run that must finish runs in mock mode, where there is no wait, and the wait
-    // itself is checked at the step where it is registered.
+    // A mocked step result for a wait reaches the SDK as a promise and fails event
+    // validation, so a wait cannot be answered through `steps`. Replacing
+    // `ctx.step.waitForEvent` on the context can (publish-runner.test.ts does the same),
+    // which is how the runs below get past a wait outside mock mode. The stub answers
+    // with the settled event for the batch id its own `if` names, and records each call.
+    const settledEvent = (id: string) => ({
+      name: 'visuals/still-batch.settled',
+      data: { projectId: FIXTURE_PROJECT_ID, batchId: id },
+    })
+    function answeringWaits(order: string[] = []) {
+      const waits = vi.fn(async (name: string, options: { if: string }) => {
+        order.push(name)
+        return settledEvent(/"(.+)"/.exec(options.if)![1]!)
+      })
+      const engine = new InngestTestEngine({
+        function: visualsRunner,
+        transformCtx: (ctx) => ({ ...ctx, step: { ...ctx.step, waitForEvent: waits as never } }),
+      })
+      return { engine, waits }
+    }
 
     it('in mock mode sends one batch and collects it with no wait, and the stock slots take a step each', async () => {
       const { stills, stocks } = await seedBoard(3, 2)
@@ -1520,6 +1537,110 @@ describeDb('visuals-runner (mock mode)', () => {
       expect((await getProject(db, FIXTURE_PROJECT_ID))?.stageStatus).toBe('failed')
     })
 
+    it('outside mock mode: one send, one wait, one collect, the stock slots in their own steps, then the board opens', async () => {
+      vi.stubEnv('MOCK_PROVIDERS', '')
+      const { stills, stocks } = await seedBoard(3, 2)
+      planGroups([stills])
+      stillBatches.send.mockResolvedValue({ ok: true, batchId: batchId(0) })
+      stillBatches.collect.mockResolvedValue({ resolved: 3, refused: 0, leftovers: [] })
+      const ran: string[] = []
+      const resolveIds = stocks.map((id) => `resolve-${id}`)
+      const { engine, waits } = answeringWaits()
+
+      const { error } = await engine.executeStep('open-gate', {
+        events: resume,
+        steps: await liveSteps(resolveIds, ran),
+      })
+
+      expect(error).toBeUndefined()
+      expect([...ran].sort()).toEqual([...resolveIds].sort())
+      expect(stillBatches.send).toHaveBeenCalledTimes(1)
+      // The function replays as steps land, and a replay calls the stub again, so the
+      // waits are counted by name; the collect is a step and is memoised.
+      expect(new Set(waits.mock.calls.map(([name]) => name))).toEqual(
+        new Set(['still-batch-wait-0']),
+      )
+      expect(stillBatches.collect).toHaveBeenCalledTimes(1)
+      expect((await getProject(db, FIXTURE_PROJECT_ID))?.visualsPhase).toBe('board')
+    })
+
+    it('outside mock mode the settled event resolves the wait before the one collect', async () => {
+      vi.stubEnv('MOCK_PROVIDERS', '')
+      const { stills } = await seedBoard(2, 0)
+      planGroups([stills])
+      const order: string[] = []
+      stillBatches.send.mockImplementation(async () => {
+        order.push('send')
+        return { ok: true, batchId: batchId(0) }
+      })
+      stillBatches.collect.mockImplementation(async () => {
+        order.push('collect')
+        return { resolved: 2, refused: 0, leftovers: [] }
+      })
+      const { engine, waits } = answeringWaits(order)
+
+      await engine.executeStep('open-gate', { events: resume, steps: await liveSteps([], []) })
+
+      expect([...new Set(order)]).toEqual(['send', 'still-batch-wait-0', 'collect'])
+      expect(waits).toHaveBeenCalledWith(
+        'still-batch-wait-0',
+        expect.objectContaining({ timeout: '25h', if: `async.data.batchId == "${batchId(0)}"` }),
+      )
+      expect(stillBatches.collect).toHaveBeenCalledTimes(1)
+      expect(stillBatches.collect).toHaveBeenCalledWith(batchId(0))
+    })
+
+    it('outside mock mode a gate on the second send still waits for and collects the first, and never sends the third', async () => {
+      vi.stubEnv('MOCK_PROVIDERS', '')
+      const { stills } = await seedBoard(3, 0)
+      planGroups([[stills[0]!], [stills[1]!], [stills[2]!]])
+      stillBatches.send.mockImplementation(async (input: { n: number }) =>
+        input.n === 1
+          ? { ok: false, gate: { message: 'Over budget', provider: 'google' } }
+          : { ok: true, batchId: batchId(input.n) },
+      )
+      stillBatches.collect.mockResolvedValue({ resolved: 1, refused: 0, leftovers: [] })
+      const order: string[] = []
+      const { engine } = answeringWaits(order)
+
+      const { result } = await engine.execute({ events: resume, steps: await liveSteps([], []) })
+
+      expect(result).toMatchObject({ outcome: 'over-budget' })
+      expect(new Set(stillBatches.send.mock.calls.map(([input]) => input.n))).toEqual(
+        new Set([0, 1]),
+      )
+      expect([...new Set(order)]).toEqual(['still-batch-wait-0'])
+      expect(stillBatches.collect).toHaveBeenCalledTimes(1)
+      expect(stillBatches.collect).toHaveBeenCalledWith(batchId(0))
+    })
+
+    it('sends nothing for stills a run parked before this deploy already drew', async () => {
+      const { stills } = await seedBoard(3, 0)
+      // The memoised `load-plan` board still lists them as owed.
+      const stale = (await listShotSlots(db, FIXTURE_PROJECT_ID)).map((slot) => ({
+        id: slot.id,
+        brief: slot.brief,
+        route: slot.route,
+      }))
+      for (const slot of stale) {
+        await setSlotResolution(db, slot.id, {
+          status: 'resolved',
+          candidates: [],
+          answered: { brief: slot.brief, route: slot.route },
+        })
+      }
+      planGroups([stills])
+
+      const { error } = await fresh().executeStep('open-gate', {
+        events: resume,
+        steps: [{ id: 'load-plan', handler: () => stale }],
+      })
+
+      expect(error).toBeUndefined()
+      expect(stillBatches.plan).not.toHaveBeenCalled()
+      expect(stillBatches.send).not.toHaveBeenCalled()
+    })
+
     it('draws a collect leftover instantly through a still-batch-rescue step', async () => {
       const { stills } = await seedBoard(3, 0)
       planGroups([stills])
@@ -1532,9 +1653,10 @@ describeDb('visuals-runner (mock mode)', () => {
         leftovers: [{ id: leftover.id, brief: leftover.brief, route: leftover.route }],
       })
 
-      const { error } = await fresh().executeStep('open-gate', { events: resume })
+      const { error, ctx } = await fresh().executeStep('open-gate', { events: resume })
 
       expect(error).toBeUndefined()
+      expect(ctx.step.run).toHaveBeenCalledWith('still-batch-rescue-0-0', expect.any(Function))
       const after = await listShotSlots(db, FIXTURE_PROJECT_ID)
       expect(after.find((slot) => slot.id === leftover.id)?.status).toBe('resolved')
     })
@@ -1602,6 +1724,32 @@ describeDb('visuals-runner (mock mode)', () => {
       expect(error).toBeUndefined()
       expect(stillBatches.send).not.toHaveBeenCalled()
       expect(stillBatches.collect).toHaveBeenCalledWith(batchId(7))
+    })
+
+    it("draws an adopted row's leftovers through a still-batch-rescue-adopt step", async () => {
+      const { stills } = await seedBoard(2, 0)
+      stillBatches.plan.mockResolvedValue({
+        batches: [],
+        instant: [],
+        adopt: [{ batchId: batchId(7), slotIds: stills }],
+      })
+      const slots = await listShotSlots(db, FIXTURE_PROJECT_ID)
+      const leftover = slots[1]!
+      stillBatches.collect.mockResolvedValue({
+        resolved: 1,
+        refused: 0,
+        leftovers: [{ id: leftover.id, brief: leftover.brief, route: leftover.route }],
+      })
+
+      const { error, ctx } = await fresh().executeStep('open-gate', { events: resume })
+
+      expect(error).toBeUndefined()
+      expect(ctx.step.run).toHaveBeenCalledWith(
+        'still-batch-rescue-adopt-0-0',
+        expect.any(Function),
+      )
+      const after = await listShotSlots(db, FIXTURE_PROJECT_ID)
+      expect(after.find((slot) => slot.id === leftover.id)?.status).toBe('resolved')
     })
 
     it('plans nothing on a reopen', async () => {

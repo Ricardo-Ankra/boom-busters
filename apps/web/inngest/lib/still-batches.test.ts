@@ -72,8 +72,13 @@ vi.mock('@boom-busters/providers', async (importOriginal) => {
   }
 })
 
-// A ceiling a test can lower; every other workspace read is the real one.
-const budget = vi.hoisted(() => ({ ceiling: null as number | null }))
+// The month's ceiling this file sends under. The real one is the shared workspace's, and
+// the month's spend is every project's on the shared test database, so another file
+// running beside this one (a voice run, a still run) can use it up and turn a send here
+// into a gate. A test lowers it to meet the gate on purpose; every other workspace read
+// is the real one.
+const HEADROOM_USD = 1_000_000
+const budget = vi.hoisted(() => ({ ceiling: 1_000_000 as number }))
 const recording = vi.hoisted(() => ({ failures: 0 }))
 vi.mock('@boom-busters/db', async (importOriginal) => {
   const actual = await importOriginal<typeof Db>()
@@ -88,15 +93,13 @@ vi.mock('@boom-busters/db', async (importOriginal) => {
     },
     getWorkspace: async (...args: Parameters<typeof actual.getWorkspace>) => {
       const workspace = await actual.getWorkspace(...args)
-      return budget.ceiling === null
-        ? workspace
-        : {
-            ...workspace,
-            settings: {
-              ...workspace.settings,
-              budgets: { monthlyCeilingUsd: budget.ceiling },
-            },
-          }
+      return {
+        ...workspace,
+        settings: {
+          ...workspace.settings,
+          budgets: { monthlyCeilingUsd: budget.ceiling },
+        },
+      }
     },
   }
 })
@@ -170,7 +173,7 @@ describeDb('still batches', () => {
 
   beforeEach(async () => {
     vi.stubEnv('MOCK_PROVIDERS', '1')
-    budget.ceiling = null
+    budget.ceiling = HEADROOM_USD
     recording.failures = 0
     batchApi.find.mockReset().mockResolvedValue(null)
     const real = await vi.importActual<typeof Providers>('@boom-busters/providers')

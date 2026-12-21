@@ -573,10 +573,29 @@ export const visualsRunner = inngest.createFunction(
     // Google-routed stills go out as Gemini batch jobs at half price; everything else
     // stays instant. Planned once, after the memoised board, and only when something
     // is owed (a reopen owes nothing). The plan is plain ids, so a replay reads it back.
+    // A run parked before batches existed replays its old `load-plan` board, which still
+    // lists stills it has since drawn: a slot whose row already answers its brief and
+    // route is never planned for a batch (it goes instant, where it is skipped), so the
+    // replay buys nothing twice.
     const plan =
       owedBoard.length === 0
         ? { batches: [], instant: [], adopt: [] }
-        : await step.run('plan-still-batches', () => planStillBatches(projectId, owedBoard))
+        : await step.run('plan-still-batches', async () => {
+            const answered = new Set<string>()
+            for (const slot of owedBoard) {
+              if (rowAnswers(await getShotSlot(db, slot.id), slot)) answered.add(slot.id)
+            }
+            const open = owedBoard.filter((slot) => !answered.has(slot.id))
+            const planned =
+              open.length === 0
+                ? { batches: [], instant: [], adopt: [] }
+                : await planStillBatches(projectId, open)
+            const instant = new Set([...planned.instant, ...answered])
+            return {
+              ...planned,
+              instant: owedBoard.filter((slot) => instant.has(slot.id)).map((slot) => slot.id),
+            }
+          })
     const byId = new Map(owedBoard.map((slot) => [slot.id, slot]))
     const slotsOf = (ids: readonly string[]): OwedSlot[] =>
       ids.flatMap((id) => {
