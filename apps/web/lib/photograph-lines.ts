@@ -37,9 +37,12 @@ export function plateLine(look: ImageLook): string {
 }
 
 /** The invented-cast character sheet line. */
-export function portraitLine(look: ImageLook): string {
+export function portraitLine(look: ImageLook, styleTravels = false): string {
   if (look.medium === 'painting') {
-    return `${look.styleLine} A character sheet: head and shoulders, neutral expression, even flat light, plain neutral background, no patterned light or shadow on the face or clothing. An ordinary person who resembles no real or public person.`
+    const light = styleTravels
+      ? "light, colour and finish as in the channel's style picture,"
+      : 'even flat light,'
+    return `${look.styleLine} A character sheet: head and shoulders, neutral expression, ${light} plain neutral background, no patterned light or shadow on the face or clothing. An ordinary person who resembles no real or public person.`
   }
   return PORTRAIT_PHOTOGRAPH_LINE
 }

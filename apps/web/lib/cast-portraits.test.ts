@@ -107,6 +107,14 @@ describe('portraitBrief', () => {
       'Clothing and hair fit the period: wired earphones, no smartphones.',
     )
   })
+  it('asks for one single portrait, before the period sentence', () => {
+    const brief = portraitBrief({ name: 'Maya', identityString: 'x', photos: [] }, 'front', [
+      '1940s rules',
+    ])
+    const single = 'One single portrait: no panels, captions, dates or timelines.'
+    expect(brief.prompt).toContain(single)
+    expect(brief.prompt.indexOf(single)).toBeLessThan(brief.prompt.indexOf('Clothing and hair fit'))
+  })
   it('leaves the period out when there are no rules', () => {
     const brief = portraitBrief({ name: 'Maya', identityString: 'x', photos: [] }, 'front')
     expect(brief.prompt).not.toContain('Clothing and hair fit the period')

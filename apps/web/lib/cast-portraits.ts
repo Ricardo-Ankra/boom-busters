@@ -37,6 +37,10 @@ export function portraitBrief(
   const look = member.identityString.trim()
   const period =
     eraRules.length > 0 ? ` Clothing and hair fit the period: ${eraRules.join('; ')}.` : ''
+  const single =
+    view === 'front-from-reference'
+      ? ''
+      : ' One single portrait: no panels, captions, dates or timelines.'
   const framing =
     view === 'three-quarter'
       ? `A three-quarter view of the same character as the reference image, head and shoulders, turned partly to one side.`
@@ -52,7 +56,7 @@ export function portraitBrief(
     transition: 'cut',
     ...(view === 'front' ? {} : { depicts: [member.name] }),
     // A picture alone may arrive before any look is written.
-    prompt: look ? `${look}. ${framing}${period}` : `${framing}${period}`,
+    prompt: look ? `${look}. ${framing}${single}${period}` : `${framing}${single}${period}`,
   }
 }
 
