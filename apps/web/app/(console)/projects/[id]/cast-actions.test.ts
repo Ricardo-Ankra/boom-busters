@@ -940,6 +940,25 @@ describeDb('cast actions (mock mode)', () => {
       ])
     })
 
+    it('asks for one single portrait when it redraws a flagged front', async () => {
+      const { projectId } = await makeFilm(painted)
+      const maya = await insertCastMember(db, {
+        projectId,
+        name: 'Maya',
+        role: 'the sister',
+        kind: 'invented',
+        identityString: 'late twenties, green coat',
+      })
+      await setCastPhotos(db, maya.id, [heldPhoto('1'.repeat(64), 'front', 'generated', 'old:1')])
+
+      const result = await redrawPortraitsAction(projectId)
+
+      expect(result.ok).toBe(true)
+      expect(generate.mock.calls[0]![0].prompt).toContain(
+        'One single portrait: no panels, captions, dates or timelines.',
+      )
+    })
+
     it('redraws a three-quarter view from the current front, not from the old three-quarter', async () => {
       const { projectId } = await makeFilm(painted)
       const maya = await insertCastMember(db, {

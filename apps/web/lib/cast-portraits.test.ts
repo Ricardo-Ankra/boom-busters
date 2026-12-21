@@ -134,7 +134,7 @@ describe('portraitBrief', () => {
     )
     expect(brief.depicts).toEqual(['Maya'])
     expect(brief.prompt).toBe(
-      "grey hoodie. A front view of the same character as the reference image, head and shoulders, in this channel's look rather than the reference image's own style.",
+      "grey hoodie. A front view of the same character as the reference image, head and shoulders, in this channel's look rather than the reference image's own style. One single portrait: no panels, captions, dates or timelines.",
     )
   })
   it('briefs from the picture alone when no look is written yet', () => {
