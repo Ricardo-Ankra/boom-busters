@@ -16265,3 +16265,62 @@ Decisions made:
 **Ships with the Vercel deploy.** No migration, no stack deploy. After the
 deploy, press Refresh model lists in Settings, then pick Nano Banana 3 for
 Stills.
+
+## Model prices re-read from their sources (decision 552)
+
+Every hand-written price checked on 2026-12-21 against the provider's own
+page: platform.claude.com/docs/en/about-claude/pricing,
+developers.openai.com/api/docs/pricing (plus the gpt-5 and gpt-5-mini model
+pages), ai.google.dev/gemini-api/docs/pricing, and fal's pricing API and
+model pages.
+
+- [x] Anthropic: Sonnet 5.5 cache reads 0.20 to 0.10. Fable 5.2 (8/40) and
+      Haiku 5.5 (0.10/0.50) added.
+- [x] OpenAI: gpt-5 and gpt-5-mini are shut down and leave the catalogue.
+      Every current text model on the page joins at its listed price,
+      GPT-6.3 Astra first (OpenAI's recommendation) and GPT-6 Luna last
+      (cheapest, for Verify). Families are now per line (astra, sol, terra,
+      luna, mini, nano, plain gpt-5), each at its dearest member.
+- [x] Google text: Pro (latest) 1.25/10 to 2/12 (3.1 Pro), 3.6 Flash to
+      1.50/7.50 (its 2027 price), 3.5 Flash-Lite 0.10/0.40 to 0.30/2.50.
+      Gemini 4 Carbon, Gemini 4 Neon, Gemini 4 Hydrogen, Gemini Helium,
+      3.8 Flash and 3.1 Flash-Lite added.
+- [x] Google images: 3 Pro Image $0.15 to $0.14 at 1K and 2K. Nano Banana
+      2.1 added at Nano Banana 3's prices, sized. 3.1 Flash Lite Image added
+      at $0.04, 1K only.
+- [x] fal: FLUX models priced per size from their per-megapixel rates;
+      FLUX1.1 pro is $0.04 per megapixel, not per image. FLUX.2 edit priced
+      per call from its reference count and size. `referenceRoute` takes
+      the size; the set sheet, thumbnail and still estimates pass theirs.
+- [x] Tests: every published price pinned (`published-prices.test.ts`,
+      `anthropic-prices.test.ts`), each OpenAI family at its dearest member,
+      fal per-size and edit prices, the two new Gemini image models' request
+      shapes.
+
+Decisions made:
+
+- **One price tier per model.** Haiku 5.5 costs five times as much above
+  100,000 prompt tokens, 3.1 Pro twice above 200,000, OpenAI's newer models
+  twice above 272,000. The catalogue holds the short-prompt price, the usual
+  case for this app's prompts; a very long prompt is under-estimated.
+- **3.6 Flash at its 2027 price now.** Google doubles it on 2027-01-01, ten
+  days after this was read. An estimate that runs high for ten days beats
+  one that runs low after.
+- **3.5 Flash priced as 3.6 Flash.** Google's API lists it, but its pricing
+  page has no row for it. It keeps its catalogue entry, priced as its
+  successor, until Google publishes a price.
+- **No price where no source gives one.** Gemini 4 Argon, Gemini 4 Helium,
+  `nano-banana-pro-preview`, `gemini-3-pro-image-preview`, every OpenAI
+  `-pro`, and fal's `google/nano-banana-3` (priced in fal "units") still need
+  the owner's price on the workspace Prices tab.
+- **fal megapixels round up**, per fal's model pages ("billed by rounding up
+  to the nearest megapixel"), at 1024 by 1024: 1K frames are one megapixel,
+  2K and 4K up to four. FLUX.2 edit adds one per reference ("Input images
+  will be resized to 1MP").
+- **fal Imagen 3 is gone** (its model page and pricing endpoint both 404). It
+  stays in the catalogue so a saved route shows as retired.
+- **OpenAI models not tested live.** The local env has no OpenAI key, so no
+  new id was called; Verify on Connections pings GPT-6 Luna, the last one.
+
+**Ships with the Vercel deploy.** No migration. After the deploy, press
+Refresh model lists on the workspace Prices tab.
