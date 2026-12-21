@@ -56,6 +56,7 @@ const batchApi = vi.hoisted(() => ({
   status: vi.fn(),
   cancel: vi.fn(),
   outcomes: vi.fn(),
+  find: vi.fn(),
 }))
 vi.mock('@boom-busters/providers', async (importOriginal) => {
   const actual = await importOriginal<typeof Providers>()
@@ -66,16 +67,25 @@ vi.mock('@boom-busters/providers', async (importOriginal) => {
       status: (...args: unknown[]) => batchApi.status(...args),
       cancel: (...args: unknown[]) => batchApi.cancel(...args),
       outcomes: (...args: unknown[]) => batchApi.outcomes(...args),
+      findByDisplayName: (...args: unknown[]) => batchApi.find(...args),
     },
   }
 })
 
 // A ceiling a test can lower; every other workspace read is the real one.
 const budget = vi.hoisted(() => ({ ceiling: null as number | null }))
+const recording = vi.hoisted(() => ({ failures: 0 }))
 vi.mock('@boom-busters/db', async (importOriginal) => {
   const actual = await importOriginal<typeof Db>()
   return {
     ...actual,
+    markStillBatchSent: async (...args: Parameters<typeof actual.markStillBatchSent>) => {
+      if (recording.failures > 0) {
+        recording.failures -= 1
+        throw new Error('connection dropped')
+      }
+      return actual.markStillBatchSent(...args)
+    },
     getWorkspace: async (...args: Parameters<typeof actual.getWorkspace>) => {
       const workspace = await actual.getWorkspace(...args)
       return budget.ceiling === null
@@ -161,6 +171,8 @@ describeDb('still batches', () => {
   beforeEach(async () => {
     vi.stubEnv('MOCK_PROVIDERS', '1')
     budget.ceiling = null
+    recording.failures = 0
+    batchApi.find.mockReset().mockResolvedValue(null)
     const real = await vi.importActual<typeof Providers>('@boom-busters/providers')
     batchApi.submit
       .mockReset()
@@ -345,7 +357,7 @@ describeDb('still batches', () => {
       expect(await listProjectOpenStillBatches(db, projectId)).toHaveLength(0)
     })
 
-    it('a rejected input file is "not sent": reservation released, row failed, slots handed back', async () => {
+    it('a rejected input file is "not sent": reservation released, row abandoned, slots handed back', async () => {
       const owed = await seedBoard([{ brief: stillBrief('a') }, { brief: stillBrief('b') }])
       batchApi.submit.mockRejectedValueOnce(new StillBatchRejectedError('Error on line 2: bad'))
 
@@ -365,22 +377,66 @@ describeDb('still batches', () => {
       expect(await listLedger(db, { projectId })).toHaveLength(0)
       const { stillBatches } = await import('@boom-busters/db')
       const rows = await db.select().from(stillBatches).where(eq(stillBatches.projectId, projectId))
-      expect(rows.map((row) => row.state)).toEqual(['failed'])
+      expect(rows.map((row) => row.state)).toEqual(['abandoned'])
     })
 
-    it('any other submit error releases, marks the row failed and rethrows; the retry sends afresh', async () => {
+    it('a submit error leaves the row sending with the reservation held; the retry reuses it and submits again when Google has no job', async () => {
       const owed = await seedBoard([{ brief: stillBrief('a') }])
       const input = { projectId, runId: nextRun(), n: 0, model: FLASH, slots: owed }
-      batchApi.submit.mockRejectedValueOnce(new Error('connection reset'))
+      batchApi.submit.mockRejectedValueOnce(new Error('HTTP 500'))
 
-      await expect(sendStillBatch(input)).rejects.toThrow('connection reset')
-      expect(await listLedger(db, { projectId })).toHaveLength(0)
+      await expect(sendStillBatch(input)).rejects.toThrow('HTTP 500')
+      const { stillBatches } = await import('@boom-busters/db')
+      const [held] = await db
+        .select()
+        .from(stillBatches)
+        .where(eq(stillBatches.projectId, projectId))
+      expect(held?.state).toBe('sending')
+      expect(await listLedger(db, { projectId })).toHaveLength(1)
 
       const retry = await sendStillBatch(input)
-      if (!retry.ok || !('batchId' in retry)) throw new Error('expected the retry to send')
-      expect((await getStillBatch(db, retry.batchId))?.state).toBe('sent')
+      expect(retry).toEqual({ ok: true, batchId: held!.id })
+      expect(batchApi.find).toHaveBeenCalledWith(held!.id, expect.anything())
       expect(batchApi.submit).toHaveBeenCalledTimes(2)
+      expect(batchApi.submit.mock.calls[1]![0]).toMatchObject({ displayName: held!.id })
+      expect((await getStillBatch(db, held!.id))?.state).toBe('sent')
       expect(await listLedger(db, { projectId })).toHaveLength(1)
+    })
+
+    it('a failure recording a job Google accepted never releases or fails the row; the retry does not buy again', async () => {
+      const owed = await seedBoard([{ brief: stillBrief('a') }])
+      const input = { projectId, runId: nextRun(), n: 0, model: FLASH, slots: owed }
+      recording.failures = 1
+
+      const sent = await sendStillBatch(input)
+
+      if (!sent.ok || !('batchId' in sent)) throw new Error('expected the send to recover')
+      expect(batchApi.submit).toHaveBeenCalledTimes(1)
+      expect((await getStillBatch(db, sent.batchId))?.state).toBe('sent')
+      expect(await listLedger(db, { projectId })).toHaveLength(1)
+    })
+
+    it('when recording keeps failing the row stays sending, held, and a retry finds the job by name', async () => {
+      const owed = await seedBoard([{ brief: stillBrief('a') }])
+      const input = { projectId, runId: nextRun(), n: 0, model: FLASH, slots: owed }
+      recording.failures = 3
+
+      await expect(sendStillBatch(input)).rejects.toThrow('connection dropped')
+      const { stillBatches } = await import('@boom-busters/db')
+      const [held] = await db
+        .select()
+        .from(stillBatches)
+        .where(eq(stillBatches.projectId, projectId))
+      expect(held?.state).toBe('sending')
+      expect(await listLedger(db, { projectId })).toHaveLength(1)
+
+      batchApi.find.mockResolvedValue({ batchName: 'batches/found' })
+      const retry = await sendStillBatch(input)
+
+      expect(retry).toEqual({ ok: true, batchId: held!.id })
+      expect(batchApi.submit).toHaveBeenCalledTimes(1)
+      const row = await getStillBatch(db, held!.id)
+      expect(row).toMatchObject({ state: 'sent', batchName: 'batches/found' })
     })
   })
 

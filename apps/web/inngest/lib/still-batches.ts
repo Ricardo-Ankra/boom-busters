@@ -192,14 +192,19 @@ export type SendOutcome =
   | { ok: true; batchId: string }
   | { ok: false; gate: Record<string, unknown> }
   | { ok: false; rejected: string; slots: OwedSlot[] }
-
 /**
- * Idempotent on (runId, n): a row already sent for them is returned, not sent
- * again. Reserves the batch price; a cap hit returns the gate and sends
- * nothing. A rejected input file is "not sent" (reservation released, row
- * failed) and hands the slots back to be drawn instantly. Any other submit
- * error releases, fails the row and rethrows, so the step's retry starts a
- * fresh attempt.
+ * Idempotent on (runId, slots): a row already sent for them is returned, not
+ * sent again. Reserves the batch price; a cap hit returns the gate and sends
+ * nothing.
+ *
+ * Google's create is not idempotent, so once a row exists nothing releases its
+ * reservation or fails it except Google's own refusal of the input file. The
+ * job is submitted under the row's id as its display name. Any other submit
+ * error, or a failure to record a job Google accepted, leaves the row
+ * `sending` with the reservation held and rethrows; the retry reuses the row,
+ * looks the job up by that name, and only submits again when Google has none.
+ * A refused input file created and billed nothing: the row is `abandoned`, the
+ * reservation released, and the slots are handed back to be drawn instantly.
  */
 export async function sendStillBatch(input: {
   projectId: string
@@ -208,17 +213,24 @@ export async function sendStillBatch(input: {
   model: string
   slots: readonly OwedSlot[]
 }): Promise<SendOutcome> {
-  const { projectId, runId, n, model, slots } = input
+  const { projectId, runId, model, slots } = input
   const slotIds = slots.map((slot) => slot.id)
 
-  // A row this run already sent for exactly these slots is the answer. A row
-  // that never got as far as Google is a dead attempt: fail it and send afresh.
+  let existing: StillBatchRow | null = null
   for (const row of await listProjectOpenStillBatches(db, projectId)) {
     if (row.runId !== runId || !sameIds(row.items, slotIds)) continue
     if (row.batchName !== null && row.state !== 'failed') return { ok: true, batchId: row.id }
-    if (row.state === 'sending') {
-      if (row.ledgerId) await release(db, row.ledgerId)
-      await setStillBatchState(db, row.id, 'failed')
+    if (row.state === 'sending') existing = row
+  }
+
+  const { api, options } = await batchService()
+
+  // A dead attempt may have got as far as Google: ask before buying again.
+  if (existing) {
+    const found = await api.findByDisplayName(existing.id, options)
+    if (found) {
+      await recordSent(existing.id, found.batchName)
+      return { ok: true, batchId: existing.id }
     }
   }
 
@@ -245,61 +257,75 @@ export async function sendStillBatch(input: {
     images += prepared.count
     live ??= prepared.live
   }
-  const estimate = live ? stillBatchPrice(live, images, model) : null
-  if (estimate === null) throw new Error(`${model} cannot be sent as a still batch`)
-  const { api, options } = await batchService()
 
-  const budgets = (await getWorkspace(db)).settings.budgets
-  let ledgerId: string
-  try {
-    ledgerId = await reserve(
-      db,
-      {
-        provider: 'google',
-        operation: 'image.generate.batch',
+  let row = existing
+  if (!row) {
+    const estimate = live ? stillBatchPrice(live, images, model) : null
+    if (estimate === null) throw new Error(`${model} cannot be sent as a still batch`)
+    const budgets = (await getWorkspace(db)).settings.budgets
+    let ledgerId: string
+    try {
+      ledgerId = await reserve(
+        db,
+        {
+          provider: 'google',
+          operation: 'image.generate.batch',
+          projectId,
+          estimateUsd: estimate,
+          meta: { model, batch: true, stills: slots.length },
+        },
+        budgets,
+      )
+    } catch (error) {
+      if (error instanceof BudgetExceededError) return { ok: false, gate: budgetGateData(error) }
+      throw error
+    }
+    // The row exists before the job is submitted: a crash between the spend
+    // and the record cannot lose it.
+    try {
+      row = await createStillBatch(db, {
         projectId,
-        estimateUsd: estimate,
-        meta: { model, batch: true, stills: slots.length },
-      },
-      budgets,
-    )
-  } catch (error) {
-    if (error instanceof BudgetExceededError) return { ok: false, gate: budgetGateData(error) }
-    throw error
+        runId,
+        model,
+        items,
+        ledgerId,
+        reservedUsd: estimate.toFixed(4),
+      })
+    } catch (error) {
+      await release(db, ledgerId)
+      throw error
+    }
   }
 
-  // The row exists before the job is submitted: a crash between the spend and
-  // the record cannot lose it.
-  let row: StillBatchRow
+  let batchName: string
   try {
-    row = await createStillBatch(db, {
-      projectId,
-      runId,
-      model,
-      items,
-      ledgerId,
-      reservedUsd: estimate.toFixed(4),
-    })
+    ;({ batchName } = await api.submit({ model, displayName: row.id, lines }, options))
   } catch (error) {
-    await release(db, ledgerId)
-    throw error
-  }
-
-  try {
-    const { batchName } = await api.submit(
-      { model, displayName: `stills-${runId.slice(-8)}-${n}`, lines },
-      options,
-    )
-    await markStillBatchSent(db, row.id, batchName)
-  } catch (error) {
-    await release(db, ledgerId)
-    await setStillBatchState(db, row.id, 'failed')
     if (error instanceof StillBatchRejectedError) {
+      // Nothing was created or billed.
+      if (row.ledgerId) await release(db, row.ledgerId)
+      await setStillBatchState(db, row.id, 'abandoned')
       return { ok: false, rejected: error.message, slots: slots.map((slot) => ({ ...slot })) }
     }
+    // Maybe created, maybe not: the row and its reservation stay for the retry.
     throw error
   }
+  await recordSent(row.id, batchName)
   return { ok: true, batchId: row.id }
+}
+
+/** Google holds the job: record it, retrying, and never undo the spend on a failure here. */
+async function recordSent(rowId: string, batchName: string): Promise<void> {
+  const attempts = 3
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await markStillBatchSent(db, rowId, batchName)
+      return
+    } catch (error) {
+      if (attempt === attempts) throw error
+      await new Promise((resolve) => setTimeout(resolve, 100 * attempt))
+    }
+  }
 }
 
 function sameIds(items: readonly StillBatchItem[], ids: readonly string[]): boolean {
@@ -439,9 +465,12 @@ export async function collectStillBatch(batchId: string): Promise<CollectOutcome
 
   if (row.ledgerId) {
     if (returned > 0) {
-      const live = await googleAdapter(scope, [row.items[0]!.route])
+      const live = await googleAdapter(
+        scope,
+        row.items.map((item) => item.route),
+      )
       const each = stillBatchPrice(live, 1, row.model) ?? 0
-      await settle(db, row.ledgerId, each * returned, { images: returned })
+      await settle(db, row.ledgerId, each * returned, { images: returned, refused })
     } else {
       await release(db, row.ledgerId)
     }
@@ -451,5 +480,7 @@ export async function collectStillBatch(batchId: string): Promise<CollectOutcome
   if (!(await markStillBatchCollected(db, row.id))) {
     return { resolved: 0, refused: 0, leftovers: [] }
   }
+  const order = new Map(row.items.map((item, at) => [item.slotId, at]))
+  leftovers.sort((a, b) => order.get(a.id)! - order.get(b.id)!)
   return { resolved, refused, leftovers }
 }

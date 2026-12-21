@@ -344,3 +344,42 @@ describe('geminiStillBatch.outcomes', () => {
     expect(outcomes).toEqual([{ key: 'ok', kind: 'image', mimeType: 'image/png', data: 'AAAA' }])
   })
 })
+
+describe('geminiStillBatch.findByDisplayName', () => {
+  const opts = (fetchImpl: typeof fetch) => ({ apiKey: 'k', fetchImpl })
+
+  it('finds a job on the second page by metadata.displayName', async () => {
+    const calls: Call[] = []
+    const fetchImpl = scripted(
+      [
+        json({
+          operations: [{ name: 'batches/a', metadata: { displayName: 'other' } }],
+          nextPageToken: 'p2',
+        }),
+        json({ operations: [{ name: 'batches/b', metadata: { displayName: 'row-1' } }] }),
+      ],
+      calls,
+    )
+
+    expect(await geminiStillBatch.findByDisplayName('row-1', opts(fetchImpl))).toEqual({
+      batchName: 'batches/b',
+    })
+    expect(calls).toHaveLength(2)
+    expect(calls[0]!.url).toContain('/v1beta/batches?')
+    expect(calls[1]!.url).toContain('pageToken=p2')
+    expect(calls[1]!.headers['x-goog-api-key']).toBe('k')
+  })
+
+  it('returns null when the listing ends without it', async () => {
+    const fetchImpl = scripted([json({ operations: [] })])
+    expect(await geminiStillBatch.findByDisplayName('row-1', opts(fetchImpl))).toBeNull()
+  })
+
+  it('stops after five pages', async () => {
+    const calls: Call[] = []
+    const page = () => json({ operations: [], nextPageToken: 'more' })
+    const fetchImpl = scripted([page(), page(), page(), page(), page(), page()], calls)
+    expect(await geminiStillBatch.findByDisplayName('row-1', opts(fetchImpl))).toBeNull()
+    expect(calls).toHaveLength(5)
+  })
+})

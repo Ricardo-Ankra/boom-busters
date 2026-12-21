@@ -36,6 +36,15 @@ export class StillBatchRejectedError extends Error {
   }
 }
 
+/** Newest first, so a job just created is on the first page; five pages is a bound, not a need. */
+const MAX_LIST_PAGES = 5
+
+interface ListedBatch {
+  name?: unknown
+  displayName?: unknown
+  metadata?: { displayName?: unknown }
+}
+
 const STATES: Record<string, StillBatchState> = {
   BATCH_STATE_PENDING: 'pending',
   BATCH_STATE_RUNNING: 'running',
@@ -206,6 +215,35 @@ export const geminiStillBatch: StillBatchApi = {
       options,
     )
     if (!response.ok) await throwForResponse('google', response)
+  },
+
+  async findByDisplayName(displayName, options) {
+    const apiKey = keyOf(options)
+    let pageToken: string | undefined
+    for (let page = 0; page < MAX_LIST_PAGES; page += 1) {
+      const query = new URLSearchParams({ pageSize: '100' })
+      if (pageToken) query.set('pageToken', pageToken)
+      const response = await send(
+        `${ROOT}/v1beta/batches?${query.toString()}`,
+        { method: 'GET', headers: { 'x-goog-api-key': apiKey } },
+        options,
+      )
+      if (!response.ok) await throwForResponse('google', response)
+      const body = (await response.json()) as {
+        operations?: ListedBatch[]
+        batches?: ListedBatch[]
+        nextPageToken?: string
+      }
+      for (const listed of body.operations ?? body.batches ?? []) {
+        const name = listed.metadata?.displayName ?? listed.displayName
+        if (name === displayName && typeof listed.name === 'string') {
+          return { batchName: listed.name }
+        }
+      }
+      if (!body.nextPageToken) return null
+      pageToken = body.nextPageToken
+    }
+    return null
   },
 
   async *outcomes(outputFile, options) {

@@ -205,6 +205,14 @@ export interface StillBatchApi {
     options: StockCallOptions,
   ): Promise<{ state: StillBatchState; outputFile: string | null }>
   cancel(batchName: string, options: StockCallOptions): Promise<void>
+  /**
+   * The job created under this display name, if Google holds one. Lets a send
+   * that died after Google accepted the job find it instead of buying it twice.
+   */
+  findByDisplayName(
+    displayName: string,
+    options: StockCallOptions,
+  ): Promise<{ batchName: string } | null>
   /** Streams the output file one line at a time; never buffers the whole file. */
   outcomes(outputFile: string, options: StockCallOptions): AsyncIterable<StillBatchOutcome>
 }

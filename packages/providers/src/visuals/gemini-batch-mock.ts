@@ -45,6 +45,11 @@ export const mockStillBatch: StillBatchApi = {
     return { state: 'succeeded', outputFile: batchName }
   },
 
+  async findByDisplayName() {
+    // Nothing is held anywhere: a mock submit never fails half way.
+    return null
+  },
+
   async cancel() {
     // Nothing is running.
   },
