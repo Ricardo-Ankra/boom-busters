@@ -48,12 +48,15 @@ import { cancelReconciler } from './cancel-reconciler'
 vi.mock('@/lib/notify', () => ({ notify: vi.fn() }))
 
 // The Google side of Stop, every call a spy. The key lookup is replaced so none is needed.
-const batchApi = vi.hoisted(() => ({ cancel: vi.fn() }))
+const batchApi = vi.hoisted(() => ({ cancel: vi.fn(), unavailable: false }))
 vi.mock('../lib/still-batches', () => ({
-  batchService: async () => ({
-    api: { cancel: (...args: unknown[]) => batchApi.cancel(...args) },
-    options: {},
-  }),
+  batchService: async () => {
+    if (batchApi.unavailable) throw new Error('no Google key')
+    return {
+      api: { cancel: (...args: unknown[]) => batchApi.cancel(...args) },
+      options: {},
+    }
+  },
 }))
 
 const describeDb = requireTestDatabase() ? describe : describe.skip
@@ -143,6 +146,7 @@ describeDb('cancel-reconciler: still batches', () => {
 
   beforeEach(async () => {
     batchApi.cancel.mockReset().mockResolvedValue(undefined)
+    batchApi.unavailable = false
     await db.delete(stillBatches).where(eq(stillBatches.projectId, projectId))
   })
 
@@ -199,5 +203,14 @@ describeDb('cancel-reconciler: still batches', () => {
     expect(batchApi.cancel).toHaveBeenCalledTimes(2)
     expect(await stateOf(first)).toBe('sent')
     expect(await stateOf(second)).toBe('cancelled')
+  })
+
+  it('does not fail Stop when Google cannot be reached at all, and leaves the rows as they were', async () => {
+    const sent = await row('sent')
+    batchApi.unavailable = true
+    const { error } = await stop()
+    expect(error).toBeUndefined()
+    expect(batchApi.cancel).not.toHaveBeenCalled()
+    expect(await stateOf(sent)).toBe('sent')
   })
 })

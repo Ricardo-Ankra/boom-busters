@@ -338,6 +338,75 @@ function sameIds(items: readonly StillBatchItem[], ids: readonly string[]): bool
 // Collect
 // ---------------------------------------------------------------------------
 
+/** What Google charges for `returned` images of this row: the per-image batch price times the count. */
+async function returnedCostUsd(
+  row: StillBatchRow,
+  scope: StillScope,
+  returned: number,
+): Promise<number> {
+  const live = await googleAdapter(
+    scope,
+    row.items.map((item) => item.route),
+  )
+  return (stillBatchPrice(live, 1, row.model) ?? 0) * returned
+}
+
+/**
+ * Settles the row's reservation for the images Google returned (the per-image
+ * batch price times the count) and releases the rest; with none returned it is
+ * released whole. Shared by collecting and by abandoning a finished job.
+ */
+async function settleReturned(
+  row: StillBatchRow,
+  scope: StillScope,
+  returned: number,
+  refused: number,
+): Promise<void> {
+  if (!row.ledgerId) return
+  if (returned > 0) {
+    const usd = await returnedCostUsd(row, scope, returned)
+    await settle(db, row.ledgerId, usd, { images: returned, refused })
+  } else {
+    await release(db, row.ledgerId)
+  }
+}
+
+/** What to do with a reservation: release it, or settle it for an amount. */
+export type LedgerPlan =
+  { kind: 'release' } | { kind: 'settle'; usd: number; meta: Record<string, unknown> }
+
+/**
+ * The money of a row nobody will collect. A `done` job was billed by Google:
+ * the image lines of its output file are counted (streamed one line at a time,
+ * nothing stored) and the plan settles for the per-image batch price times that
+ * count, as collecting does; with none returned it releases. When the file is
+ * gone or unreadable the whole reservation is settled and flagged
+ * `unreconciled`, so spend is never under-counted against the cap. Every other
+ * state has no output and releases in full. Makes no ledger change itself: the
+ * caller applies the plan in the same transaction that closes the row.
+ */
+export async function planAbandonedLedger(
+  row: StillBatchRow,
+  api: StillBatchApi,
+  options: StockCallOptions,
+): Promise<LedgerPlan> {
+  if (row.state !== 'done' || row.batchName === null) return { kind: 'release' }
+  let returned = 0
+  try {
+    const { outputFile } = await api.status(row.batchName, options)
+    if (outputFile === null) throw new Error('no output file')
+    for await (const outcome of api.outcomes(outputFile, options)) {
+      if (outcome.kind === 'image') returned += 1
+    }
+  } catch {
+    return { kind: 'settle', usd: Number(row.reservedUsd), meta: { unreconciled: true } }
+  }
+  if (returned === 0) return { kind: 'release' }
+  const scope = await stillScopeForProject(row.projectId)
+  const usd = await returnedCostUsd(row, scope, returned)
+  return { kind: 'settle', usd, meta: { images: returned, refused: 0 } }
+}
+
 export interface CollectOutcome {
   resolved: number
   refused: number
@@ -465,18 +534,7 @@ export async function collectStillBatch(batchId: string): Promise<CollectOutcome
     leftovers.push({ id: slot.id, brief: slot.brief, route: slot.route })
   }
 
-  if (row.ledgerId) {
-    if (returned > 0) {
-      const live = await googleAdapter(
-        scope,
-        row.items.map((item) => item.route),
-      )
-      const each = stillBatchPrice(live, 1, row.model) ?? 0
-      await settle(db, row.ledgerId, each * returned, { images: returned, refused })
-    } else {
-      await release(db, row.ledgerId)
-    }
-  }
+  await settleReturned(row, scope, returned, refused)
 
   // Exactly one caller owns the outcome; a second one finds it collected.
   if (!(await markStillBatchCollected(db, row.id))) {

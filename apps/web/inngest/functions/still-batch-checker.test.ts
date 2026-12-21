@@ -1,6 +1,7 @@
 // @vitest-environment node
 
 import { reserve } from '@boom-busters/cost'
+import type * as Cost from '@boom-busters/cost'
 import {
   cases,
   channelBibles,
@@ -23,32 +24,64 @@ import {
   setVisualsPhase,
   stillBatches,
 } from '@boom-busters/db'
-import { DEFAULT_SETTINGS, EMPTY_BIBLE } from '@boom-busters/schemas'
+import { stillBatchPrice } from '@boom-busters/providers'
+import {
+  DEFAULT_SETTINGS,
+  DEFAULT_WORKSPACE_SETTINGS,
+  EMPTY_BIBLE,
+  ValidationError,
+} from '@boom-busters/schemas'
 import { InngestTestEngine } from '@inngest/test'
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@/lib/db'
+import { stillCatalogue } from '@/lib/model-catalogue'
+import type * as StillBatchLib from '../lib/still-batches'
 import { stillBatchChecker, STILL_BATCH_CRON } from './still-batch-checker'
 
 const describeDb = requireTestDatabase() ? describe : describe.skip
 
 // The Google side, every call a spy. The key lookup lives in the real
-// `batchService`; here it is replaced so no key is ever needed.
+// `batchService`; here it is replaced so no key is ever needed. Everything else in
+// the library (the abandon plan and its price) is the real code.
 const batchApi = vi.hoisted(() => ({
   status: vi.fn(),
   cancel: vi.fn(),
   find: vi.fn(),
+  outcomes: vi.fn(),
+  unavailable: false,
 }))
-vi.mock('../lib/still-batches', () => ({
-  batchService: async () => ({
-    api: {
-      status: (...args: unknown[]) => batchApi.status(...args),
-      cancel: (...args: unknown[]) => batchApi.cancel(...args),
-      findByDisplayName: (...args: unknown[]) => batchApi.find(...args),
+vi.mock('../lib/still-batches', async (importOriginal) => ({
+  ...(await importOriginal<typeof StillBatchLib>()),
+  batchService: async () => {
+    if (batchApi.unavailable) throw new Error('no Google key')
+    return {
+      api: {
+        status: (...args: unknown[]) => batchApi.status(...args),
+        cancel: (...args: unknown[]) => batchApi.cancel(...args),
+        findByDisplayName: (...args: unknown[]) => batchApi.find(...args),
+        outcomes: (...args: unknown[]) => batchApi.outcomes(...args),
+      },
+      options: {},
+    }
+  },
+}))
+
+// A ledger write that can be made to fail once, to prove the row is not closed first.
+const ledgerFault = vi.hoisted(() => ({ releases: 0 }))
+vi.mock('@boom-busters/cost', async (importOriginal) => {
+  const actual = await importOriginal<typeof Cost>()
+  return {
+    ...actual,
+    release: async (...args: Parameters<typeof actual.release>) => {
+      if (ledgerFault.releases > 0) {
+        ledgerFault.releases -= 1
+        throw new Error('connection dropped')
+      }
+      return actual.release(...args)
     },
-    options: {},
-  }),
-}))
+  }
+})
 
 const HOUR = 3600 * 1000
 
@@ -87,6 +120,9 @@ describeDb('still-batch-checker', () => {
     batchApi.status.mockReset().mockResolvedValue({ state: 'running', outputFile: null })
     batchApi.cancel.mockReset().mockResolvedValue(undefined)
     batchApi.find.mockReset().mockResolvedValue(null)
+    batchApi.outcomes.mockReset()
+    batchApi.unavailable = false
+    ledgerFault.releases = 0
     await db.delete(costLedger).where(eq(costLedger.projectId, projectId))
     await db.delete(stillBatches).where(eq(stillBatches.projectId, projectId))
     await db.delete(runs).where(eq(runs.projectId, projectId))
@@ -250,13 +286,120 @@ describeDb('still-batch-checker', () => {
     expect(signalsFor(ctx, id)).toHaveLength(0)
   })
 
-  it('abandons a settled row nobody is collecting after 48 hours, and releases its reservation', async () => {
+  async function ledger() {
+    return db.select().from(costLedger).where(eq(costLedger.projectId, projectId))
+  }
+
+  /** The id a row's reservation holds, then the output Google would hand back. */
+  function outputIs(id: string, lines: ('image' | 'refused')[]) {
+    batchApi.status.mockImplementation(async (name: string) =>
+      name === `batches/${id}`
+        ? { state: 'succeeded', outputFile: 'files/out' }
+        : { state: 'running', outputFile: null },
+    )
+    batchApi.outcomes.mockImplementation(async function* () {
+      for (const [at, kind] of lines.entries()) {
+        yield kind === 'image'
+          ? { key: `k${at}`, kind, mimeType: 'image/png', data: 'AAAA' }
+          : { key: `k${at}`, kind, reason: 'refused' }
+      }
+    })
+  }
+
+  it('abandons a finished job nobody collects after 48 hours, settling for the images it returned and releasing the rest', async () => {
     const id = await row('done', { ledger: true, settledAgoMs: 49 * HOUR })
-    expect(await ledgerRows()).toBe(1)
+    outputIs(id, ['image', 'image', 'refused', 'image'])
+    const catalogue = await stillCatalogue({
+      routing: DEFAULT_SETTINGS.modelRouting,
+      prices: DEFAULT_WORKSPACE_SETTINGS.modelPrices,
+    })
+    const each = stillBatchPrice(catalogue.google, 1, 'gemini-3.1-flash-image')!
     const { ctx } = await tick()
     expect(await stateOf(id)).toBe('abandoned')
-    expect(await ledgerRows()).toBe(0)
+    const [entry] = await ledger()
+    expect(Number(entry!.actualUsd)).toBeCloseTo(3 * each, 4)
+    expect(entry!.meta).toMatchObject({ images: 3 })
     expect(signalsFor(ctx, id)).toHaveLength(0)
+  })
+
+  it('settles the whole reservation, flagged unreconciled, when a finished job output is gone', async () => {
+    const id = await row('done', { ledger: true, settledAgoMs: 49 * HOUR })
+    outputIs(id, [])
+    batchApi.outcomes.mockImplementation(() => ({
+      [Symbol.asyncIterator]: () => ({
+        next: async () => {
+          throw new ValidationError('Output file download failed (404)')
+        },
+      }),
+    }))
+    await tick()
+    expect(await stateOf(id)).toBe('abandoned')
+    const [entry] = await ledger()
+    expect(Number(entry!.actualUsd)).toBeCloseTo(0.01, 4)
+    expect(entry!.meta).toMatchObject({ unreconciled: true })
+  })
+
+  it('releases the reservation of a failed job nobody collects', async () => {
+    const id = await row('failed', { ledger: true, settledAgoMs: 49 * HOUR })
+    await tick()
+    expect(await stateOf(id)).toBe('abandoned')
+    expect(await ledgerRows()).toBe(0)
+  })
+
+  it('leaves the row as it was when the ledger write throws, and finishes on the next tick', async () => {
+    const id = await row('failed', { ledger: true, settledAgoMs: 49 * HOUR })
+    ledgerFault.releases = 1
+    await tick()
+    expect(await stateOf(id)).toBe('failed')
+    expect(await ledgerRows()).toBe(1)
+    await tick()
+    expect(await stateOf(id)).toBe('abandoned')
+    expect(await ledgerRows()).toBe(0)
+  })
+
+  it('does not touch the money of a row a collect closed while the checker was reading its output', async () => {
+    const id = await row('done', { ledger: true, settledAgoMs: 49 * HOUR })
+    outputIs(id, ['image'])
+    batchApi.outcomes.mockImplementation(async function* () {
+      await markStillBatchCollected(db, id)
+      yield { key: 'k', kind: 'image', mimeType: 'image/png', data: 'AAAA' }
+    })
+    await tick()
+    expect(await stateOf(id)).toBe('collected')
+    const [entry] = await ledger()
+    expect(entry!.actualUsd).toBeNull()
+  })
+
+  it('does not overwrite a row a collect finished while its status was being read', async () => {
+    await startFetching()
+    const id = await row('sent')
+    batchApi.status.mockImplementation(async (name: string) => {
+      if (name === `batches/${id}`) await markStillBatchCollected(db, id)
+      return { state: 'succeeded', outputFile: 'files/out' }
+    })
+    const { ctx } = await tick()
+    expect(await stateOf(id)).toBe('collected')
+    expect(signalsFor(ctx, id)).toHaveLength(0)
+  })
+
+  it('still signals settled rows, and skips sent ones, when Google cannot be reached, logging once', async () => {
+    await startFetching()
+    const settled = await row('failed')
+    const sentA = await row('sent')
+    const sentB = await row('sent')
+    batchApi.unavailable = true
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      const { ctx } = await tick()
+      expect(signalsFor(ctx, settled)).toHaveLength(1)
+      expect(await stateOf(sentA)).toBe('sent')
+      expect(await stateOf(sentB)).toBe('sent')
+      expect(batchApi.status).not.toHaveBeenCalled()
+      const noKey = logged.mock.calls.filter(([message]) => String(message).includes('no batch'))
+      expect(noKey).toHaveLength(1)
+    } finally {
+      logged.mockRestore()
+    }
   })
 
   it('keeps a settled row younger than 48 hours, and one with a live run', async () => {

@@ -75,6 +75,27 @@ export async function setStillBatchState(
     .where(and(eq(stillBatches.id, id), ne(stillBatches.state, 'collected')))
 }
 
+/**
+ * Moves a row only while it is still in the state the caller read: true when
+ * this call moved it, false when something else got there first (a collect, a
+ * Stop). Stamps settledAt for the settling states, as `setStillBatchState` does. Takes a
+ * transaction too, so a caller can flip the row and settle its ledger together.
+ */
+export async function setStillBatchStateFrom(
+  db: Pick<Database, 'update'>,
+  id: string,
+  from: StillBatchRowState,
+  to: StillBatchRowState,
+  at: Date = new Date(),
+): Promise<boolean> {
+  const rows = await db
+    .update(stillBatches)
+    .set({ state: to, ...(SETTLED.includes(to) ? { settledAt: at } : {}) })
+    .where(and(eq(stillBatches.id, id), eq(stillBatches.state, from)))
+    .returning({ id: stillBatches.id })
+  return rows.length > 0
+}
+
 /** Atomic: true for the one caller that flips the row, false if already collected. */
 export async function markStillBatchCollected(db: Database, id: string): Promise<boolean> {
   const rows = await db

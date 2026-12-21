@@ -3,7 +3,7 @@ import {
   clearProjectJobs,
   listProjectOpenStillBatches,
   markProjectCancelled,
-  setStillBatchState,
+  setStillBatchStateFrom,
 } from '@boom-busters/db'
 import { db } from '@/lib/db'
 import { notify } from '@/lib/notify'
@@ -89,7 +89,8 @@ export const cancelReconciler = inngest.createFunction(
           console.error('[cancel-reconciler] still batch cancel failed:', (error as Error).message)
           continue
         }
-        await setStillBatchState(db, row.id, 'cancelled')
+        // Only while still `sent`: a collect may have finished it meanwhile.
+        await setStillBatchStateFrom(db, row.id, 'sent', 'cancelled')
       }
     })
 

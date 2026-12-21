@@ -14,6 +14,7 @@ import {
   markStillBatchCollected,
   markStillBatchSent,
   setStillBatchState,
+  setStillBatchStateFrom,
 } from './still-batches'
 import type { StillBatchItem } from './still-batches'
 import { requireTestDatabase } from './test-database'
@@ -116,6 +117,19 @@ suite('still batch bookkeeping', () => {
     const done = await getStillBatch(db, row.id)
     expect(done?.state).toBe('done')
     expect(done?.settledAt?.toISOString()).toBe(at.toISOString())
+  })
+
+  it('moves a row only from the state the caller read', async () => {
+    const row = await make()
+    await markStillBatchSent(db, row.id, 'batches/x')
+    expect(await setStillBatchStateFrom(db, row.id, 'sent', 'done')).toBe(true)
+    expect((await getStillBatch(db, row.id))?.settledAt).not.toBeNull()
+    // Stale read: it is done now, so a move from sent misses and changes nothing.
+    expect(await setStillBatchStateFrom(db, row.id, 'sent', 'cancelled')).toBe(false)
+    expect((await getStillBatch(db, row.id))?.state).toBe('done')
+    await markStillBatchCollected(db, row.id)
+    expect(await setStillBatchStateFrom(db, row.id, 'done', 'abandoned')).toBe(false)
+    expect((await getStillBatch(db, row.id))?.state).toBe('collected')
   })
 
   it('collects once: true the first time, false the second', async () => {
