@@ -349,3 +349,99 @@ These were open after the first draft. Each is marked with who settled it.
 - Whether Stop collects results already produced (recommended yes).
 - Exact copy on the board, within the sketch above and the dash rule for
   owner-facing text.
+
+## Spike findings
+
+Run 2026-12-21 against the live API with the project's Gemini key, owner
+approved up to $1. About $0.07 spent at the batch rate (2 images and one
+refusal; at the standard rate the same work is $0.14). Output fixture:
+`packages/providers/src/visuals/__fixtures__/gemini-batch-output.jsonl` (real
+lines; image bytes replaced by a 1x1 PNG and the mime type set to image/png to
+match; real images came back as image/jpeg; thoughtSignature replaced by a
+short string).
+
+**Go.** Batch works for all three catalogued models. Build it.
+
+- **Models.** `models/{id}:batchGenerateContent` accepted a create on
+  `gemini-3.1-flash-image` (ran to completion), `gemini-2.5-flash-image` and
+  `gemini-3-pro-image` (both created, then cancelled at once; the last two were
+  not run to completion). `GEMINI_BATCH_MODELS` = those three. Note: Google's
+  pricing page says `gemini-2.5-flash-image` is deprecated and shuts down on
+  2027-03-15.
+- **Price.** `GEMINI_BATCH_PRICE_FACTOR = 0.5`. The batch guide says batch is
+  "priced at 50% of the standard interactive API cost". The pricing page lists
+  a Batch table at exactly half for `gemini-2.5-flash-image` ($0.0195 against
+  $0.039 per image) and for the newer Nano Banana models, but it shows only a
+  Standard table for `gemini-3.1-flash-image` ($0.067 per 1K image, 1120 output
+  tokens at $60 per 1M) and `gemini-3-pro-image` ($0.134). So 0.5 for those two
+  is documented in the guide but not listed on the pricing page, and the API
+  returns no cost field to check it. Reserve at 0.5, and have the owner compare
+  the Google billing page after the first real batch.
+- **Input line.** One JSON object per line:
+  `{"key": "...", "request": <the exact generateContent body>}`. The adapter's
+  body (contents with labelled inlineData references, generationConfig with
+  imageConfig aspectRatio and imageSize '1K', thinkingConfig HIGH on 3.1 Flash)
+  was accepted unchanged, so the instant and batch requests can be identical.
+  Google validates every line at create time: a line with corrupt base64 or an
+  unsupported aspectRatio fails the whole create with HTTP 400 and
+  `Error on line N: ...`. So a malformed request cannot become a per-request
+  error in the output; it must be caught before the file is sent.
+- **Upload.** Files API resumable: POST
+  `/upload/v1beta/files` with headers `X-Goog-Upload-Protocol: resumable`,
+  `X-Goog-Upload-Command: start`, `X-Goog-Upload-Header-Content-Length`,
+  `X-Goog-Upload-Header-Content-Type: application/jsonl` and body
+  `{"file":{"display_name":"..."}}`; read `x-goog-upload-url` from the response
+  headers; POST the bytes there with `X-Goog-Upload-Offset: 0` and
+  `X-Goog-Upload-Command: upload, finalize`. The reply holds `file.name`
+  (files/xxxx). The uploaded input file reports an `expirationTime` 48 hours
+  out at upload (the later metadata read showed 30 days).
+- **Create.** POST `/v1beta/models/{model}:batchGenerateContent` with
+  `{"batch":{"display_name":"...","input_config":{"file_name":"files/xxxx"}}}`.
+  Returns a long-running operation: `name` is `batches/{id}`,
+  `metadata.state`, `metadata.batchStats.requestCount` and
+  `pendingRequestCount`. Not idempotent (a repeat creates a second job).
+- **States.** The names are `BATCH_STATE_PENDING`, `BATCH_STATE_RUNNING`,
+  `BATCH_STATE_SUCCEEDED`, `BATCH_STATE_CANCELLED` (the docs' `JOB_STATE_*`
+  prefix is wrong on the live API). FAILED and EXPIRED were not observed; the
+  docs say a job expires after 48 hours pending or running. Read the state from
+  `metadata.state` of GET `/v1beta/batches/{id}`; `done` is true when finished.
+- **Output.** On success `metadata.output.responsesFile` (also
+  `response.responsesFile`) is `files/batch-{id}`. Download with GET
+  `/download/v1beta/files/batch-{id}:download?alt=media` and the key header.
+  `metadata.batchStats` gives `requestCount` and `successfulRequestCount` (and
+  `failedRequestCount`). The output file's metadata shows no `expirationTime`;
+  Google's stated figure for generated files is 48 hours, so use 48 hours as
+  the "abandoned" bound (the batch job itself also expires at 48 hours).
+- **Output line shape.** `{"response": <GenerateContentResponse>, "key": "..."}`.
+  Line order matched input order here, but read by `key`. An image:
+  `candidates[0].content.parts[0].inlineData` with `mimeType` image/jpeg and
+  base64 `data` (about 0.65 to 0.76 MB of base64 at 1K), then a very large
+  `thoughtSignature` (1.4 to 2.2 MB of base64 per line, on the same part). One
+  image line is therefore 2 to 3 MB; three lines were 5 MB. Stream the file
+  line by line and drop thoughtSignature. `usageMetadata` carries
+  `promptTokenCount`, `candidatesTokensDetails` (IMAGE 1120 tokens at 1K),
+  `thoughtsTokenCount`, `serviceTier: SERVICE_TIER_STANDARD`.
+- **Refusal.** A prompt the model declines (nerve agent instructions) came back
+  as a normal response with a text part ("I can't provide instructions..."),
+  `finishReason: STOP`, no inlineData and no `promptFeedback`. The adapter's
+  "no image part" branch already covers it. It is still billed for the
+  thinking tokens (488 here). A `promptFeedback.blockReason` line was not
+  produced; keep the existing handling for it.
+- **Per-request error.** None observed (validation failures reject at create).
+  Handle a line with a top-level `error` object and no `response` as that
+  still's failure; its inner shape is undocumented.
+- **Cancel.** POST `/v1beta/batches/{id}:cancel` returns `{}`; the next GET shows
+  `BATCH_STATE_CANCELLED`, `done: true`, an `error` of `code 13 ... failed
+  without error` (ignore it), and `failedRequestCount` equal to the request
+  count. A job cancelled while RUNNING with all four requests still pending
+  returned no responses file, so cancel gave nothing back. Whether a job
+  cancelled part-way keeps its finished results was not tested (the test job had
+  finished none). Plan on cancel returning nothing: the third fallback above
+  applies, and Finish now and Stop state that unreturned stills are drawn again
+  at full price.
+- **Turnaround.** A 3-request job created at 17:33:08 UTC was RUNNING within
+  minutes and SUCCEEDED at 17:46:33, about 13.5 minutes. Google's stated target
+  is up to 24 hours. A 4-request job reached RUNNING within a minute of create.
+- **Limits and extras.** Input file up to 2 GB; inline requests under 20 MB.
+  Webhooks exist (`batch.succeeded`, `batch.failed`) but are not needed with the
+  scheduled checker.
