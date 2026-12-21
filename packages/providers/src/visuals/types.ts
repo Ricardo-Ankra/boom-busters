@@ -96,6 +96,12 @@ export interface ImageReference {
   kind: 'character' | 'object' | 'style' | 'base'
   /** For a set plate: the direction it faces, named in the image's label (decision 275). */
   facing?: 'north' | 'east' | 'south' | 'west' | 'detail'
+  /**
+   * For a style reference: `'drawing'` marks the channel's style picture, to be
+   * followed for line, colour, shading and finish only. Absent means the
+   * thumbnail "look" reference.
+   */
+  styleFor?: 'drawing'
 }
 
 export interface ImageGenRequest {
