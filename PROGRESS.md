@@ -16254,10 +16254,12 @@ Design: `docs/superpowers/specs/2026-12-21-channel-style-picture-design.md`.
       picture travels, so the generator, the estimate and the board preview
       agree. The picture is read from R2 inside the generating call and its
       hash goes in the ledger meta. A route with no style slot draws without
-      it and says so on the board slot and the estimate line.
+      it and says so on the board row under "Prompt sent to the model", on the
+      Settings Models tab and on the Direction card.
 - [x] Settings, Bible, Look: upload a style picture (presigned PUT plus
       finalise), Draw style scenes (three candidates on Gemini 3 Pro Image from
-      the owner's upload or the recurring character's picture, about $0.45),
+      the draft's style picture when one is set, else the recurring character's
+      reference or front, about $0.45),
       Remove. Settings, Models warns when a still route points at a model with
       no style slot.
 - [x] Cast: a generated portrait is flagged "Drawn in an older style" when its
@@ -16265,7 +16267,9 @@ Design: `docs/superpowers/specs/2026-12-21-channel-style-picture-design.md`.
       film has a picture. Uploaded photos and the owner's own picture are never
       flagged. "Redraw portraits in the current style" draws one candidate per
       flagged photo and the owner keeps or discards each. The recurring
-      character's card has the same.
+      character's card has only the "Drawn in an older style" badge; its
+      existing Draw buttons redraw (narrower than the cast card, which has the
+      redraw button).
 - [x] Tests: schemas, providers, prompts, runner, db, settings and cast
       actions, board and card components, and `e2e/tests/painted-channel.spec.ts`.
       The e2e run has no storage, so Draw style scenes is asserted as a
@@ -16290,15 +16294,26 @@ Decisions made:
   inside `referenceMaterials`, in the generating call. A bible without the field
   reads as no picture, so a run parked before the deploy replays safely.
 - **The portrait brief's single-portrait line also reaches photograph
-  channels.** It was added to the shared brief. It asks for no panels,
+  channels.** It was added to the shared brief and now covers every view. It asks for no panels,
   captions or dates, which a photograph portrait never wanted; the photograph
   lift fixtures for the picture, sentences and ledger keys are unchanged.
 - **Set sheets are drawn without the style picture.** `buildSetSheet` redraws
   views from the set's own north plate, which now carries the picture's style,
   so the sheet inherits it. If sheet views drift, the fix is one style
   reference in `buildSetSheet`.
-- **Front-from-reference keeps no single-portrait line.** That view redraws an
-  uploaded picture, and the era strip came from a generated front.
+- **The single-portrait line applies to every portrait view**, front-from-reference
+  included. The redraw of a flagged generated front (Teresa's five-panel era strip
+  is her current front) sends that strip as the only likeness reference with the
+  era rules appended, so it needs the line most; the earlier decision to leave it
+  off that view was reversed in the final review.
+- **Deliberate deviation from the spec (T7 M3).** A three-quarter redraw is
+  conditioned on the current front, even when that front is being redrawn in the
+  same pass, so it can follow the old front's look. Reason: the passes run in one
+  request and the new front is only a candidate the owner has not kept. Workaround:
+  keep the new front, then redraw again for the three-quarter.
+- **Draw style scenes draws from the draft's style picture when one is set**, so
+  after a pick it draws from the picked scene; otherwise from the recurring
+  character's reference, else its front.
 - **The style key is written on film portraits too**
   (`lib/portrait-style-key.ts`, in `makePortrait` and `chooseCastPortraitAction`),
   or every fresh portrait would read as stale.
@@ -16350,8 +16365,17 @@ failures at master (channels "an incomplete bible shows its banner" and
 visual-board "a post card needs a date"). painted-channel passed in full here.
 
 **Ships with the Vercel deploy.** No migration (the bible and cast photos are
-jsonb), no stack deploy. Nothing changes on an existing film or channel by
-itself: with no style picture every prompt and request is what it was.
+jsonb), no stack deploy. Three things change on an existing channel even with no
+style picture set: the painted likeness wording (every painted channel's people
+sentence now says the references give the face only and the person is redrawn in
+the channel's style), the single-portrait line on every portrait brief
+(photograph channels included), and thumbnails routed at Gemini 3.1 Flash, which
+now send their first style reference. Everything else is what it was.
+
+**Decision number.** Decision 552 is also used on the unmerged
+`refresh-model-prices` branch; whichever merges second renumbers. origin/master's
+decision 551 (Nano Banana 3) reports `styles: 0`, so the style picture is
+dropped on that model, which the board note and the Models warning say.
 
 **Open for the owner, after the deploy** (spec section 8), on the owner's
 say-so:
