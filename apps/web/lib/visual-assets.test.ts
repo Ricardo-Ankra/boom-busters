@@ -56,15 +56,20 @@ import {
   generateStillCandidates,
   generationsFor,
   plateEstimateUsd,
+  prepareStill,
   referenceMaterials,
   referenceBudgets,
   resolveSlotBrief,
   routeForBrief,
+  routeStill,
   setSheetEstimateUsd,
+  stillBatchLine,
   stillBriefPriceUsd,
   stillPromptFor,
+  stillScopeForProject,
   stillSlotEstimateUsd,
   stillsEstimateUsd,
+  storeGeneratedStills,
 } from './visual-assets'
 
 /**
@@ -1417,6 +1422,108 @@ References attached: 1 photograph of Emad Mostaque.`
       expect(prompt).toContain(
         'The camera stands at the south doorway, seated height, facing north, 85mm.',
       )
+    })
+
+    describe('preparing a still apart from drawing it', () => {
+      async function platedBoardroom() {
+        const emad = await insertCastMember(db, {
+          projectId: FIXTURE_PROJECT_ID,
+          name: 'Emad Mostaque',
+          role: 'Founder',
+        })
+        await setCastPhotos(db, emad.id, [photo('front-1', 'front')])
+        const room = await insertProjectSet(db, {
+          projectId: FIXTURE_PROJECT_ID,
+          name: 'Venture Capital Boardroom',
+          look: 'A long polished table.',
+        })
+        await setSetPlates(db, room.id, [plate('plate-1', 'north')])
+      }
+      const inRoom = { ...still, set: 'Venture Capital Boardroom' } as StillBrief
+
+      it('makes the batch line the body the instant Gemini adapter posts', async () => {
+        await platedBoardroom()
+        const scope = await stillScopeForProject(FIXTURE_PROJECT_ID)
+
+        const prepared = await prepareStill(inRoom, scope)
+        // What the instant path hands the adapter, captured from a real run.
+        await generateStillCandidates(inRoom, FIXTURE_PROJECT_ID)
+        expect(prepared.request).toEqual(generate.mock.calls[0]?.[0])
+        expect(prepared.request.references?.map((reference) => reference.kind)).toEqual([
+          'character',
+          'object',
+        ])
+
+        // What the live Gemini adapter posts for the same request.
+        const posted: string[] = []
+        const fetchImpl = vi.fn(async (_url: unknown, init?: { body?: unknown }) => {
+          posted.push(String(init?.body))
+          return new Response(
+            JSON.stringify({
+              candidates: [
+                { content: { parts: [{ inlineData: { mimeType: 'image/png', data: 'AAAA' } }] } },
+              ],
+            }),
+          )
+        })
+        await prepared.live.generate(
+          { ...prepared.request, model: prepared.route.model },
+          { apiKey: 'test-key', fetchImpl: fetchImpl as unknown as typeof fetch },
+        )
+
+        const line = stillBatchLine(prepared, 'k')
+        expect(line.key).toBe('k')
+        expect(JSON.stringify(line.body)).toBe(posted[0])
+      })
+
+      it('routes a slot by its stored route when the catalogue offers it, else the derived one', async () => {
+        const scope = await stillScopeForProject(FIXTURE_PROJECT_ID)
+        const plain = { ...still, depicts: [] } as StillBrief
+        const derived = scope.settings.modelRouting.stills
+        const stored = {
+          provider: 'google' as const,
+          model:
+            derived.model === 'gemini-2.5-flash-image'
+              ? 'gemini-3.1-flash-image'
+              : 'gemini-2.5-flash-image',
+        }
+
+        expect(await routeStill(plain, scope, stored)).toEqual(stored)
+        expect(await routeStill(plain, scope, null)).toEqual(derived)
+        // A route the adapter no longer lists falls back to the derived one.
+        expect(
+          await routeStill(plain, scope, { provider: 'google', model: 'gemini-retired' }),
+        ).toEqual(derived)
+        expect((await prepareStill(plain, scope, { stored })).route).toEqual(stored)
+      })
+
+      it('reads a project scope once and keys stored bytes by project', async () => {
+        await platedBoardroom()
+        const scope = await stillScopeForProject(FIXTURE_PROJECT_ID)
+
+        expect(scope.projectId).toBe(FIXTURE_PROJECT_ID)
+        expect(scope.cast.map((member) => member.name)).toEqual(['Emad Mostaque'])
+        expect(scope.sets.map((room) => room.name)).toEqual(['Venture Capital Boardroom'])
+        expect(scope.storeKey('abc')).toBe(
+          storage.stillKey({ projectId: FIXTURE_PROJECT_ID, contentHash: 'abc' }),
+        )
+      })
+
+      it('stores mock images as their data: thumbnails, with no asset row', async () => {
+        const scope = await stillScopeForProject(FIXTURE_PROJECT_ID)
+        const prepared = await prepareStill(still, scope)
+
+        const stored = await storeGeneratedStills(
+          prepared,
+          [{ url: 'data:image/svg+xml;base64,AAAA', width: 1280, height: 720 }],
+          scope,
+        )
+
+        expect(stored).toHaveLength(1)
+        expect(stored[0]?.thumbUrl).toBe('data:image/svg+xml;base64,AAAA')
+        expect(stored[0]?.assetId).toBeUndefined()
+        expect(stored[0]?.licence).toBe('[mock] Generated')
+      })
     })
   })
 })
