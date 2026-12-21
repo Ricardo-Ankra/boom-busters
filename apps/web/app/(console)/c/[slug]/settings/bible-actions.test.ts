@@ -393,6 +393,23 @@ describeDb('the bible edit, approve, save and discard actions', () => {
     await db.delete(bibleDrafts)
   })
 
+  it('refuses a style picture in a look edit, and opens no draft for it', async () => {
+    const result = await editBibleSectionAction(FIRST_CHANNEL_ID, 'look', {
+      stylePicture: {
+        r2Key: 'boom-busters/channels/x/style/a.png',
+        contentHash: 'a'.repeat(64),
+        mimeType: 'image/png',
+        width: 10,
+        height: 10,
+      },
+    })
+    expect(result).toEqual({
+      ok: false,
+      error: 'The style picture is set with its own buttons',
+    })
+    expect(await getBibleDraft(db, FIRST_CHANNEL_ID)).toBeNull()
+  })
+
   it('edits a section, opens the draft, approves it and takes only that section', async () => {
     expect(await getBibleDraft(db, FIRST_CHANNEL_ID)).toBeNull()
     const result = await editBibleSectionAction(FIRST_CHANNEL_ID, 'search', {

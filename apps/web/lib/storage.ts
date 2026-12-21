@@ -220,6 +220,29 @@ export function channelCharacterReferenceKey(input: {
 }
 
 /**
+ * Where a channel's style picture lives (the one picture every painted image
+ * is drawn beside). Content-hash keyed under the channel, so finalise
+ * recomputes it from the fingerprint and a replaced picture never overwrites
+ * one a film already copied into its frozen bible.
+ */
+export function channelStylePictureKey(input: {
+  channelId: string
+  hash: string
+  ext: 'jpg' | 'png' | 'webp'
+}): string {
+  return `${R2_PREFIX}/channels/${input.channelId}/style/${input.hash}.${input.ext}`
+}
+
+/**
+ * Where a drawn but not yet chosen style scene lives. One level beside the
+ * style folder, so the choose action can prove a client-named key is one this
+ * channel's own draw made. The generator stores PNG, hence the fixed extension.
+ */
+export function channelStyleCandidateKey(input: { channelId: string; hash: string }): string {
+  return `${R2_PREFIX}/channels/${input.channelId}/style-candidates/${input.hash}.png`
+}
+
+/**
  * A set's reference plates (decision 264), content-hash keyed under the
  * project: the same plate uploaded twice is one object, and a film's rooms
  * go with the film.

@@ -2,6 +2,8 @@
 
 import {
   createChannelCharacter,
+  currentBible,
+  getBibleDraft,
   dismissChannelCharacter,
   getActiveChannelCharacter,
   setChannelCharacterPhotos,
@@ -527,9 +529,10 @@ export async function removeChannelCharacterAction(
 }
 
 /**
- * A painted style line read from the recurring character's picture, for the
- * Look form's Painted style field. Nothing is saved: the line fills the form,
- * and the owner saves the bible as with any other edit.
+ * A painted style line read from the channel's style picture, else the
+ * recurring character's picture, for the Look form's Painted style field.
+ * Nothing is saved: the line fills the form, and the owner saves the bible as
+ * with any other edit.
  */
 export async function styleFromCharacterAction(
   channelId: string,
@@ -539,7 +542,12 @@ export async function styleFromCharacterAction(
   if ('ok' in channel) return channel
   try {
     const character = await getActiveChannelCharacter(db, channelId)
-    const { styleLine } = await describeCharacterStyle(channelId, character)
+    // The picture the owner is editing wins over the saved one, as the form does.
+    const draft = await getBibleDraft(db, channelId)
+    const stylePicture = draft
+      ? draft.bible.stylePicture
+      : (await currentBible(db, channelId)).bible.stylePicture
+    const { styleLine } = await describeCharacterStyle(channelId, character, stylePicture)
     return { ok: true, styleLine }
   } catch (error) {
     return failure(error, 'The style could not be written from the picture.')

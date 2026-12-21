@@ -45,6 +45,7 @@ import type {
 import { revalidatePath } from 'next/cache'
 import { auth } from '@/auth'
 import { BIBLE_ENTRY_LISTS, errorSection, flagSection } from '@/lib/bible-draft-keys'
+import { WAIT, openForChange, writeChange } from '@/lib/bible-draft-change'
 import { overlapFlag, overlapSources } from '@/lib/bible-overlap-sources'
 import { researchPlanFor } from '@/lib/bible-research'
 import { channelWriteRefusal, findChannel } from '@/lib/channel-lookup'
@@ -289,38 +290,6 @@ export async function draftBibleAction(
   return { ok: true }
 }
 
-const WAIT = { ok: false as const, error: 'Wait for the draft to finish' }
-
-/** The draft, or the reason an owner's change to it must not go ahead. */
-type Opened = { ok: true; draft: BibleDraft } | { ok: false; error: string }
-
-/**
- * The checks every owner change makes: the id, the archived guard and a job
- * running. The first change opens the draft; `needDraft` refuses to make one.
- */
-async function openForChange(channelId: string, needDraft = false): Promise<Opened> {
-  if (!UlidSchema.safeParse(channelId).success) return { ok: false, error: 'Unknown channel' }
-  const refusal = await channelWriteRefusal(channelId)
-  if (refusal) return refusal
-  const draft = needDraft ? await getBibleDraft(db, channelId) : await openBibleDraft(db, channelId)
-  if (!draft) return { ok: false, error: 'There is no draft to change' }
-  if (draft.job && jobIsRunning(draft.job)) return WAIT
-  return { ok: true, draft }
-}
-
-/** Runs a draft change, turning a job that started meanwhile into the refusal. */
-async function writeChange(
-  channelId: string,
-  change: (draft: BibleDraft) => BibleDraft,
-): Promise<ActionResult & { draft?: BibleDraft }> {
-  try {
-    return { ok: true, draft: await writeBibleDraft(db, channelId, change) }
-  } catch (error) {
-    if (error instanceof BibleDraftBusyError) return WAIT
-    throw error
-  }
-}
-
 /** The section's flags, recomputed from the text it now holds: a field that still overlaps keeps its flag. */
 async function recheckedFlags(
   channelId: string,
@@ -369,6 +338,10 @@ export async function editBibleSectionAction(
   const keys = BIBLE_SECTIONS[section]
   const stray = Object.keys(patch).find((key) => !(keys as readonly string[]).includes(key))
   if (stray) return { ok: false, error: `${stray} is not part of this section` }
+  // The picture is an R2 object the server wrote; an edit form cannot name one.
+  if ('stylePicture' in patch) {
+    return { ok: false, error: 'The style picture is set with its own buttons' }
+  }
 
   // Checked before the draft is opened, so a refused first edit leaves none behind.
   const mask = Object.fromEntries(Object.keys(patch).map((key) => [key, true])) as {

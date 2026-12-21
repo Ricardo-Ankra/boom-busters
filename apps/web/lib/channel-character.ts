@@ -12,7 +12,13 @@ import {
 } from '@boom-busters/providers'
 import type { Repair } from '@boom-busters/providers'
 import { imageLookOf, ValidationError } from '@boom-busters/schemas'
-import type { CastMember, CastPhoto, ChannelCharacter, SlotCandidate } from '@boom-busters/schemas'
+import type {
+  CastMember,
+  CastPhoto,
+  ChannelCharacter,
+  SlotCandidate,
+  StylePicture,
+} from '@boom-busters/schemas'
 import { callForAnswer } from '@/lib/answer'
 import type { AnswerComplete } from '@/lib/answer'
 import { candidateBytes } from '@/lib/candidate-bytes'
@@ -153,11 +159,15 @@ export async function describeCharacterLook(
 }
 
 /**
- * The picture the channel's style is read from: the owner's own picture of
- * the character, else the front view the owner kept. Null when there is
- * neither.
+ * The picture the channel's style is read from: the bible's own style picture
+ * when it has one, else the owner's own picture of the character, else the
+ * front view the owner kept. Null when there is none of them.
  */
-export function styleSourceOf(character: ChannelCharacter | null): CastPhoto | null {
+export function styleSourceOf(
+  character: ChannelCharacter | null,
+  stylePicture?: StylePicture | null,
+): CastPhoto | StylePicture | null {
+  if (stylePicture) return stylePicture
   if (!character) return null
   return character.reference ?? character.photos.find((photo) => photo.view === 'front') ?? null
 }
@@ -172,8 +182,9 @@ export function styleSourceOf(character: ChannelCharacter | null): CastPhoto | n
 export async function describeCharacterStyle(
   channelId: string,
   character: ChannelCharacter | null,
+  stylePicture?: StylePicture | null,
 ): Promise<{ styleLine: string; repairs: Repair[] }> {
-  const picture = styleSourceOf(character)
+  const picture = styleSourceOf(character, stylePicture)
   if (!picture) {
     throw new ValidationError('Upload a picture of the recurring character first.', {
       field: 'paintedStyleLine',
