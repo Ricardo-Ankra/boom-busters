@@ -1888,6 +1888,7 @@ describeDb('the channel style picture travels with every image', () => {
   }
   const proRoute = { provider: 'google' as const, model: 'gemini-3-pro-image' }
   const flash25Route = { provider: 'google' as const, model: 'gemini-2.5-flash-image' }
+  const bananaRoute = { provider: 'google' as const, model: 'gemini-nano-banana-3' }
   const plain: StillBrief = { ...still, depicts: [] }
 
   async function scopeFor(look: ImageLook, route: StillRoute): Promise<StillScope> {
@@ -1948,6 +1949,41 @@ describeDb('the channel style picture travels with every image', () => {
     },
   )
 
+  // The psych channel's stills route (decision 556): Nano Banana 3 once
+  // dropped the picture, so a still there was drawn from the style line alone.
+  it.each(['still', 'portrait', 'plate'] as const)(
+    'ends a %s request on Nano Banana 3 with the style picture too',
+    async (kind) => {
+      await generateStillsInScope(plain, await scopeFor(painted, bananaRoute), { kind })
+
+      const request = generate.mock.calls[0]?.[0]
+      expect(request?.references?.at(-1)).toEqual(
+        expect.objectContaining({ name: STYLE_PICTURE_NAME, kind: 'style', styleFor: 'drawing' }),
+      )
+      expect(request?.prompt).toContain(STYLE_PICTURE_SENTENCE)
+      const meta = await ledgerMeta()
+      expect(meta['stylePicture']).toBe('pic1')
+      expect(meta['styleLeftOut']).toBeUndefined()
+    },
+  )
+
+  it('sends a face and the style picture together on Nano Banana 3', async () => {
+    const emad = await insertCastMember(db, {
+      projectId: FIXTURE_PROJECT_ID,
+      name: 'Emad Mostaque',
+      role: 'Founder',
+    })
+    await setCastPhotos(db, emad.id, [photo('front-1', 'front')])
+    const scope = await scopeFor(painted, bananaRoute)
+    await generateStillsInScope(still, {
+      ...scope,
+      cast: await listCastMembers(db, FIXTURE_PROJECT_ID),
+    })
+
+    const kinds = generate.mock.calls[0]?.[0]?.references?.map((reference) => reference.kind)
+    expect(kinds).toEqual(['character', 'style'])
+  })
+
   it('sends the style picture after the people', async () => {
     const emad = await insertCastMember(db, {
       projectId: FIXTURE_PROJECT_ID,
@@ -2002,6 +2038,7 @@ describeDb('the channel style picture travels with every image', () => {
   it('previews, prices and generates on the same answer about the style picture', async () => {
     for (const [route, travels] of [
       [proRoute, true],
+      [bananaRoute, true],
       [flash25Route, false],
     ] as const) {
       generate.mockClear()

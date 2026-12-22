@@ -634,7 +634,7 @@ describe('the style picture warning', () => {
   const LIKENESS_WARNING =
     "Stills of the cast on this route are drawn without the channel's style picture. Route them at Gemini 3 Pro Image."
   const STILLS_WARNING =
-    "Other stills on this route are drawn without the channel's style picture. Route them at Gemini 3 Pro Image or Gemini 3.1 Flash Image."
+    "Other stills on this route are drawn without the channel's style picture. Route them at Gemini 3 Pro Image, Gemini 3.1 Flash Image or Nano Banana 3."
 
   function routed(
     stills: Settings['modelRouting']['stills'],

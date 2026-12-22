@@ -164,9 +164,14 @@ const REFERENCE_LIMITS: Record<string, ReferenceLimits> = {
   'gemini-2.5-flash-image': UNDOCUMENTED_LIMITS,
   'gemini-3.1-flash-image': { characters: 4, objects: 10, styles: 1 },
   'gemini-3-pro-image': { characters: 5, objects: 6, styles: 3 },
-  // The same column of Google's table as 3.1 Flash (read 2026-12-21).
-  'gemini-nano-banana-3': { characters: 4, objects: 10, styles: 0 },
-  'gemini-nano-banana-2.1': { characters: 4, objects: 10, styles: 0 },
+  // The same column of Google's table as 3.1 Flash (read 2026-12-21), which
+  // lists no style category for it either. Like 3.1 Flash (decision 554) they
+  // take one style slot: every reference is a labelled inline part, so the
+  // channel's style picture travels the same way a face does. The owner's call,
+  // 2026-12-22, so a painted channel routed here draws with its picture
+  // (decision 556).
+  'gemini-nano-banana-3': { characters: 4, objects: 10, styles: 1 },
+  'gemini-nano-banana-2.1': { characters: 4, objects: 10, styles: 1 },
 }
 
 /**

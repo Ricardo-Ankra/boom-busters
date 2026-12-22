@@ -263,7 +263,12 @@ describe('referenceLimits', () => {
     expect(geminiImageGen.referenceLimits('gemini-nano-banana-3')).toEqual({
       characters: 4,
       objects: 10,
-      styles: 0,
+      styles: 1,
+    })
+    expect(geminiImageGen.referenceLimits('gemini-nano-banana-2.1')).toEqual({
+      characters: 4,
+      objects: 10,
+      styles: 1,
     })
   })
 
@@ -303,9 +308,10 @@ describe('style references', () => {
   const LABEL_TAIL =
     'Use it for the look only: palette, light and finish. Never copy its subject or its layout.'
 
-  it('reports three styles for Pro, one for Flash 3.1 and none for 2.5 Flash', () => {
+  it('reports three styles for Pro, one for Flash 3.1 and Nano Banana 3, none for 2.5 Flash', () => {
     expect(geminiImageGen.referenceLimits('gemini-3-pro-image').styles).toBe(3)
     expect(geminiImageGen.referenceLimits('gemini-3.1-flash-image').styles).toBe(1)
+    expect(geminiImageGen.referenceLimits('gemini-nano-banana-3').styles).toBe(1)
     expect(geminiImageGen.referenceLimits('gemini-2.5-flash-image').styles).toBe(0)
   })
 
