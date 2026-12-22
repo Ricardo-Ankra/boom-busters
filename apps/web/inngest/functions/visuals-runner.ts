@@ -35,6 +35,7 @@ import {
 import type { DirectorsBook } from '@boom-busters/schemas'
 import { mockProvidersEnabled } from '@boom-busters/providers'
 import { NonRetriableError } from 'inngest'
+import { countOf } from '@/lib/count-of'
 import { db } from '@/lib/db'
 import { requireVisualKeys, resolveSlotBrief } from '@/lib/visual-assets'
 import { inngest } from '../client'
@@ -439,10 +440,10 @@ export const visualsRunner = inngest.createFunction(
           stage: 'visuals',
           projectStage: 'visuals',
           summary:
-            `Shot plan ready · ${allRows.length} slots` +
-            (stillCount > 0 ? ` · ${stillCount} stills to generate` : '') +
+            `Shot plan ready · ${countOf(allRows.length, 'slot', 'slots')}` +
+            (stillCount > 0 ? ` · ${countOf(stillCount, 'still', 'stills')} to generate` : '') +
             (rejectedSlots > 0
-              ? ` · ${rejectedSlots} planned slots dropped — malformed or citing unknown claims`
+              ? ` · ${countOf(rejectedSlots, 'planned slot', 'planned slots')} dropped — malformed or citing unknown claims`
               : '') +
             (undesignedGraphics > 0
               ? ` · ${undesignedGraphics} graphic${undesignedGraphics === 1 ? '' : 's'} not designed` +
@@ -813,10 +814,12 @@ export const visualsRunner = inngest.createFunction(
         stage: 'visuals',
         projectStage: 'visuals',
         summary:
-          `Visual board ready · ${summary.slots} slots · ${summary.resolved} resolved` +
-          (summary.placeholder > 0 ? ` · ${summary.placeholder} placeholders` : '') +
+          `Visual board ready · ${countOf(summary.slots, 'slot', 'slots')} · ${summary.resolved} resolved` +
+          (summary.placeholder > 0
+            ? ` · ${countOf(summary.placeholder, 'placeholder', 'placeholders')}`
+            : '') +
           (summary.rejectedSlots > 0
-            ? ` · ${summary.rejectedSlots} planned slots dropped — malformed or citing unknown claims`
+            ? ` · ${countOf(summary.rejectedSlots, 'planned slot', 'planned slots')} dropped — malformed or citing unknown claims`
             : ''),
       }),
     )
