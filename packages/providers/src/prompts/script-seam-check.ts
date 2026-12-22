@@ -57,7 +57,7 @@ function kindsFor(intent: ScriptIntent | undefined): SeamFindingKind[] {
 }
 
 /** One chapter's outline entry, only the fields it has. */
-function outlineEntry(outline: Outline, index: number): string {
+function outlineEntry(outline: Outline, index: number, explaining: boolean): string {
   const entry = outline.chapters[index]
   if (!entry) return '(no outline entry)'
   const lines = [
@@ -65,22 +65,21 @@ function outlineEntry(outline: Outline, index: number): string {
     entry.question ? `Question it plants: ${entry.question}` : '',
     entry.withhold ? `Withholds until later: ${entry.withhold}` : '',
     entry.reveals ? `Reveals: ${entry.reveals}` : '',
-    // Only an explaining film's outline plans one (decision 555).
-    entry.bringsHome ? `Brings home to the viewer: ${entry.bringsHome}` : '',
+    // An explaining film's planned return (decision 555); a stored one is never shown to another film.
+    explaining && entry.bringsHome ? `Brings home to the viewer: ${entry.bringsHome}` : '',
     entry.constraints ? `Constraints: ${entry.constraints}` : '',
   ]
   return lines.filter((line) => line !== '').join('\n')
 }
 
-function closeText(outline: Outline): string {
+function closeText(outline: Outline, explaining: boolean): string {
   const close = outline.close
   if (close === undefined) return ''
   if (typeof close === 'string') return `The close: ${close}`
-  return [
-    `The close, answer: ${close.answer}`,
-    close.echo ? `Echo: ${close.echo}` : '',
-    close.openThread ? `Open thread: ${close.openThread}` : '',
-  ]
+  const echo = close.echo ? `Echo: ${close.echo}` : ''
+  const thread = close.openThread ? `Open thread: ${close.openThread}` : ''
+  // An explaining film ends on the echo, with the open thread before it (decision 555).
+  return [`The close, answer: ${close.answer}`, ...(explaining ? [thread, echo] : [echo, thread])]
     .filter((line) => line !== '')
     .join('\n')
 }
@@ -103,7 +102,7 @@ export function buildSeamCheckRequest(input: {
     explaining && input.outline.anchorScene
       ? `The viewer's anchor scene, set in the opening: ${input.outline.anchorScene}\nA "back to" for any other everyday scene the script has not shown is a "no-antecedent" seam.`
       : '',
-    closeText(input.outline),
+    closeText(input.outline, explaining),
   ]
     .filter((part) => part !== '')
     .join('\n')
@@ -111,7 +110,7 @@ export function buildSeamCheckRequest(input: {
   const script = input.chapters
     .map(
       (chapter) =>
-        `## Chapter ${chapter.index}: ${chapter.title}\n\nThe outline's entry for this chapter:\n${outlineEntry(input.outline, chapter.index)}\n\nThe chapter as written:\n\n${chapter.contentMd}`,
+        `## Chapter ${chapter.index}: ${chapter.title}\n\nThe outline's entry for this chapter:\n${outlineEntry(input.outline, chapter.index, explaining)}\n\nThe chapter as written:\n\n${chapter.contentMd}`,
     )
     .join('\n\n')
 

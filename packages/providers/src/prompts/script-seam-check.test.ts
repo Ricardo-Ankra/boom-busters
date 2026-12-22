@@ -155,18 +155,23 @@ describe('buildSeamCheckRequest', () => {
       'A "back to" for any other everyday scene the script has not shown is a "no-antecedent" seam.',
     )
     expect(text).toContain('Brings home to the viewer: You had decided before he spoke.')
-    expect(request.system).toContain('one real question a chapter may ask aloud at its turn; ')
+    expect(request.system).toContain('one real question a chapter may ask aloud and then answer; ')
+    // The film ends on the echo, so the plan shows the open thread before it.
+    expect(text.indexOf('Open thread: ')).toBeLessThan(text.indexOf('Echo: '))
 
+    // A stored viewer plan never reaches a film that does not explain: it reads as the plain outline does.
     const documentary = buildSeamCheckRequest({ ...input, outline: planned })
-    expect(documentary.messages.map((m) => m.content).join('\n')).not.toContain('anchor scene')
-    expect(documentary.system).toBe(buildSeamCheckRequest(input).system)
+    expect(documentary).toEqual(buildSeamCheckRequest(input))
     const calm = buildSeamCheckRequest({
       ...input,
       bible: science,
       outline: planned,
       intent: 'calm',
     })
-    expect(calm.messages.map((m) => m.content).join('\n')).not.toContain('anchor scene')
+    expect(calm).toEqual(buildSeamCheckRequest({ ...input, intent: 'calm' }))
+    const calmText = calm.messages.map((m) => m.content).join('\n')
+    expect(calmText).not.toContain('Brings home')
+    expect(calmText.indexOf('Echo: ')).toBeLessThan(calmText.indexOf('Open thread: '))
   })
 })
 

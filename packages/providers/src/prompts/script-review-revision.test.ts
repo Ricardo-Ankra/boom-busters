@@ -125,3 +125,33 @@ describe('buildReviewRevisionRequest on a retry', () => {
     expect(lastOf('no usable revision came back (cut off)')).toContain('plain text')
   })
 })
+
+/**
+ * Decision 555: "A sentence you cannot fix without adding something is cut"
+ * would cut a return to the viewer that named no verdict, the fault the whole
+ * decision exists to fix. In a film that explains, such a return is finished.
+ */
+describe('buildReviewRevisionRequest in a film that explains', () => {
+  const science = {
+    ...FIRST_CHANNEL_IN_USE,
+    bible: { ...FIRST_CHANNEL_IN_USE.bible, researchProfile: 'science' as const },
+  }
+  const EXCEPTION =
+    "The one exception is the viewer's own everyday scene, which is invented. A return to it that a finding calls unfinished is finished, not cut:"
+  const rules = (over: Partial<Parameters<typeof buildReviewRevisionRequest>[0]>) =>
+    buildReviewRevisionRequest({ ...input, ...over }).messages.at(-1)!.content
+
+  it("lets a revision finish a return to the viewer's scene, adding no fact", () => {
+    const last = rules({ bible: science })
+    expect(last).toContain(EXCEPTION)
+    expect(last).toContain('with no figure, date, name or quote added.')
+    expect(last.indexOf(EXCEPTION)).toBeGreaterThan(
+      last.indexOf('A sentence you cannot fix without adding something is cut.'),
+    )
+  })
+
+  it('keeps the bare rule for every other film', () => {
+    expect(rules({})).not.toContain('The one exception is')
+    expect(rules({ bible: science, intent: 'calm' })).not.toContain('The one exception is')
+  })
+})

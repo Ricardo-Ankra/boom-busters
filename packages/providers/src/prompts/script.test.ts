@@ -2454,6 +2454,10 @@ describe('a film that explains brings each finding home to the viewer (decision 
 
     it('plans the anchor scene, a promise, each return and the part of the title left unanswered', () => {
       expect(system).toContain('"anchorScene": string,')
+      // The scene and the title's gap are planned before the close that uses them.
+      expect(system.indexOf('"unmetPromise": string,')).toBeLessThan(
+        system.indexOf('"close": {"answer": string'),
+      )
       expect(system).toContain('"unmetPromise": string,')
       expect(system).toContain(
         '"opening": {"hook": string, "contradiction": string, "promise": string, "claims": [number]},',
@@ -2555,6 +2559,15 @@ describe('a film that explains brings each finding home to the viewer (decision 
       expect(brief(draft(0))).not.toContain('Bring it home.')
     })
 
+    it('keeps the planted question unasked and says the one it may ask is another', () => {
+      const second = brief(draft(1))
+      expect(second).toContain('Raise this question without asking it')
+      expect(second).toContain(
+        'The one question this chapter may ask aloud is a different one: a question it answers in its very next sentence',
+      )
+      expect(brief(draft(1, FIRST_CHANNEL_IN_USE))).not.toContain('is a different one')
+    })
+
     it('tells the claims a step needs instead of narrating every one in full', () => {
       expect(brief(draft(1))).toContain(
         "- Yours to tell, once, with attribution. Tell the ones this chapter's step needs",
@@ -2562,6 +2575,25 @@ describe('a film that explains brings each finding home to the viewer (decision 
       expect(brief(draft(1))).not.toContain('- Narrate in full, once, with attribution')
       expect(brief(draft(1, FIRST_CHANNEL_IN_USE))).toContain(
         '- Narrate in full, once, with attribution',
+      )
+    })
+
+    it('never offers the claims the plan left out back to every chapter', () => {
+      // Four claims, two placed: the five-claim cap would be undone by "free to any chapter".
+      expect(ownershipBrief(planned, 1, 4, true)).toContain(
+        "- Left out by the outline, on purpose. Use one only where this chapter's step cannot be told without it, once in the film: [3], [4]",
+      )
+      expect(ownershipBrief(planned, 1, 4)).toContain(
+        '- Not placed by the outline. Free to any chapter that needs them, once in the film: [3], [4]',
+      )
+    })
+
+    it("lets the opening's figure keep a short hedge in the ownership brief too", () => {
+      expect(ownershipBrief(planned, 0, 2, true)).toContain(
+        'state each figure in the opening with no attribution beyond a hedge of a few words ("in one study");',
+      )
+      expect(ownershipBrief(planned, 0, 2)).toContain(
+        'state each figure in the opening with no attribution; ',
       )
     })
 
@@ -2574,7 +2606,32 @@ describe('a film that explains brings each finding home to the viewer (decision 
       expect(thread).toBeGreaterThan(answer)
       expect(echo).toBeGreaterThan(thread)
       expect(last).not.toContain('The research does not cover part of the title')
-      // The plan named no open thread: the part of the title left unanswered is it.
+      // The part of the title left unanswered is the open thread, whatever else the plan named:
+      // the strip tells the owner the film says it.
+      expect(last).toContain('said once: No study here covers why you click with some people.')
+      expect(last).not.toContain('Nobody has tested why some strangers feel like friends.')
+      const { close: _close, ...closeless } = planned
+      expect(
+        brief(
+          buildChapterRequest({
+            ...chapterInput,
+            outline: closeless,
+            bible: science,
+            chapterIndex: 2,
+          }),
+        ),
+      ).toContain('said once: No study here covers why you click with some people.')
+      const threadOnly = OutlineSchema.parse({ ...planned, unmetPromise: '' })
+      expect(
+        brief(
+          buildChapterRequest({
+            ...chapterInput,
+            outline: threadOnly,
+            bible: science,
+            chapterIndex: 2,
+          }),
+        ),
+      ).toContain('said once: Nobody has tested why some strangers feel like friends.')
       const bare = OutlineSchema.parse({
         ...planned,
         close: { answer: 'The verdict comes first.', echo: 'The next lunch.' },
@@ -2601,6 +2658,40 @@ describe('a film that explains brings each finding home to the viewer (decision 
       expect(calm).not.toContain('Bring it home.')
       expect(calm).not.toContain('anchor scene')
     })
+
+    /**
+     * A calm format on a science channel is no film that explains. Its requests
+     * equal the first channel's calm ones, which the lift fixtures pin.
+     */
+    it('builds a calm science request exactly as any calm request', () => {
+      const calm = { intent: 'calm' as const, readingLevel: 'grade-6-7' as const }
+      for (const chapterIndex of [0, 1, 2]) {
+        expect(
+          buildChapterRequest({ ...chapterInput, ...calm, bible: science, chapterIndex }),
+        ).toEqual(
+          buildChapterRequest({
+            ...chapterInput,
+            ...calm,
+            bible: FIRST_CHANNEL_IN_USE,
+            chapterIndex,
+          }),
+        )
+      }
+      expect(buildOutlineRequest({ ...outlineInput, intent: 'calm', bible: science })).toEqual(
+        buildOutlineRequest({ ...outlineInput, intent: 'calm', bible: FIRST_CHANNEL_IN_USE }),
+      )
+      const passage = {
+        chapterTitle: 'The face',
+        contentMd: 'Some narration. More narration.',
+        selection: 'More narration.',
+        note: 'Make it land harder.',
+        claims,
+        ...calm,
+      }
+      expect(buildRegenerateRequest({ ...passage, bible: science })).toEqual(
+        buildRegenerateRequest({ ...passage, bible: FIRST_CHANNEL_IN_USE }),
+      )
+    })
   })
 
   describe('the house style and the reading rule', () => {
@@ -2615,8 +2706,8 @@ describe('a film that explains brings each finding home to the viewer (decision 
       expect(houseStyle(science.bible)).not.toContain('everyday scene')
     })
 
-    it('lets a later chapter ask one question at its turn, and the opening only its own', () => {
-      const turn = 'except one real question this chapter may ask aloud at its turn; '
+    it('lets a later chapter ask one question and answer it, and the opening only its own', () => {
+      const turn = 'except one real question this chapter may ask aloud and then answer; '
       expect(houseStyle(science.bible, { explains: true, turnQuestion: true })).toContain(turn)
       expect(houseStyle(science.bible, { turnQuestion: true })).not.toContain(turn)
       const later = buildChapterRequest({ ...chapterInput, bible: science, chapterIndex: 1 }).system
@@ -2628,7 +2719,9 @@ describe('a film that explains brings each finding home to the viewer (decision 
       }).system
       // The craft file names the turn question; the house style's own exception stays the opening's.
       expect(opening).not.toContain(turn)
-      expect(opening).not.toContain('and one real question a chapter may ask aloud at its turn; ')
+      expect(opening).not.toContain(
+        'and one real question a chapter may ask aloud and then answer; ',
+      )
       expect(opening).toContain("except the one that ends a documentary's opening")
     })
 
@@ -2637,7 +2730,7 @@ describe('a film that explains brings each finding home to the viewer (decision 
         buildChapterRequest({ ...chapterInput, bible, chapterIndex: 1, readingLevel: 'grade-6-7' })
           .system
       const joined =
-        'A cause and its effect are one idea: keep them in one sentence, joined by so, because or but.'
+        'A cause and its effect are one idea, and so is a contrast: keep each in one sentence, joined by so, because or but.'
       expect(leveled(science)).toContain(joined)
       expect(leveled(FIRST_CHANNEL_IN_USE)).not.toContain(joined)
     })

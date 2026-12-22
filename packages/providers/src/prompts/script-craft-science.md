@@ -27,7 +27,7 @@ claims run out, stop there: never fill the gap.
 - Say the mechanism in plain words whenever a claim supports it: what goes on
   in the person, in the order it happens. A finding without its explanation is
   half a step.
-- Where one thing causes or explains another, say both in one sentence, joined by so, because or which means. A row of short, clipped sentences hides the link the viewer came for.
+- Where one thing causes or explains another, say both in one sentence, joined by so or because. A row of short, clipped sentences hides the link the viewer came for.
 
 ## In the viewer's words
 
@@ -96,8 +96,8 @@ A chapter ends on its hand-off: a statement, the fact or contrast that makes the
 - Questions are raised by sequencing and withheld facts. The house style bans
   rhetorical questions to the audience, and that ban holds, with the two exceptions below.
 - The first exception is the question that ends the opening. It asks the film's central question aloud, once, in plain words.
-- The second is one question a chapter may ask aloud at its turn, or where it takes up the question the last chapter left: the question the viewer is already asking, with the answer starting in the next sentence. Never a question with no answer coming, and never the chapter's last sentence.
-- Every other question stays implicit, except the question that ends the opening and the one a chapter asks at its turn.
+- The second is one question a chapter may ask aloud in its body and then answer: the question the viewer is already asking at that point, with the answer starting in the next sentence. It is never the chapter's own open question, which stays unasked for the next chapter, never a question with no answer coming, and never the chapter's last sentence. The opening chapter has only its own.
+- Every other question stays implicit, except the question that ends the opening and the one a chapter asks and answers.
 
 ## Withholding
 
@@ -128,8 +128,8 @@ A chapter ends on its hand-off: a statement, the fact or contrast that makes the
   refers to it in a few words at most: no figure, no date and no attribution
   repeated.
 - The opening is the one exception: it may state the figures of the claims it
-  names, without attribution. The chapter that owns each claim still narrates
-  it in full, with attribution, and opens on one line of callback.
+  names, without attribution. The chapter that owns each claim still tells
+  it, with attribution, and opens on one line of callback.
 - The listener remembers. A person, [[example:script-subject-with-article]], a paper or a figure is
   introduced once; afterwards it gets its name and nothing else.
 - A claim about the research itself (what a document lacks, where a copy ends,

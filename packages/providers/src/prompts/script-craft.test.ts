@@ -273,8 +273,9 @@ describe('SCRIPT_CRAFT_SCIENCE', () => {
 
   it('joins a cause to its effect, lets a chapter ask one question and take stock once', () => {
     for (const phrase of [
-      'say both in one sentence, joined by so, because or which means',
-      'The second is one question a chapter may ask aloud at its turn',
+      'say both in one sentence, joined by so or because.',
+      'The second is one question a chapter may ask aloud in its body and then answer',
+      "It is never the chapter's own open question, which stays unasked for the next chapter",
       "never the chapter's last sentence",
       "It is the film's one stock-take, and no other chapter has one.",
       'Withhold a cause, never a result the film has already pointed at.',

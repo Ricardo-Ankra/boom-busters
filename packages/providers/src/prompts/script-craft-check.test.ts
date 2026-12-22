@@ -190,9 +190,22 @@ describe('buildCraftCheckRequest', () => {
     // A science film also lets a chapter ask one real question at its turn (decision 555).
     expect(science.system).not.toContain(line)
     expect(science.system).toContain(
-      'the question that ends the opening, and one real question a chapter asks at its turn, are allowed',
+      'one real question the chapter asks and then answers is allowed',
     )
     expect(science.system).toContain("a question as the chapter's last sentence")
+    expect(science.system).toContain("the chapter's own open question asked aloud")
+    // Its opening chapter has only the question that ends the opening.
+    const opening = buildCraftCheckRequest({
+      ...checkInput,
+      chapterIndex: 0,
+      previousChapters: [],
+      bible: {
+        ...FIRST_CHANNEL_IN_USE,
+        bible: { ...FIRST_CHANNEL_IN_USE.bible, researchProfile: 'science' },
+      },
+    })
+    expect(opening.system).toContain(line)
+    expect(opening.system).not.toContain('asks and then answers is allowed')
     expect(buildCraftCheckRequest({ ...checkInput, intent: 'calm' }).system).not.toContain(
       'other than the one that ends the opening',
     )

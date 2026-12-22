@@ -72,11 +72,14 @@ export const FIX_ADDS_NOTHING =
  * no verdict, a scene the film had never shown, bare statistics and a gap in
  * the research narrated in chapter after chapter.
  */
-const SCIENCE_CHECKLIST = [
+const scienceChecklist = (opening: boolean): string[] => [
   'opening by restating or paraphrasing where the script so far ended',
   "ending on resolution, a moral, a summary or a formulaic tease, where a chapter should end on a turn (the final chapter's close, as its contract describes, is the one exception)",
   "a recap of studies or figures in the middle (a return to the viewer's scene is never a recap, and the film's middle chapter may take stock in one sentence)",
-  "a question with no answer coming, a second question in one chapter, or a question as the chapter's last sentence (the question that ends the opening, and one real question a chapter asks at its turn, are allowed)",
+  // The opening chapter has only the question that ends the opening.
+  opening
+    ? 'a rhetorical question, other than the one that ends the opening'
+    : "a question with no answer coming, a second question in one chapter, the chapter's own open question asked aloud, or a question as the chapter's last sentence (one real question the chapter asks and then answers is allowed)",
   "the chapter's planted question answered in the same chapter",
   'a withheld fact leaked',
   'a chapter that does not end on the hand-off its outline question needs',
@@ -181,7 +184,7 @@ export function buildCraftCheckRequest(input: {
     ...(input.intent === 'calm'
       ? CALM_CHECKLIST
       : input.bible.bible.researchProfile === 'science'
-        ? SCIENCE_CHECKLIST
+        ? scienceChecklist(input.chapterIndex === 0)
         : TENSION_CHECKLIST),
     ...(opening
       ? openingItems(hookWords, openingWords, input.hasIntroLine === true, explaining)

@@ -147,7 +147,7 @@ export function houseStyle(
   /**
    * `explains` is a film that builds an explanation (decision 555): cause and
    * effect share a sentence, the viewer's own scene is the writer's to invent,
-   * and with `turnQuestion` a chapter may ask one question aloud at its turn.
+   * and with `turnQuestion` a chapter may ask one question aloud and answer it.
    */
   options: { openingQuestion?: boolean; explains?: boolean; turnQuestion?: boolean } = {},
 ): string {
@@ -157,10 +157,10 @@ export function houseStyle(
   const turnQuestion = explaining && options.turnQuestion === true
   const questionException = options.openingQuestion
     ? turnQuestion
-      ? "except the one that ends the opening and asks the film's central question, and one real question a chapter may ask aloud at its turn; "
+      ? "except the one that ends the opening and asks the film's central question, and one real question a chapter may ask aloud and then answer; "
       : "except the one that ends a documentary's opening and asks its central question; "
     : turnQuestion
-      ? 'except one real question this chapter may ask aloud at its turn; '
+      ? 'except one real question this chapter may ask aloud and then answer; '
       : ''
   return `You write narration for ${audience ? `${literalBibleText(audience)}, for ` : ''}a documentary channel about
 [[example:script-channel-subject]]. The subjects are real ${literalBibleText(noun(bible, 'plural'))} and
@@ -268,7 +268,7 @@ Write for a ${target.grade} reader: a Flesch Reading Ease of ${target.easeMin} t
 - Sentences average ${low} to ${high} words, and none runs past ${target.sentenceCap}. Mix in short ones.
 - One idea per sentence. Where a sentence would go on to a second idea after "and", "which" or a colon, end it and start a new one.${
     explaining
-      ? ' A cause and its effect are one idea: keep them in one sentence, joined by so, because or but.'
+      ? ' A cause and its effect are one idea, and so is a contrast: keep each in one sentence, joined by so, because or but.'
       : ''
   }
 - Everyday words: the short word over the long one. A technical term is said once, then explained in plain words in the next sentence.
@@ -551,12 +551,12 @@ ${craftFor(input.intent, input.bible.bible)}${scriptRules(input.bible)}
 
 Produce a chapter plan totalling about ${targetWords} words${chapterSizeRule(targetWords)}:
 {"centralQuestion": string,
- "storylines": [string],
+ "storylines": [string],${explaining ? '\n "anchorScene": string,\n "unmetPromise": string,' : ''}
  "close": {"answer": string, "echo": string, "openThread": string},${
    calm
      ? ''
      : explaining
-       ? '\n "anchorScene": string,\n "unmetPromise": string,\n "opening": {"hook": string, "contradiction": string, "promise": string, "claims": [number]},'
+       ? '\n "opening": {"hook": string, "contradiction": string, "promise": string, "claims": [number]},'
        : '\n "opening": {"hook": string, "contradiction": string, "claims": [number]},'
  }
  "chapters": [{"title": string, "storyline": string, "beat": string,
@@ -895,7 +895,11 @@ export function tensionContract(
   if (chapter.question) {
     lines.push(
       `- Raise this question without asking it, and end the chapter on the statement that makes it inevitable. Do NOT answer it: the next chapter does. ` +
-        chapter.question,
+        chapter.question +
+        // The question an explaining chapter may ask aloud is another one (decision 555).
+        (explaining && chapterIndex > 0
+          ? `\n  The one question this chapter may ask aloud is a different one: a question it answers in its very next sentence, in its body and never as its last sentence.`
+          : ''),
     )
   }
   if (chapter.withhold) {
@@ -917,11 +921,13 @@ export function tensionContract(
   }
   // The film's close (decision 299): the final chapter's last paragraphs, and
   // the one place the recap ban yields. Earlier chapters still end on a turn.
-  const close = outline.close
+  // An explaining film whose title outruns its research still says so once, planned close or not.
+  const close: Outline['close'] =
+    outline.close ?? (explaining && outline.unmetPromise ? {} : undefined)
   if (isFinal && close) {
     // An explaining film ends on the echo, the viewer's scene seen again; the open thread comes before it.
-    // A part of the title the research does not cover is the open thread when the plan named none.
-    const thread = close.openThread || outline.unmetPromise
+    // The part of the title the research does not cover is that thread: the strip tells the owner the film says it.
+    const thread = outline.unmetPromise || close.openThread
     const beats = (
       explaining
         ? [
@@ -1026,7 +1032,11 @@ export function ownershipBrief(
       `that chapter tells them in full: ${list(later)}`,
     ...(opening.length > 0
       ? [
-          `- The opening's figures, from ${list(opening)}: state each figure in the opening with no attribution; ` +
+          `- The opening's figures, from ${list(opening)}: state each figure in the opening ${
+            explaining
+              ? 'with no attribution beyond a hedge of a few words ("in one study")'
+              : 'with no attribution'
+          }; ` +
             `the chapter that owns the claim tells it in full. ` +
             `A figure from an ALLEGED claim keeps its hedge, a study's figure keeps its standing, ` +
             `and an UNVERIFIED figure never appears in the opening.`,
@@ -1034,8 +1044,11 @@ export function ownershipBrief(
       : []),
     ...(unplaced.length > 0
       ? [
-          `- Not placed by the outline. Free to any chapter that needs them, ` +
-            `once in the film: ${list(unplaced)}`,
+          explaining
+            ? `- Left out by the outline, on purpose. Use one only where this chapter's step cannot be told without it, ` +
+              `once in the film: ${list(unplaced)}`
+            : `- Not placed by the outline. Free to any chapter that needs them, ` +
+              `once in the film: ${list(unplaced)}`,
         ]
       : []),
   ].join('\n')
