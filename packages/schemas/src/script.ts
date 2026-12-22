@@ -100,6 +100,11 @@ export const OutlineChapterSchema = z.object({
   /** Wording limits that shape the words and are never narrated as sentences. */
   constraints: tensionField,
   /**
+   * An explaining film only (decision 555): what this chapter's step tells the
+   * viewer about their own anchor scene, said to them in the chapter's return.
+   */
+  bringsHome: tensionField,
+  /**
    * How long this chapter should run, clamped rather than validated.
    *
    * It was `min(200).max(4000)`, and rejecting on it was expensive and wrong.
@@ -143,12 +148,15 @@ const openingLine = z
  * The film's opening, planned apart from its chapters: the hook line, the
  * contradiction the first minute turns on, and up to three claim numbers the
  * opening may use. A hint like `close`; a shape the model got wrong folds to
- * absent and the opening is written without a plan.
+ * absent and the opening is written without a plan. An explaining film also
+ * plans `promise`, the one sentence saying who the film is about and what the
+ * viewer will understand by its end (decision 555).
  */
 const openingFields = z
   .object({
     hook: openingLine,
     contradiction: openingLine,
+    promise: tensionField,
     claims: z.array(z.number().int().min(1)).max(3).default([]),
   })
   .optional()
@@ -161,6 +169,18 @@ export const OutlineSchema = z.object({
   storylines,
   close: closeFields,
   opening: openingFields,
+  /**
+   * An explaining film only (decision 555): the viewer's own everyday moment
+   * the opening sets and every chapter returns to: where they are, who is in
+   * front of them and what they conclude there.
+   */
+  anchorScene: tensionField,
+  /**
+   * An explaining film only (decision 555): the part of the title the claims
+   * cannot answer, in one sentence; absent when they answer all of it. The
+   * owner is told on the script's strip, and the film says it once.
+   */
+  unmetPromise: tensionField,
   chapters: z.array(OutlineChapterSchema).min(2).max(OUTLINE_MAX_CHAPTERS),
 })
 export type Outline = z.infer<typeof OutlineSchema>
@@ -876,6 +896,65 @@ export interface OpeningShape {
   intent?: 'tension' | 'calm'
   wordsPerMinute?: number
   hasIntroLine?: boolean
+  /**
+   * The film builds an explanation (a science channel's tension format,
+   * decision 555): a chapter may ask one question aloud at its turn, and the
+   * narration never says "the record".
+   */
+  explains?: boolean
+}
+
+/**
+ * Whether a film builds an explanation rather than a plot: a tension format
+ * (an absent intent is tension) on a channel whose research profile is science.
+ * One definition for the prompts, the lint and the runners.
+ */
+export function filmExplains(
+  intent: 'tension' | 'calm' | undefined,
+  bible: { researchProfile?: string } | undefined,
+): boolean {
+  return intent !== 'calm' && bible?.researchProfile === 'science'
+}
+
+/**
+ * The opening shape the code checks read, from the format and the bible the
+ * film runs under. One builder, so every lint call judges a film that explains
+ * as one (decision 555).
+ */
+export function openingShapeOf(
+  format: { intent?: 'tension' | 'calm'; wordsPerMinute?: number; introLine: string },
+  bible: { researchProfile?: string } | undefined,
+): OpeningShape {
+  return {
+    intent: format.intent,
+    wordsPerMinute: format.wordsPerMinute,
+    hasIntroLine: format.introLine.trim() !== '',
+    explains: filmExplains(format.intent, bible),
+  }
+}
+
+/**
+ * An outline without the viewer plan (decision 555): the anchor scene, the
+ * unanswered part of the title, the opening's promise and each chapter's
+ * return. For a film that does not explain, whose prompts never ask for them:
+ * a model that fills them anyway must not reach the strip or a later prompt.
+ */
+export function withoutViewerPlan<
+  T extends {
+    anchorScene?: string
+    unmetPromise?: string
+    opening?: { promise?: string }
+    chapters: readonly { bringsHome?: string }[]
+  },
+>(outline: T): T {
+  const { anchorScene: _scene, unmetPromise: _unmet, ...rest } = outline
+  const opening = outline.opening
+  const { promise: _promise, ...openingRest } = opening ?? {}
+  return {
+    ...rest,
+    ...(opening ? { opening: openingRest } : {}),
+    chapters: outline.chapters.map(({ bringsHome: _home, ...chapter }) => chapter),
+  } as unknown as T
 }
 
 /**

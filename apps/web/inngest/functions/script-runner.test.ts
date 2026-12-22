@@ -35,6 +35,7 @@ import {
   DEFAULT_SETTINGS,
   estimateRuntimeSec,
   EMPTY_BIBLE,
+  RECORD_WORD,
   TransientProviderError,
 } from '@boom-busters/schemas'
 import { mockChapter, mockOutline } from '@boom-busters/providers'
@@ -44,7 +45,7 @@ import { FROZEN_BIBLE_INCOMPLETE_MESSAGE } from '@/lib/bible-gate'
 import { db } from '@/lib/db'
 import { forgetRunRows } from '../middleware/run-mirror'
 import { NO_ANSWER, tookTooLong } from '../lib/bridge-jobs'
-import { markShortsStep, readMarkedShorts, scriptRunner } from './script-runner'
+import { markShortsStep, readMarkedShorts, scriptRunner, unmetPromiseNotice } from './script-runner'
 
 /**
  * The script stage's Shorts marking on the answer helper (decision 293).
@@ -303,6 +304,21 @@ describeDb('markShortsStep (decision 293)', () => {
         /^Shorts marking stopped: .*overloaded.*\. You can mark Shorts again from the Shorts stage if you need them\.$/,
       ),
     )
+  })
+})
+
+describe('unmetPromiseNotice (decision 555)', () => {
+  it('is one strip line naming the part of the title the research cannot answer', () => {
+    expect(unmetPromiseNotice({ unmetPromise: '  No study covers the click.  ' })).toEqual({
+      kind: 'skipped',
+      message:
+        'The title promises more than the research covers: No study covers the click. The film says so once, in its close. A narrower title would keep the promise.',
+    })
+  })
+
+  it('is nothing for an outline with no gap, or one stored before the field existed', () => {
+    expect(unmetPromiseNotice({ unmetPromise: '   ' })).toBeNull()
+    expect(unmetPromiseNotice({})).toBeNull()
   })
 })
 
@@ -1714,6 +1730,42 @@ describeDb('the craft loop (decision 464)', () => {
     expect(craft).not.toHaveProperty('severity')
   })
 
+  /**
+   * Decision 555: the run's own lint judges a science channel's tension film
+   * as one that explains, so "the record" lands in the gutter; the same
+   * sentence on the first channel does not.
+   */
+  it('lints a science film as one that explains in the self-check', async () => {
+    const said = "EY refused to sign the accounts. The record doesn't say why."
+    const stepsFor = (chapterId: string) => [
+      ...throughSelfCheck().slice(0, 3),
+      { id: 'draft-chapter-0', handler: () => ({ ok: true, chapterId, contentMd: said }) },
+    ]
+    const recordWarnings = async (chapterId: string) =>
+      (await getChapter(db, chapterId))!.warnings.filter((w) => w.message === RECORD_WORD)
+
+    live({ warnings: [] })
+    const plain = await savedChapter(said)
+    await engine.executeStep('self-check-0', { events: approved(), steps: stepsFor(plain) })
+    expect(await recordWarnings(plain)).toEqual([])
+
+    const actual = await vi.importActual<typeof Db>('@boom-busters/db')
+    channelForProject.mockImplementation(async (...args: unknown[]) => {
+      const channel = await actual.channelForProject(args[0] as never, args[1] as string)
+      return { ...channel, bible: { ...channel.bible, researchProfile: 'science' } }
+    })
+    try {
+      engine = new InngestTestEngine({ function: scriptRunner })
+      forgetRunRows()
+      await engine.executeStep('self-check-0', { events: approved(), steps: stepsFor(plain) })
+      expect(await recordWarnings(plain)).toEqual([
+        expect.objectContaining({ sentence: "The record doesn't say why." }),
+      ])
+    } finally {
+      channelForProject.mockImplementation(actual.channelForProject)
+    }
+  })
+
   it('skips the revision and the recheck when the first check finds nothing', async () => {
     live({ warnings: [] })
     const chapterId = await savedChapter()
@@ -1809,6 +1861,61 @@ describeDb('the craft loop (decision 464)', () => {
         actual.shortsEnabledForProject(args[0] as never, args[1] as string),
       )
     }
+  })
+
+  /**
+   * Decision 555: the first-impressions film's title promised why you click
+   * with some people, the research covered only the dislike, and the script
+   * confessed it in narration. The outline now names the gap and the owner
+   * reads it on the strip.
+   */
+  const withOutline = (unmetPromise?: string) =>
+    trimmedLoop().map((step) =>
+      step.id === 'outline'
+        ? {
+            ...step,
+            handler: () => ({
+              ok: true,
+              outline: {
+                ...(unmetPromise === undefined ? {} : { unmetPromise }),
+                chapters: [{ title: 'The audit', beat: 'x'.repeat(30), targetWords: 300 }],
+              },
+              repairs: [],
+            }),
+          }
+        : step,
+    )
+
+  it('tells the owner on the strip when the title promises more than the research covers', async () => {
+    vi.stubEnv('MOCK_PROVIDERS', '1')
+    recordRepairs.mockReset()
+    await engine.executeStep('mark-shorts', {
+      events: approved(),
+      steps: withOutline('No study here covers why you click with some people.'),
+    })
+    expect(recordRepairs).toHaveBeenCalledWith(
+      notices,
+      [],
+      [
+        {
+          kind: 'skipped',
+          message:
+            'The title promises more than the research covers: No study here covers why you click with some people. The film says so once, in its close. A narrower title would keep the promise.',
+        },
+        expect.objectContaining({ kind: 'trimmed' }),
+      ],
+    )
+  })
+
+  it('adds no line for an outline with nothing unanswered, or one stored before the field existed', async () => {
+    vi.stubEnv('MOCK_PROVIDERS', '1')
+    recordRepairs.mockReset()
+    await engine.executeStep('mark-shorts', { events: approved(), steps: withOutline() })
+    expect(recordRepairs).toHaveBeenCalledWith(
+      notices,
+      [],
+      [expect.objectContaining({ kind: 'trimmed' })],
+    )
   })
 })
 

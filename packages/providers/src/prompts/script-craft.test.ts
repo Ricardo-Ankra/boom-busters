@@ -125,9 +125,12 @@ describe('SCRIPT_CRAFT', () => {
       "A figure from an ALLEGED claim keeps its hedge, a study's figure keeps its standing, and an UNVERIFIED figure never appears in the opening."
     for (const craft of [SCRIPT_CRAFT, SCRIPT_CRAFT_SCIENCE]) {
       expect(craft.split('\n').some((line) => line.trim() === clause)).toBe(true)
-      expect(craft).toContain('that ban holds, with the one exception below')
-      expect(craft).toContain('These rules hold for all four beats:')
     }
+    expect(SCRIPT_CRAFT).toContain('that ban holds, with the one exception below')
+    expect(SCRIPT_CRAFT).toContain('These rules hold for all four beats:')
+    // The science craft has its own beats and a second question exception (decision 555).
+    expect(SCRIPT_CRAFT_SCIENCE).toContain('that ban holds, with the two exceptions below')
+    expect(SCRIPT_CRAFT_SCIENCE).toContain('These rules hold for the whole opening:')
   })
 
   it('keeps the new section channel-neutral', () => {
@@ -201,13 +204,85 @@ describe('SCRIPT_CRAFT_SCIENCE', () => {
     expect(SCRIPT_CRAFT_SCIENCE).not.toMatch(/Rome|Boom|spotlight/i)
   })
 
-  it('holds the same first-thirty-seconds section and the same question exception as the plot craft', () => {
-    expect(openingSection(SCRIPT_CRAFT_SCIENCE)).not.toBe('')
-    expect(openingSection(SCRIPT_CRAFT_SCIENCE)).toBe(openingSection(SCRIPT_CRAFT))
+  /**
+   * Decision 555: the first-impressions film opened on how a study was run
+   * ("Three clips, two seconds each, no sound") and the viewer's own moment
+   * came after it with nothing to hang on. A science film opens on the viewer,
+   * then a result, then the tension, one promise and the question.
+   */
+  it("opens on the viewer's moment, then a result, in its own first-thirty-seconds section", () => {
+    const opening = openingSection(SCRIPT_CRAFT_SCIENCE)
+    expect(opening).not.toBe('')
+    expect(opening).not.toBe(openingSection(SCRIPT_CRAFT))
+    const beats = [
+      "- The viewer's moment.",
+      '- The result.',
+      '- The tension.',
+      '- The promise.',
+      '- The question.',
+      '- The handover.',
+    ]
+    const places = beats.map((beat) => opening.indexOf(beat))
+    expect(places.every((at) => at >= 0)).toBe(true)
+    expect([...places].sort((a, b) => a - b)).toEqual(places)
+    expect(opening).toContain('never a detail of how the study was run')
+    expect(opening).toContain('It never withholds the result itself')
+    expect(opening).toContain(
+      'where an intro rule and the beats disagree on order or timing, the beats win',
+    )
     expect(SCRIPT_CRAFT_SCIENCE).toContain('except the question that ends the opening')
     expect(SCRIPT_CRAFT_SCIENCE.indexOf('## The why is the spine')).toBeLessThan(
       SCRIPT_CRAFT_SCIENCE.indexOf('## The first thirty seconds'),
     )
+  })
+
+  /**
+   * Decision 555: "By the second course you've decided." Decided what? A
+   * return to the viewer names the scene, the verdict with its object and what
+   * the finding means for it, around one anchor scene the outline plans.
+   */
+  it('teaches a return to the viewer that names the scene, the verdict and what the finding means', () => {
+    for (const phrase of [
+      '## Bringing it home',
+      'The film has one anchor scene',
+      'A return has three parts, in two to four sentences.',
+      '"you\'ve decided he can\'t be trusted", never "you\'ve decided"',
+      'Never "back to" a scene the film has not shown.',
+      'A return is not a recap.',
+      'no real person, figure, date or quote goes in it',
+    ]) {
+      expect(SCRIPT_CRAFT_SCIENCE).toContain(phrase)
+    }
+    expect(SCRIPT_CRAFT).not.toContain('## Bringing it home')
+    expect(SCRIPT_CRAFT_CALM).not.toContain('## Bringing it home')
+  })
+
+  it("speaks in the viewer's words: no record, a gap said once, a statistic said as what it means", () => {
+    for (const phrase of [
+      "## In the viewer's words",
+      'Never say "the record", "the claims" or "the dossier" in narration.',
+      'A gap in the research is said once in the whole film',
+      'is said first as what it means',
+      'a correlation is not a percentage',
+      'The film answers what its title asks.',
+      'The film never ends on what the research lacks.',
+    ]) {
+      expect(SCRIPT_CRAFT_SCIENCE).toContain(phrase)
+    }
+  })
+
+  it('joins a cause to its effect, lets a chapter ask one question and take stock once', () => {
+    for (const phrase of [
+      'say both in one sentence, joined by so or because.',
+      'The second is one question a chapter may ask aloud in its body and then answer',
+      "It is never the chapter's own open question, which stays unasked for the next chapter",
+      "never the chapter's last sentence",
+      "It is the film's one stock-take, and no other chapter has one.",
+      'Withhold a cause, never a result the film has already pointed at.',
+      "A chapter's claims are its material, not a checklist.",
+    ]) {
+      expect(SCRIPT_CRAFT_SCIENCE).toContain(phrase)
+    }
   })
 })
 

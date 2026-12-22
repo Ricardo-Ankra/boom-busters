@@ -6,6 +6,7 @@ import {
   defaultFormat,
   FIRST_CHANNEL_IN_USE,
   OPENING_RUNS_ON,
+  RECORD_WORD,
   type ChannelFormat,
   type GutterWarning,
   type Outline,
@@ -13,7 +14,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StepBridgeJob, StepRunner } from './bridge-jobs'
 import { reviewScript, type ReviewInput } from './script-review'
-import { reviseStep, targetLengthRefusal } from './script-review-steps'
+import { closingCodeStep, reviseStep, targetLengthRefusal } from './script-review-steps'
 
 /**
  * The review loop (spec 2.4) with its steps run inline: `answered` and `run`
@@ -1241,6 +1242,84 @@ describe('the code gate after an accepted revision', () => {
     expect(out.codeLeft![0]).toMatchObject({ source: 'lint', coded: true })
     expect(out.codeLeft![0]!.warning.message).toMatch(OVER_LIMIT)
     expect(out.codeLeft![0]!.warning.sentence).toBe(variant(0))
+  })
+
+  /**
+   * Decision 555: the review lints a science channel's tension film as one
+   * that explains, so "the record" is code a revision may fix. The same text
+   * on the first channel is left alone: its craft speaks of the record.
+   */
+  describe('on a science channel', () => {
+    const RECORD = "The record doesn't say why."
+    const ctx = {
+      projectId: 'project-1',
+      outline,
+      claims,
+      mocked: false,
+      protectedSentences: [],
+      source: 'run' as const,
+    }
+    const onScience = (format: ChannelFormat = defaultFormat()) =>
+      channelForProject.mockResolvedValue({
+        channelId: '01J00000000000000000000CH1',
+        name: 'Test',
+        handle: null,
+        slug: 'first',
+        settings: {},
+        bibleId: 'bible-1',
+        bibleVersion: 1,
+        formatKey: format.key,
+        format,
+        ...FIRST_CHANNEL_IN_USE,
+        bible: { ...FIRST_CHANNEL_IN_USE.bible, researchProfile: 'science' },
+      })
+    const leftByRevision = async () => {
+      model.revise = (draft) => draft.replace(WINTER, RECORD)
+      const out = await reviseStep(ctx, {
+        chapter: { index: 3, title: 'Chapter 4', chapterId: 'ch-3', contentMd: CHAPTER_TEXTS[3]! },
+        chapterCount: 4,
+        round: 1,
+        previousChapters: [],
+        findings: [
+          {
+            warning: { kind: 'unsourced-claim', sentence: WINTER, message: 'No claim says this.' },
+            source: 'self-check',
+          },
+        ],
+      })
+      if (!('codeLeft' in out)) throw new Error('expected an accepted revision')
+      return out.codeLeft!.filter((f) => f.warning.message === RECORD_WORD)
+    }
+    const inWholeScript = async () =>
+      (
+        await closingCodeStep(ctx, [
+          { index: 0, title: 'One', chapterId: 'ch-0', contentMd: `Nobody looked. ${RECORD}` },
+          { index: 1, title: 'Two', chapterId: 'ch-1', contentMd: 'The gates stayed shut.' },
+        ])
+      ).filter(({ finding }) => finding.warning.message === RECORD_WORD)
+
+    it('flags "the record" a revision left, as fixable code', async () => {
+      withFormat(defaultFormat())
+      expect(await leftByRevision()).toEqual([])
+      onScience()
+      const left = await leftByRevision()
+      expect(left).toHaveLength(1)
+      expect(left[0]).toMatchObject({ source: 'lint', coded: true, warning: { sentence: RECORD } })
+    })
+
+    it('flags it in the whole-script code check, and never for a calm format', async () => {
+      withFormat(defaultFormat())
+      expect(await inWholeScript()).toEqual([])
+      onScience()
+      expect(await inWholeScript()).toEqual([
+        expect.objectContaining({
+          chapterIndex: 0,
+          finding: expect.objectContaining({ source: 'lint' }),
+        }),
+      ])
+      onScience({ ...defaultFormat(), intent: 'calm' })
+      expect(await inWholeScript()).toEqual([])
+    })
   })
 
   it('flags an opening chapter that goes on after the fixed line, and places the line after the question', async () => {

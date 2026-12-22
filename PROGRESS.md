@@ -16566,3 +16566,161 @@ front redrawn from her era-strip portrait came back as one single portrait with
 no panels and the same face; Ricardo and Teresa in a hallway came back in one
 drawing style, Teresa no longer sparse crayon; Ricardo at dinner kept his face
 and glasses in the style picture's line and light. No wording change needed.
+
+## A science film brings each finding home to the viewer (decision 555)
+
+Owner report, 2026-12-22, on "Why You Instantly Dislike Some People (and Click
+With Others)" (Human Psychology Explained, bible v9, script v2): the lines that
+link a study to the viewer's own life are cut short ("By the second course
+you've decided." Decided what?), and the opening's first lines explain nothing,
+so the viewer's own moment that follows has nothing to hang on. Read from
+production, read-only: the returns to the viewer ran 12 to 34 words inside
+chapters of 197 to 366 words, none named the verdict, the film used five
+different everyday scenes, and chapter five went "back to your own table" for a
+table no chapter had set. The script averaged 9.5 words a sentence with 53
+sentences of five words or fewer and three causal joins in 2,396 words, said
+"the record" six times, read eight correlations out bare, and confessed in
+narration that the research did not cover half its title.
+
+The causes were in the code-held craft, not the bible. The return rule asked
+for a return and said nothing of what it must hold, while the few-words, recap
+and no-summing-up rules and the editor's recap item all pushed it shorter.
+Chapters owned six to nine claims under "Narrate in full". The reading rule's
+"one idea per sentence" and the house style's fragment mandate split a cause
+from its effect. No one scene was planned. The opening plan barred a
+single-study claim, so only method numbers qualified as a hook, the outline
+withheld the hook's own result, and the four beats overrode the bible's
+scene-first intro rule. An audit against explainer and YouTube scripting
+practice added six more: no check of the title's promise, a research gap said
+in every chapter and as the last line, the fragment mandate, no promise in the
+opening, bare statistics, and no question or stock-take anywhere.
+
+Scope: a film that explains, which is a tension format on a channel whose
+research profile is science (`filmExplains`). Every other film's prompts are
+byte for byte what they were.
+
+- [x] Schemas: the outline gains `anchorScene`, `unmetPromise`, the opening's
+      `promise` and a chapter's `bringsHome`, all optional hints folded like
+      the other tension fields, so a stored outline reads as before.
+      `OpeningShape.explains` and `filmExplains(intent, bible)`.
+- [x] The science craft (`script-craft-science.md`, re-embedded): two new
+      sections, "In the viewer's words" (never "the record", a gap said once, a
+      statistic said as what it means, the film answers its title) and
+      "Bringing it home" (one anchor scene; a return names the scene, the
+      verdict with its object and what the finding means, in two to four
+      sentences; a new scene is introduced as new; a return is not a recap).
+      Its own first thirty seconds: the viewer's moment, the result, the
+      tension, the promise, the question, the handover. One question allowed at
+      a chapter's turn, one stock-take in the middle chapter, a result never
+      withheld, the close ending on the echo with the open thread before it.
+- [x] Outline request: plans the anchor scene, a result as the hook (one study
+      allowed, with a short hedge), the promise, `bringsHome` per chapter, at
+      most five claims a chapter, and `unmetPromise` from reading the title as
+      a promise.
+- [x] Chapter request: the contract opens on the viewer's moment, gives every
+      later chapter the anchor scene and the line to bring home, tells the
+      claims a step needs in place of "Narrate in full", and orders the close
+      answer, open thread, echo. The house style drops the fragment mandate and
+      keeps a cause with its effect; the reading rule counts them as one idea.
+- [x] The editor: a science checklist of its own (a return with no verdict,
+      "back to" a scene never shown, a bare statistic, a gap outside the close,
+      clipped sentences; returns and the stock-take exempt from the recap
+      item), a science opening list, and a fix that may add a sentence about
+      the invented scene. The seam check reads the anchor scene and each
+      planned return. The grounding check never calls the viewer's invented
+      scene unsourced.
+- [x] Lint: in an explaining film a later chapter's first question passes
+      unless it is the chapter's last sentence, and "the record" is flagged and
+      fixable by the review.
+- [x] Runner: an outline with `unmetPromise` puts one line on the script strip
+      telling the owner the title promises more than the research covers.
+- [x] `embed-direction-craft.mjs` embeds the science craft too.
+- [x] Tests: schemas (outline fields, `filmExplains`, turn question, "the
+      record"), providers (craft file, outline, chapter contract, house style,
+      reading rule, grounding, editor, seam check), apps/web (the fixable lint,
+      the strip notice in a run).
+
+Decisions made:
+
+- **The opening order changed for science films only, and the beats still win
+  over an intro rule.** The owner approved scene first on 2026-12-22. The
+  investigation craft's four beats are untouched.
+- **A single-study hook is allowed with a hedge of a few words.** The old
+  outline rule ("name no single study as their only standing") left a science
+  film nothing but method numbers to open on. ALLEGED and UNVERIFIED claims
+  still never feed the opening.
+- **`unmetPromise` is a notice, not a gate.** The film says the gap once, as
+  its open thread, and the owner may retitle. The unmet part is the open
+  thread whatever else the plan named, and it is said even when the plan has
+  no close, so the strip's "the film says so once, in its close" holds.
+- **"The record" lint is science only, and matches the app's sense only.** The
+  investigation craft speaks of the record on purpose. The pattern matches
+  three shapes: the record as the subject of what is known ("the record
+  doesn't say"), a thing found in it ("no study in the record") and studies
+  "on record". Ordinary speech passes ("for the record", "off the record",
+  "the hottest summer on record", "holds the record"). Back-tested on the
+  stored script: all six sentences that used the app's word are flagged and
+  "were recorded in class" passes. The first pattern was a ban with
+  exceptions and flagged ordinary speech; the review caught it.
+- **The question a chapter may ask is one it answers at once.** Never its own
+  planted question, which the contract still raises without asking, never its
+  last sentence, and the opening chapter has only the question that ends the
+  opening. The contract says so beside the planted question.
+- **The review's reviser may finish a return.** Its rule "a sentence you cannot
+  fix without adding something is cut" would have cut the unfinished return
+  this decision exists to fix. In a science film it may add a sentence about
+  the viewer's invented scene, with no figure, date, name or quote.
+- **Claims the plan left out stay out.** The ownership brief used to offer
+  unplaced claims "free to any chapter", which undid the five-claim cap. In a
+  science film a chapter uses one only where its step cannot be told without
+  it.
+- **The viewer plan is stripped from any other film's outline** in the outline
+  step (`withoutViewerPlan`), and the seam check shows a planned return only
+  to a film that explains, so a stored plan never reaches another film.
+- **One builder for the lint's opening shape** (`openingShapeOf`), used by the
+  run and both review paths, each pinned by a test on a science channel.
+- **The outline fields are read with fallbacks**, in the contract and for the
+  notice, so a run parked before the deploy replays an outline without them.
+- **No science lift fixtures were added.** The lift fixtures pin the first
+  channel's prompts; all of them pass unchanged, which is the byte-for-byte
+  check for Boom & Busters. The science prompts are pinned by unit tests.
+- **The reading-level checklist item reads "two unrelated ideas (a cause and
+  its effect are one idea)" in a science film**, or the editor would undo the
+  join the writer was asked for.
+
+**Open for the owner.** One bible line works against the fix and is the
+owner's to reword in Settings, Bible, Voice: the "never" line "Never talks down
+to the viewer or explains an everyday experience they have plainly already
+lived." reads as an instruction not to elaborate the viewer's scene. Suggested:
+"Never talks down to the viewer. Describes their everyday moment plainly, then
+explains it; never lectures them about a feeling they already know."
+
+**Ships with the Vercel deploy.** No migration, no stack deploy. It applies
+from the next script run. The first-impressions film is approved and at the
+voice stage: it keeps its script unless it is redrafted, which also means new
+voice takes.
+
+Verification (2026-12-22, worktree database): typecheck (12 of 12 packages),
+lint and format:check clean. Providers 2522 green, lift fixtures unchanged.
+Schemas 1429 green and one failure that is also at master and not this
+branch's: `events.test.ts` refuses the name `visuals/still-batch.settled`
+(decision 553's event) for its hyphen. db 734, timeline 433, cost 42,
+case-finder 168, llm-bridge 50. apps/web: lib 2315 with one file
+(`lib/point-studio-model.test.ts`, 15 tests) failing in the full run and
+passing alone 19 of 19; inngest, app and components 3707 green and one test
+(`inngest/lib/direction.test.ts`, the invented-cast seeding) failing in the
+full run and passing alone 54 of 54, the cast residue already known. The
+script suites alone, 192 of 192. An independent review of the range found no
+change to any other film's prompts or lint; its findings on the science
+prompts are fixed above. e2e was not run: the mock outline and the mock
+answers are unchanged, and no page changed.
+
+Follow-ups:
+
+- No film has been drafted under these rules yet. The check is the next
+  science script: read its returns and its first minute, then the 30 second
+  and 90 second retention once it is out.
+- The stock-take sentence and the turn question are allowed, not required; if
+  the next script uses neither, that is by the rules.
+- `events.test.ts` at master needs either the event renamed or the naming
+  check widened, by whoever owns decision 553.

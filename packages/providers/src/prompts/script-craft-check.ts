@@ -64,15 +64,40 @@ export const FIX_ADDS_NOTHING =
   'A fix never adds a fact, a figure, a name or a quote: it cuts, moves or rewords.'
 
 /**
- * The documentary list for a science channel's film (decision 497), with the
- * two faults the embarrassing-moments script showed: studies told for their
- * own sake, and notes about the record narrated as if they were findings.
+ * The list for a science channel's film (decision 497), with the two faults
+ * the embarrassing-moments script showed: studies told for their own sake, and
+ * notes about the research narrated as if they were findings. Decision 555
+ * rewrote the recap, question and rhythm items for an explaining film and added
+ * what the first-impressions script showed: returns to the viewer that named
+ * no verdict, a scene the film had never shown, bare statistics and a gap in
+ * the research narrated in chapter after chapter.
  */
-const SCIENCE_CHECKLIST = [
-  ...TENSION_CHECKLIST,
+const scienceChecklist = (opening: boolean): string[] => [
+  'opening by restating or paraphrasing where the script so far ended',
+  "ending on resolution, a moral, a summary or a formulaic tease, where a chapter should end on a turn (the final chapter's close, as its contract describes, is the one exception)",
+  "a recap of studies or figures in the middle (a return to the viewer's scene is never a recap, and the film's middle chapter may take stock in one sentence)",
+  // The opening chapter has only the question that ends the opening.
+  opening
+    ? 'a rhetorical question, other than the one that ends the opening'
+    : "a question with no answer coming, a second question in one chapter, the chapter's own open question asked aloud, or a question as the chapter's last sentence (one real question the chapter asks and then answers is allowed)",
+  "the chapter's planted question answered in the same chapter",
+  'a withheld fact leaked',
+  'a chapter that does not end on the hand-off its outline question needs',
+  'a stand-alone caveat sentence',
+  'metronomic sentences, or a row of short clipped sentences where a cause and its effect belong in one sentence',
+  'tags that gasp at everything',
+  'a figure, name or attribution the listener has already heard, repeated in full',
   'a study narrated for its own sake: method detail the explanation does not need, or a finding left without what it means for the central why',
-  'a note about the record itself (a missing page, a publication date, who funded a study) narrated where it changes nothing the viewer should believe',
+  'a note about the research itself (a missing page, a publication date, who funded a study) narrated where it changes nothing the viewer should believe',
+  "a return to the viewer's scene that does not say what the viewer concluded or did there, or does not say what the finding means for that moment",
+  '"back to" an everyday scene the script so far has not shown',
+  'a statistic the viewer cannot picture (a correlation, an effect size) given bare, with no plain sentence of what it means',
+  'a gap in the research narrated ("nobody has tested that", "the research does not say why") anywhere but the close',
 ]
+
+/** What a fix may add in an explaining film: words about the viewer's invented scene, never a fact. */
+const RETURN_FIX =
+  " A fix to a return to the viewer's scene may add a sentence about that scene and what the finding means for it: the scene is invented, so that adds no fact."
 
 /** The same list for a calm telling: no planted question or withheld fact, and its own ending. */
 const CALM_CHECKLIST = [
@@ -94,11 +119,27 @@ const REWIND_ITEM = 'announces the rewind or restates the hook instead of starti
  * the chapter's first minute: `half` words for the tension, `minute` for the
  * central question. The fixed opening line item only for a format that has one.
  */
-function openingItems(half: number, minute: number, hasIntroLine: boolean): string[] {
+function openingItems(
+  half: number,
+  minute: number,
+  hasIntroLine: boolean,
+  explaining = false,
+): string[] {
+  // An explaining film opens on the viewer, then a result (decision 555).
+  const start = explaining
+    ? [
+        "the opening does not start on the viewer's own moment in the second person, or the moment does not say what the viewer concludes or does",
+        `no result from the claims inside the first ${half} words, or a detail of how a study was run standing in for what it found`,
+        `no tension (what the viewer believes about themselves set against what the result shows) inside the first ${half} words`,
+        'no sentence saying who the film is about and what the viewer will understand by its end',
+      ]
+    : [
+        'the first sentence does not put the subject and what is at stake in front of the viewer',
+        'a date, a mechanism or background before the stakes are stated',
+        `no tension (two supported facts set against each other) inside the first ${half} words`,
+      ]
   return [
-    'the first sentence does not put the subject and what is at stake in front of the viewer',
-    'a date, a mechanism or background before the stakes are stated',
-    `no tension (two supported facts set against each other) inside the first ${half} words`,
+    ...start,
     `the opening does not end on the central question inside the first ${minute} words, or the question does not end its paragraph`,
     // With a fixed line, the line closes the chapter after the question (decision 520).
     hasIntroLine
@@ -135,28 +176,35 @@ export function buildCraftCheckRequest(input: {
   const tension = input.intent !== 'calm'
   const { hookWords, openingWords } = openingBudget(input.wordsPerMinute)
   const opening = tension && input.chapterIndex === 0
+  // An explaining film is judged by its own opening, returns and questions (decision 555).
+  const explaining = tension && input.bible.bible.researchProfile === 'science'
   const rewind = tension && input.chapterIndex === 1 && input.openingEndsChapter === true
   const rule = input.introRule?.trim() ?? ''
   const checklist = [
     ...(input.intent === 'calm'
       ? CALM_CHECKLIST
       : input.bible.bible.researchProfile === 'science'
-        ? SCIENCE_CHECKLIST
+        ? scienceChecklist(input.chapterIndex === 0)
         : TENSION_CHECKLIST),
-    ...(opening ? openingItems(hookWords, openingWords, input.hasIntroLine === true) : []),
+    ...(opening
+      ? openingItems(hookWords, openingWords, input.hasIntroLine === true, explaining)
+      : []),
     ...(rewind ? [`the first sentence ${REWIND_ITEM}`] : []),
     ...(reading
       ? [
-          `a sentence over ${reading.sentenceCap} words, or one that carries two ideas, where this format reads at ${reading.grade}`,
+          explaining
+            ? `a sentence over ${reading.sentenceCap} words, or one that carries two unrelated ideas (a cause and its effect are one idea), where this format reads at ${reading.grade}`
+            : `a sentence over ${reading.sentenceCap} words, or one that carries two ideas, where this format reads at ${reading.grade}`,
         ]
       : []),
   ]
     .map((line) => `- ${line}`)
     .join('\n')
-  const ownership = ownershipBrief(input.outline, input.chapterIndex, input.claimCount)
+  const ownership = ownershipBrief(input.outline, input.chapterIndex, input.claimCount, explaining)
   const contract = tensionContract(input.outline, input.chapterIndex, input.intent, {
     wordsPerMinute: input.wordsPerMinute,
     hasIntroLine: input.hasIntroLine === true,
+    explains: explaining,
   })
   const ruleBrief =
     opening && rule !== ''
@@ -189,14 +237,14 @@ export function buildCraftCheckRequest(input: {
 
 The rules the writer drafted under:
 
-${houseStyle(input.bible.bible, { openingQuestion: opening })}
+${houseStyle(input.bible.bible, { openingQuestion: opening, explains: explaining, turnQuestion: input.chapterIndex > 0 })}
 
-${craftFor(input.intent, input.bible.bible)}${scriptRules(input.bible)}${readingRule(input.readingLevel)}
+${craftFor(input.intent, input.bible.bible)}${scriptRules(input.bible)}${readingRule(input.readingLevel, explaining)}
 
 Look for:
 ${checklist}
 
-Report at most eight findings, and only what you would make the writer fix. A chapter with nothing worth fixing gets an empty list. ${FIX_ADDS_NOTHING}${handOffNote}${openingNote}
+Report at most eight findings, and only what you would make the writer fix. A chapter with nothing worth fixing gets an empty list. ${FIX_ADDS_NOTHING}${explaining ? RETURN_FIX : ''}${handOffNote}${openingNote}
 
 The text may contain bracketed narration tags — [pause], [long pause], [sighs] and the like: direction for the narrator, not words. Never quote one in a sentence, and flag them only under the tag line above.
 

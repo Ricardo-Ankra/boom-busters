@@ -11,6 +11,9 @@ import {
   countWords,
   endsOnQuestion,
   estimateRuntimeSec,
+  filmExplains,
+  openingShapeOf,
+  withoutViewerPlan,
   openingBudget,
   narrationTags,
   CLOSE_WORDS,
@@ -321,6 +324,121 @@ describe('OutlineSchema', () => {
       expect(parsed.success).toBe(true)
       expect(parsed.success && parsed.data.opening).toBeUndefined()
     })
+  })
+
+  /**
+   * Decision 555: a film that explains plans the viewer's anchor scene, the
+   * opening's promise, what each chapter tells the viewer about that scene, and
+   * the part of the title the research cannot answer. Hints like the rest.
+   */
+  describe('the viewer plan (decision 555)', () => {
+    const planned = {
+      anchorScene:
+        "  Sunday lunch: your sister's new partner sits down and you decide he can't be trusted.  ",
+      unmetPromise: 'No study here covers why you click with some people.',
+      opening: {
+        hook: 'Strangers who saw six silent seconds agreed with a term of students.',
+        contradiction: 'It feels like insight; it is a glance.',
+        promise: 'Why your first read of a stranger feels like knowledge.',
+        claims: [1],
+      },
+      chapters: [
+        chapter,
+        { ...chapter, bringsHome: 'You had decided before he finished his first sentence.' },
+      ],
+    }
+
+    it('reads the anchor scene, the promise, the return and the unmet promise', () => {
+      const parsed = OutlineSchema.parse(planned)
+      expect(parsed.anchorScene).toBe(
+        "Sunday lunch: your sister's new partner sits down and you decide he can't be trusted.",
+      )
+      expect(parsed.unmetPromise).toBe('No study here covers why you click with some people.')
+      expect(parsed.opening?.promise).toBe(
+        'Why your first read of a stranger feels like knowledge.',
+      )
+      expect(parsed.chapters[1]!.bringsHome).toBe(
+        'You had decided before he finished his first sentence.',
+      )
+      expect(parsed.chapters[0]!.bringsHome).toBeUndefined()
+    })
+
+    it('folds an empty one to absent and still reads an outline stored without them', () => {
+      const empty = OutlineSchema.parse({
+        anchorScene: '  ',
+        unmetPromise: '',
+        chapters: [{ ...chapter, bringsHome: '' }, chapter],
+      })
+      expect(empty.anchorScene).toBeUndefined()
+      expect(empty.unmetPromise).toBeUndefined()
+      expect(empty.chapters[0]!.bringsHome).toBeUndefined()
+      const old = OutlineSchema.parse({
+        opening: { hook: 'A $47 billion bet.', contradiction: 'It was a loss.', claims: [2] },
+        chapters: [chapter, chapter],
+      })
+      expect(old.anchorScene).toBeUndefined()
+      expect(old.opening).toEqual({
+        hook: 'A $47 billion bet.',
+        contradiction: 'It was a loss.',
+        claims: [2],
+      })
+    })
+  })
+})
+
+describe('openingShapeOf', () => {
+  const format = { intent: 'tension' as const, wordsPerMinute: 193, introLine: ' Settle in. ' }
+
+  it('reads the intent, the rate, the fixed line and whether the film explains', () => {
+    expect(openingShapeOf(format, { researchProfile: 'science' })).toEqual({
+      intent: 'tension',
+      wordsPerMinute: 193,
+      hasIntroLine: true,
+      explains: true,
+    })
+    expect(openingShapeOf({ ...format, introLine: '  ' }, {})).toMatchObject({
+      hasIntroLine: false,
+      explains: false,
+    })
+    expect(
+      openingShapeOf({ ...format, intent: 'calm' }, { researchProfile: 'science' }).explains,
+    ).toBe(false)
+  })
+})
+
+describe('withoutViewerPlan', () => {
+  it('drops the anchor scene, the unmet promise, the promise and every return, and nothing else', () => {
+    const chapter = { title: 'The setup', beat: 'x'.repeat(30), targetWords: 900 }
+    const outline = OutlineSchema.parse({
+      centralQuestion: 'Why?',
+      anchorScene: 'Sunday lunch.',
+      unmetPromise: 'Nothing covers the click.',
+      opening: {
+        hook: 'A result.',
+        contradiction: 'A tension.',
+        promise: 'A promise.',
+        claims: [1],
+      },
+      chapters: [chapter, { ...chapter, question: 'Who?', bringsHome: 'You had decided.' }],
+    })
+    expect(withoutViewerPlan(outline)).toEqual({
+      centralQuestion: 'Why?',
+      opening: { hook: 'A result.', contradiction: 'A tension.', claims: [1] },
+      chapters: [chapter, { ...chapter, question: 'Who?' }],
+    })
+    const plain = OutlineSchema.parse({ chapters: [chapter, chapter] })
+    expect(withoutViewerPlan(plain)).toEqual(plain)
+  })
+})
+
+describe('filmExplains', () => {
+  it('is a tension format on a science channel, and nothing else', () => {
+    expect(filmExplains(undefined, { researchProfile: 'science' })).toBe(true)
+    expect(filmExplains('tension', { researchProfile: 'science' })).toBe(true)
+    expect(filmExplains('calm', { researchProfile: 'science' })).toBe(false)
+    expect(filmExplains('tension', { researchProfile: 'investigation' })).toBe(false)
+    expect(filmExplains('tension', {})).toBe(false)
+    expect(filmExplains(undefined, undefined)).toBe(false)
   })
 })
 

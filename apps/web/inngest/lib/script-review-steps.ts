@@ -16,6 +16,7 @@ import {
   estimateRuntimeSec,
   findRepeats,
   fixedLineClosesOpening,
+  openingShapeOf,
   paragraphAsks,
   readingFindings,
   researchProfileOf,
@@ -184,7 +185,7 @@ async function codedFindings(
   ctx: ReviewContext,
   spoken: readonly { index: number; title: string; contentMd: string }[],
 ): Promise<WholeScript['coded']> {
-  const { format } = await channelForProject(db, ctx.projectId)
+  const { format, bible } = await channelForProject(db, ctx.projectId)
   const live = spoken.filter((chapter) => chapter.contentMd.trim() !== '')
   const project = await getProject(db, ctx.projectId)
   const indexes = spoken.map((chapter) => chapter.index)
@@ -194,11 +195,7 @@ async function codedFindings(
       ctx.outline,
       scriptTargetWords(project?.targetRuntimeMin ?? 0, format),
       format.readingLevel,
-      {
-        intent: format.intent,
-        wordsPerMinute: format.wordsPerMinute,
-        hasIntroLine: format.introLine.trim() !== '',
-      },
+      openingShapeOf(format, bible),
     ).map(({ chapterIndex, warning }) => ({
       chapterIndex,
       finding: { warning, source: 'lint' as const },
@@ -250,6 +247,8 @@ function fixableCodeLeft(
   revised: string,
   previous: readonly { index?: number; title: string; contentMd: string }[],
   format: ChannelFormat,
+  /** The film's opening shape, which says whether it explains (decision 555). */
+  opening: OpeningShape,
 ): ReviewFinding[] {
   const protectedSet: ReadonlySet<string> = new Set(ctx.protectedSentences)
   const lint = scriptLint(
@@ -257,11 +256,7 @@ function fixableCodeLeft(
     ctx.outline,
     0,
     format.readingLevel,
-    {
-      intent: format.intent,
-      wordsPerMinute: format.wordsPerMinute,
-      hasIntroLine: format.introLine.trim() !== '',
-    },
+    opening,
   ).map(({ warning }) => ({ warning, source: 'lint' as const, coded: true }))
   const earlier = previous
     .map((c, at) => ({ index: c.index ?? at, contentMd: dropFixedParagraphs(c.contentMd, format) }))
@@ -591,11 +586,7 @@ export async function reviseStep(
     ...ctx.claims.flatMap((claim) => [claim.text, ...(claim.quotes ?? [])]),
     ...dossierTexts,
   ]
-  const opening: OpeningShape = {
-    intent: format.intent,
-    wordsPerMinute: format.wordsPerMinute,
-    hasIntroLine: format.introLine.trim() !== '',
-  }
+  const opening = openingShapeOf(format, frozen.bible)
   // An opening chapter its fixed line closes may be cut back to its question (decision 520).
   // Its tail past the question is not the chapter's to keep, so both length guards
   // measure from the opening the cut leaves.
@@ -627,6 +618,6 @@ export async function reviseStep(
     ok: true,
     contentMd: stored,
     spoken: revised,
-    codeLeft: fixableCodeLeft(ctx, chapter, revised, input.previousChapters, format),
+    codeLeft: fixableCodeLeft(ctx, chapter, revised, input.previousChapters, format, opening),
   }
 }

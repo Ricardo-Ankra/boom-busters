@@ -49,10 +49,13 @@ import {
   BudgetExceededError,
   dropFixedParagraphs,
   estimateRuntimeSec,
+  filmExplains,
+  openingShapeOf,
   fixedLineClosesOpening,
   findRepeats,
   parseEventData,
   serialiseError,
+  withoutViewerPlan,
 } from '@boom-busters/schemas'
 import { NonRetriableError } from 'inngest'
 import { db } from '@/lib/db'
@@ -278,6 +281,20 @@ function withoutTension(outline: Outline): Outline {
   }
 }
 
+/**
+ * The strip's line when the outline found a part of the title the claims cannot
+ * answer (decision 555). The film says so once, as its open thread, and the
+ * owner may prefer a title the research covers.
+ */
+export function unmetPromiseNotice(outline: { unmetPromise?: string }): NewNotice | null {
+  const unmet = (outline.unmetPromise ?? '').trim()
+  if (unmet === '') return null
+  return {
+    kind: 'skipped',
+    message: `The title promises more than the research covers: ${unmet} The film says so once, in its close. A narrower title would keep the promise.`,
+  }
+}
+
 /** The code's own style and length checks for one chapter, as the warnings the gutter stores. */
 function lintOf(
   written: Parameters<typeof scriptLint>[0],
@@ -411,11 +428,14 @@ export const scriptRunner = inngest.createFunction(
           })
           // After parsing, in the step: a model that fills the tension fields of a
           // calm telling anyway must not leak them into the direction, Shorts or teaser prompts.
+          // The same for the viewer plan of a film that does not explain (decision 555).
+          const planned = filmExplains(channel.format.intent, frozen.bible)
+            ? drafted.outline
+            : withoutViewerPlan(drafted.outline)
           return {
             ok: true,
             ...drafted,
-            outline:
-              channel.format.intent === 'calm' ? withoutTension(drafted.outline) : drafted.outline,
+            outline: channel.format.intent === 'calm' ? withoutTension(planned) : planned,
           }
         } catch (error) {
           if (error instanceof BudgetExceededError)
@@ -458,6 +478,11 @@ export const scriptRunner = inngest.createFunction(
     }[] = []
     /** The craft loop's notice lines, written to the strip by mark-shorts. */
     const craftNotices: NewNotice[] = []
+    // A science film's plan may name a part of the title the research cannot answer
+    // (decision 555): the owner hears it here, the film says it once in its close.
+    // Read with a fallback: a run parked before the field existed replays an outline without it.
+    const unmetPromise = unmetPromiseNotice(outline)
+    if (unmetPromise) craftNotices.push(unmetPromise)
 
     for (const [index, chapter] of outline.chapters.entries()) {
       const drafted = await answered(
@@ -813,11 +838,7 @@ export const scriptRunner = inngest.createFunction(
               scriptTargetWords(setup.targetRuntimeMin, channel.format),
               chapter.index,
               channel.format.readingLevel,
-              {
-                intent: channel.format.intent,
-                wordsPerMinute: channel.format.wordsPerMinute,
-                hasIntroLine: channel.format.introLine.trim() !== '',
-              },
+              openingShapeOf(channel.format, frozen.bible),
             )
             const all = [...modelWarnings, ...own, ...(chapter.craft ?? []), ...coded]
             await setChapterWarnings(db, chapter.chapterId, all)

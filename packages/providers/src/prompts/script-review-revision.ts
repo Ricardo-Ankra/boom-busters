@@ -48,6 +48,9 @@ export function buildReviewRevisionRequest(
 ): LLMTaskRequest {
   const { draft, findings, protectedSentences, previousRefusal, ...chapterInput } = input
   const base = buildChapterRequest(chapterInput)
+  // A film that explains (decision 555): the viewer's own scene is invented, so finishing a return adds no fact.
+  const explaining =
+    chapterInput.intent !== 'calm' && chapterInput.bible.bible.researchProfile === 'science'
   const notes = findings
     .map((f, i) => `${i + 1}. "${f.sentence}" (${f.kind}): ${f.message}`)
     .join('\n')
@@ -65,6 +68,11 @@ Your previous revision of this chapter was refused: ${previousRefusal}. ${retryI
     "You may cut, move, reword, hedge or use the name the claim's quote prints.",
     'Never add a figure, a date, a name, a quote or an event that the draft does not already hold.',
     'A sentence you cannot fix without adding something is cut.',
+    ...(explaining
+      ? [
+          "The one exception is the viewer's own everyday scene, which is invented. A return to it that a finding calls unfinished is finished, not cut: it may gain a sentence saying what the viewer concluded there and what the finding means for that moment, with no figure, date, name or quote added.",
+        ]
+      : []),
     'Change only what the findings name, and keep the rest of the chapter as written.',
     "Where a finding asks for something this chapter's contract forbids (revealing a withheld fact before its reveal chapter, moving the film's caveat, turning the opening's central question into a statement), the contract wins: leave that sentence as it is.",
     'Keep the paragraph breaks.',

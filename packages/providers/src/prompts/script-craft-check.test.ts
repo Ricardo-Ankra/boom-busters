@@ -112,9 +112,53 @@ describe('buildCraftCheckRequest', () => {
     expect(science.system).toContain(firstLine(SCRIPT_CRAFT_SCIENCE))
     expect(science.system).toContain('planted question answered')
     expect(science.system).toContain('a study narrated for its own sake')
-    expect(science.system).toContain('a note about the record itself')
+    expect(science.system).toContain('a note about the research itself')
     const tension = buildCraftCheckRequest(checkInput)
     expect(tension.system).not.toContain('a study narrated for its own sake')
+  })
+
+  /**
+   * Decision 555: the first-impressions script returned to the viewer in a
+   * dozen words that named no verdict ("By the second course you've decided"),
+   * went "back to" a scene it had never shown, read correlations out bare and
+   * narrated a gap in the research chapter after chapter.
+   */
+  it("holds a science film's returns to the viewer, its statistics and its gaps", () => {
+    const science = buildCraftCheckRequest({
+      ...checkInput,
+      readingLevel: 'grade-6-7',
+      bible: {
+        ...FIRST_CHANNEL_IN_USE,
+        bible: { ...FIRST_CHANNEL_IN_USE.bible, researchProfile: 'science' },
+      },
+    })
+    for (const phrase of [
+      "a return to the viewer's scene that does not say what the viewer concluded or did there",
+      '"back to" an everyday scene the script so far has not shown',
+      'a statistic the viewer cannot picture',
+      'a gap in the research narrated',
+      "a return to the viewer's scene is never a recap",
+      'a row of short clipped sentences where a cause and its effect belong in one sentence',
+      "A fix to a return to the viewer's scene may add a sentence about that scene",
+      'two unrelated ideas (a cause and its effect are one idea)',
+    ]) {
+      expect(science.system).toContain(phrase)
+    }
+    const plot = buildCraftCheckRequest({ ...checkInput, readingLevel: 'grade-6-7' })
+    const calm = buildCraftCheckRequest({
+      ...checkInput,
+      intent: 'calm',
+      readingLevel: 'grade-6-7',
+      bible: {
+        ...FIRST_CHANNEL_IN_USE,
+        bible: { ...FIRST_CHANNEL_IN_USE.bible, researchProfile: 'science' },
+      },
+    })
+    for (const other of [plot, calm]) {
+      expect(other.system).not.toContain("a return to the viewer's scene")
+      expect(other.system).not.toContain('a statistic the viewer cannot picture')
+      expect(other.system).toContain('or one that carries two ideas, where this format reads')
+    }
   })
 
   it('runs on the scripting route with thinking room', () => {
@@ -143,7 +187,25 @@ describe('buildCraftCheckRequest', () => {
         bible: { ...FIRST_CHANNEL_IN_USE.bible, researchProfile: 'science' },
       },
     })
-    expect(science.system).toContain(line)
+    // A science film also lets a chapter ask one real question at its turn (decision 555).
+    expect(science.system).not.toContain(line)
+    expect(science.system).toContain(
+      'one real question the chapter asks and then answers is allowed',
+    )
+    expect(science.system).toContain("a question as the chapter's last sentence")
+    expect(science.system).toContain("the chapter's own open question asked aloud")
+    // Its opening chapter has only the question that ends the opening.
+    const opening = buildCraftCheckRequest({
+      ...checkInput,
+      chapterIndex: 0,
+      previousChapters: [],
+      bible: {
+        ...FIRST_CHANNEL_IN_USE,
+        bible: { ...FIRST_CHANNEL_IN_USE.bible, researchProfile: 'science' },
+      },
+    })
+    expect(opening.system).toContain(line)
+    expect(opening.system).not.toContain('asks and then answers is allowed')
     expect(buildCraftCheckRequest({ ...checkInput, intent: 'calm' }).system).not.toContain(
       'other than the one that ends the opening',
     )
@@ -217,10 +279,28 @@ describe('the opening checks', () => {
     )
   })
 
-  it('appends them to the science checklist too', () => {
+  /** Decision 555: a science film opens on the viewer's moment, then a result, never on the stakes. */
+  it("holds a science film's opening to the viewer's moment, a result and a promise", () => {
     const { system } = buildCraftCheckRequest({ ...first, bible: science })
     expect(system).toContain('a study narrated for its own sake')
-    for (const phrase of KEY_PHRASES) expect(system).toContain(phrase)
+    for (const phrase of [
+      "the opening does not start on the viewer's own moment in the second person",
+      'no result from the claims inside the first 75 words',
+      'a detail of how a study was run standing in for what it found',
+      'what the viewer believes about themselves set against what the result shows',
+      'no sentence saying who the film is about and what the viewer will understand by its end',
+      'end on the central question inside the first 150 words',
+      'announces the rewind or restates the hook',
+      '"in this video"',
+    ]) {
+      expect(system).toContain(phrase)
+    }
+    expect(system).not.toContain('what is at stake in front of the viewer')
+    expect(system).not.toContain('a date, a mechanism or background before the stakes')
+    // A calm format on the same channel has no opening items at all.
+    expect(
+      buildCraftCheckRequest({ ...first, bible: science, intent: 'calm' }).system,
+    ).not.toContain("the viewer's own moment")
   })
 
   it("shows the editor the format's opening rule and keeps the items", () => {
