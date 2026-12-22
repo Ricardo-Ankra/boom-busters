@@ -127,6 +127,47 @@ describe('buildSeamCheckRequest', () => {
     expect(request.system).toContain('"repeat-caveat"')
     expect(request.system).toContain('"contradiction"')
   })
+
+  /**
+   * Decision 555: the first-impressions film went "back to your own table" in
+   * chapter five for a table no earlier chapter had set. A science film's seam
+   * check reads the planned anchor scene and each chapter's planned return.
+   */
+  it("shows a science film's anchor scene and planned returns, and no other film's", () => {
+    const science = {
+      ...FIRST_CHANNEL_IN_USE,
+      bible: { ...FIRST_CHANNEL_IN_USE.bible, researchProfile: 'science' as const },
+    }
+    const planned = OutlineSchema.parse({
+      ...outline,
+      anchorScene: "Sunday lunch: you decide your sister's new partner can't be trusted.",
+      chapters: [
+        outline.chapters[0],
+        { ...outline.chapters[1], bringsHome: 'You had decided before he spoke.' },
+      ],
+    })
+    const request = buildSeamCheckRequest({ ...input, bible: science, outline: planned })
+    const text = request.messages.map((m) => m.content).join('\n')
+    expect(text).toContain(
+      "The viewer's anchor scene, set in the opening: Sunday lunch: you decide your sister's new partner can't be trusted.",
+    )
+    expect(text).toContain(
+      'A "back to" for any other everyday scene the script has not shown is a "no-antecedent" seam.',
+    )
+    expect(text).toContain('Brings home to the viewer: You had decided before he spoke.')
+    expect(request.system).toContain('one real question a chapter may ask aloud at its turn; ')
+
+    const documentary = buildSeamCheckRequest({ ...input, outline: planned })
+    expect(documentary.messages.map((m) => m.content).join('\n')).not.toContain('anchor scene')
+    expect(documentary.system).toBe(buildSeamCheckRequest(input).system)
+    const calm = buildSeamCheckRequest({
+      ...input,
+      bible: science,
+      outline: planned,
+      intent: 'calm',
+    })
+    expect(calm.messages.map((m) => m.content).join('\n')).not.toContain('anchor scene')
+  })
 })
 
 describe('parseSeamCheck', () => {
