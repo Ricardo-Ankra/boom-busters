@@ -20,7 +20,7 @@ const fal = { provider: 'fal', model: 'fal-ai/flux/dev' } as const
 const LIKENESS =
   "Stills of the cast on this route are drawn without the channel's style picture. Route them at Gemini 3 Pro Image."
 const STILLS =
-  "Other stills on this route are drawn without the channel's style picture. Route them at Gemini 3 Pro Image or Gemini 3.1 Flash Image."
+  "Other stills on this route are drawn without the channel's style picture. Route them at Gemini 3 Pro Image, Gemini 3.1 Flash Image or Nano Banana 3."
 
 describe('routeStyleWarnings', () => {
   it('warns about a likeness route on fal', () => {
@@ -40,6 +40,13 @@ describe('routeStyleWarnings', () => {
       STILLS,
       LIKENESS,
     ])
+  })
+
+  it('says nothing for stills routed at Nano Banana 3, which takes the picture (decision 556)', () => {
+    const banana = { provider: 'google', model: 'gemini-nano-banana-3' } as const
+    expect(
+      routeStyleWarnings({ stills: banana, stillsLikeness: null }, catalogue, painted),
+    ).toEqual([])
   })
 
   it('says nothing when both routes take it', () => {
