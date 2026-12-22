@@ -150,9 +150,18 @@ function openingRunsOn(contentMd: string, sentences: readonly string[]): Found {
 /**
  * Every question is flagged, but under tension the opening's one question passes:
  * the first one in chapter 0 whose sentence ends within the opening's words.
+ * With `turnQuestion` (a later chapter of an explaining film, decision 555) the
+ * chapter's first question passes too, unless it is the chapter's last
+ * sentence: a chapter still hands off on a statement.
  */
-function rhetoricalQuestions(sentences: readonly string[], openingWords?: number): Found {
+function rhetoricalQuestions(
+  sentences: readonly string[],
+  openingWords?: number,
+  turnQuestion = false,
+): Found {
   let allowed = openingWords !== undefined
+  let turn = turnQuestion
+  const spokenLast = sentences.findLastIndex((s) => stripNarrationMarkup(s).trim() !== '')
   const found: Found = []
   sentences.forEach((sentence, i) => {
     if (!endsOnQuestion(sentence)) return
@@ -160,9 +169,34 @@ function rhetoricalQuestions(sentences: readonly string[], openingWords?: number
       allowed = false
       return
     }
+    if (turn && i !== spokenLast) {
+      turn = false
+      return
+    }
     found.push(style(sentence, 'A rhetorical question. The house style bans them: say the thing.'))
   })
   return found
+}
+
+/** The message on a sentence of an explaining film that says "the record". */
+export const RECORD_WORD =
+  '"The record" is the app\'s word, not the viewer\'s. Say the research or the studies, or that nobody has tested it.'
+
+/**
+ * "The record", "this record", "on record". Ordinary speech passes: "set the
+ * record straight", "holds the record for", "broke the record", "the record books".
+ */
+const RECORD =
+  /(?<!\b(?:sets?|broke|breaks?|beats?|holds?|held)\s)\b(?:the|this|on) record\b(?! straight| for\b| books?\b)/i
+
+/**
+ * An explaining film speaks to a viewer who has never seen the claim list, so
+ * "the record doesn't say why" tells them nothing (decision 555).
+ */
+function recordWords(sentences: readonly string[]): Found {
+  return sentences
+    .filter((sentence) => RECORD.test(stripNarrationMarkup(sentence)))
+    .map((sentence) => style(sentence, RECORD_WORD))
 }
 
 function bannedWords(sentences: readonly string[]): Found {
@@ -350,7 +384,9 @@ export function scriptLint(
   readingLevel?: ReadingLevel,
   /**
    * Under tension (the default) the opening's one closing question is allowed;
-   * with a fixed opening line, nothing is spoken after it in chapter 0.
+   * with a fixed opening line, nothing is spoken after it in chapter 0. With
+   * `explains`, a later chapter may ask one question at its turn and no
+   * sentence says "the record" (decision 555).
    */
   opening?: OpeningShape,
 ): LintWarning[] {
@@ -368,7 +404,12 @@ export function scriptLint(
       chapter.index === 0 && opening?.intent !== 'calm'
         ? openingBudget(opening?.wordsPerMinute).openingWords
         : undefined
-    push(chapter.index, rhetoricalQuestions(sentences, questionAllowance))
+    const explains = opening?.explains === true && opening.intent !== 'calm'
+    push(
+      chapter.index,
+      rhetoricalQuestions(sentences, questionAllowance, explains && chapter.index > 0),
+    )
+    if (explains) push(chapter.index, recordWords(sentences))
     if (chapter.index === 0 && fixedLineClosesOpening(opening)) {
       push(chapter.index, openingRunsOn(chapter.contentMd, sentences))
     }

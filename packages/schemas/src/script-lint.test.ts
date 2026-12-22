@@ -4,6 +4,7 @@ import {
   CHAPTER_LENGTH_CEILING,
   CHAPTER_LENGTH_FLOOR,
   OPENING_RUNS_ON,
+  RECORD_WORD,
   SCRIPT_LENGTH_CEILING,
   SCRIPT_LENGTH_FLOOR,
   TAG_WORDS,
@@ -553,6 +554,74 @@ describe('scriptLint the opening question', () => {
 
   it('flags every question under calm', () => {
     expect(flagged([{ index: 0, contentMd: askedAt(40) }], { intent: 'calm' })).toEqual([0])
+  })
+
+  /**
+   * Decision 555: a film that explains may ask the viewer's own question once
+   * at a chapter's turn, with the answer starting in the next sentence.
+   */
+  describe('in an explaining film', () => {
+    const explains = { explains: true }
+    const turn =
+      'The strangers agreed. So why does it feel like insight? Because the face came first.'
+
+    it("lets a later chapter's first question pass when the chapter goes on after it", () => {
+      expect(flagged([{ index: 1, contentMd: turn }], explains)).toEqual([])
+      expect(flagged([{ index: 1, contentMd: turn }])).toEqual([1])
+    })
+
+    it("flags a question that is the chapter's last sentence, a tag after it or not", () => {
+      const last = 'The strangers agreed. So why does it feel like insight?'
+      expect(flagged([{ index: 1, contentMd: last }], explains)).toEqual([1])
+      expect(flagged([{ index: 1, contentMd: `${last} [pause]` }], explains)).toEqual([1])
+    })
+
+    it('flags the second question of a chapter, once', () => {
+      const two = `${turn} And who decides? Nobody does.`
+      expect(flagged([{ index: 1, contentMd: two }], explains)).toEqual([1])
+    })
+
+    it('gives the opening chapter only the question that ends the opening', () => {
+      const second = ` ${filler(4, 'z')}? ${filler(4, 'y')}.`
+      expect(flagged([{ index: 0, contentMd: askedAt(100) + second }], explains)).toEqual([0])
+      expect(flagged([{ index: 0, contentMd: askedAt(100) }], explains)).toEqual([])
+    })
+
+    it('still flags every question of a calm format', () => {
+      expect(flagged([{ index: 1, contentMd: turn }], { explains: true, intent: 'calm' })).toEqual([
+        1,
+      ])
+    })
+  })
+})
+
+/** Decision 555: the first-impressions film said "the record" six times to a viewer who has never seen one. */
+describe('scriptLint "the record" in an explaining film', () => {
+  const recordWords = (contentMd: string, opening?: Parameters<typeof scriptLint>[4]) =>
+    scriptLint([{ index: 1, contentMd }], noTarget, 0, undefined, opening)
+      .filter((f) => f.warning.message === RECORD_WORD)
+      .map((f) => f.warning.sentence)
+
+  it('flags the sentence that says it', () => {
+    const text =
+      "The researchers measured both. The record doesn't say why those two habits cost a teacher. And in the studies on record, thinking harder didn't help."
+    expect(recordWords(text, { explains: true })).toEqual([
+      "The record doesn't say why those two habits cost a teacher.",
+      "And in the studies on record, thinking harder didn't help.",
+    ])
+  })
+
+  it('leaves ordinary speech alone', () => {
+    const text =
+      'She set the record straight. He holds the record for the longest stare. They broke the record. It went into the record books. He kept a record of every meal.'
+    expect(recordWords(text, { explains: true })).toEqual([])
+  })
+
+  it('checks no other film: the investigation craft speaks of the record', () => {
+    const text = "The record doesn't say why."
+    expect(recordWords(text)).toEqual([])
+    expect(recordWords(text, { intent: 'tension' })).toEqual([])
+    expect(recordWords(text, { explains: true, intent: 'calm' })).toEqual([])
   })
 })
 
