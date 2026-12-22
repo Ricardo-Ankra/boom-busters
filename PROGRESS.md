@@ -16726,3 +16726,45 @@ Follow-ups:
   the next script uses neither, that is by the rules.
 - `events.test.ts` at master needs either the event renamed or the naming
   check widened, by whoever owns decision 553.
+
+## Nano Banana 3 carries the channel's style picture (decision 556)
+
+Owner question, 2026-12-22: "can't Nano Banana 3 have a style picture with it?"
+It can. Every Gemini reference is a labelled inline image part; a "style slot"
+is this app's bookkeeping, not an API field. Decision 551 copied Nano Banana 3's
+limits from Google's reference table, whose 3.1 Flash column lists no style
+category, so it was given `styles: 0`. Decision 554 then gave 3.1 Flash one
+style slot from that same column but left Nano Banana 3 at none. Human
+Psychology Explained routes its stills at Nano Banana 3, so every still there
+was drawn from the written style line alone, without the style picture. The
+owner asked that the picture go through on every still, with no test run first.
+
+- [x] `gemini-nano-banana-3` and `gemini-nano-banana-2.1` take one style
+      reference (`styles: 1`), as 3.1 Flash does.
+- [x] The Settings, Models warning for a stills route that drops the picture
+      names Nano Banana 3 among the models that carry it.
+- [x] Tests: the adapter's limits; a still, a portrait and a plate on Nano
+      Banana 3 end with the style picture and name it in the prompt, with
+      `stylePicture` in the ledger and no `styleLeftOut`; a face and the
+      picture travel together; the board preview, the price and the
+      generation agree on Nano Banana 3; no Models warning for it.
+
+Decisions made:
+
+- **Every still path follows from the one table.** Instant stills, the board
+  preview, the estimate, portraits, set plates (and so the set sheets drawn
+  from them) all read `referenceLimits(route.model)`. Nano Banana 3 has no
+  batch support (ruling R14), so its stills always take the instant path,
+  which reads the picture from R2 and records it in the ledger.
+- **Nano Banana 2.1 changes with it**, since it shares the column and the
+  reason. 2.5 Flash Image, 3.1 Flash Lite Image and fal stay at none.
+- **Thumbnails routed at Nano Banana 3 change too.** With references switched
+  on, a thumbnail there now sends its first style reference, as decision 554
+  did for 3.1 Flash.
+- **Untested on this model, on the owner's say-so.** The 2026-12-21 tests ran
+  on 3.1 Flash and 3 Pro only. If a Nano Banana 3 still copies the picture's
+  room or objects rather than its drawing style, route stills at Gemini 3 Pro
+  Image, which was tested.
+
+**Ships with the Vercel deploy.** No migration, no stack deploy. It applies
+to the next still drawn; stills already drawn keep the look they have.
