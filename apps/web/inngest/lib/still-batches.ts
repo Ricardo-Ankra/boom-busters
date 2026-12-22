@@ -18,6 +18,7 @@ import {
   geminiStillBatch,
   mockProvidersEnabled,
   mockStillBatch,
+  StillBatchGoneError,
   StillBatchRejectedError,
   stillBatchPrice,
   supportsStillBatch,
@@ -191,7 +192,8 @@ async function googleAdapter(scope: StillScope, routes: readonly StillRoute[]) {
 // ---------------------------------------------------------------------------
 
 export type SendOutcome =
-  | { ok: true; batchId: string }
+  /** `instant`: slots that could not be prepared for the job, to draw now (absent when none). */
+  | { ok: true; batchId: string; instant?: OwedSlot[] }
   | { ok: false; gate: Record<string, unknown> }
   | { ok: false; rejected: string; slots: OwedSlot[] }
 /**
@@ -220,11 +222,12 @@ export async function sendStillBatch(input: {
 
   let existing: StillBatchRow | null = null
   for (const row of await listProjectOpenStillBatches(db, projectId)) {
-    if (row.runId !== runId || !sameIds(row.items, slotIds)) continue
-    if (row.batchName !== null && row.state !== 'failed') return { ok: true, batchId: row.id }
+    if (row.runId !== runId || !coveredBy(row.items, slotIds)) continue
+    if (row.batchName !== null && row.state !== 'failed') {
+      return { ok: true, batchId: row.id, ...handedBack(slots, row.items) }
+    }
     if (row.state === 'sending') existing = row
   }
-
   const { api, options } = await batchService()
 
   // A dead attempt may have got as far as Google: ask before buying again.
@@ -232,7 +235,7 @@ export async function sendStillBatch(input: {
     const found = await api.findByDisplayName(existing.id, options)
     if (found) {
       await recordSent(existing.id, found.batchName)
-      return { ok: true, batchId: existing.id }
+      return { ok: true, batchId: existing.id, ...handedBack(slots, existing.items) }
     }
   }
 
@@ -242,12 +245,31 @@ export async function sendStillBatch(input: {
   const lines: StillBatchLine[] = []
   let images = 0
   let live: Awaited<ReturnType<typeof googleAdapter>> | null = null
+  // A slot that cannot be prepared (a reference over its limit, a photograph gone from
+  // storage) must not fail the whole fetch: it is handed back to be drawn instantly,
+  // where the instant path makes its usual placeholder. A row that already exists keeps
+  // the slots it was made for, so a retry never changes what the job holds.
+  const unprepared: OwedSlot[] = []
+  let why = ''
   for (const slot of slots) {
+    if (existing && !existing.items.some((item) => item.slotId === slot.id)) {
+      unprepared.push(slot)
+      continue
+    }
     const brief = stillBriefOf(slot)
     if (!brief) throw new Error(`Slot ${slot.id} is not a still and cannot join a still batch`)
-    const prepared = await prepareStill(brief, scope, { stored: storedRouteOf(slot) })
-    if (prepared.provider !== 'google' || prepared.route.model !== model) {
-      throw new Error(`Slot ${slot.id} is routed to ${prepared.route.model}, not ${model}`)
+    let line: StillBatchLine
+    let prepared: Awaited<ReturnType<typeof prepareStill>>
+    try {
+      prepared = await prepareStill(brief, scope, { stored: storedRouteOf(slot) })
+      if (prepared.provider !== 'google' || prepared.route.model !== model) {
+        throw new Error(`Slot ${slot.id} is routed to ${prepared.route.model}, not ${model}`)
+      }
+      line = stillBatchLine(prepared, slot.id)
+    } catch (error) {
+      unprepared.push(slot)
+      why ||= error instanceof Error ? error.message : String(error)
+      continue
     }
     items.push({
       slotId: slot.id,
@@ -255,10 +277,24 @@ export async function sendStillBatch(input: {
       briefHash: stampOf(slot),
       route: prepared.route,
     })
-    lines.push(stillBatchLine(prepared, slot.id))
+    lines.push(line)
     images += prepared.count
     live ??= prepared.live
   }
+  if (lines.length === 0) {
+    // Nothing to send. A row left by a dead attempt holds a reservation for slots that
+    // cannot be sent now: it is closed, since no job exists for it.
+    if (existing) {
+      if (existing.ledgerId) await release(db, existing.ledgerId)
+      await setStillBatchState(db, existing.id, 'abandoned')
+    }
+    return {
+      ok: false,
+      rejected: why || 'No slot could be prepared for the batch',
+      slots: slots.map((slot) => ({ ...slot })),
+    }
+  }
+  const instant = unprepared.length > 0 ? { instant: unprepared } : {}
 
   let row = existing
   if (!row) {
@@ -313,7 +349,7 @@ export async function sendStillBatch(input: {
     throw error
   }
   await recordSent(row.id, batchName)
-  return { ok: true, batchId: row.id }
+  return { ok: true, batchId: row.id, ...instant }
 }
 
 /** Google holds the job: record it, retrying, and never undo the spend on a failure here. */
@@ -330,8 +366,22 @@ async function recordSent(rowId: string, batchName: string): Promise<void> {
   }
 }
 
-function sameIds(items: readonly StillBatchItem[], ids: readonly string[]): boolean {
-  return items.length === ids.length && items.every((item, at) => item.slotId === ids[at])
+/**
+ * A row is this send's when every slot it holds is one of the send's slots. Not
+ * equal: a slot that could not be prepared is left out of the row, and the retry of
+ * that same send must still find it.
+ */
+function coveredBy(items: readonly StillBatchItem[], ids: readonly string[]): boolean {
+  return items.length > 0 && items.every((item) => ids.includes(item.slotId))
+}
+
+/** The slots a row does not hold, for the caller to draw instantly (absent when none). */
+function handedBack(
+  slots: readonly OwedSlot[],
+  items: readonly StillBatchItem[],
+): { instant?: OwedSlot[] } {
+  const left = slots.filter((slot) => !items.some((item) => item.slotId === slot.id))
+  return left.length > 0 ? { instant: left } : {}
 }
 
 // ---------------------------------------------------------------------------
@@ -349,26 +399,6 @@ async function returnedCostUsd(
     row.items.map((item) => item.route),
   )
   return (stillBatchPrice(live, 1, row.model) ?? 0) * returned
-}
-
-/**
- * Settles the row's reservation for the images Google returned (the per-image
- * batch price times the count) and releases the rest; with none returned it is
- * released whole. Shared by collecting and by abandoning a finished job.
- */
-async function settleReturned(
-  row: StillBatchRow,
-  scope: StillScope,
-  returned: number,
-  refused: number,
-): Promise<void> {
-  if (!row.ledgerId) return
-  if (returned > 0) {
-    const usd = await returnedCostUsd(row, scope, returned)
-    await settle(db, row.ledgerId, usd, { images: returned, refused })
-  } else {
-    await release(db, row.ledgerId)
-  }
 }
 
 /** What to do with a reservation: release it, or settle it for an amount. */
@@ -419,15 +449,20 @@ function isFileGone(error: unknown): boolean {
 }
 
 /**
- * Skips a collected row (returns zeros). A row still `sent` (the wait timed
- * out) asks `status` first; a job still running is cancelled and treated as
- * expired. Streams outcomes one line at a time, storing each image before the
+ * Skips a collected row (returns zeros). Asks `status` first: a job still
+ * pending or running is cancelled, whatever the row's state (a Finish now that
+ * marked the row before its cancel went through must not leave a live job
+ * billing), and a failed cancel throws so the step retries instead of drawing at
+ * full price over it. A job Google no longer knows (404 or 403) is an expired one
+ * whose cost cannot be told: its whole reservation is settled, flagged
+ * `unreconciled`. Streams outcomes one line at a time, storing each image before the
  * next is read, and writes the stamped resolution. A result whose slot no
  * longer matches its stamp is discarded (the brief was edited; the slot is
  * owed again by itself). Refusals become placeholders with the refusal;
  * errors, missing lines and the unreturned slots of an expired, failed,
  * cancelled or finish-now job are leftovers. Settles the ledger for the
- * images returned, releases the rest, and marks the row collected.
+ * images returned, releases the rest, and marks the row collected, both in one
+ * transaction.
  */
 export async function collectStillBatch(batchId: string): Promise<CollectOutcome> {
   const row = await getStillBatch(db, batchId)
@@ -437,16 +472,26 @@ export async function collectStillBatch(batchId: string): Promise<CollectOutcome
 
   const { api, options } = await batchService()
   let outputFile: string | null = null
+  let gone = false
   if (row.batchName !== null && row.state !== 'sending') {
-    const status = await api.status(row.batchName, options)
-    outputFile = status.outputFile
-    if (row.state === 'sent') {
-      if (status.state === 'pending' || status.state === 'running') {
-        // The wait timed out on a job still going: stop paying for it.
-        await api.cancel(row.batchName, options)
-        await setStillBatchState(db, row.id, 'expired')
-        outputFile = null
-      } else {
+    let status: Awaited<ReturnType<StillBatchApi['status']>> | null = null
+    try {
+      status = await api.status(row.batchName, options)
+    } catch (error) {
+      // Any other failure is for the step to retry.
+      if (!(error instanceof StillBatchGoneError)) throw error
+      gone = true
+    }
+    if (status === null) {
+      if (row.state === 'sent') await setStillBatchState(db, row.id, 'expired')
+    } else if (status.state === 'pending' || status.state === 'running') {
+      // Still going (the wait timed out, or a Finish now's cancel did not land): stop paying
+      // for it. A cancel that fails throws, so nothing is drawn over a live job.
+      await api.cancel(row.batchName, options)
+      if (row.state === 'sent') await setStillBatchState(db, row.id, 'expired')
+    } else {
+      outputFile = status.outputFile
+      if (row.state === 'sent') {
         await setStillBatchState(db, row.id, status.state === 'succeeded' ? 'done' : status.state)
       }
     }
@@ -498,7 +543,16 @@ export async function collectStillBatch(batchId: string): Promise<CollectOutcome
             leftovers.push({ id: slot.id, brief: slot.brief, route: slot.route })
             continue
           }
-          const prepared = await prepareStill(brief, scope, { stored: item.route })
+          // The photographs are not needed to name the candidate: names only.
+          let prepared: Awaited<ReturnType<typeof prepareStill>>
+          try {
+            prepared = await prepareStill(brief, scope, { stored: item.route, namesOnly: true })
+          } catch (error) {
+            // One image that cannot be named is that slot's instant draw, not a failed step.
+            if (!(error instanceof ValidationError)) throw error
+            leftovers.push({ id: slot.id, brief: slot.brief, route: slot.route })
+            continue
+          }
           const candidates = await storeGeneratedStills(
             prepared,
             [
@@ -534,12 +588,25 @@ export async function collectStillBatch(batchId: string): Promise<CollectOutcome
     leftovers.push({ id: slot.id, brief: slot.brief, route: slot.route })
   }
 
-  await settleReturned(row, scope, returned, refused)
+  // What Google charged is worked out before the transaction, which only writes.
+  const settled = row.ledgerId !== null && !gone && returned > 0
+  const usd = settled ? await returnedCostUsd(row, scope, returned) : 0
 
-  // Exactly one caller owns the outcome; a second one finds it collected.
-  if (!(await markStillBatchCollected(db, row.id))) {
-    return { resolved: 0, refused: 0, leftovers: [] }
-  }
+  // Exactly one caller owns the outcome; a second one finds it collected. The mark and
+  // the ledger move together, so a retry never settles or releases a row twice.
+  const owned = await db.transaction(async (tx) => {
+    if (!(await markStillBatchCollected(tx, row.id))) return false
+    if (!row.ledgerId) return true
+    if (gone) {
+      await settle(tx, row.ledgerId, Number(row.reservedUsd), { unreconciled: true })
+    } else if (returned > 0) {
+      await settle(tx, row.ledgerId, usd, { images: returned, refused })
+    } else {
+      await release(tx, row.ledgerId)
+    }
+    return true
+  })
+  if (!owned) return { resolved: 0, refused: 0, leftovers: [] }
   const order = new Map(row.items.map((item, at) => [item.slotId, at]))
   leftovers.sort((a, b) => order.get(a.id)! - order.get(b.id)!)
   return { resolved, refused, leftovers }

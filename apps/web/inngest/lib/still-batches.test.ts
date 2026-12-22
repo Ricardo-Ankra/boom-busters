@@ -1,6 +1,7 @@
 // @vitest-environment node
 
 import { listLedger } from '@boom-busters/cost'
+import type * as Cost from '@boom-busters/cost'
 import {
   cases,
   channelBibles,
@@ -32,12 +33,13 @@ import {
   ValidationError,
 } from '@boom-busters/schemas'
 import type { ShotBrief, StillRoute } from '@boom-busters/schemas'
-import { StillBatchRejectedError } from '@boom-busters/providers'
+import { StillBatchGoneError, StillBatchRejectedError } from '@boom-busters/providers'
 import type * as Db from '@boom-busters/db'
 import { eq } from 'drizzle-orm'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@/lib/db'
 import { stillCatalogue } from '@/lib/model-catalogue'
+import type * as VisualAssets from '@/lib/visual-assets'
 import { rowAnswers } from './slot-steps'
 import {
   collectStillBatch,
@@ -100,6 +102,47 @@ vi.mock('@boom-busters/db', async (importOriginal) => {
           budgets: { monthlyCeilingUsd: budget.ceiling },
         },
       }
+    },
+  }
+})
+
+// A slot that cannot be prepared, by its prompt, and every call's options. Everything else
+// is the real code.
+const assets = vi.hoisted(() => ({
+  failPrepare: new Set<string>(),
+  failLine: new Set<string>(),
+  prepareOptions: [] as unknown[],
+}))
+vi.mock('@/lib/visual-assets', async (importOriginal) => {
+  const actual = await importOriginal<typeof VisualAssets>()
+  return {
+    ...actual,
+    prepareStill: async (...args: Parameters<typeof actual.prepareStill>) => {
+      assets.prepareOptions.push(args[2])
+      if (assets.failPrepare.has(args[0].prompt)) {
+        throw new ValidationError('a reference is over its limit')
+      }
+      return actual.prepareStill(...args)
+    },
+    stillBatchLine: (...args: Parameters<typeof actual.stillBatchLine>) => {
+      if (assets.failLine.has(args[1])) throw new ValidationError('the line cannot be built')
+      return actual.stillBatchLine(...args)
+    },
+  }
+})
+
+// A settle that can be made to fail once, to prove the row and its money move together.
+const settleFault = vi.hoisted(() => ({ failures: 0 }))
+vi.mock('@boom-busters/cost', async (importOriginal) => {
+  const actual = await importOriginal<typeof Cost>()
+  return {
+    ...actual,
+    settle: async (...args: Parameters<typeof actual.settle>) => {
+      if (settleFault.failures > 0) {
+        settleFault.failures -= 1
+        throw new Error('connection dropped')
+      }
+      return actual.settle(...args)
     },
   }
 })
@@ -175,6 +218,10 @@ describeDb('still batches', () => {
     vi.stubEnv('MOCK_PROVIDERS', '1')
     budget.ceiling = HEADROOM_USD
     recording.failures = 0
+    settleFault.failures = 0
+    assets.failPrepare.clear()
+    assets.failLine.clear()
+    assets.prepareOptions = []
     batchApi.find.mockReset().mockResolvedValue(null)
     const real = await vi.importActual<typeof Providers>('@boom-busters/providers')
     batchApi.submit
@@ -383,6 +430,64 @@ describeDb('still batches', () => {
       expect(rows.map((row) => row.state)).toEqual(['abandoned'])
     })
 
+    it('hands back a slot that cannot be prepared, sends the rest, and reserves only for those', async () => {
+      const owed = await seedBoard([
+        { brief: stillBrief('a') },
+        { brief: stillBrief('b') },
+        { brief: stillBrief('c') },
+      ])
+      assets.failPrepare.add('Scene b')
+      assets.failLine.add(owed[2]!.id)
+      const input = { projectId, runId: nextRun(), n: 0, model: FLASH, slots: owed }
+
+      const first = await sendStillBatch(input)
+
+      if (!first.ok || !('batchId' in first)) throw new Error('expected a sent batch')
+      expect(first.instant).toEqual([owed[1], owed[2]])
+      const row = await getStillBatch(db, first.batchId)
+      expect(row?.items.map((item) => item.slotId)).toEqual([owed[0]!.id])
+      expect(batchApi.submit).toHaveBeenCalledTimes(1)
+      expect(batchApi.submit.mock.calls[0]![0].lines).toHaveLength(1)
+      const ledger = await listLedger(db, { projectId })
+      expect(ledger).toHaveLength(1)
+      expect(ledger[0]!.estimatedUsd).toBeCloseTo(
+        imageGenPrice(await googleProvider(), 1, FLASH, '1K') * GEMINI_BATCH_PRICE_FACTOR,
+        4,
+      )
+
+      // The same send again finds its row, buys nothing and hands the same slots back.
+      assets.failPrepare.clear()
+      assets.failLine.clear()
+      const again = await sendStillBatch(input)
+      expect(again).toEqual(first)
+      expect(batchApi.submit).toHaveBeenCalledTimes(1)
+    })
+
+    it('hands every slot back, with no row and no reservation, when none can be prepared', async () => {
+      const owed = await seedBoard([{ brief: stillBrief('a') }, { brief: stillBrief('b') }])
+      assets.failPrepare.add('Scene a').add('Scene b')
+
+      const outcome = await sendStillBatch({
+        projectId,
+        runId: nextRun(),
+        n: 0,
+        model: FLASH,
+        slots: owed,
+      })
+
+      expect(outcome).toEqual({
+        ok: false,
+        rejected: expect.stringContaining('over its limit'),
+        slots: owed,
+      })
+      expect(batchApi.submit).not.toHaveBeenCalled()
+      expect(await listLedger(db, { projectId })).toHaveLength(0)
+      const { stillBatches } = await import('@boom-busters/db')
+      expect(
+        await db.select().from(stillBatches).where(eq(stillBatches.projectId, projectId)),
+      ).toHaveLength(0)
+    })
+
     it('a submit error leaves the row sending with the reservation held; the retry reuses it and submits again when Google has no job', async () => {
       const owed = await seedBoard([{ brief: stillBrief('a') }])
       const input = { projectId, runId: nextRun(), n: 0, model: FLASH, slots: owed }
@@ -530,6 +635,102 @@ describeDb('still batches', () => {
       expect(outcome.resolved).toBe(0)
       expect(outcome.leftovers.map((slot) => slot.id)).toEqual(owed.map((slot) => slot.id))
       expect(await listLedger(db, { projectId })).toHaveLength(0)
+    })
+
+    it('a job Google no longer knows (404 or 403) draws every slot again and settles the whole reservation, unreconciled', async () => {
+      const owed = await seedBoard([{ brief: stillBrief('a') }, { brief: stillBrief('b') }])
+      const batchId = await send(owed)
+      const reserved = Number((await getStillBatch(db, batchId))?.reservedUsd)
+      batchApi.status.mockRejectedValue(new StillBatchGoneError(404, 'not found'))
+
+      const outcome = await collectStillBatch(batchId)
+
+      expect(outcome.resolved).toBe(0)
+      expect(outcome.leftovers.map((slot) => slot.id)).toEqual(owed.map((slot) => slot.id))
+      expect(batchApi.outcomes).not.toHaveBeenCalled()
+      const [entry] = await listLedger(db, { projectId })
+      expect(entry!.actualUsd).toBeCloseTo(reserved, 4)
+      expect(entry!.meta).toMatchObject({ unreconciled: true })
+      expect((await getStillBatch(db, batchId))?.state).toBe('collected')
+    })
+
+    it('any other status failure throws, so the step retries, and changes nothing', async () => {
+      const owed = await seedBoard([{ brief: stillBrief('a') }])
+      const batchId = await send(owed)
+      batchApi.status.mockRejectedValue(new Error('google: 500'))
+
+      await expect(collectStillBatch(batchId)).rejects.toThrow('google: 500')
+
+      expect((await getStillBatch(db, batchId))?.state).toBe('sent')
+      expect((await listLedger(db, { projectId }))[0]!.actualUsd).toBeNull()
+    })
+
+    it('a Finish now row whose job still runs is cancelled again; if that cancel throws nothing is drawn or released', async () => {
+      const owed = await seedBoard([{ brief: stillBrief('a') }, { brief: stillBrief('b') }])
+      const batchId = await send(owed)
+      await setStillBatchState(db, batchId, 'finish-now')
+      batchApi.status.mockResolvedValue({ state: 'running', outputFile: null })
+      batchApi.cancel.mockRejectedValue(new Error('google: 503'))
+
+      await expect(collectStillBatch(batchId)).rejects.toThrow('google: 503')
+
+      expect(batchApi.cancel).toHaveBeenCalledTimes(1)
+      expect(batchApi.outcomes).not.toHaveBeenCalled()
+      expect((await getStillBatch(db, batchId))?.state).toBe('finish-now')
+      const ledger = await listLedger(db, { projectId })
+      expect(ledger).toHaveLength(1)
+      expect(ledger[0]!.actualUsd).toBeNull()
+
+      // Once the cancel lands the slots come back for an instant draw and the hold goes.
+      batchApi.cancel.mockResolvedValue(undefined)
+      const outcome = await collectStillBatch(batchId)
+      expect(outcome.leftovers.map((slot) => slot.id)).toEqual(owed.map((slot) => slot.id))
+      expect(await listLedger(db, { projectId })).toHaveLength(0)
+      expect((await getStillBatch(db, batchId))?.state).toBe('collected')
+    })
+
+    it('settles and marks the row collected together: a settle that fails leaves it open, and the retry settles once', async () => {
+      const owed = await seedBoard([{ brief: stillBrief('a') }])
+      const batchId = await send(owed)
+      settleFault.failures = 1
+
+      await expect(collectStillBatch(batchId)).rejects.toThrow('connection dropped')
+
+      expect((await getStillBatch(db, batchId))?.state).not.toBe('collected')
+      expect((await listLedger(db, { projectId }))[0]!.actualUsd).toBeNull()
+
+      const outcome = await collectStillBatch(batchId)
+      expect(outcome.resolved).toBe(1)
+      const ledger = await listLedger(db, { projectId })
+      expect(ledger).toHaveLength(1)
+      expect(ledger[0]!.actualUsd).toBeCloseTo(
+        stillBatchPrice(await googleProvider(), 1, FLASH)!,
+        4,
+      )
+      expect((await getStillBatch(db, batchId))?.state).toBe('collected')
+    })
+
+    it('names a returned image without loading its reference photographs, and one that cannot be named is a leftover', async () => {
+      const owed = await seedBoard([
+        { brief: stillBrief('a') },
+        { brief: stillBrief('b') },
+        { brief: stillBrief('c') },
+      ])
+      const batchId = await send(owed)
+      assets.prepareOptions = []
+      assets.failPrepare.add('Scene b')
+
+      const outcome = await collectStillBatch(batchId)
+
+      expect(outcome.resolved).toBe(2)
+      expect(outcome.leftovers.map((slot) => slot.id)).toEqual([owed[1]!.id])
+      expect(assets.prepareOptions).toHaveLength(3)
+      for (const options of assets.prepareOptions) {
+        expect(options).toMatchObject({ namesOnly: true })
+      }
+      // Google returned all three, so all three are paid for.
+      const [entry] = await listLedger(db, { projectId })
+      expect(entry!.meta).toMatchObject({ images: 3 })
     })
 
     it('a slot whose brief changed after the send gets nothing from the batch, and is not a leftover', async () => {

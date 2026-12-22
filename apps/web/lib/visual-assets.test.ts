@@ -1,6 +1,7 @@
 // @vitest-environment node
 
 import {
+  assets,
   FIXTURE_PROJECT_ID,
   deleteCastMember,
   deleteProjectSet,
@@ -43,6 +44,7 @@ import type {
   SocialBrief,
   StillBrief,
 } from '@boom-busters/schemas'
+import { createHash } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { listLedger } from '@boom-busters/cost'
 import { eq } from 'drizzle-orm'
@@ -1565,6 +1567,33 @@ References attached: 1 photograph of Emad Mostaque.`
         expect(scope.storeKey('abc')).toBe(
           storage.stillKey({ projectId: FIXTURE_PROJECT_ID, contentHash: 'abc' }),
         )
+      })
+
+      it('stores a data: image under the type it names, and as PNG when it names none', async () => {
+        const scope = await stillScopeForProject(FIXTURE_PROJECT_ID)
+        // Not the mock path: the bytes go to storage (spied) and an asset row.
+        const prepared = { ...(await prepareStill(still, scope)), mocked: false }
+        const put = vi.spyOn(storage, 'putObject').mockResolvedValue({ key: 'stills/test-key' })
+        const salt = Math.random().toString(36).slice(2)
+        const jpeg = Buffer.from(`jpeg-${salt}`).toString('base64')
+        const bare = Buffer.from(`bare-${salt}`).toString('base64')
+        try {
+          await storeGeneratedStills(
+            prepared,
+            [
+              { url: `data:image/jpeg;base64,${jpeg}`, width: 1344, height: 768 },
+              { url: `data:;base64,${bare}`, width: 1344, height: 768 },
+            ],
+            scope,
+          )
+          expect(put.mock.calls.map(([, , type]) => type)).toEqual(['image/jpeg', 'image/png'])
+        } finally {
+          put.mockRestore()
+          for (const data of [jpeg, bare]) {
+            const hash = createHash('sha256').update(Buffer.from(data, 'base64')).digest('hex')
+            await db.delete(assets).where(eq(assets.contentHash, hash))
+          }
+        }
       })
 
       it('stores mock images as their data: thumbnails, with no asset row', async () => {

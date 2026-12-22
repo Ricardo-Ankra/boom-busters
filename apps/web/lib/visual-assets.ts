@@ -763,7 +763,17 @@ function routeWith(
 export async function prepareStill(
   brief: StillBrief,
   scope: StillScope,
-  options: { stored?: StillRoute | null | undefined; kind?: StillKind; count?: number } = {},
+  options: {
+    stored?: StillRoute | null | undefined
+    kind?: StillKind
+    count?: number
+    /**
+     * Names and ids only: the reference photographs are not loaded from storage (their
+     * entries carry placeholder bytes), for a caller that stores an image already drawn
+     * and only needs the candidate's metadata. Never send the request this builds.
+     */
+    namesOnly?: boolean
+  } = {},
 ): Promise<PreparedStill> {
   const { stored, kind = 'still' } = options
   const { settings } = scope
@@ -823,7 +833,7 @@ export async function prepareStill(
     set,
     provider,
     referenceBudgets(live.referenceLimits(route.model), { occupants: stillOccupants(brief) }),
-    mocked,
+    mocked || options.namesOnly === true,
     brief.camera?.facing,
     stillOccupants(brief),
   )
@@ -955,7 +965,12 @@ export async function storeGeneratedStills(
       // record. Gemini hands them over inline as a data: URL (decode, never
       // fetch); fal hands over an expiring URL that must be fetched at once.
       let bytes: Buffer
+      // The type the generator named travels with its bytes (Gemini's batch output is
+      // JPEG); a fetched image, or a data: URL naming none, is stored as PNG as before.
+      let contentType = 'image/png'
       if (image.url.startsWith('data:')) {
+        const named = /^data:([^;,]+)[;,]/.exec(image.url)?.[1]
+        if (named) contentType = named
         bytes = Buffer.from(image.url.slice(image.url.indexOf(',') + 1), 'base64')
       } else {
         const response = await fetch(image.url)
@@ -967,7 +982,7 @@ export async function storeGeneratedStills(
         bytes = Buffer.from(await response.arrayBuffer())
       }
       const contentHash = createHash('sha256').update(bytes).digest('hex')
-      const { key } = await putObject(scope.storeKey(contentHash), bytes, 'image/png')
+      const { key } = await putObject(scope.storeKey(contentHash), bytes, contentType)
 
       // A megabyte data: URL must never be written into a jsonb candidate or
       // an asset row — the stored copy in R2 is the source now.

@@ -14,8 +14,8 @@ describe('visualsOtherSteps with still batches', () => {
     expect(visualsOtherSteps(base)).toBe(visualsOtherSteps({ ...base, batches: 0 }))
   })
 
-  it('counts send, wait, collect and the rescue chunks for each batch', () => {
-    const perBatch = 3 + Math.ceil(STILL_BATCH_SIZE / RESOLUTION_STEP_SLOTS)
+  it('counts send, wait, collect and both rescue chunk sets for each batch', () => {
+    const perBatch = 3 + 2 * Math.ceil(STILL_BATCH_SIZE / RESOLUTION_STEP_SLOTS)
     expect(visualsOtherSteps({ ...base, batches: 4 }) - visualsOtherSteps(base)).toBe(4 * perBatch)
     expect(visualsOtherSteps({ chapters: 0, designedSlots: 0, storeEach: false, batches: 1 })).toBe(
       VISUALS_FIXED_STEPS + perBatch,

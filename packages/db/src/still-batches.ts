@@ -97,7 +97,10 @@ export async function setStillBatchStateFrom(
 }
 
 /** Atomic: true for the one caller that flips the row, false if already collected. */
-export async function markStillBatchCollected(db: Database, id: string): Promise<boolean> {
+export async function markStillBatchCollected(
+  db: Pick<Database, 'update'>,
+  id: string,
+): Promise<boolean> {
   const rows = await db
     .update(stillBatches)
     .set({ state: 'collected', collectedAt: new Date() })

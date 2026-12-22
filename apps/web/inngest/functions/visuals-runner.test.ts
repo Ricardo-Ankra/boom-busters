@@ -1758,6 +1758,26 @@ describeDb('visuals-runner (mock mode)', () => {
       expect(after.find((slot) => slot.id === slots[0]!.id)?.status).toBe('resolved')
     })
 
+    it('draws the slots a send could not prepare through a still-batch-rescue-<n>-prep step, beside the job', async () => {
+      const { stills } = await seedBoard(3, 0)
+      planGroups([stills])
+      const slots = await listShotSlots(db, FIXTURE_PROJECT_ID)
+      const handed = slots[1]!
+      stillBatches.send.mockResolvedValue({
+        ok: true,
+        batchId: batchId(0),
+        instant: [{ id: handed.id, brief: handed.brief, route: handed.route }],
+      })
+      stillBatches.collect.mockResolvedValue({ resolved: 2, refused: 0, leftovers: [] })
+
+      const { error, ctx } = await fresh().executeStep('open-gate', { events: resume })
+
+      expect(error).toBeUndefined()
+      expect(ctx.step.run).toHaveBeenCalledWith('still-batch-rescue-0-prep-0', expect.any(Function))
+      const after = await listShotSlots(db, FIXTURE_PROJECT_ID)
+      expect(after.find((slot) => slot.id === handed.id)?.status).toBe('resolved')
+    })
+
     it('waits for and collects a row an earlier run already sent', async () => {
       const { stills } = await seedBoard(2, 0)
       stillBatches.plan.mockResolvedValue({

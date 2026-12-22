@@ -37,10 +37,11 @@ export function perSlotStepsFit(slots: number, otherSteps: number): boolean {
  * await-plan-approval, plan-timed-out, load-plan, resolution-over-budget,
  * resolution-failed, copy-reused-shots, enter-board-phase, finish-board,
  * open-gate, await-visuals-gate, gate-timed-out, close-gate, plan-still-batches.
- * Per still batch sent or adopted, 3 + ceil(STILL_BATCH_SIZE / RESOLUTION_STEP_SLOTS):
+ * Per still batch sent or adopted, 3 + 2 * ceil(STILL_BATCH_SIZE / RESOLUTION_STEP_SLOTS):
  * still-batch-send-<n> (an adopted row has none), its wait, its collect and, in chunks
  * of RESOLUTION_STEP_SLOTS, still-batch-rescue-<n>-<m> for the slots the batch hands
- * back. The caller passes the planned batches plus the adopted rows as `batches`, and
+ * back, plus (worst case, the whole batch) still-batch-rescue-<n>-prep-<m> for the
+ * slots the send could not prepare. The caller passes the planned batches plus the adopted rows as `batches`, and
  * asks `perSlotStepsFit` about the instant slots only.
  * Terminal, 1 (it ends the run, counted anyway): shot-list-<n>-over-budget.
  * A budget stop in the graphics sweep ends no run (decision 510).
@@ -68,7 +69,7 @@ export function visualsOtherSteps(input: {
   batches?: number
 }): number {
   const batchSteps =
-    (input.batches ?? 0) * (3 + Math.ceil(STILL_BATCH_SIZE / RESOLUTION_STEP_SLOTS))
+    (input.batches ?? 0) * (3 + 2 * Math.ceil(STILL_BATCH_SIZE / RESOLUTION_STEP_SLOTS))
   return input.storeEach
     ? VISUALS_FIXED_STEPS + 1 + input.chapters + 3 * input.designedSlots + batchSteps
     : VISUALS_FIXED_STEPS + 2 * input.chapters + 2 * input.designedSlots + batchSteps

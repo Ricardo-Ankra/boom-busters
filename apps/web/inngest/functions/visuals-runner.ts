@@ -702,6 +702,9 @@ export const visualsRunner = inngest.createFunction(
               collect: `still-batch-collect-${n}`,
             }),
           )
+          // Slots that could not be prepared for the job: drawn now, so the instant path
+          // makes its usual placeholder for them. Their own steps, beside the job's.
+          if (sent.instant && sent.instant.length > 0) start(rescue(`${n}-prep`, sent.instant))
         } else if ('gate' in sent) {
           batchGate = sent.gate
           return
