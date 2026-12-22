@@ -600,6 +600,9 @@ describeDb('the still batch line on the board model (batched stills)', () => {
   })
   const route = { provider: 'google' as const, model: 'gemini-3.1-flash-image' }
 
+  /** A fetch under way: the plan phase with a live run (the stage is set by `makeProject`). */
+  const FETCHING = { phase: 'plan' as const, liveRun: true }
+
   /** Its own project with two still slots, never the shared fixture. */
   async function makeProject() {
     const channel = await createChannel(db, {
@@ -618,6 +621,7 @@ describeDb('the still batch line on the board model (batched stills)', () => {
       channelId: channel.id,
     })
     const project = await createProjectFromCase(db, { caseId: kase.id, title: 'Batch' })
+    await setProjectStage(db, project.id, { stage: 'visuals', stageStatus: 'running' })
     const script = await createScriptVersion(db, project.id)
     const chapter = await saveChapter(db, {
       scriptId: script.id,
@@ -657,7 +661,7 @@ describeDb('the still batch line on the board model (batched stills)', () => {
 
   it('is null when no still batch row is open', async () => {
     const { projectId } = await makeProject()
-    const model = await visualsReviewModel(db, projectId, { phase: 'plan' })
+    const model = await visualsReviewModel(db, projectId, FETCHING)
     expect(model.stillBatches).toBeNull()
   })
 
@@ -684,7 +688,7 @@ describeDb('the still batch line on the board model (batched stills)', () => {
     await setStillBatchState(db, first.id, 'done')
 
     const full = await stillsEstimateUsd([still('Two.')], projectId, [route])
-    const model = await visualsReviewModel(db, projectId, { phase: 'plan' })
+    const model = await visualsReviewModel(db, projectId, FETCHING)
     expect(model.stillBatches).toMatchObject({ stills: 2, batches: 2, back: 1, heldUsd: 0.1 })
     expect(full).toBeGreaterThan(0)
     expect(model.stillBatches!.finishNowUsd).toBeCloseTo(full)
@@ -704,9 +708,38 @@ describeDb('the still batch line on the board model (batched stills)', () => {
       ledgerId: null,
       reservedUsd: '0.0500',
     })
-    const model = await visualsReviewModel(db, projectId, { phase: 'plan' })
+    const model = await visualsReviewModel(db, projectId, FETCHING)
     expect(model.stillBatches).toMatchObject({ stills: 1, batches: 1, finishNowUsd: 0 })
     expect(model.stillBatches!.finishable).toBe(false)
+  })
+
+  it('is null while nothing is fetching, however many rows are open', async () => {
+    const { projectId, slots } = await makeProject()
+    const row = await createStillBatch(db, {
+      projectId,
+      runId: 'run-1',
+      model: route.model,
+      items: [{ slotId: slots[0]!.id, key: 'a', briefHash: 'h', route }],
+      ledgerId: null,
+      reservedUsd: '0.0500',
+    })
+    await markStillBatchSent(db, row.id, 'batches/a')
+    // Stopped: the plan screen, the stage cancelled, no run behind it.
+    await setProjectStage(db, projectId, { stage: 'visuals', stageStatus: 'cancelled' })
+    const stopped = await visualsReviewModel(db, projectId, { phase: 'plan', liveRun: false })
+    expect(stopped.fetching).toBe(false)
+    expect(stopped.stillBatches).toBeNull()
+    // The board phase, even with a run alive.
+    const board = await visualsReviewModel(db, projectId, { phase: 'board', liveRun: true })
+    expect(board.stillBatches).toBeNull()
+    // A stage that reads running with no live run behind it (a crash) is not fetching.
+    await setProjectStage(db, projectId, { stage: 'visuals', stageStatus: 'running' })
+    const crashed = await visualsReviewModel(db, projectId, { phase: 'plan', liveRun: false })
+    expect(crashed.stillBatches).toBeNull()
+    // The same row shows once a fetch is under way.
+    expect((await visualsReviewModel(db, projectId, FETCHING)).stillBatches).toMatchObject({
+      stills: 1,
+    })
   })
 
   it('leaves collected rows out', async () => {
@@ -720,7 +753,7 @@ describeDb('the still batch line on the board model (batched stills)', () => {
       reservedUsd: '0.0500',
     })
     await setStillBatchState(db, row.id, 'collected')
-    expect((await visualsReviewModel(db, projectId, { phase: 'plan' })).stillBatches).toBeNull()
+    expect((await visualsReviewModel(db, projectId, FETCHING)).stillBatches).toBeNull()
   })
 })
 

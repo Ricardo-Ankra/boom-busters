@@ -1317,8 +1317,11 @@ export async function visualsReviewModel(
       )
     }
   }
+  // Shown only while a fetch is under way: after a Stop or a crash nothing is drawing, and
+  // an open row would read as work in progress (and offer a Finish now no run waits for).
+  const fetching = isFetching(options.phase ?? null, project, options.liveRun ?? false)
   const stillBatches: StillBatchLine | null =
-    openBatches.length === 0
+    openBatches.length === 0 || !fetching
       ? null
       : {
           stills: openBatches.reduce((total, row) => total + row.items.length, 0),
@@ -1438,7 +1441,7 @@ export async function visualsReviewModel(
     totalMs: segments.reduce((total, segment) => total + segment.durationMs, 0),
     phase: options.phase ?? null,
     job: job && replanning ? { ...job, running: true } : job,
-    fetching: isFetching(options.phase ?? null, project, options.liveRun ?? false),
+    fetching,
     renderedAt: new Date().toISOString(),
     toFetch: toFetch.length,
     toDesign: slots.filter(awaitsDesign).length,
