@@ -16688,12 +16688,14 @@ Decisions made:
   its effect are one idea)" in a science film**, or the editor would undo the
   join the writer was asked for.
 
-**Open for the owner.** One bible line works against the fix and is the
-owner's to reword in Settings, Bible, Voice: the "never" line "Never talks down
-to the viewer or explains an everyday experience they have plainly already
-lived." reads as an instruction not to elaborate the viewer's scene. Suggested:
-"Never talks down to the viewer. Describes their everyday moment plainly, then
-explains it; never lectures them about a feeling they already know."
+**The bible line that worked against the fix is reworded** (2026-12-22, on the
+owner's ask, as Human Psychology Explained bible version 11). The "never" line
+"Never talks down to the viewer or explains an everyday experience they have
+plainly already lived." read as an instruction not to elaborate the viewer's
+scene. It now reads: "Never talks down to the viewer. Describes their everyday
+moment plainly, then explains it; never lectures them about a feeling they
+already know." A film started before version 11 keeps its frozen version until
+Use the latest bible is pressed on it.
 
 **Ships with the Vercel deploy.** No migration, no stack deploy. It applies
 from the next script run. The first-impressions film is approved and at the
