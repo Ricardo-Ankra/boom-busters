@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import {
   GEMINI_BATCH_MODELS,
   GEMINI_BATCH_PRICE_FACTOR,
+  StillBatchGoneError,
   StillBatchRejectedError,
   geminiStillBatch,
   supportsStillBatch,
@@ -220,6 +221,23 @@ describe('geminiStillBatch.status', () => {
     })
     expect(second.outputFile).toBe('files/batch-2')
   })
+
+  for (const code of [404, 403] as const) {
+    it(`throws StillBatchGoneError on ${code}, apart from other failures`, async () => {
+      const gone = geminiStillBatch.status('batches/x', {
+        apiKey: 'k',
+        fetchImpl: scripted([json({ error: { message: 'not found or no access' } }, code)]),
+      })
+      await expect(gone).rejects.toBeInstanceOf(StillBatchGoneError)
+      await expect(gone).rejects.toMatchObject({ httpStatus: code })
+
+      const other = geminiStillBatch.status('batches/x', {
+        apiKey: 'k',
+        fetchImpl: scripted([json({ error: { message: 'boom' } }, 500)]),
+      })
+      await expect(other).rejects.not.toBeInstanceOf(StillBatchGoneError)
+    })
+  }
 
   it('keeps waiting on a state it does not know', async () => {
     const result = await geminiStillBatch.status('batches/x', {

@@ -24,7 +24,7 @@ import {
   setVisualsPhase,
   stillBatches,
 } from '@boom-busters/db'
-import { stillBatchPrice } from '@boom-busters/providers'
+import { StillBatchGoneError, stillBatchPrice } from '@boom-busters/providers'
 import {
   DEFAULT_SETTINGS,
   DEFAULT_WORKSPACE_SETTINGS,
@@ -159,7 +159,13 @@ describeDb('still-batch-checker', () => {
   /** A row in the state given, with its name and any age. */
   async function row(
     state: 'sending' | 'sent' | 'done' | 'failed',
-    options: { named?: boolean; ageMs?: number; settledAgoMs?: number; ledger?: boolean } = {},
+    options: {
+      named?: boolean
+      ageMs?: number
+      sentAgoMs?: number
+      settledAgoMs?: number
+      ledger?: boolean
+    } = {},
   ) {
     const created = await createStillBatch(db, {
       projectId,
@@ -185,8 +191,9 @@ describeDb('still-batch-checker', () => {
     if (state === 'done' || state === 'failed') {
       await setStillBatchState(db, created.id, state)
     }
-    const patch: { createdAt?: Date; settledAt?: Date } = {}
+    const patch: { createdAt?: Date; sentAt?: Date; settledAt?: Date } = {}
     if (options.ageMs !== undefined) patch.createdAt = new Date(Date.now() - options.ageMs)
+    if (options.sentAgoMs !== undefined) patch.sentAt = new Date(Date.now() - options.sentAgoMs)
     if (options.settledAgoMs !== undefined) {
       patch.settledAt = new Date(Date.now() - options.settledAgoMs)
     }
@@ -416,6 +423,42 @@ describeDb('still-batch-checker', () => {
     const old = await row('done', { settledAgoMs: 49 * HOUR })
     await tick()
     expect(await stateOf(old)).toBe('done')
+  })
+
+  describe('a sent row whose status call fails for good', () => {
+    it('is expired at once when Google no longer knows the job (404 or 403), and the run is told', async () => {
+      await startFetching()
+      const id = await row('sent')
+      batchApi.status.mockRejectedValue(new StillBatchGoneError(404, 'not found'))
+      const { ctx } = await tick()
+      expect(await stateOf(id)).toBe('expired')
+      expect((await getStillBatch(db, id))?.settledAt).not.toBeNull()
+      expect(signalsFor(ctx, id)).toHaveLength(1)
+    })
+
+    it('is expired once it is over 49 hours old whatever the failure, and left for the next tick before that', async () => {
+      await startFetching()
+      const young = await row('sent', { sentAgoMs: 48 * HOUR })
+      const old = await row('sent', { sentAgoMs: 50 * HOUR })
+      batchApi.status.mockRejectedValue(new Error('google: 500'))
+      const { ctx } = await tick()
+      expect(await stateOf(young)).toBe('sent')
+      expect(signalsFor(ctx, young)).toHaveLength(0)
+      expect(await stateOf(old)).toBe('expired')
+      expect(signalsFor(ctx, old)).toHaveLength(1)
+    })
+  })
+
+  it('abandons an old settled row although another function has a live run on the project', async () => {
+    const id = await row('done', { ledger: true, settledAgoMs: 49 * HOUR })
+    outputIs(id, ['image'])
+    await ensureRun(db, {
+      inngestRunId: `checker-test-run-other-${Math.random().toString(36).slice(2, 8)}`,
+      functionName: 'voice-runner',
+      projectId,
+    })
+    await tick()
+    expect(await stateOf(id)).toBe('abandoned')
   })
 
   describe('a stale sending row', () => {

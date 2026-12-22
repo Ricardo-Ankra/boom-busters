@@ -36,6 +36,22 @@ export class StillBatchRejectedError extends Error {
   }
 }
 
+/**
+ * Google no longer knows the job: the status call answered 404 (purged, or a
+ * key from another Cloud project) or 403 (the key may not see it). Distinct
+ * from a transient failure so the caller can treat the job as gone for good
+ * instead of retrying it forever.
+ */
+export class StillBatchGoneError extends Error {
+  constructor(
+    readonly httpStatus: 403 | 404,
+    message: string,
+  ) {
+    super(`google no longer holds the batch (${httpStatus}): ${message}`)
+    this.name = 'StillBatchGoneError'
+  }
+}
+
 /** Newest first, so a job just created is on the first page; five pages is a bound, not a need. */
 const MAX_LIST_PAGES = 5
 
@@ -195,6 +211,9 @@ export const geminiStillBatch: StillBatchApi = {
       { method: 'GET', headers: { 'x-goog-api-key': apiKey } },
       options,
     )
+    if (response.status === 404 || response.status === 403) {
+      throw new StillBatchGoneError(response.status, await errorMessage(response))
+    }
     if (!response.ok) await throwForResponse('google', response)
     const body = (await response.json()) as {
       metadata?: { state?: string; output?: { responsesFile?: string } }

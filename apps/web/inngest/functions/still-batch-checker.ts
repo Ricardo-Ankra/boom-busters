@@ -8,7 +8,7 @@ import {
   setStillBatchStateFrom,
 } from '@boom-busters/db'
 import type { StillBatchRow } from '@boom-busters/db'
-import { mockProvidersEnabled } from '@boom-busters/providers'
+import { mockProvidersEnabled, StillBatchGoneError } from '@boom-busters/providers'
 import { db } from '@/lib/db'
 import { isFetching } from '@/lib/visuals-fetching'
 import { inngest } from '../client'
@@ -41,6 +41,12 @@ const STALE_SENDING_MS = 3600 * 1000
  * may still collect rather than on a file we may already have lost.
  */
 const SETTLED_GIVE_UP_MS = 48 * 3600 * 1000
+
+/**
+ * A `sent` row is given up on as expired after this long. Google expires a job at
+ * 48 hours, so a job still unanswerable after 49 is not coming back.
+ */
+const SENT_EXPIRES_MS = 49 * 3600 * 1000
 
 type CheckResult = { signal: boolean }
 
@@ -109,9 +115,19 @@ async function checkRow(rowId: string, serviceUp: boolean): Promise<CheckResult>
     if (row.state === 'sent' && row.batchName !== null) {
       const live = await getService()
       if (!live) return none
-      const status = await live.api.status(row.batchName, live.options)
-      if (status.state === 'pending' || status.state === 'running') return none
-      const next = status.state === 'succeeded' ? 'done' : status.state
+      let next: StillBatchRow['state'] | null = null
+      try {
+        const status = await live.api.status(row.batchName, live.options)
+        if (status.state === 'pending' || status.state === 'running') return none
+        next = status.state === 'succeeded' ? 'done' : status.state
+      } catch (error) {
+        // A job Google no longer knows, or one that cannot be asked about for 49 hours,
+        // will never settle by itself: close it as expired so the fetch (or the abandon
+        // rule) can deal with it. Any other failure is for the next tick.
+        const old = now - (row.sentAt ?? row.createdAt).getTime() > SENT_EXPIRES_MS
+        if (!(error instanceof StillBatchGoneError) && !old) throw error
+        next = 'expired'
+      }
       // Only while still `sent`: a collect or a Stop may have moved it meanwhile.
       await setStillBatchStateFrom(db, row.id, 'sent', next)
       row = (await getStillBatch(db, rowId)) ?? row
@@ -124,7 +140,9 @@ async function checkRow(rowId: string, serviceUp: boolean): Promise<CheckResult>
   if (!SETTLED_STATES.includes(row.state)) return none
 
   const project = await getProject(db, row.projectId)
-  const live = await hasLiveRun(db, row.projectId)
+  // The visuals runner's own live run: a run of any other function on the project says
+  // nothing about whether a fetch will adopt this row.
+  const live = await hasLiveRun(db, row.projectId, { functionName: 'visuals-runner' })
   if (isFetching(project?.visualsPhase ?? null, project, live)) return { signal: true }
 
   if (!live && row.settledAt !== null && now - row.settledAt.getTime() > SETTLED_GIVE_UP_MS) {
