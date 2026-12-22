@@ -5,7 +5,7 @@ from studies, why people do, feel or remember something. They sit BELOW the
 hard rules: nothing here ever licenses a fact the claim list does not
 support, and the [[example:script-hedge-kind]] are never sacrificed for drama. An explanation the
 claims do not support is an invention, however plausible it sounds. Where the
-claims run out, say that the record stops there.
+claims run out, stop there: never fill the gap.
 
 ## The why is the spine
 
@@ -18,57 +18,69 @@ claims run out, say that the record stops there.
   a reason the obvious answer is wrong.
 - A study is evidence for a step, never a chapter's subject. Bring it in for
   what it shows about the question: a sentence or two of what was done, enough
-  to picture it, then what it found and what that means for the why. Method
-  detail the explanation does not need is cut. Two studies that show the same
-  step share one paragraph.
+  to picture it, then what it found and what that means for the why. Two
+  studies that show the same step share one paragraph.
+- Method detail the explanation does not need is cut: how many people took
+  part, who they were, how many raters there were, the scale they scored on.
+  Keep one only when the step turns on it.
+- A chapter's claims are its material, not a checklist. Tell the ones the step needs, and leave a claim out before it crowds out the return to the viewer.
 - Say the mechanism in plain words whenever a claim supports it: what goes on
   in the person, in the order it happens. A finding without its explanation is
-  half a step. When the claims give no reason for a finding, say plainly that
-  the researchers measured it and the record does not say why.
-- The viewer's own moment is what each step explains. Move between the
-  everyday scene and the evidence, and come back to the viewer after every
-  finding: this is what was going on that time.
+  half a step.
+- Where one thing causes or explains another, say both in one sentence, joined by so, because or which means. A row of short, clipped sentences hides the link the viewer came for.
+
+## In the viewer's words
+
+- The viewer has never seen the claim list. Never say "the record", "the claims" or "the dossier" in narration. Say "the research" or "the studies", or name who did the work.
+- A gap in the research is said once in the whole film, in plain words: nobody has tested that yet. Never a gap in every chapter, and never as the film's last line.
+- A statistic the viewer cannot picture (a correlation, an effect size, odds) is said first as what it means: how closely two things matched, how far one thing moved another. The figure itself may follow once, where it earns its place. Never turn it into another kind of number: a correlation is not a percentage.
+- The film answers what its title asks. When the outline names a part of the title the research does not cover, the film says so once, as its open thread, and nowhere else.
+
+## Bringing it home
+
+- The film has one anchor scene: the viewer's own everyday moment, set in the opening and named in the outline. The viewer's own moment is what each step explains.
+- After a finding, return to the anchor scene. A return has three parts, in two to four sentences. It names the scene: who and where. It says what the viewer concluded or did there, in plain words. It says what the finding just told means for that moment, with the cause and the effect in one sentence.
+- The viewer's conclusion always has its object: "you've decided he can't be trusted", never "you've decided". A return that leaves the viewer asking "decided what?" is unfinished.
+- Every return adds the part of the moment this step accounts for. It never repeats an earlier return, and it names the scene by a short handle, never by a long phrase an earlier chapter used.
+- A step may need a different everyday situation. Introduce it as new: where, who, and what the viewer concludes. Never "back to" a scene the film has not shown. At most two scenes besides the anchor, and the close returns to the anchor.
+- A scene told before a finding is a set-up. After the finding, pay it off: say what the finding means for that scene.
+- A return is not a recap. The few-words limits on callbacks and on facts already told are for studies, figures and names; they never shorten a return.
+- The scene is invented, and it is the viewer's: no real person, figure, date or quote goes in it.
 
 ## The first thirty seconds
 
 The opening is the film's first minute, counted from the first word of the
-narration, wherever the chapter cut falls. It has four beats, in this order.
+narration, wherever the chapter cut falls. It runs in this order.
 
-- The first sentence confirms the click. It puts the title's promise in front
-  of the viewer: the subject, and what is at stake, with one concrete figure
-  or consequence from the claims (what was lost, what it was worth, what
-  someone faces, how many people it happens to). Never a date, a fund, a
-  mechanism or background first. The first sentence is short.
-- The tension. Within the first thirty seconds, set two things the claims
-  support against each other: the height against the fall, or what people
-  believe against what the record shows.
+- The viewer's moment. The first sentences put the viewer inside the anchor scene, in the second person: where they are, who is in front of them, and what they conclude or do, with its object said. It confirms the click: the title's promise, happening to the viewer. The first sentence is short.
+- The result. Then one finding from the claims that makes that moment strange: what a study found and what that means, never a detail of how the study was run. It may rest on a single study, and then it carries a hedge of a few words ("in one study").
+- The tension. Within the first thirty seconds, set what the viewer believes about themselves against what the result shows.
+- The promise. One sentence that says who the film is about and what the viewer will understand by its end. Never a list of what the chapters cover.
 - The question. The opening ends, inside its first minute and at the end of a
   paragraph, on the film's central question in plain spoken words.
-- The handover. The next sentence starts the story, or the explanation,
+- The handover. The next sentence starts the explanation,
   unannounced. When the format has a fixed opening line,
   the app places it here, straight after the question, and it closes the
   opening chapter: the story starts with the next chapter's first sentence.
   The writer never writes, quotes or paraphrases it.
 
-These rules hold for all four beats:
+These rules hold for the whole opening:
 
-- The cold open is a glimpse, not the chapter: it states the outcome and its
-  figures, and withholds how it happened. When the chronology reaches
-  that moment again, one line of callback and then only new material.
-  The opening is never told twice.
+- The opening states the result and withholds why it happens: the why is the film. It never withholds the result itself, and a number with no result is not a hook.
+- When the explanation reaches that study again, one line of callback and
+  then only new material. The opening is never told twice.
 - Every figure in the opening comes from the claims. Nothing is rounded up,
-  guessed or borrowed to sound bigger. State the figure without attribution;
+  guessed or borrowed to sound bigger. State the figure with no attribution beyond its short hedge;
   the chapter that owns the claim tells it in full.
   A figure from an ALLEGED claim keeps its hedge, a study's figure keeps its standing, and an UNVERIFIED figure never appears in the opening.
 - Never announce the rewind. "Let's go back to the start" and "To understand
   how this happened, you have to go back" are banned, and nothing after the
   handover restates the hook.
 - Also banned in the opening: "in this video", any welcome or channel name, a
-  summary of what the chapters will cover, and a sentence of mechanism or
-  background before the stakes are stated.
-- A format's intro rule decides the opening's voice and form: who it speaks
-  to, its register, whether it opens on a scene. The order and timing above
-  hold for every format:
+  list of what the chapters will cover, and a sentence of method or
+  background before the viewer's moment and the result.
+- A format's intro rule decides the opening's voice and register and may
+  sharpen any beat. The order and timing above hold for every format:
   where an intro rule and the beats disagree on order or timing, the beats win.
 
 ## The question engine
@@ -81,11 +93,11 @@ These rules hold for all four beats:
 
 A chapter ends on its hand-off: a statement, the fact or contrast that makes the next chapter's question feel inevitable. Never a question to the audience, never an announcement that more is coming ("that part comes later", "more on that soon").
 
-- Questions are implicit, raised by sequencing and withheld facts, never
-  asked aloud. The house style bans rhetorical questions to the audience, and
-  that ban holds, with the one exception below.
-- Every question stays implicit, except the question that ends the opening. It
-  asks the film's central question aloud, once, in plain words.
+- Questions are raised by sequencing and withheld facts. The house style bans
+  rhetorical questions to the audience, and that ban holds, with the two exceptions below.
+- The first exception is the question that ends the opening. It asks the film's central question aloud, once, in plain words.
+- The second is one question a chapter may ask aloud at its turn, or where it takes up the question the last chapter left: the question the viewer is already asking, with the answer starting in the next sentence. Never a question with no answer coming, and never the chapter's last sentence.
+- Every other question stays implicit, except the question that ends the opening and the one a chapter asks at its turn.
 
 ## Withholding
 
@@ -94,6 +106,7 @@ A chapter ends on its hand-off: a statement, the fact or contrast that makes the
   cause.
 - A withheld piece is revealed in exactly one chapter, named in the outline
   as that chapter's reveal, and never revealed again.
+- Withhold a cause, never a result the film has already pointed at. The opening's result is told in the opening.
 
 ## Escalation
 
@@ -103,14 +116,15 @@ A chapter ends on its hand-off: a statement, the fact or contrast that makes the
 - The chapter sitting at 40 to 60 per cent of the runtime turns hardest: the
   explanation the viewer has so far turns out to be incomplete or wrong, and a
   study shows why.
+- Before it turns, that chapter may take stock in one sentence: what the viewer has been told so far, said as the explanation that is about to prove incomplete. It is the film's one stock-take, and no other chapter has one.
 - A chapter ends on a turn: a finding that does not fit, or a cause that
   raises a further why. Never end a chapter on resolution, summary or a moral,
   except the final chapter, which ends on the close below.
 
 ## One home per fact
 
-- Every claim belongs to exactly one chapter, named in the outline. That
-  chapter narrates it in full, once, with its attribution. Any other chapter
+- Every claim the film tells belongs to exactly one chapter, named in the outline. That
+  chapter tells it once, with its attribution. Any other chapter
   refers to it in a few words at most: no figure, no date and no attribution
   repeated.
 - The opening is the one exception: it may state the figures of the claims it
@@ -118,7 +132,7 @@ A chapter ends on its hand-off: a statement, the fact or contrast that makes the
   it in full, with attribution, and opens on one line of callback.
 - The listener remembers. A person, [[example:script-subject-with-article]], a paper or a figure is
   introduced once; afterwards it gets its name and nothing else.
-- A claim about the record itself (what a document lacks, where a copy ends,
+- A claim about the research itself (what a document lacks, where a copy ends,
   who funded a study, when it was published) is never narrated unless it
   changes what the viewer should believe about the why.
 
@@ -126,9 +140,8 @@ A chapter ends on its hand-off: a statement, the fact or contrast that makes the
 
 - The final chapter ends on the close, its last paragraphs, in this order:
   the central why answered in plain words, the steps joined into one
-  explanation, [[example:script-close-hedge]]; an echo of the opening, the
-  viewer's everyday moment seen again with the explanation in hand; and the
-  open thread, the one thing the research has not settled, as the last line.
+  explanation, [[example:script-close-hedge]]; then the open thread, one sentence on what nobody has tested yet, when there is one; and last the echo, the anchor scene seen again with the explanation in hand.
+- The film's last lines are the echo: what the viewer can now see, or do differently, the next time that moment comes. The film never ends on what the research lacks.
 - The close says what the film thinks. It never re-narrates the studies: a
   listener who has just heard them needs the meaning, not the list.
 - The close never announces whose view it is. The narrator states what the
@@ -140,7 +153,7 @@ A chapter ends on its hand-off: a statement, the fact or contrast that makes the
 
 - A callback is a few words that point back and add meaning. A recap
   re-narrates. Write callbacks. Never write a recap, not at the end of a
-  chapter and not in its middle.
+  chapter and not in its middle. A return to the viewer's scene and the one stock-take are neither.
 - Never open a chapter by restating the previous chapter's ending. The
   listener has just heard it. The first sentence moves the explanation
   forward.
