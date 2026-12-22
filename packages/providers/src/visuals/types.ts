@@ -175,6 +175,48 @@ export interface ReferenceLimits {
   styles: number
 }
 
+/** One Gemini still's `GenerateContentRequest` body; the instant and batch paths send the same one. */
+export interface GeminiStillBody {
+  contents: unknown[]
+  generationConfig: Record<string, unknown>
+}
+
+export type StillBatchState =
+  'pending' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'expired'
+
+/** One request in a batch: the caller's key, and the same body the instant path sends. */
+export interface StillBatchLine {
+  key: string
+  body: GeminiStillBody
+}
+
+export type StillBatchOutcome =
+  | { key: string; kind: 'image'; mimeType: string; data: string }
+  | { key: string; kind: 'refused'; reason: string }
+  | { key: string; kind: 'error'; message: string }
+
+export interface StillBatchApi {
+  submit(
+    input: { model: string; displayName: string; lines: readonly StillBatchLine[] },
+    options: StockCallOptions,
+  ): Promise<{ batchName: string }>
+  status(
+    batchName: string,
+    options: StockCallOptions,
+  ): Promise<{ state: StillBatchState; outputFile: string | null }>
+  cancel(batchName: string, options: StockCallOptions): Promise<void>
+  /**
+   * The job created under this display name, if Google holds one. Lets a send
+   * that died after Google accepted the job find it instead of buying it twice.
+   */
+  findByDisplayName(
+    displayName: string,
+    options: StockCallOptions,
+  ): Promise<{ batchName: string } | null>
+  /** Streams the output file one line at a time; never buffers the whole file. */
+  outcomes(outputFile: string, options: StockCallOptions): AsyncIterable<StillBatchOutcome>
+}
+
 export interface ImageGenProvider {
   readonly id: ImageGenProviderId
   /** The provider, human-readable — the model labels name the models. */
@@ -211,6 +253,13 @@ export interface ImageGenProvider {
     /** The output size asked for; fal's FLUX.2 edit bills by output megapixels too. */
     size?: ImageSize,
   ): ImageGenModel | null
+  /**
+   * What a batched still costs against the instant price, when this provider
+   * has a batch service (Gemini's Batch API). Absent means it has none.
+   */
+  readonly batchPriceFactor?: number
+  /** Whether a still on this model can ride a batch. Absent means none can. */
+  supportsBatch?(modelId: string): boolean
   verifyKey(apiKey: string, options?: Omit<StockCallOptions, 'apiKey'>): Promise<void>
 }
 
@@ -241,4 +290,20 @@ export function imageGenPrice(
 ): number {
   const model = imageGenModel(provider, modelId)
   return ((size ? model.pricesBySize?.[size] : undefined) ?? model.pricePerImage) * count
+}
+
+/**
+ * USD for stills drawn through the provider's batch service, at 1K: the
+ * instant price times the batch factor. Null when the provider has no batch
+ * price or cannot batch this model, so the caller falls back to the instant
+ * price.
+ */
+export function stillBatchPrice(
+  provider: ImageGenProvider,
+  count: number,
+  modelId: string,
+): number | null {
+  const factor = provider.batchPriceFactor
+  if (factor === undefined || provider.supportsBatch?.(modelId) !== true) return null
+  return imageGenPrice(provider, count, modelId, '1K') * factor
 }

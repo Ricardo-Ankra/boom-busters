@@ -16,6 +16,10 @@ import {
   getClaim,
   getProject,
   getShotSlot,
+  getStillBatch,
+  createStillBatch,
+  markStillBatchSent,
+  setStillBatchState,
   getSocialPost,
   insertCastMember,
   insertProjectSet,
@@ -99,6 +103,7 @@ import {
   unlinkCastHandleAction,
   unlinkSlotReuseAction,
   rebriefSlotAction,
+  finishStillBatchesNow,
 } from './visuals-actions'
 
 /**
@@ -128,6 +133,13 @@ vi.mock('@/lib/storage', () => ({
   R2_PREFIX: 'boom-busters',
 }))
 vi.mock('@/lib/remote-image', () => ({ fetchRemoteImage: vi.fn() }))
+const batch = vi.hoisted(() => ({ cancel: vi.fn(), unavailable: false }))
+vi.mock('@/inngest/lib/still-batches', () => ({
+  batchService: async () => {
+    if (batch.unavailable) throw new Error('no Google key')
+    return { api: { cancel: (...args: unknown[]) => batch.cancel(...args) }, options: {} }
+  },
+}))
 const socialSource = vi.hoisted(() => ({ refetchPost: vi.fn() }))
 vi.mock('@/lib/social-source', () => ({
   refetchPost: (...args: unknown[]) => socialSource.refetchPost(...args),
@@ -2727,5 +2739,139 @@ describeDb('re-planning a stretch of shots (the stretch re-plan design, 3.3)', (
     await setVisualsPhase(db, FIXTURE_PROJECT_ID, 'plan')
     await setSlotJob(db, ids[1]!, stamp('stretch', JOB_STALE_MS + 1000))
     expect((await replanShotsAction(FIXTURE_PROJECT_ID)).ok).toBe(true)
+  })
+})
+
+describeDb('Finish now at full price (batched stills)', () => {
+  const route = { provider: 'google' as const, model: 'gemini-3.1-flash-image' }
+
+  async function makeProject() {
+    const channel = await createChannel(db, {
+      name: 'Finish now',
+      handle: null,
+      slug: `fn-${Math.random().toString(36).slice(2, 8)}`,
+      settings: DEFAULT_SETTINGS,
+      bible: { ...EMPTY_BIBLE, language: 'en', formats: [defaultFormat('Main')] },
+    })
+    const kase = await createCase(db, {
+      title: 'Finish',
+      category: 'collapse',
+      channelId: channel.id,
+    })
+    return (await createProjectFromCase(db, { caseId: kase.id, title: 'Finish' })).id
+  }
+
+  async function row(projectId: string, state: 'sending' | 'sent' | 'done' | 'collected') {
+    const made = await createStillBatch(db, {
+      projectId,
+      runId: 'run-1',
+      model: route.model,
+      items: [{ slotId: newId(), key: 'a', briefHash: 'h', route }],
+      ledgerId: null,
+      reservedUsd: '0.0500',
+    })
+    if (state !== 'sending') await markStillBatchSent(db, made.id, `batches/${made.id}`)
+    if (state === 'done' || state === 'collected') await setStillBatchState(db, made.id, state)
+    return made.id
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    batch.unavailable = false
+    batch.cancel.mockResolvedValue(undefined)
+    inngest.send.mockResolvedValue(undefined)
+  })
+
+  it('moves each sent row to finish-now, cancels it with Google and sends one event per row', async () => {
+    const projectId = await makeProject()
+    const sentA = await row(projectId, 'sent')
+    const sentB = await row(projectId, 'sent')
+    const sending = await row(projectId, 'sending')
+    const done = await row(projectId, 'done')
+
+    expect(await finishStillBatchesNow(projectId)).toEqual({ ok: true })
+
+    expect((await getStillBatch(db, sentA))!.state).toBe('finish-now')
+    expect((await getStillBatch(db, sentB))!.state).toBe('finish-now')
+    expect((await getStillBatch(db, sending))!.state).toBe('sending')
+    expect((await getStillBatch(db, done))!.state).toBe('done')
+    expect(batch.cancel).toHaveBeenCalledTimes(2)
+    expect(batch.cancel).toHaveBeenCalledWith(`batches/${sentA}`, {})
+    const sent = inngest.send.mock.calls.map(([event]) => event)
+    expect(sent).toHaveLength(2)
+    expect(sent).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: 'visuals/still-batch.settled',
+          data: { projectId, batchId: sentA },
+        }),
+        expect.objectContaining({
+          name: 'visuals/still-batch.settled',
+          data: { projectId, batchId: sentB },
+        }),
+      ]),
+    )
+  })
+
+  it('still sends the event when Google refuses the cancel, so the run redraws the leftovers', async () => {
+    const projectId = await makeProject()
+    const sentRow = await row(projectId, 'sent')
+    batch.cancel.mockRejectedValue(new Error('Google said no'))
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+
+    expect(await finishStillBatchesNow(projectId)).toEqual({ ok: true })
+
+    expect((await getStillBatch(db, sentRow))!.state).toBe('finish-now')
+    expect(inngest.send).toHaveBeenCalledTimes(1)
+    expect(log).toHaveBeenCalled()
+    log.mockRestore()
+  })
+
+  it('still moves the row and sends the event when the batch service is unavailable', async () => {
+    const projectId = await makeProject()
+    const sentRow = await row(projectId, 'sent')
+    batch.unavailable = true
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+
+    expect(await finishStillBatchesNow(projectId)).toEqual({ ok: true })
+
+    expect((await getStillBatch(db, sentRow))!.state).toBe('finish-now')
+    expect(batch.cancel).not.toHaveBeenCalled()
+    expect(inngest.send).toHaveBeenCalledTimes(1)
+    log.mockRestore()
+  })
+
+  it('returns the Inngest message when an event cannot be sent, and leaves the rows finish-now', async () => {
+    const projectId = await makeProject()
+    const sentRow = await row(projectId, 'sent')
+    inngest.send.mockRejectedValue(new Error('no inngest'))
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+
+    expect(await finishStillBatchesNow(projectId)).toEqual({
+      ok: false,
+      error:
+        'The batches were stopped, but Inngest could not be reached to carry on. ' +
+        'The five-minute check will pick them up, or press Stop and run again.',
+    })
+
+    expect((await getStillBatch(db, sentRow))!.state).toBe('finish-now')
+    expect(batch.cancel).toHaveBeenCalledTimes(1)
+    log.mockRestore()
+  })
+
+  it('does nothing when no row is sent', async () => {
+    const projectId = await makeProject()
+    const done = await row(projectId, 'done')
+    await row(projectId, 'collected')
+
+    expect(await finishStillBatchesNow(projectId)).toEqual({ ok: true })
+
+    expect((await getStillBatch(db, done))!.state).toBe('done')
+    expect(batch.cancel).not.toHaveBeenCalled()
+    expect(inngest.send).not.toHaveBeenCalled()
+  })
+
+  it('refuses an id that is not a project id', async () => {
+    expect(await finishStillBatchesNow('nope')).toEqual({ ok: false, error: 'Unknown id' })
   })
 })

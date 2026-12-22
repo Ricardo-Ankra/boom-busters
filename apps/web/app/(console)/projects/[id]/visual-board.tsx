@@ -77,6 +77,7 @@ import {
   dismissRetypeAction,
   editBriefAction,
   finaliseOwnUploadAction,
+  finishStillBatchesNow,
   redirectSceneAction,
   refetchArticleAction,
   refetchSlotAction,
@@ -171,9 +172,17 @@ interface Lock {
 }
 const useSlotLock = (): SlotLock => React.useContext(SlotLockContext)
 
+/** HH:MM on the owner's own clock, from an ISO time. */
+function clockOf(iso: string): string {
+  const at = new Date(iso)
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${pad(at.getHours())}:${pad(at.getMinutes())}`
+}
+
 /** The plan card's own keys: while any is in flight, none of them is offered. */
 const PLAN_KEYS = [
   'plan',
+  'finish-now',
   'repair',
   'replan',
   'direction-save',
@@ -1712,6 +1721,9 @@ function VisualBoardContent({
 }) {
   const router = useRouter()
   const { toast } = useToast()
+  // The batch line's clock is the browser's: set after mount, never during the server render.
+  const [mounted, setMounted] = React.useState(false)
+  React.useEffect(() => setMounted(true), [])
   const audioRef = React.useRef<HTMLAudioElement | null>(null)
   const [playing, setPlaying] = React.useState(false)
   const [segmentIndex, setSegmentIndex] = React.useState(0)
@@ -1960,6 +1972,46 @@ function VisualBoardContent({
                   lot. Slots already fetched for their current brief are never bought twice.
                 </p>
               )}
+              {/* Gemini batch jobs the fetch is waiting on: what is going on, and
+                  the way out (redraw what is not back yet at full price). */}
+              {model.stillBatches ? (
+                <div className="flex flex-col gap-2">
+                  <p className="text-[13px] text-[var(--color-text-primary)]" role="status">
+                    {`Drawing ${model.stillBatches.stills} ${model.stillBatches.stills === 1 ? 'still' : 'stills'} at ${
+                      model.stillBatches.halfPrice ? 'half price' : 'the batch price'
+                    } with Google's batch service.`}
+                  </p>
+                  {/* The clock is read after mount: the server renders in its own timezone. */}
+                  <p className="text-[12px] text-[var(--color-text-secondary)]">
+                    {`Sent ${mounted ? clockOf(model.stillBatches.sentAt) : '--:--'} · ${model.stillBatches.back} of ${
+                      model.stillBatches.batches
+                    } ${model.stillBatches.batches === 1 ? 'batch' : 'batches'} back · usually minutes to a few hours, at most 24 h · $${model.stillBatches.heldUsd.toFixed(
+                      2,
+                    )} held against the budget.`}
+                  </p>
+                  {model.stillBatches.finishable ? (
+                    <div>
+                      <ConfirmButton
+                        variant="outline"
+                        confirmVariant="primary"
+                        busy={locks.has('finish-now')}
+                        label={`Finish now at full price · about $${model.stillBatches.finishNowUsd.toFixed(2)}`}
+                        confirmLabel="Finish now"
+                        consequence={`Stills Google has not handed back yet are drawn again now at full price, about $${model.stillBatches.finishNowUsd.toFixed(
+                          2,
+                        )}. Stills already back are kept.`}
+                        onConfirm={() =>
+                          act(
+                            'finish-now',
+                            () => finishStillBatchesNow(projectId),
+                            'Finishing now at full price',
+                          )
+                        }
+                      />
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
               {model.warnings.length > 0 ? (
                 <ul
                   className="list-disc pl-5 text-[12px] text-[var(--color-warning)]"

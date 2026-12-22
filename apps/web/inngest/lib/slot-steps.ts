@@ -32,11 +32,17 @@ export function perSlotStepsFit(slots: number, otherSteps: number): boolean {
  * The steps the visuals runner (`visuals-runner.ts`) takes besides one per
  * slot, worst case. A step added to the runner must change this count.
  *
- * Fixed, 19: load-narration, directors-book, direction-over-budget,
+ * Fixed, 20: load-narration, directors-book, direction-over-budget,
  * load-cast-and-sets, empty-plan, save-shot-list, open-plan-park,
  * await-plan-approval, plan-timed-out, load-plan, resolution-over-budget,
  * resolution-failed, copy-reused-shots, enter-board-phase, finish-board,
- * open-gate, await-visuals-gate, gate-timed-out, close-gate.
+ * open-gate, await-visuals-gate, gate-timed-out, close-gate, plan-still-batches.
+ * Per still batch sent or adopted, 3 + 2 * ceil(STILL_BATCH_SIZE / RESOLUTION_STEP_SLOTS):
+ * still-batch-send-<n> (an adopted row has none), its wait, its collect and, in chunks
+ * of RESOLUTION_STEP_SLOTS, still-batch-rescue-<n>-<m> for the slots the batch hands
+ * back, plus (worst case, the whole batch) still-batch-rescue-<n>-prep-<m> for the
+ * slots the send could not prepare. The caller passes the planned batches plus the adopted rows as `batches`, and
+ * asks `perSlotStepsFit` about the instant slots only.
  * Terminal, 1 (it ends the run, counted anyway): shot-list-<n>-over-budget.
  * A budget stop in the graphics sweep ends no run (decision 510).
  * Two modes (decision 517), by `storeEach`. A run that fits per-slot with a
@@ -50,16 +56,23 @@ export function perSlotStepsFit(slots: number, otherSteps: number): boolean {
  * Per chapter, 2: shot-list-<n> and graphic-<n>-store. Per designed slot, 2:
  * the design and its review. There is no graphic-stopped-store.
  */
-export const VISUALS_FIXED_STEPS = 19 + 1
+export const VISUALS_FIXED_STEPS = 19 + 1 + 1
+
+/** Stills in one Gemini job. Lives here so the step count and the sender share it. */
+export const STILL_BATCH_SIZE = 25
 
 export function visualsOtherSteps(input: {
   chapters: number
   designedSlots: number
   storeEach: boolean
+  /** Still batches this fetch sends or adopts; none unless the run planned some. */
+  batches?: number
 }): number {
+  const batchSteps =
+    (input.batches ?? 0) * (3 + 2 * Math.ceil(STILL_BATCH_SIZE / RESOLUTION_STEP_SLOTS))
   return input.storeEach
-    ? VISUALS_FIXED_STEPS + 1 + input.chapters + 3 * input.designedSlots
-    : VISUALS_FIXED_STEPS + 2 * input.chapters + 2 * input.designedSlots
+    ? VISUALS_FIXED_STEPS + 1 + input.chapters + 3 * input.designedSlots + batchSteps
+    : VISUALS_FIXED_STEPS + 2 * input.chapters + 2 * input.designedSlots + batchSteps
 }
 
 /**

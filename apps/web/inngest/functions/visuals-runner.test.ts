@@ -11,6 +11,7 @@ import {
   listCastMembers,
   listProjectSets,
   listShotSlots,
+  replaceShotList,
   requireTestDatabase,
   saveChapter,
   seed,
@@ -19,7 +20,10 @@ import {
   setProjectStage,
   clearVoiceResped,
   setProjectVoiceSpeed,
+  setSlotResolution,
   setVisualsJob,
+  setVisualsPhase,
+  updateSlotBrief,
   shotSlots,
   truncateRunMirror,
   updateProjectSet,
@@ -37,6 +41,7 @@ import {
 } from '@boom-busters/schemas'
 import { InngestTestEngine } from '@inngest/test'
 import type * as Db from '@boom-busters/db'
+import type { NewShotSlot } from '@boom-busters/db'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@/lib/db'
 import { notify } from '@/lib/notify'
@@ -96,6 +101,24 @@ vi.mock('../lib/slot-steps', async (importOriginal) => {
   }
 })
 
+// Still batches are sent, collected and planned by `lib/still-batches.ts`, which has its
+// own suite; here its three entry points are fakes the tests steer. The default plan
+// sends nothing, so every other test in this file runs the instant path as before.
+const stillBatches = vi.hoisted(() => ({
+  plan: vi.fn(),
+  send: vi.fn(),
+  collect: vi.fn(),
+}))
+vi.mock('../lib/still-batches', async (importOriginal) => {
+  const real = await importOriginal<Record<string, unknown>>()
+  return {
+    ...real,
+    planStillBatches: stillBatches.plan,
+    sendStillBatch: stillBatches.send,
+    collectStillBatch: stillBatches.collect,
+  }
+})
+
 const describeDb = requireTestDatabase() ? describe : describe.skip
 
 /**
@@ -129,6 +152,14 @@ describeDb('visuals-runner (mock mode)', () => {
     await seed(db)
     await truncateRunMirror(db)
     forgetRunRows()
+    stillBatches.plan.mockReset()
+    stillBatches.send.mockReset()
+    stillBatches.collect.mockReset()
+    stillBatches.plan.mockImplementation(async (_projectId: string, owed: { id: string }[]) => ({
+      batches: [],
+      instant: owed.map((slot) => slot.id),
+      adopt: [],
+    }))
     await db.delete(shotSlots)
     await setProjectDirection(db, FIXTURE_PROJECT_ID, null)
     const script = await createScriptVersion(db, FIXTURE_PROJECT_ID)
@@ -1303,6 +1334,501 @@ describeDb('visuals-runner (mock mode)', () => {
       })
       expect(shotListJobs()).toEqual([])
       expect((await listShotSlots(db, FIXTURE_PROJECT_ID)).length).toBeGreaterThan(0)
+    })
+  })
+
+  /**
+   * Gemini still batches (batched stills design). `lib/still-batches.ts` is faked: the
+   * runner's own part is the step shape, the waits, the order of the sends and what a
+   * gate or a leftover does to the run. A fresh engine for every execution.
+   */
+  describe('still batches', () => {
+    const MODEL = 'gemini-3.1-flash-image'
+    const fresh = () => new InngestTestEngine({ function: visualsRunner })
+    // A live Fetch visuals run is in the plan phase with its stage running (the runner
+    // sets the phase, `closeReviewGate` the status); a replay after the gate is in `board`.
+    beforeEach(async () => {
+      await setProjectStage(db, FIXTURE_PROJECT_ID, { stage: 'visuals', stageStatus: 'running' })
+      await setVisualsPhase(db, FIXTURE_PROJECT_ID, 'plan')
+    })
+    const resume: [{ name: string; data: Record<string, unknown> }] = [
+      { name: 'visuals/fetch.resume', data: { projectId: FIXTURE_PROJECT_ID } },
+    ]
+    const batchId = (n: number) => `0BATCH0000000000000000000${n}`
+    const stillBrief = (n: number) => ({
+      type: 'still' as const,
+      coversText: `Still ${n}.`,
+      description: `A still, number ${n}.`,
+      motion: { kind: 'static' as const },
+      transition: 'cut' as const,
+      prompt: `A wide shot of an audit office, number ${n}.`,
+      depicts: [],
+      shotSize: 'wide' as const,
+    })
+    const stockBrief = (n: number) => ({
+      type: 'stock' as const,
+      coversText: `Stock ${n}.`,
+      description: `An empty lobby, number ${n}.`,
+      shotSize: 'wide' as const,
+      motion: { kind: 'static' as const },
+      transition: 'cut' as const,
+      query: `empty lobby ${n}`,
+      rejectionCriteria: [],
+    })
+
+    /** Stills first, then stock; returns the ids in that order. */
+    async function seedBoard(
+      stills: number,
+      stocks: number,
+    ): Promise<{
+      stills: string[]
+      stocks: string[]
+    }> {
+      const script = await createScriptVersion(db, FIXTURE_PROJECT_ID)
+      const chapter = await saveChapter(db, {
+        scriptId: script.id,
+        index: 0,
+        title: 'The audit',
+        contentMd: 'By June, the auditors could not find the money.',
+        estRuntimeSec: 30,
+      })
+      const rows: NewShotSlot[] = [
+        ...Array.from({ length: stills }, (_, n) => ({
+          type: 'still' as const,
+          brief: stillBrief(n),
+        })),
+        ...Array.from({ length: stocks }, (_, n) => ({
+          type: 'stock' as const,
+          brief: stockBrief(n),
+        })),
+      ].map((row, index) => ({
+        chapterId: chapter.id,
+        index,
+        type: row.type,
+        brief: row.brief,
+        startMs: index * 6000,
+        durationMs: 6000,
+      }))
+      await replaceShotList(db, FIXTURE_PROJECT_ID, rows)
+      const slots = await listShotSlots(db, FIXTURE_PROJECT_ID)
+      return {
+        stills: slots.filter((slot) => slot.type === 'still').map((slot) => slot.id),
+        stocks: slots.filter((slot) => slot.type === 'stock').map((slot) => slot.id),
+      }
+    }
+
+    /** One batch of the given slots a group, everything else instant. */
+    function planGroups(groups: string[][]): void {
+      stillBatches.plan.mockImplementation(async (_projectId: string, owed: { id: string }[]) => {
+        const taken = new Set(groups.flat())
+        return {
+          batches: groups.map((slotIds) => ({ model: MODEL, slotIds })),
+          instant: owed.map((slot) => slot.id).filter((id) => !taken.has(id)),
+          adopt: [],
+        }
+      })
+    }
+
+    /** Mocks each named step with a handler that records the id and resolves it. */
+    const recording = (ids: string[], ran: string[]) =>
+      ids.map((id) => ({
+        id,
+        handler: () => {
+          ran.push(id)
+          return { ok: true, status: 'resolved' }
+        },
+      }))
+
+    /** Outside mock mode the keys check and the stock fetch are not for a unit test. */
+    async function liveSteps(ids: string[], ran: string[]) {
+      const board = (await listShotSlots(db, FIXTURE_PROJECT_ID)).map((slot) => ({
+        id: slot.id,
+        brief: slot.brief,
+        route: slot.route,
+      }))
+      return [
+        { id: 'load-plan', handler: () => board },
+        ...ids.map((id) => ({
+          id,
+          handler: () => {
+            ran.push(id)
+            return { ok: true, status: 'resolved' }
+          },
+        })),
+      ]
+    }
+
+    // A mocked step result for a wait reaches the SDK as a promise and fails event
+    // validation, so a wait cannot be answered through `steps`. Replacing
+    // `ctx.step.waitForEvent` on the context can (publish-runner.test.ts does the same),
+    // which is how the runs below get past a wait outside mock mode. The stub answers
+    // with the settled event for the batch id its own `if` names, and records each call.
+    const settledEvent = (id: string) => ({
+      name: 'visuals/still-batch.settled',
+      data: { projectId: FIXTURE_PROJECT_ID, batchId: id },
+    })
+    function answeringWaits(order: string[] = []) {
+      const waits = vi.fn(async (name: string, options: { if: string }) => {
+        order.push(name)
+        return settledEvent(/"(.+)"/.exec(options.if)![1]!)
+      })
+      const engine = new InngestTestEngine({
+        function: visualsRunner,
+        transformCtx: (ctx) => ({ ...ctx, step: { ...ctx.step, waitForEvent: waits as never } }),
+      })
+      return { engine, waits }
+    }
+
+    it('in mock mode sends one batch and collects it with no wait, and the stock slots take a step each', async () => {
+      const { stills, stocks } = await seedBoard(3, 2)
+      planGroups([stills])
+      stillBatches.send.mockResolvedValue({ ok: true, batchId: batchId(0) })
+      stillBatches.collect.mockResolvedValue({ resolved: 3, refused: 0, leftovers: [] })
+      const ran: string[] = []
+      const resolveIds = stocks.map((id) => `resolve-${id}`)
+
+      const { error } = await fresh().executeStep('open-gate', {
+        events: resume,
+        steps: [...recording([...resolveIds, 'still-batch-wait-0'], ran)],
+      })
+
+      expect(error).toBeUndefined()
+      // Both stock slots resolved in their own steps; the wait never ran.
+      expect([...ran].sort()).toEqual([...resolveIds].sort())
+      expect(stillBatches.send).toHaveBeenCalledTimes(1)
+      expect(stillBatches.collect).toHaveBeenCalledTimes(1)
+      expect(stillBatches.collect).toHaveBeenCalledWith(batchId(0))
+      expect((await getProject(db, FIXTURE_PROJECT_ID))?.visualsPhase).toBe('board')
+    })
+
+    it('registers its wait straight after its own send, on the batch id, for 25 hours', async () => {
+      vi.stubEnv('MOCK_PROVIDERS', '')
+      const { stills } = await seedBoard(3, 0)
+      planGroups([stills])
+      stillBatches.send.mockResolvedValue({ ok: true, batchId: batchId(0) })
+
+      const { ctx } = await fresh().executeStep('still-batch-wait-0', {
+        events: resume,
+        steps: await liveSteps([], []),
+      })
+
+      expect(stillBatches.send).toHaveBeenCalledTimes(1)
+      expect(ctx.step.waitForEvent).toHaveBeenCalledWith(
+        'still-batch-wait-0',
+        expect.objectContaining({
+          timeout: '25h',
+          if: `async.data.batchId == "${batchId(0)}"`,
+        }),
+      )
+      // Nothing is collected before Google has settled the job.
+      expect(stillBatches.collect).not.toHaveBeenCalled()
+    })
+
+    it('stops sending at a gate, collects the batches already sent and ends over-budget', async () => {
+      const { stills } = await seedBoard(3, 0)
+      planGroups([[stills[0]!], [stills[1]!], [stills[2]!]])
+      stillBatches.send.mockImplementation(async (input: { n: number }) =>
+        input.n === 1
+          ? { ok: false, gate: { message: 'Over budget', provider: 'google' } }
+          : { ok: true, batchId: batchId(input.n) },
+      )
+      stillBatches.collect.mockResolvedValue({ resolved: 1, refused: 0, leftovers: [] })
+
+      const { result } = await fresh().execute({ events: resume })
+
+      expect(result).toMatchObject({ outcome: 'over-budget' })
+      expect(new Set(stillBatches.send.mock.calls.map(([input]) => input.n))).toEqual(
+        new Set([0, 1]),
+      )
+      expect(stillBatches.collect).toHaveBeenCalledWith(batchId(0))
+      expect(stillBatches.collect).not.toHaveBeenCalledWith(batchId(2))
+      expect((await getProject(db, FIXTURE_PROJECT_ID))?.stageStatus).toBe('failed')
+    })
+
+    it('outside mock mode: one send, one wait, one collect, the stock slots in their own steps, then the board opens', async () => {
+      vi.stubEnv('MOCK_PROVIDERS', '')
+      const { stills, stocks } = await seedBoard(3, 2)
+      planGroups([stills])
+      stillBatches.send.mockResolvedValue({ ok: true, batchId: batchId(0) })
+      stillBatches.collect.mockResolvedValue({ resolved: 3, refused: 0, leftovers: [] })
+      const ran: string[] = []
+      const resolveIds = stocks.map((id) => `resolve-${id}`)
+      const { engine, waits } = answeringWaits()
+
+      const { error } = await engine.executeStep('open-gate', {
+        events: resume,
+        steps: await liveSteps(resolveIds, ran),
+      })
+
+      expect(error).toBeUndefined()
+      expect([...ran].sort()).toEqual([...resolveIds].sort())
+      expect(stillBatches.send).toHaveBeenCalledTimes(1)
+      // The function replays as steps land, and a replay calls the stub again, so the
+      // waits are counted by name; the collect is a step and is memoised.
+      expect(new Set(waits.mock.calls.map(([name]) => name))).toEqual(
+        new Set(['still-batch-wait-0']),
+      )
+      expect(stillBatches.collect).toHaveBeenCalledTimes(1)
+      expect((await getProject(db, FIXTURE_PROJECT_ID))?.visualsPhase).toBe('board')
+    })
+
+    it('outside mock mode the settled event resolves the wait before the one collect', async () => {
+      vi.stubEnv('MOCK_PROVIDERS', '')
+      const { stills } = await seedBoard(2, 0)
+      planGroups([stills])
+      const order: string[] = []
+      stillBatches.send.mockImplementation(async () => {
+        order.push('send')
+        return { ok: true, batchId: batchId(0) }
+      })
+      stillBatches.collect.mockImplementation(async () => {
+        order.push('collect')
+        return { resolved: 2, refused: 0, leftovers: [] }
+      })
+      const { engine, waits } = answeringWaits(order)
+
+      await engine.executeStep('open-gate', { events: resume, steps: await liveSteps([], []) })
+
+      expect([...new Set(order)]).toEqual(['send', 'still-batch-wait-0', 'collect'])
+      expect(waits).toHaveBeenCalledWith(
+        'still-batch-wait-0',
+        expect.objectContaining({ timeout: '25h', if: `async.data.batchId == "${batchId(0)}"` }),
+      )
+      expect(stillBatches.collect).toHaveBeenCalledTimes(1)
+      expect(stillBatches.collect).toHaveBeenCalledWith(batchId(0))
+    })
+
+    it('outside mock mode a gate on the second send still waits for and collects the first, and never sends the third', async () => {
+      vi.stubEnv('MOCK_PROVIDERS', '')
+      const { stills } = await seedBoard(3, 0)
+      planGroups([[stills[0]!], [stills[1]!], [stills[2]!]])
+      stillBatches.send.mockImplementation(async (input: { n: number }) =>
+        input.n === 1
+          ? { ok: false, gate: { message: 'Over budget', provider: 'google' } }
+          : { ok: true, batchId: batchId(input.n) },
+      )
+      stillBatches.collect.mockResolvedValue({ resolved: 1, refused: 0, leftovers: [] })
+      const order: string[] = []
+      const { engine } = answeringWaits(order)
+
+      const { result } = await engine.execute({ events: resume, steps: await liveSteps([], []) })
+
+      expect(result).toMatchObject({ outcome: 'over-budget' })
+      expect(new Set(stillBatches.send.mock.calls.map(([input]) => input.n))).toEqual(
+        new Set([0, 1]),
+      )
+      expect([...new Set(order)]).toEqual(['still-batch-wait-0'])
+      // The previous test's run may still be draining in the background and the harness
+      // may run a handler again, so the batches collected are what count, not the calls.
+      expect(new Set(stillBatches.collect.mock.calls.map(([id]) => id))).toEqual(
+        new Set([batchId(0)]),
+      )
+    })
+
+    it('draws a placeholder and a redrafted still instantly, and sends nothing, when a run parked at the gate replays in the board phase', async () => {
+      const { stills } = await seedBoard(2, 0)
+      // The memoised `load-plan` board: both slots as they stood when the run parked.
+      const memoised = (await listShotSlots(db, FIXTURE_PROJECT_ID)).map((slot) => ({
+        id: slot.id,
+        brief: slot.brief,
+        route: slot.route,
+      }))
+      // One is a placeholder the owner left; the other was redrafted at the board.
+      await setSlotResolution(db, stills[0]!, { candidates: [], status: 'placeholder' })
+      await setSlotResolution(db, stills[1]!, {
+        status: 'resolved',
+        candidates: [],
+        answered: { brief: memoised[1]!.brief, route: memoised[1]!.route },
+      })
+      await updateSlotBrief(db, stills[1]!, {
+        ...(memoised[1]!.brief as ReturnType<typeof stillBrief>),
+        prompt: 'A redrafted shot of the audit office.',
+      })
+      await setVisualsPhase(db, FIXTURE_PROJECT_ID, 'board')
+      planGroups([stills])
+
+      const { error, ctx } = await fresh().executeStep('open-gate', {
+        events: resume,
+        steps: [{ id: 'load-plan', handler: () => memoised }],
+      })
+
+      expect(error).toBeUndefined()
+      expect(stillBatches.plan).not.toHaveBeenCalled()
+      expect(stillBatches.send).not.toHaveBeenCalled()
+      expect(stillBatches.collect).not.toHaveBeenCalled()
+      // The pre-branch path: every owed slot goes through its own instant resolve step.
+      for (const id of stills) {
+        expect(ctx.step.run).toHaveBeenCalledWith(`resolve-${id}`, expect.any(Function))
+      }
+    })
+
+    it('sends nothing for stills a run parked before this deploy already drew', async () => {
+      const { stills } = await seedBoard(3, 0)
+      // The memoised `load-plan` board still lists them as owed.
+      const stale = (await listShotSlots(db, FIXTURE_PROJECT_ID)).map((slot) => ({
+        id: slot.id,
+        brief: slot.brief,
+        route: slot.route,
+      }))
+      for (const slot of stale) {
+        await setSlotResolution(db, slot.id, {
+          status: 'resolved',
+          candidates: [],
+          answered: { brief: slot.brief, route: slot.route },
+        })
+      }
+      planGroups([stills])
+
+      const { error } = await fresh().executeStep('open-gate', {
+        events: resume,
+        steps: [{ id: 'load-plan', handler: () => stale }],
+      })
+
+      expect(error).toBeUndefined()
+      expect(stillBatches.plan).not.toHaveBeenCalled()
+      expect(stillBatches.send).not.toHaveBeenCalled()
+    })
+
+    it('draws a collect leftover instantly through a still-batch-rescue step', async () => {
+      const { stills } = await seedBoard(3, 0)
+      planGroups([stills])
+      stillBatches.send.mockResolvedValue({ ok: true, batchId: batchId(0) })
+      const slots = await listShotSlots(db, FIXTURE_PROJECT_ID)
+      const leftover = slots.find((slot) => slot.id === stills[2])!
+      stillBatches.collect.mockResolvedValue({
+        resolved: 2,
+        refused: 0,
+        leftovers: [{ id: leftover.id, brief: leftover.brief, route: leftover.route }],
+      })
+
+      const { error, ctx } = await fresh().executeStep('open-gate', { events: resume })
+
+      expect(error).toBeUndefined()
+      expect(ctx.step.run).toHaveBeenCalledWith('still-batch-rescue-0-0', expect.any(Function))
+      const after = await listShotSlots(db, FIXTURE_PROJECT_ID)
+      expect(after.find((slot) => slot.id === leftover.id)?.status).toBe('resolved')
+    })
+
+    it('still opens the board when a whole batch expired and every slot comes back as a leftover', async () => {
+      const { stills } = await seedBoard(3, 0)
+      planGroups([stills])
+      stillBatches.send.mockResolvedValue({ ok: true, batchId: batchId(0) })
+      const slots = await listShotSlots(db, FIXTURE_PROJECT_ID)
+      stillBatches.collect.mockResolvedValue({
+        resolved: 0,
+        refused: 0,
+        leftovers: slots.map((slot) => ({ id: slot.id, brief: slot.brief, route: slot.route })),
+      })
+
+      const { error } = await fresh().executeStep('open-gate', { events: resume })
+
+      expect(error).toBeUndefined()
+      const after = await listShotSlots(db, FIXTURE_PROJECT_ID)
+      expect(after.every((slot) => slot.status === 'resolved')).toBe(true)
+      expect((await getProject(db, FIXTURE_PROJECT_ID))?.visualsPhase).toBe('board')
+    })
+
+    it('draws the slots of a refused input file instantly and carries on sending', async () => {
+      const { stills } = await seedBoard(2, 0)
+      planGroups([[stills[0]!], [stills[1]!]])
+      const slots = await listShotSlots(db, FIXTURE_PROJECT_ID)
+      stillBatches.send.mockImplementation(async (input: { n: number }) =>
+        input.n === 0
+          ? {
+              ok: false,
+              rejected: 'invalid file',
+              slots: [{ id: slots[0]!.id, brief: slots[0]!.brief, route: slots[0]!.route }],
+            }
+          : { ok: true, batchId: batchId(1) },
+      )
+      stillBatches.collect.mockResolvedValue({ resolved: 1, refused: 0, leftovers: [] })
+
+      const { error } = await fresh().executeStep('open-gate', { events: resume })
+
+      expect(error).toBeUndefined()
+      // The harness may run a step handler again while it replays parallel branches; the
+      // real send is idempotent on (run, slots), so the batches sent are what count.
+      expect(new Set(stillBatches.send.mock.calls.map(([input]) => input.n))).toEqual(
+        new Set([0, 1]),
+      )
+      expect(new Set(stillBatches.collect.mock.calls.map(([id]) => id))).toEqual(
+        new Set([batchId(1)]),
+      )
+      const after = await listShotSlots(db, FIXTURE_PROJECT_ID)
+      expect(after.find((slot) => slot.id === slots[0]!.id)?.status).toBe('resolved')
+    })
+
+    it('draws the slots a send could not prepare through a still-batch-rescue-<n>-prep step, beside the job', async () => {
+      const { stills } = await seedBoard(3, 0)
+      planGroups([stills])
+      const slots = await listShotSlots(db, FIXTURE_PROJECT_ID)
+      const handed = slots[1]!
+      stillBatches.send.mockResolvedValue({
+        ok: true,
+        batchId: batchId(0),
+        instant: [{ id: handed.id, brief: handed.brief, route: handed.route }],
+      })
+      stillBatches.collect.mockResolvedValue({ resolved: 2, refused: 0, leftovers: [] })
+
+      const { error, ctx } = await fresh().executeStep('open-gate', { events: resume })
+
+      expect(error).toBeUndefined()
+      expect(ctx.step.run).toHaveBeenCalledWith('still-batch-rescue-0-prep-0', expect.any(Function))
+      const after = await listShotSlots(db, FIXTURE_PROJECT_ID)
+      expect(after.find((slot) => slot.id === handed.id)?.status).toBe('resolved')
+    })
+
+    it('waits for and collects a row an earlier run already sent', async () => {
+      const { stills } = await seedBoard(2, 0)
+      stillBatches.plan.mockResolvedValue({
+        batches: [],
+        instant: [],
+        adopt: [{ batchId: batchId(7), slotIds: stills }],
+      })
+      stillBatches.collect.mockResolvedValue({ resolved: 2, refused: 0, leftovers: [] })
+
+      const { error } = await fresh().executeStep('open-gate', { events: resume })
+
+      expect(error).toBeUndefined()
+      expect(stillBatches.send).not.toHaveBeenCalled()
+      expect(stillBatches.collect).toHaveBeenCalledWith(batchId(7))
+    })
+
+    it("draws an adopted row's leftovers through a still-batch-rescue-adopt step", async () => {
+      const { stills } = await seedBoard(2, 0)
+      stillBatches.plan.mockResolvedValue({
+        batches: [],
+        instant: [],
+        adopt: [{ batchId: batchId(7), slotIds: stills }],
+      })
+      const slots = await listShotSlots(db, FIXTURE_PROJECT_ID)
+      const leftover = slots[1]!
+      stillBatches.collect.mockResolvedValue({
+        resolved: 1,
+        refused: 0,
+        leftovers: [{ id: leftover.id, brief: leftover.brief, route: leftover.route }],
+      })
+
+      const { error, ctx } = await fresh().executeStep('open-gate', { events: resume })
+
+      expect(error).toBeUndefined()
+      expect(ctx.step.run).toHaveBeenCalledWith(
+        'still-batch-rescue-adopt-0-0',
+        expect.any(Function),
+      )
+      const after = await listShotSlots(db, FIXTURE_PROJECT_ID)
+      expect(after.find((slot) => slot.id === leftover.id)?.status).toBe('resolved')
+    })
+
+    it('plans nothing on a reopen', async () => {
+      await seedBoard(2, 0)
+      const { error } = await fresh().executeStep('open-gate', {
+        events: [
+          { name: 'visuals/fetch.resume', data: { projectId: FIXTURE_PROJECT_ID, reopen: true } },
+        ],
+      })
+      expect(error).toBeUndefined()
+      expect(stillBatches.plan).not.toHaveBeenCalled()
     })
   })
 

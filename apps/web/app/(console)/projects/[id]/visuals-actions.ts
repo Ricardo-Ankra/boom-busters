@@ -14,6 +14,7 @@ import {
   latestScriptParagraphSources,
   linkSlotReuse,
   listLogos,
+  listProjectOpenStillBatches,
   listShotSlots,
   listSlotDependants,
   listVoiceTakes,
@@ -25,6 +26,7 @@ import {
   retypeShotSlot,
   getWorkspace,
   setProjectDirection,
+  setStillBatchStateFrom,
   setSlotJob,
   setSlotResolution,
   setSlotRetype,
@@ -89,6 +91,7 @@ import { z } from 'zod'
 import { auth } from '@/auth'
 import { events } from '@/inngest/events'
 import { inngest } from '@/inngest/client'
+import { batchService } from '@/inngest/lib/still-batches'
 import { timedParagraphs } from '@/inngest/lib/shot-list'
 import { cutStretch } from '@/inngest/lib/stretch'
 import { anchoredChapterRows } from '@/inngest/lib/stretch-rows'
@@ -2375,4 +2378,62 @@ export async function replanStretchAction(
   }
   refresh(projectId)
   return { ok: true }
+}
+
+/**
+ * "Finish now at full price" (batched stills): the owner will not wait for
+ * Google's batch jobs. Every row still `sent` moves to `finish-now` (a row
+ * `sending` has no job to cancel; a settled row already holds its results),
+ * its job is cancelled with Google so it stops billing, and one
+ * `visuals/still-batch.settled` event per row wakes the run, which collects
+ * what came back and draws the leftovers at full price. A refused cancel is
+ * logged, not fatal: the event is sent regardless.
+ */
+export async function finishStillBatchesNow(projectId: string): Promise<ActionResult> {
+  await requireOwner()
+  const invalid = badIds(projectId)
+  if (invalid) return invalid
+
+  const moved: { id: string; batchName: string | null }[] = []
+  for (const row of await listProjectOpenStillBatches(db, projectId)) {
+    if (row.state !== 'sent') continue
+    // Guarded: a collect or a Stop that got there first wins.
+    if (await setStillBatchStateFrom(db, row.id, 'sent', 'finish-now')) {
+      moved.push({ id: row.id, batchName: row.batchName })
+    }
+  }
+  if (moved.length === 0) return { ok: true }
+
+  try {
+    const { api, options } = await batchService()
+    for (const row of moved) {
+      if (row.batchName === null) continue
+      try {
+        await api.cancel(row.batchName, options)
+      } catch (error) {
+        console.error('[visuals] could not cancel still batch', row.id, (error as Error).message)
+      }
+    }
+  } catch (error) {
+    console.error('[visuals] no batch service to cancel with', (error as Error).message)
+  }
+
+  let unsent = 0
+  for (const row of moved) {
+    try {
+      await inngest.send(events.stillBatchSettled.create({ projectId, batchId: row.id }))
+    } catch (error) {
+      unsent += 1
+      console.error('[visuals] could not send still batch settled', row.id, error)
+    }
+  }
+  refresh(projectId)
+  return unsent === 0
+    ? { ok: true }
+    : {
+        ok: false,
+        error:
+          'The batches were stopped, but Inngest could not be reached to carry on. ' +
+          'The five-minute check will pick them up, or press Stop and run again.',
+      }
 }

@@ -33,7 +33,9 @@ import {
   visualsCoverage,
 } from '@boom-busters/schemas'
 import type { DirectorsBook } from '@boom-busters/schemas'
+import { mockProvidersEnabled } from '@boom-busters/providers'
 import { NonRetriableError } from 'inngest'
+import { countOf } from '@/lib/count-of'
 import { db } from '@/lib/db'
 import { requireVisualKeys, resolveSlotBrief } from '@/lib/visual-assets'
 import { inngest } from '../client'
@@ -51,8 +53,11 @@ import {
 import { DESIGN_NOT_REACHED_ISSUE } from '../lib/graphic-steps'
 import { sweepPlannedGraphics } from '../lib/graphics-sweep'
 import { runLanes, SHOT_LIST_LANES } from '../lib/lanes'
-import { withinFailureTolerance } from '../lib/narration'
-import { timedParagraphs } from '../lib/shot-list'
+import { chunk, withinFailureTolerance } from '../lib/narration'
+import { RESOLUTION_CONCURRENCY, RESOLUTION_STEP_SLOTS, timedParagraphs } from '../lib/shot-list'
+import type { OwedSlot } from '../lib/still-batches'
+import { isFetching } from '@/lib/visuals-fetching'
+import { collectStillBatch, planStillBatches, sendStillBatch } from '../lib/still-batches'
 import { perSlotStepsFit, rowAnswers, stepSlots, visualsOtherSteps } from '../lib/slot-steps'
 import { narrationGaps, timingFindings } from '../lib/timing-findings'
 import { toScriptClaim } from '@/lib/script-claim'
@@ -435,10 +440,10 @@ export const visualsRunner = inngest.createFunction(
           stage: 'visuals',
           projectStage: 'visuals',
           summary:
-            `Shot plan ready · ${allRows.length} slots` +
-            (stillCount > 0 ? ` · ${stillCount} stills to generate` : '') +
+            `Shot plan ready · ${countOf(allRows.length, 'slot', 'slots')}` +
+            (stillCount > 0 ? ` · ${countOf(stillCount, 'still', 'stills')} to generate` : '') +
             (rejectedSlots > 0
-              ? ` · ${rejectedSlots} planned slots dropped — malformed or citing unknown claims`
+              ? ` · ${countOf(rejectedSlots, 'planned slot', 'planned slots')} dropped — malformed or citing unknown claims`
               : '') +
             (undesignedGraphics > 0
               ? ` · ${undesignedGraphics} graphic${undesignedGraphics === 1 ? '' : 's'} not designed` +
@@ -520,8 +525,6 @@ export const visualsRunner = inngest.createFunction(
 
     const outcomes: SlotOutcome[] = []
 
-    type OwedSlot = { id: string; brief: unknown; route: unknown }
-
     // One slot at a time, as a closure so the per-slot and the batch steps run
     // the same code.
     const resolveOne = async (slot: OwedSlot): Promise<SlotOutcome> => {
@@ -567,35 +570,208 @@ export const visualsRunner = inngest.createFunction(
       }
     }
 
+    const owedBoard: OwedSlot[] = board
+
+    // Google-routed stills go out as Gemini batch jobs at half price; everything else
+    // stays instant. Planned once, after the memoised board, and only when something
+    // is owed (a reopen owes nothing). The plan is plain ids, so a replay reads it back.
+    // A run parked before batches existed replays its old `load-plan` board, which still
+    // lists stills it has since drawn: a slot whose row already answers its brief and
+    // route is never planned for a batch (it goes instant, where it is skipped), so the
+    // replay buys nothing twice.
+    const plan =
+      owedBoard.length === 0
+        ? { batches: [], instant: [], adopt: [] }
+        : await step.run('plan-still-batches', async () => {
+            // Only a live fetch batches. A run parked at the visuals gate before batches
+            // existed replays from the top when the owner approves: the project is in the
+            // board phase, the checker never signals it, and a batch bought here would
+            // stall the approved board for 25 hours. It draws instantly, as it did before.
+            // Read inside the step (a run's own id counts as live), by the checker's own
+            // predicate, so the two cannot disagree about what a fetch is.
+            const project = await getProject(db, projectId)
+            if (!isFetching(project?.visualsPhase ?? null, project, true)) {
+              return { batches: [], adopt: [], instant: owedBoard.map((slot) => slot.id) }
+            }
+            const answered = new Set<string>()
+            for (const slot of owedBoard) {
+              if (rowAnswers(await getShotSlot(db, slot.id), slot)) answered.add(slot.id)
+            }
+            const open = owedBoard.filter((slot) => !answered.has(slot.id))
+            const planned =
+              open.length === 0
+                ? { batches: [], instant: [], adopt: [] }
+                : await planStillBatches(projectId, open)
+            const instant = new Set([...planned.instant, ...answered])
+            return {
+              ...planned,
+              instant: owedBoard.filter((slot) => instant.has(slot.id)).map((slot) => slot.id),
+            }
+          })
+    const byId = new Map(owedBoard.map((slot) => [slot.id, slot]))
+    const slotsOf = (ids: readonly string[]): OwedSlot[] =>
+      ids.flatMap((id) => {
+        const slot = byId.get(id)
+        return slot ? [slot] : []
+      })
+    const instantSlots = owedBoard.length === 0 ? [] : slotsOf(plan.instant)
+
+    // A cap hit by a send or by a rescue's draw: the run parks, but only once every
+    // batch already sent has been waited on and collected.
+    let batchGate: Record<string, unknown> | null = null
+
+    /** Leftovers drawn at full price, a chunk to a step: `still-batch-rescue-<tag>-<m>`. */
+    const rescue = async (tag: string, leftovers: readonly OwedSlot[]): Promise<void> => {
+      for (const [m, slots] of chunk([...leftovers], RESOLUTION_STEP_SLOTS).entries()) {
+        const done = (await step.run(`still-batch-rescue-${tag}-${m}`, async () => {
+          const inStep: SlotOutcome[] = []
+          for (const wave of chunk(slots, RESOLUTION_CONCURRENCY)) {
+            const answered = await Promise.all(
+              wave.map(async (slot): Promise<SlotOutcome> =>
+                // A retried step must not buy again what its first attempt finished.
+                rowAnswers(await getShotSlot(db, slot.id), slot)
+                  ? { ok: true, status: 'resolved' }
+                  : await resolveOne(slot),
+              ),
+            )
+            inStep.push(...answered)
+            if (answered.some((outcome) => !outcome.ok && 'gate' in outcome)) break
+          }
+          return inStep
+        })) as SlotOutcome[]
+        outcomes.push(...done)
+        if (done.some((outcome) => !outcome.ok && 'gate' in outcome)) return
+      }
+    }
+
+    /**
+     * One sent batch: wait for Google to settle it (the wait follows its own send in the
+     * same branch, decision 452), collect, then draw what it hands back. In mock mode the
+     * mock job settled the moment it was sent, and the checker is idle, so no wait.
+     */
+    const settleBatch = async (
+      tag: string,
+      id: string,
+      names: { wait: string; collect: string },
+    ): Promise<void> => {
+      if (!mockProvidersEnabled()) {
+        // A timeout collects anyway: the collect reads Google's state itself.
+        await step.waitForEvent(names.wait, {
+          event: events.stillBatchSettled,
+          timeout: '25h',
+          if: `async.data.batchId == "${id}"`,
+        })
+      }
+      const collected = (await step.run(names.collect, () => collectStillBatch(id))) as Awaited<
+        ReturnType<typeof collectStillBatch>
+      >
+      // An image stored is a resolved slot; a refusal is a failed one, as it is instantly.
+      // A slot discarded because its brief changed is neither.
+      for (let at = 0; at < collected.resolved; at += 1) {
+        outcomes.push({ ok: true, status: 'resolved' })
+      }
+      for (let at = 0; at < collected.refused; at += 1) {
+        outcomes.push({ ok: false, error: 'refused' })
+      }
+      await rescue(tag, collected.leftovers)
+    }
+
+    const branches: Promise<void>[] = []
+    const start = (branch: Promise<void>) => {
+      // Joined at the end; a rejection before then is not unhandled.
+      branch.catch(() => undefined)
+      branches.push(branch)
+    }
+
+    // The sends go one after another, so a gate stops every later one; each batch's
+    // wait, collect and rescue run beside the next send and the instant slots.
+    const sends = (async () => {
+      for (const [n, batch] of plan.batches.entries()) {
+        const sent = (await step.run(`still-batch-send-${n}`, () =>
+          sendStillBatch({
+            projectId,
+            runId,
+            n,
+            model: batch.model,
+            slots: slotsOf(batch.slotIds),
+          }),
+        )) as Awaited<ReturnType<typeof sendStillBatch>>
+        if (sent.ok) {
+          start(
+            settleBatch(String(n), sent.batchId, {
+              wait: `still-batch-wait-${n}`,
+              collect: `still-batch-collect-${n}`,
+            }),
+          )
+          // Slots that could not be prepared for the job: drawn now, so the instant path
+          // makes its usual placeholder for them. Their own steps, beside the job's.
+          if (sent.instant && sent.instant.length > 0) start(rescue(`${n}-prep`, sent.instant))
+        } else if ('gate' in sent) {
+          batchGate = sent.gate
+          return
+        } else {
+          // Google refused the input file (nothing was created or billed): draw them now.
+          start(rescue(String(n), sent.slots))
+        }
+      }
+    })()
+    start(sends)
+
+    // Rows an earlier run sent that still cover owed slots: wait on them, not on a new job.
+    for (const [a, row] of plan.adopt.entries()) {
+      start(
+        settleBatch(`adopt-${a}`, row.batchId, {
+          wait: `still-batch-adopt-wait-${a}`,
+          collect: `still-batch-adopt-collect-${a}`,
+        }),
+      )
+    }
+
     // A step a slot while that fits under the step limit with this run's other
     // steps, eight a step otherwise (`stepSlots`, `perSlotStepsFit`). Every
-    // input is the memoised plan's: the board's length and the plan's counts.
-    const owedBoard: OwedSlot[] = board
-    const settled = await stepSlots<OwedSlot, SlotOutcome>(
-      (id, fn) => step.run(id, fn) as never,
-      owedBoard,
-      'resolve',
-      {
-        perSlot: perSlotStepsFit(
-          owedBoard.length,
-          visualsOtherSteps({ chapters: planChapters, designedSlots: planDesigned, storeEach }),
-        ),
-        run: resolveOne,
-        // A retried batch must not buy again what its first attempt finished: a
-        // slot whose stored resolution already answers this brief and route is done.
-        skip: async (slot): Promise<SlotOutcome | null> => {
-          return rowAnswers(await getShotSlot(db, slot.id), slot)
-            ? { ok: true, status: 'resolved' }
-            : null
-        },
-        // A cap hit means every slot after it would hit it too.
-        stopAfter: (outcome) => !outcome.ok && 'gate' in outcome,
-      },
+    // input is the memoised plan's: the board's length and the plan's counts. Only
+    // the instant slots take a step each; a batch is a handful of steps.
+    start(
+      (async () => {
+        const settled = await stepSlots<OwedSlot, SlotOutcome>(
+          (id, fn) => step.run(id, fn) as never,
+          instantSlots,
+          'resolve',
+          {
+            perSlot: perSlotStepsFit(
+              instantSlots.length,
+              visualsOtherSteps({
+                chapters: planChapters,
+                designedSlots: planDesigned,
+                storeEach,
+                batches: plan.batches.length + plan.adopt.length,
+              }),
+            ),
+            run: resolveOne,
+            // A retried batch must not buy again what its first attempt finished: a
+            // slot whose stored resolution already answers this brief and route is done.
+            skip: async (slot): Promise<SlotOutcome | null> => {
+              return rowAnswers(await getShotSlot(db, slot.id), slot)
+                ? { ok: true, status: 'resolved' }
+                : null
+            },
+            // A cap hit means every slot after it would hit it too.
+            stopAfter: (outcome) => !outcome.ok && 'gate' in outcome,
+          },
+        )
+        outcomes.push(...settled.map(({ outcome }) => outcome))
+      })(),
     )
-    outcomes.push(...settled.map(({ outcome }) => outcome))
+
+    // The sends add the batch branches as they go, so they finish adding before the
+    // join takes the list.
+    await sends
+    await Promise.all(branches)
 
     // A budget cap hit part-way is not a per-item failure — park now.
-    const overBudget = outcomes.find((result) => !result.ok && 'gate' in result)
+    const slotGate = outcomes.find((result) => !result.ok && 'gate' in result)
+    const overBudget: SlotOutcome | undefined =
+      slotGate ?? (batchGate ? { ok: false, gate: batchGate } : undefined)
     if (overBudget && !overBudget.ok && 'gate' in overBudget) {
       await step.run('resolution-over-budget', () => markStageFailed(ctx, overBudget.gate))
       return { projectId, outcome: 'over-budget' as const, resolved: outcomes.length }
@@ -638,10 +814,12 @@ export const visualsRunner = inngest.createFunction(
         stage: 'visuals',
         projectStage: 'visuals',
         summary:
-          `Visual board ready · ${summary.slots} slots · ${summary.resolved} resolved` +
-          (summary.placeholder > 0 ? ` · ${summary.placeholder} placeholders` : '') +
+          `Visual board ready · ${countOf(summary.slots, 'slot', 'slots')} · ${summary.resolved} resolved` +
+          (summary.placeholder > 0
+            ? ` · ${countOf(summary.placeholder, 'placeholder', 'placeholders')}`
+            : '') +
           (summary.rejectedSlots > 0
-            ? ` · ${summary.rejectedSlots} planned slots dropped — malformed or citing unknown claims`
+            ? ` · ${countOf(summary.rejectedSlots, 'planned slot', 'planned slots')} dropped — malformed or citing unknown claims`
             : ''),
       }),
     )

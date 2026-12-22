@@ -31,7 +31,7 @@ function tint(seed: string): number {
   return value
 }
 
-function svgThumb(label: string, seed: string): string {
+export function svgThumb(label: string, seed: string): string {
   const hue = tint(seed)
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180">` +

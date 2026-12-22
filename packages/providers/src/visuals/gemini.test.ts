@@ -1,8 +1,16 @@
 import { ContentPolicyError, ValidationError } from '@boom-busters/schemas'
 import { describe, expect, it, vi } from 'vitest'
 import { falImageGen } from './fal'
-import { GEMINI_IMAGE_MODELS, createGeminiImageGen, geminiImageGen, referenceLabel } from './gemini'
-import { imageGenPrice } from './types'
+import {
+  GEMINI_IMAGE_MODELS,
+  createGeminiImageGen,
+  geminiImageGen,
+  geminiStillBody,
+  readGeminiStill,
+  referenceLabel,
+} from './gemini'
+import { GEMINI_BATCH_PRICE_FACTOR } from './gemini-batch-models'
+import { imageGenPrice, stillBatchPrice } from './types'
 
 /**
  * Against a recorded response shape, like every adapter test: the JSON is
@@ -132,7 +140,12 @@ describe('geminiImageGen', () => {
         prompt: 'Emad Mostaque, the person in the reference photo, at a desk',
         count: 1,
         references: [
-          { name: 'Emad Mostaque', kind: 'character', mimeType: 'image/jpeg', data: 'QUJD' },
+          {
+            name: 'Emad Mostaque',
+            kind: 'character',
+            mimeType: 'image/jpeg' as const,
+            data: 'QUJD',
+          },
         ],
       },
       { apiKey: 'key', fetchImpl: fetchRecording(calls, IMAGE_REPLY) },
@@ -159,7 +172,12 @@ describe('geminiImageGen', () => {
         model: 'gemini-3.1-flash-image',
         references: [
           { name: 'The boardroom', kind: 'object', mimeType: 'image/png', data: 'UExU' },
-          { name: 'Emad Mostaque', kind: 'character', mimeType: 'image/jpeg', data: 'QUJD' },
+          {
+            name: 'Emad Mostaque',
+            kind: 'character',
+            mimeType: 'image/jpeg' as const,
+            data: 'QUJD',
+          },
         ],
       },
       { apiKey: 'key', fetchImpl: fetchRecording(calls, IMAGE_REPLY) },
@@ -475,6 +493,20 @@ describe('Gemini 3 options (decision 275)', () => {
     expect(bodyOf(calls).generationConfig).toEqual({ imageConfig: { aspectRatio: '16:9' } })
   })
 
+  it('prices a batched still at the batch factor, and only where a batch can run', () => {
+    expect(stillBatchPrice(geminiImageGen, 2, 'gemini-3.1-flash-image')).toBeCloseTo(
+      0.07 * GEMINI_BATCH_PRICE_FACTOR * 2,
+    )
+    expect(stillBatchPrice(falImageGen, 1, 'fal-ai/flux/dev')).toBeNull()
+    expect(
+      stillBatchPrice(
+        { ...geminiImageGen, supportsBatch: () => false },
+        1,
+        'gemini-3.1-flash-image',
+      ),
+    ).toBeNull()
+  })
+
   // A refused request with imageSize '9K' listed 1K, 2K, 4K, 8K as its sizes
   // (2026-12-21). Its thinking config is unproven without a paid call, so it
   // gets Google's default level (decision 551).
@@ -673,5 +705,62 @@ describe('the picture to edit', () => {
       ),
     ).rejects.toThrow('A request edits one picture; this one carries 2.')
     expect(fetchImpl).not.toHaveBeenCalled()
+  })
+})
+
+describe('one still body for the instant and batch paths', () => {
+  it('geminiStillBody is the body generate() sends', async () => {
+    const calls: { url: string; body: unknown }[] = []
+    const request = {
+      prompt: 'A room. ',
+      negativePrompt: 'text.',
+      count: 1,
+      size: '1K' as const,
+      model: 'gemini-3.1-flash-image',
+      references: [
+        { name: 'Maya', kind: 'character' as const, mimeType: 'image/jpeg' as const, data: 'QUJD' },
+      ],
+    }
+    await geminiImageGen.generate(request, {
+      apiKey: 'k',
+      fetchImpl: fetchRecording(calls, IMAGE_REPLY),
+    })
+    expect(calls[0]?.body).toEqual(geminiStillBody(request, 'gemini-3.1-flash-image'))
+  })
+
+  it('geminiStillBody throws the reference-limit errors', () => {
+    const faces = Array.from({ length: 6 }, (_, n) => ({
+      name: `p${n}`,
+      kind: 'character' as const,
+      mimeType: 'image/jpeg' as const,
+      data: 'QUJD',
+    }))
+    expect(() =>
+      geminiStillBody(
+        { prompt: 'x', count: 1, model: 'gemini-3-pro-image', references: faces },
+        'gemini-3-pro-image',
+      ),
+    ).toThrow(ValidationError)
+  })
+
+  it('readGeminiStill returns the last non-thought image', () => {
+    expect(readGeminiStill(IMAGE_REPLY, 'm')).toEqual({
+      mimeType: 'image/png',
+      data: PNG_BASE64,
+    })
+  })
+
+  it('readGeminiStill throws ContentPolicyError naming the block reason', () => {
+    expect(() => readGeminiStill({ promptFeedback: { blockReason: 'SAFETY' } }, 'm')).toThrow(
+      /blocked the prompt \(SAFETY\)/,
+    )
+  })
+
+  it('readGeminiStill throws ContentPolicyError for a prose-only reply', () => {
+    const prose = { candidates: [{ content: { parts: [{ text: 'I cannot draw that.' }] } }] }
+    expect(() => readGeminiStill(prose, 'm')).toThrow(ContentPolicyError)
+    expect(() => readGeminiStill(prose, 'm')).toThrow(
+      /returned no image for this prompt \(model m\)/,
+    )
   })
 })

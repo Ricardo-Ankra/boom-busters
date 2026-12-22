@@ -43,18 +43,23 @@ import type {
 } from '@boom-busters/schemas'
 import {
   buildScoringRequest,
+  geminiStillBody,
   imageGenModel,
   imageGenPrice,
   mockProvidersEnabled,
   mockScores,
   parseScores,
+  stillBatchPrice,
   stockAdapter,
 } from '@boom-busters/providers'
 import type {
+  GeneratedImage,
   ImageGenProvider,
+  ImageGenRequest,
   ImageReference,
   ImageSize,
   ReferenceLimits,
+  StillBatchLine,
   StockQuery,
 } from '@boom-busters/providers'
 import { articleForClaim } from '@/lib/article-source'
@@ -115,6 +120,7 @@ export function stillBriefPriceUsd(
   stored: StillRoute | null | undefined,
   catalogue: Record<StillProvider, ImageGenProvider>,
   kind: StillKind = 'still',
+  options: { batched?: boolean } = {},
 ): number {
   const count = generationsFor(kind)
   const members = depictedFrom(brief, cast)
@@ -130,7 +136,10 @@ export function stillBriefPriceUsd(
   const plan = planStillReferences(members, set, budgets, brief.camera?.facing, occupants)
   const billed =
     live.referenceRoute?.(route.model, plan.photos.length + plan.plates.length, '1K') ?? null
-  return billed ? billed.pricePerImage * count : imageGenPrice(live, count, route.model, '1K')
+  // A still on a billed reference endpoint is never batched.
+  if (billed) return billed.pricePerImage * count
+  const batch = options.batched ? stillBatchPrice(live, count, route.model) : null
+  return batch ?? imageGenPrice(live, count, route.model, '1K')
 }
 
 /**
@@ -157,12 +166,17 @@ export function generationsFor(kind: StillKind): number {
  *
  * `kind` is the still's kind: the set card prices another view of a set
  * through here, and a plate buys more images than a board still.
+ *
+ * `options.batched` quotes a still whose route can batch at the batch rate:
+ * the plan screen's fetch sends those in one batch. A single redraw is
+ * instant and stays at the full price.
  */
 export async function stillsEstimateUsd(
   briefs: readonly ShotBrief[],
   projectId: string,
   routes?: readonly (StillRoute | null | undefined)[],
   kind: StillKind = 'still',
+  options: { batched?: boolean } = {},
 ): Promise<number> {
   const stills = briefs
     .map((brief, at) => ({ brief, stored: routes?.[at] ?? null }))
@@ -180,7 +194,7 @@ export async function stillsEstimateUsd(
   const cast = await listCastMembers(db, projectId)
   const sets = await listProjectSets(db, projectId)
   const prices = stills.map(({ brief, stored }) =>
-    stillBriefPriceUsd(brief, cast, sets, routing, stored, catalogue, kind),
+    stillBriefPriceUsd(brief, cast, sets, routing, stored, catalogue, kind, options),
   )
   return round4(prices.reduce((total, price) => total + price, 0))
 }
@@ -639,8 +653,130 @@ export async function generateStillsInScope(
   scope: StillScope,
   options: { stored?: StillRoute | null | undefined; kind?: StillKind; count?: number } = {},
 ): Promise<SlotCandidate[]> {
+  const prepared = await prepareStill(brief, scope, options)
+  const { projectId, channelId } = scope
+  const apiKey = prepared.apiKey()
+  const { adapter, billed, live, route, provider, count, prompt, request } = prepared
+
+  const result = await withCost(
+    db,
+    {
+      provider,
+      operation: 'image.generate',
+      projectId,
+      ...(channelId ? { channelId } : {}),
+      // Priced from the LIVE adapter even in mock mode — same rule as the
+      // estimate button, so plan and ledger never quote different numbers.
+      estimateUsd: billed
+        ? billed.pricePerImage * count
+        : imageGenPrice(live, count, route.model, '1K'),
+      meta: {
+        model: prepared.billedModelId,
+        prompt: prompt.slice(0, 200),
+        ...(channelId ? { channelId } : {}),
+        ...(prepared.castNames.length > 0 ? { references: prepared.castNames } : {}),
+        // Recorded whenever the set resolved, even if the model's object
+        // cap left no plate actually attached (decision 264): the brief
+        // named a room, and that is worth keeping on the record.
+        ...(prepared.setName !== null ? { set: prepared.setName } : {}),
+      },
+    },
+    async () => {
+      const generated = await adapter.generate(request, { ...(apiKey ? { apiKey } : {}) })
+      return { result: generated, actualUsd: generated.estimatedCostUsd }
+    },
+  )
+
+  return storeGeneratedStills(prepared, result.images, scope)
+}
+
+/**
+ * Everything a still needs before it is drawn: its route, its references, its
+ * prompt and the exact request the adapter is handed. The instant path draws
+ * from it directly; the batch path turns it into one batch line, so a still is
+ * the same request whichever way it is bought.
+ *
+ * Never return one from an Inngest `step.run`: it carries reference photo
+ * bytes, and step output is persisted in the run history.
+ */
+export interface PreparedStill {
+  route: StillRoute
+  provider: StillProvider
+  request: ImageGenRequest
+  prompt: string
+  castNames: string[]
+  /** The set's name whenever the brief's set resolved, attached plate or not. */
+  setName: string | null
+  /** The endpoint that will actually be billed: the reference endpoint on fal, else the route's model. */
+  billedModelId: string
+  kind: StillKind
+  /** The adapter that draws it (the mock in mock mode). */
+  adapter: ImageGenProvider
+  /** The live adapter over the catalogue: prices, limits and the model list a batch line resolves against. */
+  live: ImageGenProvider
+  billed: { id: string; label: string; pricePerImage: number } | null
+  /** A method over a closure, so JSON.stringify drops the decrypted key. */
+  apiKey(): string | undefined
+  count: number
+  mocked: boolean
+  /** The brief's own prompt, for the stored candidate's summary. */
+  briefPrompt: string
+}
+
+/**
+ * The route half of `prepareStill`: the stored route when the catalogue still
+ * offers it, else the derived one. Loads no reference photographs and checks
+ * no key, so a caller can sort slots by route cheaply (decision 264).
+ */
+export async function routeStill(
+  brief: StillBrief,
+  scope: StillScope,
+  stored?: StillRoute | null,
+): Promise<StillRoute> {
+  const resolve = await stillRouteResolver(scope, [stored])
+  return resolve(brief, stored)
+}
+
+/**
+ * Routes many slots over one catalogue: built once (with every stored route
+ * passed in, so a routed-only model is offered), then a synchronous resolver
+ * with the same rule as `routeStill`. For a whole film's slots in one step.
+ */
+export async function stillRouteResolver(
+  scope: StillScope,
+  storedRoutes: readonly (StillRoute | null | undefined)[],
+): Promise<(brief: StillBrief, stored?: StillRoute | null) => StillRoute> {
+  const catalogue = await stillCatalogue(await catalogueInputs(scope.settings), storedRoutes)
+  return (brief, stored) => routeWith(brief, scope, stored, catalogue)
+}
+
+function routeWith(
+  brief: StillBrief,
+  scope: StillScope,
+  stored: StillRoute | null | undefined,
+  catalogue: Record<StillProvider, ImageGenProvider>,
+): StillRoute {
+  const derived = routeForBrief(brief, scope.cast, scope.sets, scope.settings.modelRouting)
+  return stored && adapterOffers(stored, catalogue) ? stored : derived
+}
+
+export async function prepareStill(
+  brief: StillBrief,
+  scope: StillScope,
+  options: {
+    stored?: StillRoute | null | undefined
+    kind?: StillKind
+    count?: number
+    /**
+     * Names and ids only: the reference photographs are not loaded from storage (their
+     * entries carry placeholder bytes), for a caller that stores an image already drawn
+     * and only needs the candidate's metadata. Never send the request this builds.
+     */
+    namesOnly?: boolean
+  } = {},
+): Promise<PreparedStill> {
   const { stored, kind = 'still' } = options
-  const { settings, projectId, channelId } = scope
+  const { settings } = scope
   const mocked = mockProvidersEnabled()
   const keys = mocked ? {} : await visualCredentials(db, env.SECRETS_ENCRYPTION_KEY)
 
@@ -661,8 +797,7 @@ export async function generateStillsInScope(
   const namedSet = brief.set ? setForBrief(brief.set, projectSets) : null
   const routing = settings.modelRouting
   const catalogue = await stillCatalogue(await catalogueInputs(settings), [stored])
-  const derived = routeForBrief(brief, projectCast, projectSets, routing)
-  const route = stored && adapterOffers(stored, catalogue) ? stored : derived
+  const route = routeWith(brief, scope, stored, catalogue)
   // By value, not by reference: a stored route equal to the plain one is the
   // plain one, and comparing object identity named the wrong setting in the
   // missing-key message every time.
@@ -698,7 +833,7 @@ export async function generateStillsInScope(
     set,
     provider,
     referenceBudgets(live.referenceLimits(route.model), { occupants: stillOccupants(brief) }),
-    mocked,
+    mocked || options.namesOnly === true,
     brief.camera?.facing,
     stillOccupants(brief),
   )
@@ -728,51 +863,85 @@ export async function generateStillsInScope(
   const billed = live.referenceRoute?.(route.model, cast.referenceUrls.length, '1K') ?? null
   const count = options.count ?? generationsFor(kind)
 
-  const result = await withCost(
-    db,
-    {
-      provider,
-      operation: 'image.generate',
-      projectId,
-      ...(channelId ? { channelId } : {}),
-      // Priced from the LIVE adapter even in mock mode — same rule as the
-      // estimate button, so plan and ledger never quote different numbers.
-      estimateUsd: billed
-        ? billed.pricePerImage * count
-        : imageGenPrice(live, count, route.model, '1K'),
-      meta: {
-        model: billed ? billed.id : route.model,
-        prompt: prompt.slice(0, 200),
-        ...(channelId ? { channelId } : {}),
-        ...(cast.names.length > 0 ? { references: cast.names } : {}),
-        // Recorded whenever the set resolved, even if the model's object
-        // cap left no plate actually attached (decision 264): the brief
-        // named a room, and that is worth keeping on the record.
-        ...(set ? { set: set.name } : {}),
-      },
-    },
-    async () => {
-      const generated = await adapter.generate(
-        {
-          prompt,
-          ...(brief.negativePrompt ? { negativePrompt: brief.negativePrompt } : {}),
-          count,
-          size: '1K',
-          // A portrait is a character sheet, a square face; every other still is 16:9.
-          ...(kind === 'portrait' ? { aspect: '1:1' as const } : {}),
-          ...(mocked ? {} : { model: route.model }),
-          ...(cast.references.length > 0 ? { references: cast.references } : {}),
-          ...(cast.referenceUrls.length > 0 ? { referenceUrls: cast.referenceUrls } : {}),
-        },
-        { ...(apiKey ? { apiKey } : {}) },
-      )
-      return { result: generated, actualUsd: generated.estimatedCostUsd }
-    },
-  )
-  const referenced = cast.names.length > 0 ? { references: cast.names } : {}
+  const request: ImageGenRequest = {
+    prompt,
+    ...(brief.negativePrompt ? { negativePrompt: brief.negativePrompt } : {}),
+    count,
+    size: '1K',
+    // A portrait is a character sheet, a square face; every other still is 16:9.
+    ...(kind === 'portrait' ? { aspect: '1:1' as const } : {}),
+    ...(mocked ? {} : { model: route.model }),
+    ...(cast.references.length > 0 ? { references: cast.references } : {}),
+    ...(cast.referenceUrls.length > 0 ? { referenceUrls: cast.referenceUrls } : {}),
+  }
+
+  return {
+    route,
+    provider,
+    request,
+    prompt,
+    castNames: cast.names,
+    setName: set ? set.name : null,
+    billedModelId: billed ? billed.id : route.model,
+    kind,
+    adapter,
+    live,
+    billed,
+    apiKey: () => apiKey,
+    count,
+    mocked,
+    briefPrompt: brief.prompt,
+  }
+}
+
+/** One still as one line of a Gemini batch: the same body the instant adapter would post. */
+export function stillBatchLine(prepared: PreparedStill, key: string): StillBatchLine {
+  if (prepared.provider !== 'google') {
+    throw new Error(
+      `A still routed to ${prepared.provider} cannot be a Gemini batch line; only google stills batch.`,
+    )
+  }
+  return {
+    key,
+    body: geminiStillBody(prepared.request, prepared.route.model, prepared.live.models),
+  }
+}
+
+/**
+ * The scope of a whole project's stills, read once: its settings, bible look,
+ * cast and sets, so a batch of stills shares one read instead of one per still.
+ */
+export async function stillScopeForProject(projectId: string): Promise<StillScope> {
+  const [cast, sets, { settings, bible }] = await Promise.all([
+    listCastMembers(db, projectId),
+    listProjectSets(db, projectId),
+    channelForProject(db, projectId),
+  ])
+  return {
+    settings,
+    imageLook: imageLookOf(bible),
+    projectId,
+    channelId: null,
+    cast,
+    sets,
+    storeKey: (contentHash) => stillKey({ projectId, contentHash }),
+  }
+}
+
+/**
+ * Turns what a generator returned into candidates: bytes into R2 and an asset
+ * row each, or in mock mode the data: thumbnails as they are.
+ */
+export async function storeGeneratedStills(
+  prepared: PreparedStill,
+  images: readonly GeneratedImage[],
+  scope: StillScope,
+): Promise<SlotCandidate[]> {
+  const { adapter, billed, live, route, mocked, prompt } = prepared
+  const referenced = prepared.castNames.length > 0 ? { references: prepared.castNames } : {}
 
   return Promise.all(
-    result.images.map(async (image, index) => {
+    images.map(async (image, index) => {
       // Mock generations are data: SVG thumbnails — displayable as-is,
       // nothing to download, no asset row. Gated on mock mode, NOT on the
       // URL scheme: real Gemini output is also a data: URL, and it must be
@@ -796,7 +965,12 @@ export async function generateStillsInScope(
       // record. Gemini hands them over inline as a data: URL (decode, never
       // fetch); fal hands over an expiring URL that must be fetched at once.
       let bytes: Buffer
+      // The type the generator named travels with its bytes (Gemini's batch output is
+      // JPEG); a fetched image, or a data: URL naming none, is stored as PNG as before.
+      let contentType = 'image/png'
       if (image.url.startsWith('data:')) {
+        const named = /^data:([^;,]+)[;,]/.exec(image.url)?.[1]
+        if (named) contentType = named
         bytes = Buffer.from(image.url.slice(image.url.indexOf(',') + 1), 'base64')
       } else {
         const response = await fetch(image.url)
@@ -808,7 +982,7 @@ export async function generateStillsInScope(
         bytes = Buffer.from(await response.arrayBuffer())
       }
       const contentHash = createHash('sha256').update(bytes).digest('hex')
-      const { key } = await putObject(scope.storeKey(contentHash), bytes, 'image/png')
+      const { key } = await putObject(scope.storeKey(contentHash), bytes, contentType)
 
       // A megabyte data: URL must never be written into a jsonb candidate or
       // an asset row — the stored copy in R2 is the source now.
@@ -839,7 +1013,7 @@ export async function generateStillsInScope(
         height: image.height,
         licence: asset.licence,
         ...referenced,
-        summary: `Generated from: ${brief.prompt.slice(0, 120)}`,
+        summary: `Generated from: ${prepared.briefPrompt.slice(0, 120)}`,
       } satisfies SlotCandidate
     }),
   )
@@ -1012,7 +1186,8 @@ export async function resolveSlotBrief(input: {
   }
 }
 
-function withChoice(candidates: SlotCandidate[]): SlotResolution {
+/** Ranks a drawn still's candidates: the first is chosen, none is a placeholder. Shared with the batch collect. */
+export function withChoice(candidates: SlotCandidate[]): SlotResolution {
   const [top, ...rest] = candidates
   if (!top) return { candidates: [], status: 'placeholder' }
 

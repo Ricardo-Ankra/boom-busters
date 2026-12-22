@@ -1,6 +1,7 @@
 // @vitest-environment node
 
 import {
+  assets,
   FIXTURE_PROJECT_ID,
   deleteCastMember,
   deleteProjectSet,
@@ -25,7 +26,7 @@ import {
   updateWorkspace,
   upsertAssetByHash,
 } from '@boom-busters/db'
-import { mockImageGen } from '@boom-busters/providers'
+import { GEMINI_BATCH_PRICE_FACTOR, mockImageGen } from '@boom-busters/providers'
 import {
   DEFAULT_SETTINGS,
   DEFAULT_WORKSPACE_SETTINGS,
@@ -43,6 +44,7 @@ import type {
   SocialBrief,
   StillBrief,
 } from '@boom-busters/schemas'
+import { createHash } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { listLedger } from '@boom-busters/cost'
 import { eq } from 'drizzle-orm'
@@ -56,15 +58,21 @@ import {
   generateStillCandidates,
   generationsFor,
   plateEstimateUsd,
+  prepareStill,
   referenceMaterials,
   referenceBudgets,
   resolveSlotBrief,
   routeForBrief,
+  routeStill,
   setSheetEstimateUsd,
+  stillBatchLine,
   stillBriefPriceUsd,
   stillPromptFor,
+  stillRouteResolver,
+  stillScopeForProject,
   stillSlotEstimateUsd,
   stillsEstimateUsd,
+  storeGeneratedStills,
 } from './visual-assets'
 
 /**
@@ -477,6 +485,67 @@ describeDb('generateStillCandidates with the cast', () => {
         0,
       )
       expect(await stillsEstimateUsd([], FIXTURE_PROJECT_ID)).toBe(0)
+    })
+
+    describe('a batched fetch', () => {
+      const google = { provider: 'google' as const, model: 'gemini-3.1-flash-image' }
+      const fal = { provider: 'fal' as const, model: 'fal-ai/flux/dev' }
+
+      it('prices a Google still at the batch rate only when asked for batched', async () => {
+        const instant = await stillsEstimateUsd([plain], FIXTURE_PROJECT_ID, [google])
+        const batched = await stillsEstimateUsd([plain], FIXTURE_PROJECT_ID, [google], 'still', {
+          batched: true,
+        })
+        expect(instant).toBeCloseTo(0.07 * STILL_GENERATIONS)
+        expect(batched).toBeCloseTo(0.07 * GEMINI_BATCH_PRICE_FACTOR * STILL_GENERATIONS)
+      })
+
+      it('prices a fal still the same either way', async () => {
+        const instant = await stillsEstimateUsd([plain], FIXTURE_PROJECT_ID, [fal])
+        const batched = await stillsEstimateUsd([plain], FIXTURE_PROJECT_ID, [fal], 'still', {
+          batched: true,
+        })
+        expect(instant).toBeGreaterThan(0)
+        expect(batched).toBe(instant)
+      })
+
+      it('prices a Google model that cannot batch at the instant price', async () => {
+        const catalogue = await modelCatalogue.stillCatalogue({
+          routing: (await getChannelSettings(db, FIRST_CHANNEL_ID)).modelRouting,
+          prices: DEFAULT_WORKSPACE_SETTINGS.modelPrices,
+        })
+        const route = { provider: 'google' as const, model: 'gemini-3.1-flash-image' }
+        vi.spyOn(catalogue.google, 'supportsBatch').mockReturnValue(false)
+        const settings = await getChannelSettings(db, FIRST_CHANNEL_ID)
+        const price = (batched: boolean) =>
+          stillBriefPriceUsd(plain, [], [], settings.modelRouting, route, catalogue, 'still', {
+            batched,
+          })
+        expect(price(true)).toBeCloseTo(price(false))
+      })
+
+      it('never batches a still on the reference endpoint', async () => {
+        const catalogue = await modelCatalogue.stillCatalogue({
+          routing: (await getChannelSettings(db, FIRST_CHANNEL_ID)).modelRouting,
+          prices: DEFAULT_WORKSPACE_SETTINGS.modelPrices,
+        })
+        const settings = await getChannelSettings(db, FIRST_CHANNEL_ID)
+        // Google carries a batch price; a billed reference route must still win.
+        Object.assign(catalogue.google, {
+          referenceRoute: () => ({ id: 'x', label: 'x', pricePerImage: 0.2 }),
+        })
+        const price = stillBriefPriceUsd(
+          plain,
+          [],
+          [],
+          settings.modelRouting,
+          { provider: 'google', model: 'gemini-3.1-flash-image' },
+          catalogue,
+          'still',
+          { batched: true },
+        )
+        expect(price).toBeCloseTo(0.2 * STILL_GENERATIONS)
+      })
     })
 
     it('quotes what the run then spends, for the same brief', async () => {
@@ -1356,6 +1425,192 @@ References attached: 1 photograph of Emad Mostaque.`
       expect(prompt).toContain(
         'The camera stands at the south doorway, seated height, facing north, 85mm.',
       )
+    })
+
+    describe('preparing a still apart from drawing it', () => {
+      async function platedBoardroom() {
+        const emad = await insertCastMember(db, {
+          projectId: FIXTURE_PROJECT_ID,
+          name: 'Emad Mostaque',
+          role: 'Founder',
+        })
+        await setCastPhotos(db, emad.id, [photo('front-1', 'front')])
+        const room = await insertProjectSet(db, {
+          projectId: FIXTURE_PROJECT_ID,
+          name: 'Venture Capital Boardroom',
+          look: 'A long polished table.',
+        })
+        await setSetPlates(db, room.id, [plate('plate-1', 'north')])
+      }
+      const inRoom = { ...still, set: 'Venture Capital Boardroom' } as StillBrief
+
+      it('makes the batch line the body the instant Gemini adapter posts', async () => {
+        await platedBoardroom()
+        const scope = await stillScopeForProject(FIXTURE_PROJECT_ID)
+
+        const prepared = await prepareStill(inRoom, scope)
+        // What the instant path hands the adapter, captured from a real run.
+        await generateStillCandidates(inRoom, FIXTURE_PROJECT_ID)
+        expect(prepared.request).toEqual(generate.mock.calls[0]?.[0])
+        expect(prepared.request.references?.map((reference) => reference.kind)).toEqual([
+          'character',
+          'object',
+        ])
+
+        // What the live Gemini adapter posts for the same request.
+        const posted: string[] = []
+        const fetchImpl = vi.fn(async (_url: unknown, init?: { body?: unknown }) => {
+          posted.push(String(init?.body))
+          return new Response(
+            JSON.stringify({
+              candidates: [
+                { content: { parts: [{ inlineData: { mimeType: 'image/png', data: 'AAAA' } }] } },
+              ],
+            }),
+          )
+        })
+        await prepared.live.generate(
+          { ...prepared.request, model: prepared.route.model },
+          { apiKey: 'test-key', fetchImpl: fetchImpl as unknown as typeof fetch },
+        )
+
+        const line = stillBatchLine(prepared, 'k')
+        expect(line.key).toBe('k')
+        expect(JSON.stringify(line.body)).toBe(posted[0])
+      })
+
+      it('routes a slot by its stored route when the catalogue offers it, else the derived one', async () => {
+        const scope = await stillScopeForProject(FIXTURE_PROJECT_ID)
+        const plain = { ...still, depicts: [] } as StillBrief
+        const derived = scope.settings.modelRouting.stills
+        const stored = {
+          provider: 'google' as const,
+          model:
+            derived.model === 'gemini-2.5-flash-image'
+              ? 'gemini-3.1-flash-image'
+              : 'gemini-2.5-flash-image',
+        }
+
+        expect(await routeStill(plain, scope, stored)).toEqual(stored)
+        expect(await routeStill(plain, scope, null)).toEqual(derived)
+        // A route the adapter no longer lists falls back to the derived one.
+        expect(
+          await routeStill(plain, scope, { provider: 'google', model: 'gemini-retired' }),
+        ).toEqual(derived)
+        expect((await prepareStill(plain, scope, { stored })).route).toEqual(stored)
+      })
+
+      it('never serialises the decrypted key with the prepared still', async () => {
+        vi.stubEnv('MOCK_PROVIDERS', '')
+        await setCredential(db, 'google', 'google-test-key-9f3', env.SECRETS_ENCRYPTION_KEY)
+        try {
+          const scope = await stillScopeForProject(FIXTURE_PROJECT_ID)
+
+          const prepared = await prepareStill({ ...still, depicts: [] } as StillBrief, scope)
+
+          expect(prepared.apiKey()).toBe('google-test-key-9f3')
+          expect(JSON.stringify(prepared)).not.toContain('google-test-key-9f3')
+        } finally {
+          await db.delete(providerCredentials).where(eq(providerCredentials.provider, 'google'))
+        }
+      })
+
+      it('refuses a batch line for a still that is not routed to google', async () => {
+        const scope = await stillScopeForProject(FIXTURE_PROJECT_ID)
+        const prepared = await prepareStill(still, scope)
+
+        expect(() => stillBatchLine({ ...prepared, provider: 'fal' }, 'k')).toThrow(/google/)
+      })
+
+      it('resolves routes over one catalogue, the same as routeStill', async () => {
+        const scope = await stillScopeForProject(FIXTURE_PROJECT_ID)
+        const plain = { ...still, depicts: [] } as StillBrief
+        const derived = scope.settings.modelRouting.stills
+        const stored = {
+          provider: 'google' as const,
+          model:
+            derived.model === 'gemini-2.5-flash-image'
+              ? 'gemini-3.1-flash-image'
+              : 'gemini-2.5-flash-image',
+        }
+        const retired = { provider: 'google' as const, model: 'gemini-retired' }
+        const build = vi.spyOn(modelCatalogue, 'stillCatalogue')
+        build.mockClear()
+
+        const resolve = await stillRouteResolver(scope, [stored, null, retired])
+        const viaResolver = [
+          resolve(plain, stored),
+          resolve(plain, null),
+          resolve(plain),
+          resolve(plain, retired),
+        ]
+        expect(build).toHaveBeenCalledTimes(1)
+
+        build.mockClear()
+        const viaRouteStill = [
+          await routeStill(plain, scope, stored),
+          await routeStill(plain, scope, null),
+          await routeStill(plain, scope),
+          await routeStill(plain, scope, retired),
+        ]
+        expect(viaResolver).toEqual(viaRouteStill)
+        expect(viaResolver).toEqual([stored, derived, derived, derived])
+      })
+
+      it('reads a project scope once and keys stored bytes by project', async () => {
+        await platedBoardroom()
+        const scope = await stillScopeForProject(FIXTURE_PROJECT_ID)
+
+        expect(scope.projectId).toBe(FIXTURE_PROJECT_ID)
+        expect(scope.cast.map((member) => member.name)).toEqual(['Emad Mostaque'])
+        expect(scope.sets.map((room) => room.name)).toEqual(['Venture Capital Boardroom'])
+        expect(scope.storeKey('abc')).toBe(
+          storage.stillKey({ projectId: FIXTURE_PROJECT_ID, contentHash: 'abc' }),
+        )
+      })
+
+      it('stores a data: image under the type it names, and as PNG when it names none', async () => {
+        const scope = await stillScopeForProject(FIXTURE_PROJECT_ID)
+        // Not the mock path: the bytes go to storage (spied) and an asset row.
+        const prepared = { ...(await prepareStill(still, scope)), mocked: false }
+        const put = vi.spyOn(storage, 'putObject').mockResolvedValue({ key: 'stills/test-key' })
+        const salt = Math.random().toString(36).slice(2)
+        const jpeg = Buffer.from(`jpeg-${salt}`).toString('base64')
+        const bare = Buffer.from(`bare-${salt}`).toString('base64')
+        try {
+          await storeGeneratedStills(
+            prepared,
+            [
+              { url: `data:image/jpeg;base64,${jpeg}`, width: 1344, height: 768 },
+              { url: `data:;base64,${bare}`, width: 1344, height: 768 },
+            ],
+            scope,
+          )
+          expect(put.mock.calls.map(([, , type]) => type)).toEqual(['image/jpeg', 'image/png'])
+        } finally {
+          put.mockRestore()
+          for (const data of [jpeg, bare]) {
+            const hash = createHash('sha256').update(Buffer.from(data, 'base64')).digest('hex')
+            await db.delete(assets).where(eq(assets.contentHash, hash))
+          }
+        }
+      })
+
+      it('stores mock images as their data: thumbnails, with no asset row', async () => {
+        const scope = await stillScopeForProject(FIXTURE_PROJECT_ID)
+        const prepared = await prepareStill(still, scope)
+
+        const stored = await storeGeneratedStills(
+          prepared,
+          [{ url: 'data:image/svg+xml;base64,AAAA', width: 1280, height: 720 }],
+          scope,
+        )
+
+        expect(stored).toHaveLength(1)
+        expect(stored[0]?.thumbUrl).toBe('data:image/svg+xml;base64,AAAA')
+        expect(stored[0]?.assetId).toBeUndefined()
+        expect(stored[0]?.licence).toBe('[mock] Generated')
+      })
     })
   })
 })

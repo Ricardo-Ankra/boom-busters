@@ -17,6 +17,7 @@ import {
   latestScriptParagraphSources,
   listCastMembers,
   listLogos,
+  listProjectOpenStillBatches,
   listProjectSets,
   listShotSlots,
   listVoiceTakes,
@@ -25,7 +26,7 @@ import {
   slotNeedsResolution,
 } from '@boom-busters/db'
 import type { Database } from '@boom-busters/db'
-import { bannedWordsFor } from '@boom-busters/providers'
+import { bannedWordsFor, GEMINI_BATCH_PRICE_FACTOR } from '@boom-busters/providers'
 import {
   ArticleMetadataSchema,
   articleSourceLabel,
@@ -426,6 +427,18 @@ export interface TimingNoteView {
   listed: string
 }
 
+export interface StillBatchLine {
+  stills: number
+  batches: number
+  back: number
+  sentAt: string
+  heldUsd: number
+  finishNowUsd: number
+  /** At least one open row is `sent`: the only rows Finish now can act on. */
+  finishable: boolean
+  halfPrice: boolean
+}
+
 export interface VisualsReviewModel {
   chapters: ChapterSlots[]
   coverage: VisualsCoverage
@@ -467,6 +480,16 @@ export interface VisualsReviewModel {
   stillsToFetch: number
   /** What "Fetch visuals" will spend, in USD. Stills are the whole bill. */
   fetchEstimateUsd: number
+  /**
+   * The Gemini still batches a Fetch visuals run is waiting on, null when no
+   * row is open. `stills` and `batches` count every open row; `back` counts
+   * the rows Google has settled; `sentAt` is when the first went out (ISO).
+   * `heldUsd` is the batch-price reservations the open rows still hold.
+   * `finishNowUsd` is the full, unbatched price of the stills in the rows not
+   * yet settled; only `sent` rows count, the ones Finish now redraws. `halfPrice` is whether the
+   * batch factor is a half, which decides how the banner words the price.
+   */
+  stillBatches: StillBatchLine | null
   /** The Director's Book (decision 252), null before the visuals stage drafts one. */
   direction: DirectorsBook | null
   /**
@@ -569,6 +592,7 @@ export function emptyVisualsModel(): VisualsReviewModel {
     toDesign: 0,
     stillsToFetch: 0,
     fetchEstimateUsd: 0,
+    stillBatches: null,
     direction: null,
     warnings: [],
     slotNotes: {},
@@ -587,6 +611,8 @@ export function emptyVisualsModel(): VisualsReviewModel {
     medium: 'photograph',
   }
 }
+
+const round4 = (value: number) => Math.round(value * 10_000) / 10_000
 
 function parseCandidates(raw: unknown): SlotCandidate[] {
   if (!Array.isArray(raw)) return []
@@ -1265,7 +1291,55 @@ export async function visualsReviewModel(
     toFetchEntries.map((entry) => entry.brief),
     projectId,
     toFetchEntries.map((entry) => entry.route),
+    'still',
+    { batched: true },
   )
+
+  // Rows still open (neither collected nor abandoned). Done, expired, failed,
+  // cancelled and finish-now are "back": Google has settled them.
+  const openBatches = await listProjectOpenStillBatches(db, projectId)
+  const SETTLED_BATCH = ['done', 'expired', 'failed', 'cancelled', 'finish-now']
+  const unsettled = openBatches.filter((row) => !SETTLED_BATCH.includes(row.state))
+  const slotById = new Map(rows.map((row, at) => [row.id, { row, brief: briefs[at]! }]))
+  let finishNowUsd = 0
+  const sentRows = openBatches.filter((row) => row.state === 'sent')
+  for (const row of sentRows) {
+    for (const item of row.items) {
+      const held = slotById.get(item.slotId)
+      if (!held?.brief.success || held.brief.data.type !== 'still') continue
+      finishNowUsd += stillBriefPriceUsd(
+        held.brief.data,
+        cast,
+        sets,
+        settings.modelRouting,
+        item.route,
+        catalogue,
+      )
+    }
+  }
+  // Shown only while a fetch is under way: after a Stop or a crash nothing is drawing, and
+  // an open row would read as work in progress (and offer a Finish now no run waits for).
+  const fetching = isFetching(options.phase ?? null, project, options.liveRun ?? false)
+  const stillBatches: StillBatchLine | null =
+    openBatches.length === 0 || !fetching
+      ? null
+      : {
+          stills: openBatches.reduce((total, row) => total + row.items.length, 0),
+          batches: openBatches.length,
+          back: openBatches.length - unsettled.length,
+          sentAt: (
+            openBatches.map((row) => row.sentAt ?? row.createdAt).sort((a, b) => +a - +b)[0] as Date
+          ).toISOString(),
+          heldUsd: round4(
+            openBatches.reduce(
+              (total, row) => total + (row.ledgerId === null ? 0 : Number(row.reservedUsd)),
+              0,
+            ),
+          ),
+          finishNowUsd: round4(finishNowUsd),
+          finishable: sentRows.length > 0,
+          halfPrice: GEMINI_BATCH_PRICE_FACTOR === 0.5,
+        }
 
   const direction = ((): DirectorsBook | null => {
     const parsed = DirectorsBookSchema.safeParse(project?.direction)
@@ -1367,12 +1441,13 @@ export async function visualsReviewModel(
     totalMs: segments.reduce((total, segment) => total + segment.durationMs, 0),
     phase: options.phase ?? null,
     job: job && replanning ? { ...job, running: true } : job,
-    fetching: isFetching(options.phase ?? null, project, options.liveRun ?? false),
+    fetching,
     renderedAt: new Date().toISOString(),
     toFetch: toFetch.length,
     toDesign: slots.filter(awaitsDesign).length,
     stillsToFetch,
     fetchEstimateUsd,
+    stillBatches,
     direction,
     // Craft notes (decisions 252, 277), in screen order; never a blocker. One
     // per finding, so the list and the Fix button's count are the same set.

@@ -512,6 +512,13 @@
       "when": 1797603035003,
       "tag": "0072_flat_molly_hayes",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1797876309314,
+      "tag": "0073_organic_spot",
+      "breakpoints": true
     }
   ]
 }
