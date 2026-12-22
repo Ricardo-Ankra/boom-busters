@@ -80,6 +80,21 @@ describe('isFixable', () => {
     })
   })
 
+  /** Decision 555: "the record" in a science film is the app's word, and a revision can reword it. */
+  it('the lint message for "the record" in an explaining film is fixable', () => {
+    const found = scriptLint(
+      [{ index: 1, contentMd: "The strangers agreed. The record doesn't say why." }],
+      noTarget,
+      0,
+      undefined,
+      { explains: true },
+    ).filter((l) => l.warning.message.includes("is the app's word"))
+    expect(found).toHaveLength(1)
+    expect(isFixable({ warning: found[0]!.warning, source: 'lint' }, none)).toEqual({
+      fixable: true,
+    })
+  })
+
   it('never fixes a length finding', () => {
     const body = `${words(40, 'a')}. ${words(39, 'b')}. Last word here.`
     const found = scriptLint(

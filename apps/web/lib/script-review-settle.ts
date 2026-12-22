@@ -45,6 +45,8 @@ export const FIXABLE_LINT: readonly string[] = [
   'The opening chapter goes on after its question',
   // Three sentences of near-equal length: a revision varies them.
   'words in a row',
+  // "The record" in a science film (decision 555): a revision says the research or the studies.
+  "is the app's word",
 ]
 
 /**

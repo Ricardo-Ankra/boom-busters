@@ -44,7 +44,7 @@ import { FROZEN_BIBLE_INCOMPLETE_MESSAGE } from '@/lib/bible-gate'
 import { db } from '@/lib/db'
 import { forgetRunRows } from '../middleware/run-mirror'
 import { NO_ANSWER, tookTooLong } from '../lib/bridge-jobs'
-import { markShortsStep, readMarkedShorts, scriptRunner } from './script-runner'
+import { markShortsStep, readMarkedShorts, scriptRunner, unmetPromiseNotice } from './script-runner'
 
 /**
  * The script stage's Shorts marking on the answer helper (decision 293).
@@ -303,6 +303,21 @@ describeDb('markShortsStep (decision 293)', () => {
         /^Shorts marking stopped: .*overloaded.*\. You can mark Shorts again from the Shorts stage if you need them\.$/,
       ),
     )
+  })
+})
+
+describe('unmetPromiseNotice (decision 555)', () => {
+  it('is one strip line naming the part of the title the research cannot answer', () => {
+    expect(unmetPromiseNotice({ unmetPromise: '  No study covers the click.  ' })).toEqual({
+      kind: 'skipped',
+      message:
+        'The title promises more than the research covers: No study covers the click. The film says so once, in its close. A narrower title would keep the promise.',
+    })
+  })
+
+  it('is nothing for an outline with no gap, or one stored before the field existed', () => {
+    expect(unmetPromiseNotice({ unmetPromise: '   ' })).toBeNull()
+    expect(unmetPromiseNotice({})).toBeNull()
   })
 })
 
@@ -1809,6 +1824,61 @@ describeDb('the craft loop (decision 464)', () => {
         actual.shortsEnabledForProject(args[0] as never, args[1] as string),
       )
     }
+  })
+
+  /**
+   * Decision 555: the first-impressions film's title promised why you click
+   * with some people, the research covered only the dislike, and the script
+   * confessed it in narration. The outline now names the gap and the owner
+   * reads it on the strip.
+   */
+  const withOutline = (unmetPromise?: string) =>
+    trimmedLoop().map((step) =>
+      step.id === 'outline'
+        ? {
+            ...step,
+            handler: () => ({
+              ok: true,
+              outline: {
+                ...(unmetPromise === undefined ? {} : { unmetPromise }),
+                chapters: [{ title: 'The audit', beat: 'x'.repeat(30), targetWords: 300 }],
+              },
+              repairs: [],
+            }),
+          }
+        : step,
+    )
+
+  it('tells the owner on the strip when the title promises more than the research covers', async () => {
+    vi.stubEnv('MOCK_PROVIDERS', '1')
+    recordRepairs.mockReset()
+    await engine.executeStep('mark-shorts', {
+      events: approved(),
+      steps: withOutline('No study here covers why you click with some people.'),
+    })
+    expect(recordRepairs).toHaveBeenCalledWith(
+      notices,
+      [],
+      [
+        {
+          kind: 'skipped',
+          message:
+            'The title promises more than the research covers: No study here covers why you click with some people. The film says so once, in its close. A narrower title would keep the promise.',
+        },
+        expect.objectContaining({ kind: 'trimmed' }),
+      ],
+    )
+  })
+
+  it('adds no line for an outline with nothing unanswered, or one stored before the field existed', async () => {
+    vi.stubEnv('MOCK_PROVIDERS', '1')
+    recordRepairs.mockReset()
+    await engine.executeStep('mark-shorts', { events: approved(), steps: withOutline() })
+    expect(recordRepairs).toHaveBeenCalledWith(
+      notices,
+      [],
+      [expect.objectContaining({ kind: 'trimmed' })],
+    )
   })
 })
 

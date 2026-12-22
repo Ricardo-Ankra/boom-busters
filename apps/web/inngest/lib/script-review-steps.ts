@@ -14,6 +14,7 @@ import {
   countWords,
   dropFixedParagraphs,
   estimateRuntimeSec,
+  filmExplains,
   findRepeats,
   fixedLineClosesOpening,
   paragraphAsks,
@@ -184,7 +185,7 @@ async function codedFindings(
   ctx: ReviewContext,
   spoken: readonly { index: number; title: string; contentMd: string }[],
 ): Promise<WholeScript['coded']> {
-  const { format } = await channelForProject(db, ctx.projectId)
+  const { format, bible } = await channelForProject(db, ctx.projectId)
   const live = spoken.filter((chapter) => chapter.contentMd.trim() !== '')
   const project = await getProject(db, ctx.projectId)
   const indexes = spoken.map((chapter) => chapter.index)
@@ -198,6 +199,7 @@ async function codedFindings(
         intent: format.intent,
         wordsPerMinute: format.wordsPerMinute,
         hasIntroLine: format.introLine.trim() !== '',
+        explains: filmExplains(format.intent, bible),
       },
     ).map(({ chapterIndex, warning }) => ({
       chapterIndex,
@@ -250,6 +252,8 @@ function fixableCodeLeft(
   revised: string,
   previous: readonly { index?: number; title: string; contentMd: string }[],
   format: ChannelFormat,
+  /** The film builds an explanation (decision 555), so the lint judges its questions and words as one. */
+  explains: boolean,
 ): ReviewFinding[] {
   const protectedSet: ReadonlySet<string> = new Set(ctx.protectedSentences)
   const lint = scriptLint(
@@ -261,6 +265,7 @@ function fixableCodeLeft(
       intent: format.intent,
       wordsPerMinute: format.wordsPerMinute,
       hasIntroLine: format.introLine.trim() !== '',
+      explains,
     },
   ).map(({ warning }) => ({ warning, source: 'lint' as const, coded: true }))
   const earlier = previous
@@ -595,6 +600,7 @@ export async function reviseStep(
     intent: format.intent,
     wordsPerMinute: format.wordsPerMinute,
     hasIntroLine: format.introLine.trim() !== '',
+    explains: filmExplains(format.intent, frozen.bible),
   }
   // An opening chapter its fixed line closes may be cut back to its question (decision 520).
   // Its tail past the question is not the chapter's to keep, so both length guards
@@ -627,6 +633,13 @@ export async function reviseStep(
     ok: true,
     contentMd: stored,
     spoken: revised,
-    codeLeft: fixableCodeLeft(ctx, chapter, revised, input.previousChapters, format),
+    codeLeft: fixableCodeLeft(
+      ctx,
+      chapter,
+      revised,
+      input.previousChapters,
+      format,
+      opening.explains === true,
+    ),
   }
 }
