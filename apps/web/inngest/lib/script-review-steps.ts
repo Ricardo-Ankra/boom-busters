@@ -14,9 +14,9 @@ import {
   countWords,
   dropFixedParagraphs,
   estimateRuntimeSec,
-  filmExplains,
   findRepeats,
   fixedLineClosesOpening,
+  openingShapeOf,
   paragraphAsks,
   readingFindings,
   researchProfileOf,
@@ -195,12 +195,7 @@ async function codedFindings(
       ctx.outline,
       scriptTargetWords(project?.targetRuntimeMin ?? 0, format),
       format.readingLevel,
-      {
-        intent: format.intent,
-        wordsPerMinute: format.wordsPerMinute,
-        hasIntroLine: format.introLine.trim() !== '',
-        explains: filmExplains(format.intent, bible),
-      },
+      openingShapeOf(format, bible),
     ).map(({ chapterIndex, warning }) => ({
       chapterIndex,
       finding: { warning, source: 'lint' as const },
@@ -252,8 +247,8 @@ function fixableCodeLeft(
   revised: string,
   previous: readonly { index?: number; title: string; contentMd: string }[],
   format: ChannelFormat,
-  /** The film builds an explanation (decision 555), so the lint judges its questions and words as one. */
-  explains: boolean,
+  /** The film's opening shape, which says whether it explains (decision 555). */
+  opening: OpeningShape,
 ): ReviewFinding[] {
   const protectedSet: ReadonlySet<string> = new Set(ctx.protectedSentences)
   const lint = scriptLint(
@@ -261,12 +256,7 @@ function fixableCodeLeft(
     ctx.outline,
     0,
     format.readingLevel,
-    {
-      intent: format.intent,
-      wordsPerMinute: format.wordsPerMinute,
-      hasIntroLine: format.introLine.trim() !== '',
-      explains,
-    },
+    opening,
   ).map(({ warning }) => ({ warning, source: 'lint' as const, coded: true }))
   const earlier = previous
     .map((c, at) => ({ index: c.index ?? at, contentMd: dropFixedParagraphs(c.contentMd, format) }))
@@ -596,12 +586,7 @@ export async function reviseStep(
     ...ctx.claims.flatMap((claim) => [claim.text, ...(claim.quotes ?? [])]),
     ...dossierTexts,
   ]
-  const opening: OpeningShape = {
-    intent: format.intent,
-    wordsPerMinute: format.wordsPerMinute,
-    hasIntroLine: format.introLine.trim() !== '',
-    explains: filmExplains(format.intent, frozen.bible),
-  }
+  const opening = openingShapeOf(format, frozen.bible)
   // An opening chapter its fixed line closes may be cut back to its question (decision 520).
   // Its tail past the question is not the chapter's to keep, so both length guards
   // measure from the opening the cut leaves.
@@ -633,13 +618,6 @@ export async function reviseStep(
     ok: true,
     contentMd: stored,
     spoken: revised,
-    codeLeft: fixableCodeLeft(
-      ctx,
-      chapter,
-      revised,
-      input.previousChapters,
-      format,
-      opening.explains === true,
-    ),
+    codeLeft: fixableCodeLeft(ctx, chapter, revised, input.previousChapters, format, opening),
   }
 }

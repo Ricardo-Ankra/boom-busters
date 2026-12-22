@@ -35,6 +35,7 @@ import {
   DEFAULT_SETTINGS,
   estimateRuntimeSec,
   EMPTY_BIBLE,
+  RECORD_WORD,
   TransientProviderError,
 } from '@boom-busters/schemas'
 import { mockChapter, mockOutline } from '@boom-busters/providers'
@@ -1727,6 +1728,42 @@ describeDb('the craft loop (decision 464)', () => {
     const craft = stored.find((w) => w.kind === 'craft')
     expect(craft).toMatchObject({ kind: 'craft', sentence: 'REVISED.' })
     expect(craft).not.toHaveProperty('severity')
+  })
+
+  /**
+   * Decision 555: the run's own lint judges a science channel's tension film
+   * as one that explains, so "the record" lands in the gutter; the same
+   * sentence on the first channel does not.
+   */
+  it('lints a science film as one that explains in the self-check', async () => {
+    const said = "EY refused to sign the accounts. The record doesn't say why."
+    const stepsFor = (chapterId: string) => [
+      ...throughSelfCheck().slice(0, 3),
+      { id: 'draft-chapter-0', handler: () => ({ ok: true, chapterId, contentMd: said }) },
+    ]
+    const recordWarnings = async (chapterId: string) =>
+      (await getChapter(db, chapterId))!.warnings.filter((w) => w.message === RECORD_WORD)
+
+    live({ warnings: [] })
+    const plain = await savedChapter(said)
+    await engine.executeStep('self-check-0', { events: approved(), steps: stepsFor(plain) })
+    expect(await recordWarnings(plain)).toEqual([])
+
+    const actual = await vi.importActual<typeof Db>('@boom-busters/db')
+    channelForProject.mockImplementation(async (...args: unknown[]) => {
+      const channel = await actual.channelForProject(args[0] as never, args[1] as string)
+      return { ...channel, bible: { ...channel.bible, researchProfile: 'science' } }
+    })
+    try {
+      engine = new InngestTestEngine({ function: scriptRunner })
+      forgetRunRows()
+      await engine.executeStep('self-check-0', { events: approved(), steps: stepsFor(plain) })
+      expect(await recordWarnings(plain)).toEqual([
+        expect.objectContaining({ sentence: "The record doesn't say why." }),
+      ])
+    } finally {
+      channelForProject.mockImplementation(actual.channelForProject)
+    }
   })
 
   it('skips the revision and the recheck when the first check finds nothing', async () => {

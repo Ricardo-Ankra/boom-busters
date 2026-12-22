@@ -50,10 +50,12 @@ import {
   dropFixedParagraphs,
   estimateRuntimeSec,
   filmExplains,
+  openingShapeOf,
   fixedLineClosesOpening,
   findRepeats,
   parseEventData,
   serialiseError,
+  withoutViewerPlan,
 } from '@boom-busters/schemas'
 import { NonRetriableError } from 'inngest'
 import { db } from '@/lib/db'
@@ -426,11 +428,14 @@ export const scriptRunner = inngest.createFunction(
           })
           // After parsing, in the step: a model that fills the tension fields of a
           // calm telling anyway must not leak them into the direction, Shorts or teaser prompts.
+          // The same for the viewer plan of a film that does not explain (decision 555).
+          const planned = filmExplains(channel.format.intent, frozen.bible)
+            ? drafted.outline
+            : withoutViewerPlan(drafted.outline)
           return {
             ok: true,
             ...drafted,
-            outline:
-              channel.format.intent === 'calm' ? withoutTension(drafted.outline) : drafted.outline,
+            outline: channel.format.intent === 'calm' ? withoutTension(planned) : planned,
           }
         } catch (error) {
           if (error instanceof BudgetExceededError)
@@ -833,12 +838,7 @@ export const scriptRunner = inngest.createFunction(
               scriptTargetWords(setup.targetRuntimeMin, channel.format),
               chapter.index,
               channel.format.readingLevel,
-              {
-                intent: channel.format.intent,
-                wordsPerMinute: channel.format.wordsPerMinute,
-                hasIntroLine: channel.format.introLine.trim() !== '',
-                explains: filmExplains(channel.format.intent, frozen.bible),
-              },
+              openingShapeOf(channel.format, frozen.bible),
             )
             const all = [...modelWarnings, ...own, ...(chapter.craft ?? []), ...coded]
             await setChapterWarnings(db, chapter.chapterId, all)
