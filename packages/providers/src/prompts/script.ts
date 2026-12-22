@@ -144,10 +144,24 @@ function claimLine(claim: ScriptClaim, index: number): string {
  */
 export function houseStyle(
   bible: ChannelBible,
-  options: { openingQuestion?: boolean } = {},
+  /**
+   * `explains` is a film that builds an explanation (decision 555): cause and
+   * effect share a sentence, the viewer's own scene is the writer's to invent,
+   * and with `turnQuestion` a chapter may ask one question aloud at its turn.
+   */
+  options: { openingQuestion?: boolean; explains?: boolean; turnQuestion?: boolean } = {},
 ): string {
   const audience = bible.audience.trim()
   const language = languageName(bible.language)
+  const explaining = options.explains === true
+  const turnQuestion = explaining && options.turnQuestion === true
+  const questionException = options.openingQuestion
+    ? turnQuestion
+      ? "except the one that ends the opening and asks the film's central question, and one real question a chapter may ask aloud at its turn; "
+      : "except the one that ends a documentary's opening and asks its central question; "
+    : turnQuestion
+      ? 'except one real question this chapter may ask aloud at its turn; '
+      : ''
   return `You write narration for ${audience ? `${literalBibleText(audience)}, for ` : ''}a documentary channel about
 [[example:script-channel-subject]]. The subjects are real ${literalBibleText(noun(bible, 'plural'))} and
 living people.
@@ -158,22 +172,31 @@ Write every word of the narration in ${language}, whatever language the claims a
 `
     : ''
 }
-Voice: ${literalBibleText(bible.narrationRegister)}. No rhetorical questions, ${
-    options.openingQuestion
-      ? "except the one that ends a documentary's opening and asks its central question; "
-      : ''
-  }no "buckle up", no
+Voice: ${literalBibleText(bible.narrationRegister)}. No rhetorical questions, ${questionException}no "buckle up", no
 addressing the audience as "guys". Let the facts carry it.
 
 Sound like a person, not a language model:
 - Never write: ${BANNED_WORDS.map((word) => (word.includes(' ') ? `"${word}"` : word)).join(', ')}.
-- Vary sentence length hard. Put a fragment — five words or fewer — near
+${
+  explaining
+    ? `- Vary sentence length, and never three same-length sentences in a row:
+  metronomic pacing is the loudest tell there is once it is read aloud. A row
+  of short, clipped sentences is the same tell. Where one thing causes or
+  explains another, keep both in one sentence.`
+    : `- Vary sentence length hard. Put a fragment — five words or fewer — near
   every long sentence. Never three same-length sentences in a row: metronomic
-  pacing is the loudest tell there is once it is read aloud.
+  pacing is the loudest tell there is once it is read aloud.`
+}
 - One canonical name per person or ${literalBibleText(noun(bible, 'singular'))}, then pronouns. Never [[example:script-elegant-variation]] — elegant
   variation is a tell, and it makes a listener work out who you mean.
 - The scenes are the dossier's: use them for what people did, wanted and said.
-  The claims are the facts. A detail in neither is not yours to write.
+  The claims are the facts. A detail in neither is not yours to write.${
+    explaining
+      ? `
+  The one thing you invent is the viewer's own everyday scene: second person,
+  with no real person, figure, date or quote in it.`
+      : ''
+  }
 - Make contrasts asymmetric. Never "not just X, it's Y", never a neatly
   balanced pair, never a drumbeat of exactly three parallel items.
 - Cut empty hedges: "generally", "arguably", "in many cases", "some would
@@ -183,7 +206,13 @@ Sound like a person, not a language model:
   restatement or a moral, and no paragraph in its middle restates what the
   listener has already heard. The one exception is the film's close, which
   the final chapter's contract describes: a reading, an echo and an open
-  thread, never a recap.
+  thread, never a recap.${
+    explaining
+      ? `
+  A return to the viewer's own scene is not a summing-up, and neither is the
+  one stock-take sentence the craft rules give the film's middle chapter.`
+      : ''
+  }
 
 Written for the ear, not the eye. Every word you write is read aloud by a
 text-to-speech narrator, and punctuation is its pacing:
@@ -223,7 +252,11 @@ export const scriptRules = (inUse: BibleInUse): string =>
  * source, no packed lists or asides. Empty without a level, so every request
  * of a format with none is unchanged. The app measures the result.
  */
-export function readingRule(level: ReadingLevel | undefined): string {
+export function readingRule(
+  level: ReadingLevel | undefined,
+  /** An explaining film (decision 555): a cause and its effect stay in one sentence. */
+  explaining = false,
+): string {
   const target = readingTarget(level)
   if (!target) return ''
   const [low, high] = target.averageWords
@@ -233,7 +266,11 @@ export function readingRule(level: ReadingLevel | undefined): string {
 
 Write for a ${target.grade} reader: a Flesch Reading Ease of ${target.easeMin} to ${target.easeMax}. The app measures every chapter and sends back any sentence over ${target.sentenceCap} words.
 - Sentences average ${low} to ${high} words, and none runs past ${target.sentenceCap}. Mix in short ones.
-- One idea per sentence. Where a sentence would go on to a second idea after "and", "which" or a colon, end it and start a new one.
+- One idea per sentence. Where a sentence would go on to a second idea after "and", "which" or a colon, end it and start a new one.${
+    explaining
+      ? ' A cause and its effect are one idea: keep them in one sentence, joined by so, because or but.'
+      : ''
+  }
 - Everyday words: the short word over the long one. A technical term is said once, then explained in plain words in the next sentence.
 - The point first, then who found it. Never open a sentence with a source, a year and a list of names stacked before the verb.
 - No list of three or more inside one sentence. Give each item its own sentence, or keep the strongest.
@@ -259,6 +296,22 @@ export type ScriptIntent = 'tension' | 'calm'
 const explains = (bible: { researchProfile?: ResearchProfileKey } | undefined): boolean =>
   bible?.researchProfile === 'science'
 
+/** The opening's order in an explaining film (decision 555): the viewer first, then a result. */
+const EXPLAINING_BEATS = `The opening chapter is the film's first minute, counted from its first word
+wherever the chapter cut falls, in this order: the viewer's own moment in the
+second person (the anchor scene: where they are, who is in front of them and
+what they conclude, with its object said); then one result from the claims that
+makes that moment strange, with what it means and never a detail of how the
+study was run; within the first half minute the tension, what the viewer
+believes about themselves set against what the result shows; one sentence of
+promise, who the film is about and what the viewer will understand by its end;
+then the film's central question in plain spoken words, which ends the opening
+at the end of a paragraph inside its first minute; then the handover, where the
+explanation starts unannounced. The opening states the result and withholds why
+it happens. The opening chapter owns none of the claims it draws on: the chapter
+that owns each one opens with one line of callback and narrates only the claims
+it owns.`
+
 /**
  * The craft file an intent selects; absent is tension. A tension format on a
  * science channel gets the science craft, whose spine is the explanation.
@@ -274,13 +327,22 @@ export const craftFor = (
  * format; the format's intro rule only decides voice and form inside them. A
  * calm telling lets the intro rule replace the default.
  */
-const openingRule = (introRule: string | undefined, intent?: ScriptIntent): string => {
+const openingRule = (
+  introRule: string | undefined,
+  intent?: ScriptIntent,
+  explaining = false,
+): string => {
   const rule = introRule?.trim() ?? ''
   if (intent === 'calm') {
     return rule !== ''
       ? literalBibleText(rule)
       : `The opening chapter sets the scene: where and when the telling begins and who is
 there, in plain, unhurried words. It glimpses no later moment and holds nothing back.`
+  }
+  if (explaining) {
+    return rule !== ''
+      ? `${EXPLAINING_BEATS}\n\nThis format's opening, which decides voice and register inside the beats: ${literalBibleText(rule)}`
+      : EXPLAINING_BEATS
   }
   const beats = `The opening chapter is the film's first minute, in four beats, counted from its
 first word wherever the chapter cut falls: a short first sentence that confirms
@@ -309,6 +371,7 @@ function fixedOpeningRule(
   placement: IntroLinePlacement | undefined,
   intent?: ScriptIntent,
   wordsPerMinute?: number,
+  explaining = false,
 ): string {
   const line = introLine?.trim() ?? ''
   if (line === '') return ''
@@ -316,7 +379,10 @@ function fixedOpeningRule(
   // A tension film speaks the line at the handover, after the opening's question, and it closes the opening chapter.
   if (intent !== 'calm') {
     const { openingWords } = openingBudget(wordsPerMinute)
-    return `\n\nThe opening chapter ends on the film's central question, and a fixed line the channel wrote is spoken straight after it and closes that chapter: ${quoted}. Plan the question so that this line follows it naturally, and start the story with the next chapter's first sentence. So the first chapter is the opening alone: its "targetWords" is at most ${openingWords}, it narrates no claim in full, and its beat is the hook, the tension and the question. The script itself never says the line or paraphrases it.`
+    const beat = explaining
+      ? "the viewer's moment, the result, the tension, the promise and the question"
+      : 'the hook, the tension and the question'
+    return `\n\nThe opening chapter ends on the film's central question, and a fixed line the channel wrote is spoken straight after it and closes that chapter: ${quoted}. Plan the question so that this line follows it naturally, and start the story with the next chapter's first sentence. So the first chapter is the opening alone: its "targetWords" is at most ${openingWords}, it narrates no claim in full, and its beat is ${beat}. The script itself never says the line or paraphrases it.`
   }
   return placement === 'after-opening'
     ? `\n\nThe opening chapter ends on a fixed line the channel wrote, spoken right after its last sentence: ${quoted}. Plan the opening so that this line follows it naturally, as the turn it leads to. The chapter itself never says the line or paraphrases it.`
@@ -417,8 +483,23 @@ export function outlineAnswerTokens(targetWords: number): number {
  * tension and the claims behind the opening's figures. The opening is the
  * first `openingWords` words of the film, wherever the chapter cut falls.
  */
-function openingPlanRules(wordsPerMinute?: number): string {
+function openingPlanRules(wordsPerMinute?: number, explaining = false): string {
   const { openingWords } = openingBudget(wordsPerMinute)
+  if (explaining) {
+    return `"anchorScene" is the viewer's own everyday moment that the whole film explains, in one or two sentences: where they are, who is in front of them, and what they conclude or do there, with its object said ("decides he can't be trusted", never "decides"). It is the title's promise happening to the viewer. The opening sets it and every chapter returns to it. No real person, figure or date goes in it.
+
+"opening" plans the film's first minute, the first ${openingWords} words, and is not a chapter. It opens on "anchorScene", then:
+- "hook": the result that makes that moment strange: what one study found and what it means, with its figure when the viewer can picture it. Never a detail of how the study was run (a clip length, a sample size) standing in for what was found. It may rest on a single study, and then it carries a hedge of a few words ("in one study").
+- "contradiction": the tension in one sentence: what the viewer believes about themselves set against what the result shows.
+- "promise": one sentence saying who the film is about and what the viewer will understand by its end. Never a list of the chapters.
+- "claims": the numbers of the at most three claims the opening's result and figures come from. They stay owned by the chapters that list them.
+  The opening's claims carry no ALLEGED or UNVERIFIED marker.
+The opening ends on "centralQuestion", asked aloud once, at the end of a paragraph.
+
+"unmetPromise": read the case title as a promise to the viewer. When the claims cannot answer a part of it, name that part in one sentence. Otherwise an empty string. The film says so once, as its open thread, and never in the opening.
+
+`
+  }
   return `"opening" plans the film's first minute, the first ${openingWords} words, and is not a chapter:
 - "hook": the first sentence's content: the subject and what is at stake, with
   one concrete figure or consequence from the claims. Never a date, a
@@ -455,6 +536,8 @@ export function buildOutlineRequest(input: {
   introLinePlacement?: IntroLinePlacement
 }): LLMTaskRequest {
   const calm = input.intent === 'calm'
+  // An explaining film plans the viewer's anchor scene and what each step tells them about it.
+  const explaining = !calm && explains(input.bible.bible)
   // The voice's words per minute, minus a little for pacing beats, minus the
   // fixed lines the owner wrote, which are part of the runtime and not the model's to write.
   const targetWords = scriptTargetWords(input.targetRuntimeMin, input)
@@ -462,7 +545,7 @@ export function buildOutlineRequest(input: {
   return {
     task: 'scripting',
     system: fillSlots(
-      `${houseStyle(input.bible.bible, { openingQuestion: !calm })}
+      `${houseStyle(input.bible.bible, { openingQuestion: !calm, explains: explaining, turnQuestion: explaining })}
 
 ${craftFor(input.intent, input.bible.bible)}${scriptRules(input.bible)}
 
@@ -470,11 +553,17 @@ Produce a chapter plan totalling about ${targetWords} words${chapterSizeRule(tar
 {"centralQuestion": string,
  "storylines": [string],
  "close": {"answer": string, "echo": string, "openThread": string},${
-   calm ? '' : '\n "opening": {"hook": string, "contradiction": string, "claims": [number]},'
+   calm
+     ? ''
+     : explaining
+       ? '\n "anchorScene": string,\n "unmetPromise": string,\n "opening": {"hook": string, "contradiction": string, "promise": string, "claims": [number]},'
+       : '\n "opening": {"hook": string, "contradiction": string, "claims": [number]},'
  }
  "chapters": [{"title": string, "storyline": string, "beat": string,
    "claims": [number], "question": string, "withhold": string,
-   "reveals": string, "stakes": string, "constraints": string,
+   "reveals": string, "stakes": string, "constraints": string,${
+     explaining ? '\n   "bringsHome": string,' : ''
+   }
    "targetWords": number}]}
 
 The close has its own allowance: the final chapter may carry up to ${CLOSE_WORDS} words more. Do not shrink the other chapters to make room for it.
@@ -486,7 +575,12 @@ The plan, per chapter:
   claim list below. Every claim belongs to exactly one chapter, the chapter
   where it lands hardest. A claim listed by two chapters stays with the first;
   the app drops the second listing. A chapter may still refer in a few words
-  to a claim another chapter owns.
+  to a claim another chapter owns.${
+    explaining
+      ? `
+  In this film a chapter owns at most five claims, the ones its step needs. A claim no step needs is listed by no chapter: a method detail left out is better than a viewer crowded out.`
+      : ''
+  }
 - "storyline": which of the film's "storylines" this chapter advances. Name
   two to four storylines for the film ([[example:script-storyline-examples]]). A
   chapter advances one and may touch the others in a few words; a storyline
@@ -515,18 +609,19 @@ ${
 "centralQuestion" is one plain sentence saying what the whole telling is
 about: a subject, not a puzzle. Each chapter takes up one thread, settles it
 and rests; none is larger or more urgent than the last.`
-    : `${openingPlanRules(input.wordsPerMinute)}The tension contract, per chapter:
+    : `${openingPlanRules(input.wordsPerMinute, explaining)}The tension contract, per chapter:
 - "question": the open question this chapter raises and must NOT answer; the
   next chapter answers it. The field is never narrated as a question: the
   chapter ends on a statement that makes it inevitable. The opening chapter's "question" is an empty string:
   the opening ends on "centralQuestion" itself, so the second chapter is never
   told to answer a question of the first.
 - "withhold": the fact this chapter deliberately does not say, and which later
-  chapter reveals it.
+  chapter reveals it.${explaining ? " Never the result the opening's hook states." : ''}
 ${
   explains(input.bible.bible)
     ? `- "stakes": what this chapter's step of the explanation changes for the
   viewer: the part of their own experience it accounts for, or still cannot.
+- "bringsHome": what this chapter's step tells the viewer about "anchorScene", in one or two sentences the chapter says to them in its return: the part of that moment the step accounts for. A different part in every chapter. An empty string for the opening chapter.
 "centralQuestion" is the why the whole film exists to answer; only`
     : `- "stakes": what is concretely at risk while this chapter runs: people,
   money, dates.
@@ -545,7 +640,12 @@ ${
   ending returns to, so the telling ends where it began.
 - "openThread": an empty string. The telling leaves nothing unresolved, and
   its last line settles.`
-    : `- "answer": the central question answered in plain words,
+    : explaining
+      ? `- "answer": the central question answered in plain words,
+  [[example:script-close-hedge]], never framed as anyone's view.
+- "openThread": the one thing nobody has tested yet, in one sentence in the viewer's words. When "unmetPromise" is not empty, it is that. An empty string when nothing is left open. It comes before the echo.
+- "echo": "anchorScene" seen again with the explanation in hand: what the viewer can now see, or do differently, the next time that moment comes. It is the film's last lines.`
+      : `- "answer": the central question answered in plain words,
   [[example:script-close-hedge]], never framed as anyone's view.
 - "echo": one image, number or phrase from the opening chapter that the
   ending returns to, so the film closes the loop it opened.
@@ -554,7 +654,7 @@ ${
 The close is the one place the film says what it thinks. It is never a recap
 of the chapters.
 
-${openingRule(input.introRule, input.intent)}${fixedOpeningRule(input.introLine, input.introLinePlacement, input.intent, input.wordsPerMinute)}${openingExamples(input.bible)}`,
+${openingRule(input.introRule, input.intent, explaining)}${fixedOpeningRule(input.introLine, input.introLinePlacement, input.intent, input.wordsPerMinute, explaining)}${openingExamples(input.bible)}`,
       input.bible,
     ),
     messages: [
@@ -723,12 +823,19 @@ export function tensionContract(
   outline: Outline,
   chapterIndex: number,
   intent?: ScriptIntent,
-  /** `hasIntroLine`: the format's fixed opening line closes the opening chapter (decision 520). */
-  options: { wordsPerMinute?: number; hasIntroLine?: boolean } = {},
+  /**
+   * `hasIntroLine`: the format's fixed opening line closes the opening chapter (decision 520).
+   * `explains`: the film builds an explanation (decision 555), so the opening
+   * starts on the viewer's anchor scene, every later chapter brings its step
+   * home to it, and the close ends on the echo.
+   */
+  options: { wordsPerMinute?: number; hasIntroLine?: boolean; explains?: boolean } = {},
 ): string {
   if (intent === 'calm') return calmContract(outline, chapterIndex)
   const chapter = outline.chapters[chapterIndex]!
   const previous = chapterIndex > 0 ? outline.chapters[chapterIndex - 1] : undefined
+  const explaining = options.explains === true
+  const isFinal = chapterIndex === outline.chapters.length - 1
   const lines: string[] = []
 
   if (outline.centralQuestion) {
@@ -740,12 +847,24 @@ export function tensionContract(
   const opening = chapterIndex === 0 ? outline.opening : undefined
   if (opening) {
     const { hookWords, openingWords } = openingBudget(options.wordsPerMinute)
+    // An explaining film's result may rest on one study, said with a hedge of a few words.
+    const attribution = explaining
+      ? 'with no attribution beyond a hedge of a few words ("in one study")'
+      : 'with no attribution'
+    // A planned field often ends on its own full stop: the line supplies the punctuation.
+    const bare = (field: string) => field.replace(/[.\s]+$/, '')
     const figures =
       opening.claims.length > 0
-        ? ` The opening's figures come from claims ${opening.claims.map((claim) => `[${claim}]`).join(', ')}: state each figure, with no attribution; the chapter that owns the claim tells it in full. A figure from an ALLEGED claim keeps its hedge, a study's figure keeps its standing, and an UNVERIFIED figure never appears in the opening.`
+        ? ` The opening's figures come from claims ${opening.claims.map((claim) => `[${claim}]`).join(', ')}: state each figure, ${attribution}; the chapter that owns the claim tells it in full. A figure from an ALLEGED claim keeps its hedge, a study's figure keeps its standing, and an UNVERIFIED figure never appears in the opening.`
         : ''
+    const start = explaining
+      ? `- The opening, in this order. First the viewer's own moment, in the second person${outline.anchorScene ? `: ${bare(outline.anchorScene)}` : ''}; ` +
+        `then, inside the first ${hookWords} words, the result that makes it strange: ${bare(opening.hook)}; ` +
+        `then the tension: ${bare(opening.contradiction)}` +
+        `${opening.promise ? `; then one sentence of promise: ${bare(opening.promise)}` : ''}. `
+      : `- The opening: first sentence: ${opening.hook}; then, inside the first ${hookWords} words: ${opening.contradiction}. `
     lines.push(
-      `- The opening: first sentence: ${opening.hook}; then, inside the first ${hookWords} words: ${opening.contradiction}. ` +
+      start +
         `The opening ends, inside the first ${openingWords} words and at the end of a paragraph, on the central question asked aloud; ` +
         (options.hasIntroLine === true
           ? `the channel's fixed opening line follows it and closes this chapter, so nothing comes after the question here, and the next chapter's first sentence starts the story without announcing it.${figures}`
@@ -753,6 +872,23 @@ export function tensionContract(
     )
   }
   if (chapter.stakes) lines.push(`- At stake in this chapter: ${chapter.stakes}`)
+  if (explaining && chapterIndex > 0) {
+    if (outline.anchorScene) {
+      lines.push(`- The viewer's anchor scene, set in the opening: ${outline.anchorScene}`)
+    }
+    if (chapter.bringsHome) {
+      lines.push(
+        `- Bring it home. After this chapter's finding, return to the viewer's scene and say, in two to four sentences, ` +
+          `what the finding means for that moment, naming what the viewer concluded there: ${chapter.bringsHome}`,
+      )
+    }
+    if (outline.unmetPromise && !isFinal) {
+      lines.push(
+        `- The research does not cover part of the title: ${outline.unmetPromise} ` +
+          `Never say so in this chapter: the close says it once.`,
+      )
+    }
+  }
   if (previous?.question) {
     lines.push(`- Answer the question the previous chapter left open: ${previous.question}`)
   }
@@ -782,12 +918,23 @@ export function tensionContract(
   // The film's close (decision 299): the final chapter's last paragraphs, and
   // the one place the recap ban yields. Earlier chapters still end on a turn.
   const close = outline.close
-  if (chapterIndex === outline.chapters.length - 1 && close) {
-    const beats = [
-      close.answer ? `Answer, as this channel's reading: ${close.answer}` : null,
-      close.echo ? `Echo: ${close.echo}` : null,
-      close.openThread ? `Open thread, the last line: ${close.openThread}` : null,
-    ].filter((beat): beat is string => beat !== null)
+  if (isFinal && close) {
+    // An explaining film ends on the echo, the viewer's scene seen again; the open thread comes before it.
+    // A part of the title the research does not cover is the open thread when the plan named none.
+    const thread = close.openThread || outline.unmetPromise
+    const beats = (
+      explaining
+        ? [
+            close.answer ? `Answer, as this channel's reading: ${close.answer}` : null,
+            thread ? `Open thread, one sentence in the viewer's words, said once: ${thread}` : null,
+            close.echo ? `Echo, the film's last lines: ${close.echo}` : null,
+          ]
+        : [
+            close.answer ? `Answer, as this channel's reading: ${close.answer}` : null,
+            close.echo ? `Echo: ${close.echo}` : null,
+            close.openThread ? `Open thread, the last line: ${close.openThread}` : null,
+          ]
+    ).filter((beat): beat is string => beat !== null)
     if (beats.length > 0) {
       lines.push(
         `- End the film with the close, as this chapter's last paragraphs, in this order. ` +
@@ -849,6 +996,8 @@ export function ownershipBrief(
   chapterIndex: number,
   /** The claim list's length, so the claims the outline placed nowhere can be named. */
   claimCount = 0,
+  /** An explaining film (decision 555): a chapter's claims are material, not a checklist. */
+  explaining = false,
 ): string {
   if (!outline.chapters.some((chapter) => (chapter.claims?.length ?? 0) > 0)) return ''
   const numbers = (chapters: readonly OutlineChapter[]) =>
@@ -868,7 +1017,9 @@ export function ownershipBrief(
   )
   return [
     "Claim ownership for this chapter (the numbers are the claim list's):",
-    `- Narrate in full, once, with attribution: ${list(own)}`,
+    explaining
+      ? `- Yours to tell, once, with attribution. Tell the ones this chapter's step needs, and leave out a method detail the explanation does not need: ${list(own)}`
+      : `- Narrate in full, once, with attribution: ${list(own)}`,
     `- Already told in an earlier chapter. The listener remembers: refer back in a few words at most, ` +
       `repeating no figure, date or attribution: ${list(told)}`,
     `- Owned by a later chapter. A glimpse or a hint in a few words at most; ` +
@@ -970,10 +1121,18 @@ export function buildChapterRequest(input: {
   const storylines = input.outline.storylines
     ? `Storylines: ${input.outline.storylines.join('; ')}\n\n`
     : ''
-  const ownership = ownershipBrief(input.outline, input.chapterIndex, input.claims.length)
+  // An explaining film: the viewer's scene, the return and a question at the turn (decision 555).
+  const explaining = input.intent !== 'calm' && explains(input.bible.bible)
+  const ownership = ownershipBrief(
+    input.outline,
+    input.chapterIndex,
+    input.claims.length,
+    explaining,
+  )
   const contract = tensionContract(input.outline, input.chapterIndex, input.intent, {
     wordsPerMinute: input.wordsPerMinute,
     hasIntroLine: (input.introLine?.trim() ?? '') !== '',
+    explains: explaining,
   })
   // Only a tension film's opening chapter may ask the question that ends the opening.
   const openingQuestion = input.chapterIndex === 0 && input.intent !== 'calm'
@@ -981,9 +1140,9 @@ export function buildChapterRequest(input: {
   return {
     task: 'scripting',
     system: fillSlots(
-      `${houseStyle(input.bible.bible, { openingQuestion })}
+      `${houseStyle(input.bible.bible, { openingQuestion, explains: explaining, turnQuestion: input.chapterIndex > 0 })}
 
-${craftFor(input.intent, input.bible.bible)}${scriptRules(input.bible)}${readingRule(input.readingLevel)}
+${craftFor(input.intent, input.bible.bible)}${scriptRules(input.bible)}${readingRule(input.readingLevel, explaining)}
 
 Write ONE chapter of narration as plain prose paragraphs. No headings, no
 bullet points, no lists — the words are read aloud exactly as written, and
@@ -1084,7 +1243,11 @@ supports. A sentence may rest on a claim or on a scene.
 A quote is an excerpt of its source. Only a name, figure or date that the quote prints differently is unsourced; one the quote does not print is not. A translation, or a number written with different separators, is the same fact. When you flag one, say in the message what the quote prints.
 A scene marked (unplaced) supports no checkable specific.
 Never unsourced: a transition, a characterisation, an image, the channel's reading, or a
-generalisation nobody could check.
+generalisation nobody could check.${
+        input.intent !== 'calm' && explains(input.bible.bible)
+          ? "\nNever unsourced either: the viewer's own everyday scene, told in the second person. It is invented, and it names no real person."
+          : ''
+      }
 - Unsourced: "She checked her watch at 9.40." when no claim or scene has it;
   "Three hundred people were in the room."; "He said it would never work."
 - Never unsourced: "It vanished."; "Nobody was ready for what came next.";
@@ -1537,9 +1700,9 @@ export function buildRegenerateRequest(input: {
   return {
     task: 'editing',
     system: fillSlots(
-      `${houseStyle(input.bible.bible)}
+      `${houseStyle(input.bible.bible, { explains: input.intent !== 'calm' && explains(input.bible.bible) })}
 
-${craftFor(input.intent, input.bible.bible)}${scriptRules(input.bible)}${readingRule(input.readingLevel)}
+${craftFor(input.intent, input.bible.bible)}${scriptRules(input.bible)}${readingRule(input.readingLevel, input.intent !== 'calm' && explains(input.bible.bible))}
 
 You are rewriting ONE passage of an existing chapter.
 
