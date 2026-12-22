@@ -133,6 +133,11 @@ describe('sectionIsEmpty', () => {
     expect(sectionIsEmpty({ ...EMPTY_BIBLE, researchProfile: 'science' }, 'identity')).toBe(false)
   })
 
+  test('a null style picture leaves the look section as empty as it was', () => {
+    expect(EMPTY_BIBLE.stylePicture).toBeNull()
+    expect(sectionIsEmpty(EMPTY_BIBLE, 'look')).toBe(true)
+  })
+
   test('identity is not empty when only case categories are set', () => {
     const bible = { ...EMPTY_BIBLE, caseCategories: [{ key: 'a', label: 'A', keywords: [] }] }
     expect(sectionIsEmpty(bible, 'identity')).toBe(false)
@@ -272,6 +277,16 @@ describe('sectionProgress', () => {
         'examples',
       ),
     ).toBe('44 of 44 examples written')
+  })
+
+  test('counts the style picture on a painted channel only', () => {
+    const total = (medium: 'photograph' | 'painting') =>
+      Number(
+        /of (\d+) filled/.exec(sectionProgress({ ...FIRST_CHANNEL_BIBLE, medium }, 'look'))![1],
+      )
+    // A painted channel adds the medium itself (counted once chosen away from the default)
+    // and the style picture; a photograph channel counts neither.
+    expect(total('painting')).toBe(total('photograph') + 2)
   })
 
   test('leaves the default research profile out of the Identity count, and counts science', () => {

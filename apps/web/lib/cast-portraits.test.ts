@@ -107,6 +107,14 @@ describe('portraitBrief', () => {
       'Clothing and hair fit the period: wired earphones, no smartphones.',
     )
   })
+  it('asks for one single portrait, before the period sentence', () => {
+    const brief = portraitBrief({ name: 'Maya', identityString: 'x', photos: [] }, 'front', [
+      '1940s rules',
+    ])
+    const single = 'One single portrait: no panels, captions, dates or timelines.'
+    expect(brief.prompt).toContain(single)
+    expect(brief.prompt.indexOf(single)).toBeLessThan(brief.prompt.indexOf('Clothing and hair fit'))
+  })
   it('leaves the period out when there are no rules', () => {
     const brief = portraitBrief({ name: 'Maya', identityString: 'x', photos: [] }, 'front')
     expect(brief.prompt).not.toContain('Clothing and hair fit the period')
@@ -126,7 +134,7 @@ describe('portraitBrief', () => {
     )
     expect(brief.depicts).toEqual(['Maya'])
     expect(brief.prompt).toBe(
-      "grey hoodie. A front view of the same character as the reference image, head and shoulders, in this channel's look rather than the reference image's own style.",
+      "grey hoodie. A front view of the same character as the reference image, head and shoulders, in this channel's look rather than the reference image's own style. One single portrait: no panels, captions, dates or timelines.",
     )
   })
   it('briefs from the picture alone when no look is written yet', () => {
@@ -256,6 +264,34 @@ describe('storeCastPortrait', () => {
     const stored = await storeCastPortrait(m, candidateOf(bytes), 'three-quarter')
     expect(stored).toBe(m)
     expect(dbMock.setCastPhotos).not.toHaveBeenCalled()
+  })
+  it('stores the style a portrait was drawn under', async () => {
+    const stored = await storeCastPortrait(member([]), candidateOf(bytes), 'front', {
+      styleKey: 'abc:123',
+    })
+    expect(stored.photos).toEqual([expect.objectContaining({ styleKey: 'abc:123' })])
+  })
+  it('stores no style key when none is given', async () => {
+    const stored = await storeCastPortrait(member([]), candidateOf(bytes), 'front')
+    expect('styleKey' in (stored.photos[0] as object)).toBe(false)
+  })
+  it('replaces only the generated photo of the named view', async () => {
+    const m = member([
+      photo('up-front', 'front', 'uploaded'),
+      photo('gen-front', 'front', 'generated'),
+      photo('gen-tq', 'three-quarter', 'generated'),
+    ])
+    const redrawn = await storeCastPortrait(
+      m,
+      candidateOf(Buffer.from('portrait-three')),
+      'three-quarter',
+      { replaceGeneratedView: true, styleKey: 'abc:123' },
+    )
+    expect(redrawn.photos.map((p) => p.contentHash).sort()).toEqual(
+      ['gen-front', 'up-front', hashOf(Buffer.from('portrait-three'))].sort(),
+    )
+    expect(redrawn.photos.find((p) => p.view === 'three-quarter')?.styleKey).toBe('abc:123')
+    expect(storage.deletes).toEqual(['k/gen-tq'])
   })
   it('refuses when storage is not configured', async () => {
     storage.configured = false

@@ -25,6 +25,7 @@ import {
 } from '@boom-busters/db'
 import { mockProvidersEnabled } from '@boom-busters/providers'
 import { hasEnvGroup } from '@boom-busters/schemas'
+import type { ChannelBible } from '@boom-busters/schemas'
 import { redirect } from 'next/navigation'
 import { channelFromSlug } from '@/lib/channel-context'
 import { characterPhotoUrls } from '@/lib/channel-character-photos'
@@ -65,6 +66,19 @@ const TABS = [
   'connections',
 ] as const
 type SettingsTab = (typeof TABS)[number]
+
+/** A link to look at each style picture the draft and the saved bible hold, by content hash. */
+async function stylePictureUrls(
+  bibles: readonly (ChannelBible | undefined)[],
+): Promise<Record<string, string | null>> {
+  const urls: Record<string, string | null> = {}
+  for (const bible of bibles) {
+    const picture = bible?.stylePicture
+    if (!picture || picture.contentHash in urls) continue
+    urls[picture.contentHash] = storageConfigured() ? await presignGet(picture.r2Key) : null
+  }
+  return urls
+}
 
 export default async function SettingsPage({
   params: routeParams,
@@ -362,6 +376,7 @@ export default async function SettingsPage({
         measuredPace={pace}
         character={character}
         characterPhotoUrls={character ? await characterPhotoUrls(character) : {}}
+        stylePictureUrls={await stylePictureUrls([draft?.bible, current.bible])}
         musicBeds={musicBeds.map((bed) => ({
           id: bed.id,
           title: bed.title ?? 'Untitled track',

@@ -4,6 +4,7 @@ import {
   BIBLE_SECTION_ORDER,
   EXAMPLE_SLOT_IDS,
   bibleSaveBlockers,
+  imageLookOf,
   isBibleComplete,
   jobIsRunning,
   liveFlags,
@@ -41,6 +42,7 @@ import { styleFromCharacterAction } from './channel-character-actions'
 import { ChannelCharacterCard } from './channel-character-card'
 import { CopyFromChannel, type CopySource } from './copy-from-channel'
 import { DraftWithAi } from './draft-with-ai'
+import { StylePictureField } from './style-picture-field'
 
 export interface BibleVersionView {
   id: string
@@ -75,6 +77,7 @@ export function BibleTab({
   measuredPace,
   character = null,
   characterPhotoUrls = {},
+  stylePictureUrls = {},
 }: {
   channel: { id: string; name: string; handle: string | null }
   /** The working draft, or null when there is none. */
@@ -102,6 +105,8 @@ export function BibleTab({
   character?: ChannelCharacter | null
   /** A link to look at each of the character's photos, by content hash. */
   characterPhotoUrls?: Record<string, string | null>
+  /** A link to look at the draft's and the saved style picture, by content hash. */
+  stylePictureUrls?: Record<string, string | null>
 }) {
   const router = useRouter()
   const { toast } = useToast()
@@ -157,6 +162,22 @@ export function BibleTab({
   const formProblems = Object.values(editProblems).flat()
   const blockers = draft ? [...bibleSaveBlockers(draft), ...formProblems] : []
   const locked = archived || running || busy
+  const stylePicture = bible.stylePicture
+  const stylePictureField = (
+    <StylePictureField
+      channelId={channel.id}
+      picture={
+        stylePicture
+          ? {
+              url: stylePictureUrls[stylePicture.contentHash] ?? null,
+              width: stylePicture.width,
+              height: stylePicture.height,
+            }
+          : null
+      }
+      disabled={locked}
+    />
+  )
 
   /** Runs an action, shows its refusal, takes the draft it returns and refreshes the page. */
   const act = async (run: () => Promise<Reply>, failure: string): Promise<boolean> => {
@@ -407,7 +428,7 @@ export function BibleTab({
             onProblems={setProblems}
             {...(readings ? { readings } : {})}
             {...(section === 'formats' && measuredPace !== undefined ? { pace: measuredPace } : {})}
-            {...(section === 'look' ? { styleFromPicture } : {})}
+            {...(section === 'look' ? { styleFromPicture, stylePictureField } : {})}
             {...(section === 'formats' && searchSpace
               ? {
                   space: {
@@ -449,6 +470,7 @@ export function BibleTab({
               photoUrls={characterPhotoUrls}
               disabled={archived}
               castMode={bible.castMode}
+              styleLook={imageLookOf(currentVersion.bible)}
             />
           ) : null}
         </React.Fragment>

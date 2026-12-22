@@ -253,7 +253,7 @@ describe('referenceLimits', () => {
     expect(geminiImageGen.referenceLimits('gemini-3.1-flash-image')).toEqual({
       characters: 4,
       objects: 10,
-      styles: 0,
+      styles: 1,
     })
     expect(geminiImageGen.referenceLimits('gemini-3-pro-image')).toEqual({
       characters: 5,
@@ -303,10 +303,68 @@ describe('style references', () => {
   const LABEL_TAIL =
     'Use it for the look only: palette, light and finish. Never copy its subject or its layout.'
 
-  it('reports three styles for Pro and none for Flash', () => {
+  it('reports three styles for Pro, one for Flash 3.1 and none for 2.5 Flash', () => {
     expect(geminiImageGen.referenceLimits('gemini-3-pro-image').styles).toBe(3)
-    expect(geminiImageGen.referenceLimits('gemini-3.1-flash-image').styles).toBe(0)
+    expect(geminiImageGen.referenceLimits('gemini-3.1-flash-image').styles).toBe(1)
     expect(geminiImageGen.referenceLimits('gemini-2.5-flash-image').styles).toBe(0)
+  })
+
+  it('labels a drawing style reference for the drawing style only', () => {
+    expect(
+      referenceLabel(
+        { name: "the channel's style picture", kind: 'style', styleFor: 'drawing' },
+        3,
+        3,
+      ),
+    ).toBe(
+      "Reference image 3 of 3: the channel's style picture. Use it for the drawing style only: line, colour, shading, texture, light and finish. Never copy its room, objects or layout.",
+    )
+  })
+
+  it('keeps the thumbnail style label when no styleFor is set', () => {
+    expect(referenceLabel({ name: 'thumb1', kind: 'style' }, 1, 2)).toBe(
+      `Reference image 1 of 2: thumb1. ${LABEL_TAIL}`,
+    )
+  })
+
+  it('sends one drawing style reference to Flash, after characters and objects', async () => {
+    const calls: { url: string; body: unknown }[] = []
+    await geminiImageGen.generate(
+      {
+        prompt: 'A still',
+        count: 1,
+        model: 'gemini-3.1-flash-image',
+        references: [
+          { name: 'Pic', kind: 'style', styleFor: 'drawing', mimeType: 'image/png', data: 'STY' },
+          { name: 'Room', kind: 'object', mimeType: 'image/jpeg', data: 'OBJ' },
+          { name: 'Emad', kind: 'character', mimeType: 'image/jpeg', data: 'CHR' },
+        ],
+      },
+      { apiKey: 'k', fetchImpl: fetchRecording(calls, IMAGE_REPLY) },
+    )
+    const parts = (calls[0]?.body as { contents: { parts: Record<string, unknown>[] }[] })
+      .contents[0]!.parts
+    expect(parts.filter((part) => 'inlineData' in part).map((part) => part.inlineData)).toEqual([
+      { mimeType: 'image/jpeg', data: 'CHR' },
+      { mimeType: 'image/jpeg', data: 'OBJ' },
+      { mimeType: 'image/png', data: 'STY' },
+    ])
+  })
+
+  it('refuses two style references on Flash 3.1', async () => {
+    const fetchImpl = vi.fn()
+    await expect(
+      geminiImageGen.generate(
+        {
+          prompt: 'x',
+          count: 1,
+          model: 'gemini-3.1-flash-image',
+          references: [style(1), style(2)],
+        },
+        { apiKey: 'k', fetchImpl },
+      ),
+    ).rejects.toThrow(/at most 1 style references/)
+    expect(fetchImpl).not.toHaveBeenCalled()
   })
 
   it('sends style references last, each with its label', async () => {
@@ -356,13 +414,13 @@ describe('style references', () => {
         {
           prompt: 'x',
           count: 1,
-          model: 'gemini-3.1-flash-image',
+          model: 'gemini-2.5-flash-image',
           references: [style(1)],
         },
         { apiKey: 'k', fetchImpl },
       ),
     ).rejects.toThrow(
-      'Gemini 3.1 Flash Image takes no style references. Route thumbnails at Gemini 3 Pro Image, or switch the references off.',
+      'Gemini 2.5 Flash Image takes no style references. Route thumbnails at Gemini 3 Pro Image, or switch the references off.',
     )
     expect(fetchImpl).not.toHaveBeenCalled()
   })

@@ -1,7 +1,18 @@
 // @vitest-environment node
 
 import {
+  castMembers,
+  cases,
+  channelBibles,
+  channelCharacters,
+  channels,
+  costLedger,
+  createCase,
+  createChannel,
+  createChannelCharacter,
+  createProjectFromCase,
   deleteCastMember,
+  deleteProject,
   FIXTURE_PROJECT_ID,
   getCastMember,
   insertCastMember,
@@ -14,14 +25,19 @@ import {
   seedCastFromPrincipals,
   setProjectDirection,
 } from '@boom-busters/db'
-import { mockDirectorsBook } from '@boom-busters/providers'
+import { mockDirectorsBook, mockImageGen } from '@boom-busters/providers'
 import {
   CAST_IDENTITY_MAX,
+  ChannelBibleSchema,
+  DEFAULT_SETTINGS,
   FIRST_CHANNEL_ID,
   MAX_CAST_PHOTOS,
   noticesFor,
+  styleKeyOf,
   ValidationError,
 } from '@boom-busters/schemas'
+import type { ChannelBible } from '@boom-busters/schemas'
+import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type * as Db from '@boom-busters/db'
 import type * as CastPortraits from '@/lib/cast-portraits'
@@ -35,6 +51,8 @@ import {
   createCastPhotoUploadAction,
   describeCastMemberAction,
   finaliseCastPhotoAction,
+  keepRedrawnPortraitAction,
+  redrawPortraitsAction,
   removeCastMemberAction,
   removeCastPhotoAction,
   restoreCastFromBookAction,
@@ -799,6 +817,248 @@ describeDb('cast actions (mock mode)', () => {
       const [member] = await listCastMembers(db, FIXTURE_PROJECT_ID)
       expect(member?.photos).toHaveLength(2)
       expect(member?.identityString).toBe('')
+    })
+  })
+  describe('Portraits drawn in an older style', () => {
+    const generate = vi.spyOn(mockImageGen, 'generate')
+    const picture = {
+      r2Key: 'boom-busters/channels/x/style/pic.png',
+      contentHash: 's'.repeat(64),
+      mimeType: 'image/png' as const,
+      width: 640,
+      height: 480,
+    }
+    const heldPhoto = (
+      hash: string,
+      view: 'front' | 'three-quarter',
+      origin: 'uploaded' | 'generated',
+      styleKey?: string,
+    ) => ({
+      r2Key: `boom-busters/cast/x/${hash}.png`,
+      contentHash: hash,
+      mimeType: 'image/png' as const,
+      width: 1,
+      height: 1,
+      view,
+      origin,
+      ...(styleKey ? { styleKey } : {}),
+    })
+    const made: { channelId: string; caseId: string; projectId: string }[] = []
+
+    async function makeFilm(over: Partial<ChannelBible>) {
+      const channel = await createChannel(db, {
+        name: 'Redraw test',
+        handle: null,
+        slug: `redraw-${Date.now()}-${made.length}`,
+        settings: DEFAULT_SETTINGS,
+        bible: ChannelBibleSchema.parse({ castMode: 'invented', ...over }),
+      })
+      const kase = await createCase(db, {
+        channelId: channel.id,
+        title: 'Redraw',
+        category: 'collapse',
+      })
+      const project = await createProjectFromCase(db, { caseId: kase.id, title: 'Redraw' })
+      made.push({ channelId: channel.id, caseId: kase.id, projectId: project.id })
+      return { channelId: channel.id, projectId: project.id }
+    }
+
+    afterEach(async () => {
+      for (const film of made.splice(0)) {
+        await db.delete(costLedger).where(eq(costLedger.channelId, film.channelId))
+        await deleteProject(db, film.projectId)
+        await db.delete(cases).where(eq(cases.id, film.caseId))
+        await db.delete(channelCharacters).where(eq(channelCharacters.channelId, film.channelId))
+        await db
+          .update(channels)
+          .set({ currentBibleId: null })
+          .where(eq(channels.id, film.channelId))
+        await db.delete(channelBibles).where(eq(channelBibles.channelId, film.channelId))
+        await db.delete(channels).where(eq(channels.id, film.channelId))
+      }
+    })
+
+    beforeEach(() => {
+      generate.mockClear()
+    })
+
+    const painted = {
+      medium: 'painting' as const,
+      paintedStyleLine: 'Soft gouache.',
+      stylePicture: picture,
+    }
+
+    it('redraws a generated front with no style key, from the member, with the style picture', async () => {
+      const { projectId, channelId } = await makeFilm(painted)
+      const maya = await insertCastMember(db, {
+        projectId,
+        name: 'Maya',
+        role: 'the sister',
+        kind: 'invented',
+        identityString: 'late twenties, green coat',
+      })
+      await setCastPhotos(db, maya.id, [heldPhoto('1'.repeat(64), 'front', 'generated')])
+      // The channel character's uploaded front, copied into the film as generated.
+      const character = await createChannelCharacter(db, {
+        channelId,
+        name: 'Alex',
+        role: 'the viewer',
+        identityString: 'soft jumper',
+        guardrail: '',
+      })
+      const own = heldPhoto('2'.repeat(64), 'front', 'uploaded')
+      await db
+        .update(channelCharacters)
+        .set({ photos: [own] })
+        .where(eq(channelCharacters.id, character.id))
+      const alex = await insertCastMember(db, {
+        projectId,
+        name: 'Alex',
+        role: 'the viewer',
+        kind: 'invented',
+        identityString: 'soft jumper',
+      })
+      await db
+        .update(castMembers)
+        .set({
+          channelCharacterId: character.id,
+          photos: [{ ...own, origin: 'generated' }],
+        })
+        .where(eq(castMembers.id, alex.id))
+
+      const result = await redrawPortraitsAction(projectId)
+
+      expect(result.ok).toBe(true)
+      expect(result.redraws).toHaveLength(1)
+      expect(result.redraws![0]).toMatchObject({ memberId: maya.id, view: 'front' })
+      expect(result.redraws![0]!.candidate.sourceUrl).toMatch(/^data:/)
+      expect(generate).toHaveBeenCalledTimes(1)
+      const request = generate.mock.calls[0]![0]
+      expect(request.references?.map((reference) => [reference.kind, reference.name])).toEqual([
+        ['character', 'Maya'],
+        ['style', expect.any(String)],
+      ])
+    })
+
+    it('asks for one single portrait when it redraws a flagged front', async () => {
+      const { projectId } = await makeFilm(painted)
+      const maya = await insertCastMember(db, {
+        projectId,
+        name: 'Maya',
+        role: 'the sister',
+        kind: 'invented',
+        identityString: 'late twenties, green coat',
+      })
+      await setCastPhotos(db, maya.id, [heldPhoto('1'.repeat(64), 'front', 'generated', 'old:1')])
+
+      const result = await redrawPortraitsAction(projectId)
+
+      expect(result.ok).toBe(true)
+      expect(generate.mock.calls[0]![0].prompt).toContain(
+        'One single portrait: no panels, captions, dates or timelines.',
+      )
+    })
+
+    it('redraws a three-quarter view from the current front, not from the old three-quarter', async () => {
+      const { projectId } = await makeFilm(painted)
+      const maya = await insertCastMember(db, {
+        projectId,
+        name: 'Maya',
+        role: 'the sister',
+        kind: 'invented',
+        identityString: 'late twenties, green coat',
+      })
+      const current = `${styleKeyOf({ medium: 'painting', styleLine: 'Soft gouache.', stylePicture: picture })}`
+      await setCastPhotos(db, maya.id, [
+        heldPhoto('1'.repeat(64), 'front', 'generated', current),
+        heldPhoto('3'.repeat(64), 'three-quarter', 'generated', 'old:1'),
+      ])
+
+      const result = await redrawPortraitsAction(projectId)
+
+      expect(result.redraws).toEqual([
+        expect.objectContaining({ memberId: maya.id, view: 'three-quarter' }),
+      ])
+      const request = generate.mock.calls[0]![0]
+      expect(
+        request.references?.filter((reference) => reference.kind === 'character'),
+      ).toHaveLength(1)
+    })
+
+    it('refuses on a photograph film with nothing to redraw, before spending', async () => {
+      const { projectId } = await makeFilm({ medium: 'photograph' })
+      const maya = await insertCastMember(db, {
+        projectId,
+        name: 'Maya',
+        role: 'the sister',
+        kind: 'invented',
+        identityString: 'x',
+      })
+      await setCastPhotos(db, maya.id, [heldPhoto('1'.repeat(64), 'front', 'generated')])
+      expect(await redrawPortraitsAction(projectId)).toEqual({
+        ok: false,
+        error: 'Every portrait is already in the current style.',
+      })
+      expect(generate).not.toHaveBeenCalled()
+    })
+
+    it('keeping a redraw replaces only that view and records the current style key', async () => {
+      const { projectId } = await makeFilm(painted)
+      const maya = await insertCastMember(db, {
+        projectId,
+        name: 'Maya',
+        role: 'the sister',
+        kind: 'invented',
+        identityString: 'x',
+      })
+      await setCastPhotos(db, maya.id, [
+        heldPhoto('1'.repeat(64), 'front', 'generated', 'old:1'),
+        heldPhoto('3'.repeat(64), 'three-quarter', 'generated', 'old:1'),
+      ])
+
+      expect(
+        await keepRedrawnPortraitAction({
+          memberId: maya.id,
+          view: 'front',
+          r2Key: null,
+          ...candidate,
+        }),
+      ).toEqual({ ok: true })
+
+      const after = (await getCastMember(db, maya.id))!
+      expect(after.photos).toHaveLength(2)
+      const front = after.photos.find((photo) => photo.view === 'front')!
+      expect(front.contentHash).not.toBe('1'.repeat(64))
+      expect(front.styleKey).toBe(
+        styleKeyOf({ medium: 'painting', styleLine: 'Soft gouache.', stylePicture: picture }),
+      )
+      // The three-quarter view is untouched.
+      expect(after.photos.find((photo) => photo.view === 'three-quarter')).toMatchObject({
+        contentHash: '3'.repeat(64),
+        styleKey: 'old:1',
+      })
+    })
+
+    it('refuses to keep a redraw for a candidate key outside the project stills prefix', async () => {
+      const { projectId } = await makeFilm(painted)
+      const maya = await insertCastMember(db, {
+        projectId,
+        name: 'Maya',
+        role: 'the sister',
+        kind: 'invented',
+        identityString: 'x',
+      })
+      await setCastPhotos(db, maya.id, [heldPhoto('1'.repeat(64), 'front', 'generated', 'old:1')])
+      const result = await keepRedrawnPortraitAction({
+        memberId: maya.id,
+        view: 'front',
+        r2Key: 'boom-busters/stills/01HZZZZZZZZZZZZZZZZZZZZZZZ/foreign.png',
+        sourceUrl: 'https://example.com/x.png',
+        width: 10,
+        height: 10,
+      })
+      expect(result.ok).toBe(false)
+      expect((await getCastMember(db, maya.id))!.photos[0]!.contentHash).toBe('1'.repeat(64))
     })
   })
 })

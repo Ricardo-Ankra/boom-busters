@@ -73,6 +73,7 @@ beforeEach(() => {
   mocks.getCastMember.mockResolvedValue(maya)
   mocks.generatePortraitCandidates.mockResolvedValue([candidate])
   mocks.storeCastPortrait.mockResolvedValue(maya)
+  mocks.channelForProject.mockResolvedValue({ bible: {} })
 })
 
 describe('portraitsDue', () => {
@@ -132,6 +133,29 @@ describe('makePortrait', () => {
     expect(await makePortrait('maya')).toEqual({ ok: true })
     expect(mocks.generatePortraitCandidates).toHaveBeenCalledWith(maya, 'front')
     expect(mocks.storeCastPortrait).toHaveBeenCalledWith(maya, candidate, 'front')
+  })
+
+  it('stamps the style key of a painted channel on the stored portrait', async () => {
+    mocks.channelForProject.mockResolvedValue({
+      bible: {
+        medium: 'painting',
+        paintedStyleLine: 'Soft gouache.',
+        stylePicture: {
+          r2Key: 'boom-busters/style/c1/pic1.png',
+          contentHash: 'pic1',
+          mimeType: 'image/png',
+          width: 800,
+          height: 600,
+        },
+      },
+    })
+    expect(await makePortrait('maya')).toEqual({ ok: true })
+    expect(mocks.storeCastPortrait).toHaveBeenCalledWith(
+      maya,
+      candidate,
+      'front',
+      expect.objectContaining({ styleKey: expect.stringMatching(/^pic1:/) }),
+    )
   })
 
   it('buys nothing for a member who already has a photo', async () => {

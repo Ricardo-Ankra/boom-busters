@@ -2,6 +2,8 @@
 
 import {
   createChannelCharacter,
+  currentBible,
+  getBibleDraft,
   dismissChannelCharacter,
   getActiveChannelCharacter,
   setChannelCharacterPhotos,
@@ -13,6 +15,8 @@ import {
   castPhotoExtension,
   CastPhotoMimeSchema,
   CHANNEL_CHARACTER_ROLE,
+  imageLookOf,
+  styleKeyOf,
   UlidSchema,
   ValidationError,
 } from '@boom-busters/schemas'
@@ -100,6 +104,12 @@ async function ownCharacter(
   const character = await getActiveChannelCharacter(db, channelId)
   if (!character || character.id !== characterId) return { ok: false, error: NO_CHARACTER }
   return character
+}
+
+/** The style the channel's portraits are drawn under now (its CURRENT bible; no film is involved). */
+async function currentStyleKey(channelId: string): Promise<string | null> {
+  const channel = await findChannel(channelId)
+  return channel ? styleKeyOf(imageLookOf(channel.bible)) : null
 }
 
 async function saved(character: ChannelCharacter): Promise<Saved> {
@@ -198,6 +208,7 @@ export async function chooseCharacterCandidateAction(
   const key = channelCharacterPhotoKey({ channelId, characterId, hash: contentHash, ext: 'png' })
   try {
     await putObject(key, bytes, 'image/png')
+    const styleKey = await currentStyleKey(channelId)
     const front: CastPhoto = {
       r2Key: key,
       contentHash,
@@ -206,6 +217,7 @@ export async function chooseCharacterCandidateAction(
       height: candidate.height,
       view: 'front',
       origin: 'generated',
+      ...(styleKey ? { styleKey } : {}),
     }
     const updated = await setChannelCharacterPhotos(db, characterId, [front])
     refresh(channel.slug)
@@ -247,6 +259,7 @@ export async function drawThreeQuarterAction(
     }
     const key = channelCharacterPhotoKey({ channelId, characterId, hash: contentHash, ext: 'png' })
     await putObject(key, bytes, 'image/png')
+    const styleKey = await currentStyleKey(channelId)
     const photo: CastPhoto = {
       r2Key: key,
       contentHash,
@@ -255,6 +268,7 @@ export async function drawThreeQuarterAction(
       height: view.height ?? 1024,
       view: 'three-quarter',
       origin: 'generated',
+      ...(styleKey ? { styleKey } : {}),
     }
     const updated = await setChannelCharacterPhotos(db, characterId, [...kept, photo])
     refresh(channel.slug)
@@ -515,9 +529,10 @@ export async function removeChannelCharacterAction(
 }
 
 /**
- * A painted style line read from the recurring character's picture, for the
- * Look form's Painted style field. Nothing is saved: the line fills the form,
- * and the owner saves the bible as with any other edit.
+ * A painted style line read from the channel's style picture, else the
+ * recurring character's picture, for the Look form's Painted style field.
+ * Nothing is saved: the line fills the form, and the owner saves the bible as
+ * with any other edit.
  */
 export async function styleFromCharacterAction(
   channelId: string,
@@ -527,7 +542,12 @@ export async function styleFromCharacterAction(
   if ('ok' in channel) return channel
   try {
     const character = await getActiveChannelCharacter(db, channelId)
-    const { styleLine } = await describeCharacterStyle(channelId, character)
+    // The picture the owner is editing wins over the saved one, as the form does.
+    const draft = await getBibleDraft(db, channelId)
+    const stylePicture = draft
+      ? draft.bible.stylePicture
+      : (await currentBible(db, channelId)).bible.stylePicture
+    const { styleLine } = await describeCharacterStyle(channelId, character, stylePicture)
     return { ok: true, styleLine }
   } catch (error) {
     return failure(error, 'The style could not be written from the picture.')

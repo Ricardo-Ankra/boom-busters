@@ -70,6 +70,7 @@ export function BibleSectionCard({
   space,
   pace,
   styleFromPicture,
+  stylePictureField,
 }: {
   section: BibleSection
   bible: ChannelBible
@@ -96,6 +97,8 @@ export function BibleSectionCard({
   pace?: MeasuredPaceView | null
   /** The Look card's Write from the character's picture button. */
   styleFromPicture?: StyleFromPicture
+  /** The Look card's style picture field, for a painted channel. */
+  stylePictureField?: React.ReactNode
 }) {
   const label = sectionStatusLabel(bible, section, status)
   const ChipIcon = CHIP_ICON[label]
@@ -250,6 +253,7 @@ export function BibleSectionCard({
             onChange={(key, value) => setValues((current) => ({ ...current, [key]: value }))}
             {...(pace !== undefined ? { pace } : {})}
             {...(styleFromPicture ? { styleFromPicture } : {})}
+            {...(stylePictureField ? { stylePictureField } : {})}
           />
         ) : (
           <SectionView
@@ -261,6 +265,7 @@ export function BibleSectionCard({
             {...(readings ? { readings } : {})}
             {...(space ? { space } : {})}
             {...(pace !== undefined ? { pace } : {})}
+            {...(stylePictureField ? { stylePictureField } : {})}
           />
         )}
       </div>

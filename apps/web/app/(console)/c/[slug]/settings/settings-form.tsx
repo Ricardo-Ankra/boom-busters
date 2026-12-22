@@ -4,6 +4,7 @@ import {
   type BibleDraft,
   type ChannelCharacter,
   type GradePreset,
+  imageLookOf,
   type Settings,
   type SettingsPatch,
 } from '@boom-busters/schemas'
@@ -112,6 +113,7 @@ export function SettingsForm({
   measuredPace,
   character = null,
   characterPhotoUrls = {},
+  stylePictureUrls = {},
   musicBeds = [],
 }: {
   initialSettings: Settings
@@ -191,6 +193,8 @@ export function SettingsForm({
   character?: ChannelCharacter | null
   /** A link to look at each of that character's photos, by content hash. */
   characterPhotoUrls?: Record<string, string | null>
+  /** A link to look at the draft's and the saved style picture, by content hash. */
+  stylePictureUrls?: Record<string, string | null>
   measureCount?: number
   /** The shared music library, newest first, for the Brand Kit tab's default bed. */
   musicBeds?: readonly MusicBedOption[]
@@ -350,6 +354,7 @@ export function SettingsForm({
               {...(measuredPace !== undefined ? { measuredPace } : {})}
               character={character}
               characterPhotoUrls={characterPhotoUrls}
+              stylePictureUrls={stylePictureUrls}
             />
           </Lock>
         </TabsContent>
@@ -357,7 +362,13 @@ export function SettingsForm({
         <TabsContent value="models">
           <Lock archived={channel.archived}>
             {' '}
-            <ModelsTab settings={settings} saving={saving} commit={commit} options={modelOptions} />
+            <ModelsTab
+              settings={settings}
+              saving={saving}
+              commit={commit}
+              options={modelOptions}
+              look={imageLookOf((currentVersion ?? { bible: channel.bible }).bible)}
+            />
           </Lock>
         </TabsContent>
 

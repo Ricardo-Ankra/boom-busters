@@ -9,6 +9,13 @@ import { FIXTURE_CHANNEL_VIEW } from './channel-view-fixture'
 const draftBibleAction = vi.fn()
 const estimateBibleResearchAction = vi.fn()
 const startBibleResearchAction = vi.fn()
+vi.mock('./style-picture-actions', () => ({
+  createStylePictureUploadAction: vi.fn(),
+  finaliseStylePictureAction: vi.fn(),
+  drawStyleScenesAction: vi.fn(),
+  chooseStyleSceneAction: vi.fn(),
+  removeStylePictureAction: vi.fn(),
+}))
 vi.mock('./channel-character-actions', () => ({
   saveChannelCharacterAction: vi.fn(),
   drawCharacterCandidatesAction: vi.fn(),

@@ -14,6 +14,7 @@ import {
   isBibleComplete,
   missingBibleFields,
   slugFromName,
+  styleKeyOf,
   upgradeStoredBible,
 } from './channels'
 import { defaultFormat } from './formats'
@@ -285,6 +286,7 @@ describe('medium', () => {
       'castMode',
       'medium',
       'paintedStyleLine',
+      'stylePicture',
       'directionRulesMd',
     ])
   })
@@ -357,5 +359,46 @@ describe('paintedGraphicsOf', () => {
       paperGround: true,
       strokeRole: null,
     })
+  })
+})
+
+describe('the style picture', () => {
+  const pic = {
+    r2Key: 'boom-busters/style/c1/abc.png',
+    contentHash: 'abc',
+    mimeType: 'image/png' as const,
+    width: 1024,
+    height: 768,
+  }
+  const painted = ChannelBibleSchema.parse({ medium: 'painting', paintedStyleLine: 'Gouache.' })
+
+  it('defaults to null, on write and on reading a stored bible without the key', () => {
+    expect(ChannelBibleSchema.parse({}).stylePicture).toBeNull()
+    const { stylePicture: _gone, ...stored } = ChannelBibleSchema.parse({})
+    expect(ChannelBibleReadSchema.parse(stored)).toMatchObject({ stylePicture: null })
+  })
+
+  it('goes into a painted look and never into a photograph look', () => {
+    expect(imageLookOf({ ...painted, stylePicture: pic })).toEqual({
+      medium: 'painting',
+      styleLine: 'Gouache.',
+      stylePicture: pic,
+    })
+    expect(imageLookOf(painted)).toEqual({ medium: 'painting', styleLine: 'Gouache.' })
+    const photograph = ChannelBibleSchema.parse({ stylePicture: pic })
+    expect(imageLookOf(photograph)).toEqual({ medium: 'photograph' })
+  })
+
+  it('keys the style by the line and by the picture, and not at all for a photograph', () => {
+    const base = styleKeyOf(imageLookOf(painted))
+    expect(base).toMatch(/^none:[0-9a-f]{8}$/)
+    expect(styleKeyOf(imageLookOf({ ...painted, paintedStyleLine: 'Oils.' }))).not.toBe(base)
+    const withPicture = styleKeyOf(imageLookOf({ ...painted, stylePicture: pic }))
+    expect(withPicture).not.toBe(base)
+    expect(withPicture).toMatch(/^abc:/)
+    expect(
+      styleKeyOf(imageLookOf({ ...painted, stylePicture: { ...pic, contentHash: 'def' } })),
+    ).not.toBe(withPicture)
+    expect(styleKeyOf({ medium: 'photograph' })).toBeNull()
   })
 })

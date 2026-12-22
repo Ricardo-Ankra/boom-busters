@@ -1,4 +1,4 @@
-import type { ChannelCharacter } from '@boom-busters/schemas'
+import type { ChannelCharacter, ImageLook } from '@boom-busters/schemas'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -91,6 +91,7 @@ function renderCard(
     disabled?: boolean
     castMode?: 'real' | 'invented'
     photoUrls?: Record<string, string | null>
+    styleLook?: ImageLook
   } = {},
 ) {
   return render(
@@ -100,6 +101,7 @@ function renderCard(
       photoUrls={over.photoUrls ?? {}}
       disabled={over.disabled ?? false}
       castMode={over.castMode ?? 'invented'}
+      {...(over.styleLook ? { styleLook: over.styleLook } : {})}
     />,
   )
 }
@@ -553,5 +555,51 @@ describe('ChannelCharacterCard', () => {
     for (const name of ['Edit', 'Upload picture', 'Draw candidates', 'Remove']) {
       expect((screen.getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(true)
     }
+  })
+
+  describe('the older-style badge', () => {
+    const BADGE = 'Drawn in an older style'
+    const paintedLook: ImageLook = {
+      medium: 'painting',
+      styleLine: 'Soft gouache.',
+      stylePicture: {
+        r2Key: 'boom-busters/channels/c/style/p.png',
+        contentHash: 'p'.repeat(64),
+        mimeType: 'image/png',
+        width: 1,
+        height: 1,
+      },
+    }
+    const uploadedFront = { ...photo('front', 'u'.repeat(64)), origin: 'uploaded' as const }
+
+    it('flags a generated three-quarter view whose key is old, and only that one', () => {
+      renderCard({
+        character: character(
+          [uploadedFront, { ...photo('three-quarter', 'b'.repeat(64)), styleKey: 'old:1' }],
+          { reference },
+        ),
+        styleLook: paintedLook,
+        photoUrls: { ['b'.repeat(64)]: 'https://r2/b' },
+      })
+      expect(screen.getAllByText(BADGE)).toHaveLength(1)
+      const flagged = screen.getByText(BADGE).closest('div')!
+      expect(within(flagged).getByAltText('Alex, three-quarter view')).toBeTruthy()
+    })
+
+    it('never flags the uploaded front or the reference, even with no key', () => {
+      renderCard({
+        character: character([uploadedFront], { reference }),
+        styleLook: paintedLook,
+      })
+      expect(screen.queryByText(BADGE)).toBeNull()
+    })
+
+    it('shows no badge on a photograph look, or when no look is given', () => {
+      const old = character([{ ...photo('three-quarter', 'b'.repeat(64)), styleKey: 'old:1' }])
+      renderCard({ character: old, styleLook: { medium: 'photograph' } })
+      expect(screen.queryByText(BADGE)).toBeNull()
+      renderCard({ character: old })
+      expect(screen.queryByText(BADGE)).toBeNull()
+    })
   })
 })

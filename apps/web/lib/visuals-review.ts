@@ -95,6 +95,7 @@ import {
   routeForBrief,
   stillBriefPriceUsd,
   stillPromptFor,
+  stillStyleNote,
   stillsEstimateUsd,
 } from './visual-assets'
 import {
@@ -236,6 +237,11 @@ export interface SlotView {
   scene: string | null
   /** The full prompt the still would be sent with now, for the card's disclosure. */
   promptSent: string | null
+  /**
+   * Said under the prompt when the routed model has no style slot, so the
+   * channel's style picture is left out. Null when it travels or there is none.
+   */
+  styleNote: string | null
   /**
    * What one Regenerate of this still will spend, in USD: its own route, its
    * own references, priced by the function the Fetch estimate uses (decision
@@ -1184,6 +1190,18 @@ export async function visualsReviewModel(
               imageLookOf(bible),
             )
           : null,
+      styleNote:
+        parsed.success && parsed.data.type === 'still'
+          ? stillStyleNote(
+              parsed.data,
+              cast,
+              sets,
+              settings.modelRouting,
+              storedRoute,
+              catalogue,
+              imageLookOf(bible),
+            )
+          : null,
       stillEstimateUsd:
         parsed.success && parsed.data.type === 'still'
           ? stillBriefPriceUsd(
@@ -1193,6 +1211,8 @@ export async function visualsReviewModel(
               settings.modelRouting,
               storedRoute,
               catalogue,
+              'still',
+              { imageLook: imageLookOf(bible) },
             )
           : null,
       candidates: ordered.slice(0, CANDIDATES_SHOWN),

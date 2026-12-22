@@ -175,6 +175,7 @@ export function DirectionCard({
   act,
   notices = [],
   castMode = 'real',
+  styleWarnings = [],
 }: {
   projectId: string
   direction: DirectorsBook | null
@@ -187,6 +188,8 @@ export function DirectionCard({
   notices?: readonly Notice[]
   /** The channel's cast mode: an invented one shows the characters field even while the book has none. */
   castMode?: CastMode
+  /** Still routes that cannot carry the channel's style picture, from the film's own bible. */
+  styleWarnings?: readonly string[]
 }) {
   const [form, setForm] = React.useState<DirectionForm | null>(direction ? toForm(direction) : null)
   // Keyed on the book's content, not its identity. Every router.refresh()
@@ -209,6 +212,11 @@ export function DirectionCard({
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         <Notices notices={notices} />
+        {styleWarnings.map((warning) => (
+          <p key={warning} className="text-[13px] text-[var(--color-warning)]">
+            {warning}
+          </p>
+        ))}
         {form ? (
           <>
             <p className="text-[13px] text-[var(--color-text-secondary)]">

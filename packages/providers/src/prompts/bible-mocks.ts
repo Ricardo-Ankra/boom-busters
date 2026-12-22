@@ -62,6 +62,7 @@ export const PSYCHOLOGY_TEST_BIBLE: ChannelBible = {
   castMode: 'real',
   medium: 'photograph',
   paintedStyleLine: DEFAULT_PAINTED_STYLE_LINE,
+  stylePicture: null,
   examples: {
     'script-channel-subject': 'how minds work, from landmark experiments to everyday biases',
     'script-elegant-variation':

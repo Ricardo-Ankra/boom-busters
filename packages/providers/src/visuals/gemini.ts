@@ -162,7 +162,7 @@ const UNDOCUMENTED_LIMITS: ReferenceLimits = { characters: 3, objects: 2, styles
  */
 const REFERENCE_LIMITS: Record<string, ReferenceLimits> = {
   'gemini-2.5-flash-image': UNDOCUMENTED_LIMITS,
-  'gemini-3.1-flash-image': { characters: 4, objects: 10, styles: 0 },
+  'gemini-3.1-flash-image': { characters: 4, objects: 10, styles: 1 },
   'gemini-3-pro-image': { characters: 5, objects: 6, styles: 3 },
   // The same column of Google's table as 3.1 Flash (read 2026-12-21).
   'gemini-nano-banana-3': { characters: 4, objects: 10, styles: 0 },
@@ -192,10 +192,13 @@ function flagsOf(modelId: string): string {
  * it names, so the negative wording only contradicted the sheet.
  */
 export function referenceLabel(
-  reference: Pick<ImageReference, 'name' | 'kind' | 'facing'>,
+  reference: Pick<ImageReference, 'name' | 'kind' | 'facing' | 'styleFor'>,
   position: number,
   total: number,
 ): string {
+  if (reference.kind === 'style' && reference.styleFor === 'drawing') {
+    return `Reference image ${position} of ${total}: ${reference.name}. Use it for the drawing style only: line, colour, shading, texture, light and finish. Never copy its room, objects or layout.`
+  }
   const role =
     reference.kind === 'base'
       ? 'keep everything in it except what the text asks to change'

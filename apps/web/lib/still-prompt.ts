@@ -54,8 +54,11 @@ export function referenceBudgets(
 ): {
   characters: number
   objects: number
+  styles: number
 } {
   return {
+    // The channel's one style picture: never more than one, however many the model takes.
+    styles: Math.min(1, limits.styles),
     characters: Math.min(MAX_CHARACTER_REFERENCES, limits.characters),
     // An occupants shot spends one object slot more, on the occupied view of
     // its room, so the camera's wall is not given up for it; the model's own
@@ -169,6 +172,11 @@ export function routeForBrief(
  */
 export const REFERENCE_MARKER = 'References attached:'
 
+/** What the inventory calls the channel's style picture, and the drawing-style instruction that goes with it. */
+export const STYLE_PICTURE_NAME = "the channel's style picture"
+export const STYLE_PICTURE_SENTENCE =
+  "Draw the whole image, every person and the room, in the drawing style of the channel's style picture: its line, colour, shading, texture, light and finish."
+
 /** "2 photographs", "1 photograph" — the inventory counts what really travelled. */
 export function photographCount(count: number, painted = false): string {
   const noun = painted ? 'reference image' : 'photograph'
@@ -243,8 +251,10 @@ export function referenceSentences(
   hasCamera: boolean,
   imageLook?: ImageLook,
   occupants?: { labels: readonly string[]; travelled: boolean } | null,
+  style = false,
 ): string[] {
-  if (people.length === 0 && set === null) return []
+  if (people.length === 0 && set === null)
+    return style ? [`${REFERENCE_MARKER} ${STYLE_PICTURE_NAME}.`] : []
   const occupied = occupants?.travelled === true && set !== null
   const painted = imageLook?.medium === 'painting'
   const noun = painted ? 'reference images' : 'photographs'
@@ -256,16 +266,23 @@ export function referenceSentences(
     ...(set && occupied
       ? [`${photographCount(1, painted)} of ${set.name} with its occupants`]
       : []),
+    ...(style ? [STYLE_PICTURE_NAME] : []),
   ])
   const sentences = [`${REFERENCE_MARKER} ${inventory}.`]
   if (people.length > 0) {
     const names = andList(people.map((person) => person.name))
     sentences.push(
       // Glasses and hair named (live run 10): "the face" alone let a close
-      // shot drop the glasses every photograph showed.
-      `The ${noun} of ${names} are for likeness only: match ` +
-        `${people.length === 1 ? 'the face' : 'each face'} exactly, with its hair, facial hair ` +
-        `and glasses, while clothing, pose and expression follow the text above.`,
+      // shot drop the glasses every photograph showed. A painted channel's
+      // references are the cast's own pictures, so the face is all they give.
+      painted
+        ? `The ${noun} of ${names} give ${people.length === 1 ? 'the face' : 'each face'}, hair, ` +
+            `facial hair and glasses only, never their drawing style; clothing, pose and ` +
+            `expression follow the text above, and ` +
+            `${people.length === 1 ? names : 'each of them'} is redrawn in the channel's style.`
+        : `The ${noun} of ${names} are for likeness only: match ` +
+            `${people.length === 1 ? 'the face' : 'each face'} exactly, with its hair, facial hair ` +
+            `and glasses, while clothing, pose and expression follow the text above.`,
       // Live runs 9 and 11: an extra came out as a second copy of the cast
       // member, the same beard and glasses on a stranger.
       `Everyone else in the frame is a different person, ${occupied ? 'apart from the occupants, ' : ''}unlike ` +
@@ -309,6 +326,8 @@ export interface StillReferencePlan {
   setName: string | null
   /** The occupied view travelled, as the first plate. */
   occupied: boolean
+  /** The channel's style picture travels: a painting look with a picture, and a model that takes one. */
+  style: boolean
   /** The set's occupants, parsed whenever the shot is an occupants shot, whether or not the view travelled. */
   occupants: { label: string; look: string }[]
 }
@@ -323,10 +342,16 @@ export interface StillReferencePlan {
 export function planStillReferences(
   members: readonly CastMember[],
   set: ProjectSet | null,
-  budgets: { characters: number; objects: number },
+  budgets: { characters: number; objects: number; styles?: number },
   facing?: SetPlateDirection,
-  occupants?: boolean,
+  lookOrOccupants?: ImageLook | boolean,
+  occupantsAfterLook?: boolean,
 ): StillReferencePlan {
+  // The fifth argument was the occupants flag before the look arrived; it
+  // still may be, so every older caller keeps its meaning.
+  const look = typeof lookOrOccupants === 'object' ? lookOrOccupants : undefined
+  const occupants =
+    typeof lookOrOccupants === 'boolean' ? lookOrOccupants : occupantsAfterLook === true
   const photos = spreadReferencePhotos(members, budgets.characters)
   // A set whose occupants were cleared makes the flag stale: with no people
   // named the shot is not an occupants shot, so the view with people in it
@@ -349,6 +374,7 @@ export function planStillReferences(
     })),
     setName: plates.length > 0 && set ? set.name : null,
     occupied: view !== null,
+    style: look?.medium === 'painting' && Boolean(look.stylePicture) && (budgets.styles ?? 0) > 0,
     occupants: parsed,
   }
 }
@@ -376,6 +402,8 @@ export interface StillPromptInput {
   occupants?: readonly { label: string; look: string }[]
   /** The occupied view travelled with this still. */
   occupiedTravelled?: boolean
+  /** The channel's style picture travels with this image (a painting look with a picture). */
+  styleTravels?: boolean
 }
 
 /**
@@ -395,6 +423,7 @@ export function assembleStillPrompt(input: StillPromptInput): string {
       ? describeCamera(input.camera, input.layout, input.shotSize, look)
       : null
   const occupants = input.occupants ?? []
+  const style = input.styleTravels === true && look.medium === 'painting'
   const references = referenceSentences(
     input.people,
     input.set,
@@ -406,7 +435,9 @@ export function assembleStillPrompt(input: StillPromptInput): string {
           travelled: input.occupiedTravelled === true,
         }
       : null,
+    style,
   )
+  const styleSentence = style ? STYLE_PICTURE_SENTENCE : ''
   return [
     kind === 'plate' || portrait ? '' : framingLead(input.camera, input.shotSize, look),
     camera ?? '',
@@ -419,8 +450,11 @@ export function assembleStillPrompt(input: StillPromptInput): string {
           .join('; ')}.`
       : '',
     kind === 'teaser' || kind === 'short' ? TEASER_COMPOSITION : '',
+    // A portrait has no scene to close on, so the style comes first among the references.
+    portrait ? styleSentence : '',
     references.join(' '),
-    portrait ? portraitLine(look) : kind === 'plate' ? plateLine(look) : sceneLine(look),
+    portrait ? '' : styleSentence,
+    portrait ? portraitLine(look, style) : kind === 'plate' ? plateLine(look) : sceneLine(look),
   ]
     .filter((part) => part.trim() !== '')
     .join('\n\n')

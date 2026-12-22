@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_PAINTED_STYLE_LINE } from '@boom-busters/schemas'
-import type { CastMember, ProjectSet } from '@boom-busters/schemas'
+import type { CastMember, ImageLook, ProjectSet } from '@boom-busters/schemas'
 import {
   PHOTOGRAPH_LINE,
   PLATE_PHOTOGRAPH_LINE,
@@ -17,6 +17,8 @@ import {
   referenceSentences,
   sceneOf,
   stillOccupants,
+  STYLE_PICTURE_NAME,
+  STYLE_PICTURE_SENTENCE,
 } from './still-prompt'
 
 const photo = (key: string) => ({
@@ -81,10 +83,11 @@ describe('an occupants shot (set occupants)', () => {
   it('raises the object budget by one only for an occupants shot', () => {
     expect(
       referenceBudgets({ characters: 4, objects: 10, styles: 0 }, { occupants: true }),
-    ).toEqual({ characters: 3, objects: 3 })
+    ).toEqual({ characters: 3, objects: 3, styles: 0 })
     expect(referenceBudgets({ characters: 4, objects: 10, styles: 0 })).toEqual({
       characters: 3,
       objects: 2,
+      styles: 0,
     })
     expect(
       referenceBudgets({ characters: 4, objects: 2, styles: 0 }, { occupants: true }).objects,
@@ -600,5 +603,137 @@ describe('depictedFrom with the channel character', () => {
   it('keeps the cast order when no channel character is depicted', () => {
     const cast = [extra('Ben'), extra('Cleo')]
     expect(depictedFrom(brief(['Cleo', 'Ben']), cast).map((m) => m.name)).toEqual(['Ben', 'Cleo'])
+  })
+})
+
+describe('the channel style picture', () => {
+  const picture = {
+    r2Key: 'style/a',
+    contentHash: 'a',
+    mimeType: 'image/png' as const,
+    width: 1024,
+    height: 1024,
+  }
+  const painted = { medium: 'painting', styleLine: DEFAULT_PAINTED_STYLE_LINE } as const
+  const paintedWithPicture = { ...painted, stylePicture: picture } as ImageLook
+  const base = { scene: 'A woman reads a letter.', layout: '', people: [], set: null }
+
+  it('words a painted likeness as face only, redrawn in the channel style', () => {
+    const one = referenceSentences([{ name: 'Ricardo', photos: 1 }], null, false, painted)
+    expect(one).toContain(
+      "The reference images of Ricardo give the face, hair, facial hair and glasses only, never their drawing style; clothing, pose and expression follow the text above, and Ricardo is redrawn in the channel's style.",
+    )
+    const two = referenceSentences(
+      [
+        { name: 'Ricardo', photos: 1 },
+        { name: 'Teresa', photos: 1 },
+      ],
+      null,
+      false,
+      painted,
+    )
+    expect(two).toContain(
+      "The reference images of Ricardo and Teresa give each face, hair, facial hair and glasses only, never their drawing style; clothing, pose and expression follow the text above, and each of them is redrawn in the channel's style.",
+    )
+  })
+
+  it('keeps the photograph likeness sentence as it was', () => {
+    const [, likeness] = referenceSentences([{ name: 'Ricardo', photos: 1 }], null, false)
+    expect(likeness).toBe(
+      'The photographs of Ricardo are for likeness only: match the face exactly, with its hair, facial hair and glasses, while clothing, pose and expression follow the text above.',
+    )
+  })
+
+  it('counts the style picture in the inventory, last', () => {
+    expect(STYLE_PICTURE_NAME).toBe("the channel's style picture")
+    const [one] = referenceSentences(
+      [{ name: 'Ricardo', photos: 1 }],
+      null,
+      false,
+      painted,
+      null,
+      true,
+    )
+    expect(one).toBe(
+      "References attached: 1 reference image of Ricardo and the channel's style picture.",
+    )
+    const [two] = referenceSentences(
+      [{ name: 'Ricardo', photos: 1 }],
+      { name: 'the Landing', plates: 2 },
+      false,
+      painted,
+      null,
+      true,
+    )
+    expect(two).toBe(
+      "References attached: 1 reference image of Ricardo, 2 reference images of the Landing and the channel's style picture.",
+    )
+  })
+
+  it('names only the style picture when it is the sole reference', () => {
+    expect(referenceSentences([], null, false, painted, null, true)).toEqual([
+      "References attached: the channel's style picture.",
+    ])
+    expect(referenceSentences([], null, false, painted, null, false)).toEqual([])
+  })
+
+  it('puts the style sentence in its own paragraph before the closing line', () => {
+    const text = assembleStillPrompt({ ...base, imageLook: paintedWithPicture, styleTravels: true })
+    const paragraphs = text.split('\n\n')
+    expect(paragraphs[paragraphs.length - 2]).toBe(STYLE_PICTURE_SENTENCE)
+    expect(paragraphs[paragraphs.length - 1]).toMatch(
+      new RegExp(`^${DEFAULT_PAINTED_STYLE_LINE.slice(0, 20)}`),
+    )
+    expect(paragraphs).toContain("References attached: the channel's style picture.")
+  })
+
+  it('leaves the prompt as it was when the picture does not travel', () => {
+    expect(assembleStillPrompt({ ...base, imageLook: paintedWithPicture })).toBe(
+      assembleStillPrompt({ ...base, imageLook: painted }),
+    )
+    expect(assembleStillPrompt({ ...base, imageLook: paintedWithPicture })).not.toContain(
+      STYLE_PICTURE_SENTENCE,
+    )
+  })
+
+  it('puts the style sentence before the references in a portrait, closing line last', () => {
+    const text = assembleStillPrompt({
+      ...base,
+      kind: 'portrait',
+      people: [{ name: 'Ricardo', photos: 1 }],
+      imageLook: paintedWithPicture,
+      styleTravels: true,
+    })
+    const paragraphs = text.split('\n\n')
+    const at = paragraphs.indexOf(STYLE_PICTURE_SENTENCE)
+    expect(at).toBeGreaterThan(0)
+    expect(paragraphs[at + 1]).toMatch(/^References attached:/)
+    const closing = paragraphs[paragraphs.length - 1]
+    expect(closing).not.toContain('even flat light')
+    expect(closing).toContain("light, colour and finish as in the channel's style picture,")
+    expect(closing).toContain('plain neutral background')
+  })
+
+  it('leaves the painted portrait line unchanged without a picture', () => {
+    const text = assembleStillPrompt({ ...base, kind: 'portrait', imageLook: painted })
+    expect(text).toContain('even flat light, plain neutral background')
+  })
+
+  it('plans the style reference only for a painting with a picture and a style budget', () => {
+    const budgets = { characters: 3, objects: 2, styles: 1 }
+    expect(planStillReferences([], null, budgets, undefined, paintedWithPicture).style).toBe(true)
+    expect(
+      planStillReferences([], null, { ...budgets, styles: 0 }, undefined, paintedWithPicture).style,
+    ).toBe(false)
+    expect(planStillReferences([], null, budgets, undefined, painted).style).toBe(false)
+    expect(planStillReferences([], null, budgets, undefined, { medium: 'photograph' }).style).toBe(
+      false,
+    )
+    expect(planStillReferences([], null, budgets).style).toBe(false)
+  })
+
+  it('caps the style budget at one', () => {
+    expect(referenceBudgets({ characters: 4, objects: 10, styles: 3 }).styles).toBe(1)
+    expect(referenceBudgets({ characters: 4, objects: 10, styles: 0 }).styles).toBe(0)
   })
 })

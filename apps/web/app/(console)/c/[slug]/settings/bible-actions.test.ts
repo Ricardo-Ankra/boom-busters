@@ -393,6 +393,23 @@ describeDb('the bible edit, approve, save and discard actions', () => {
     await db.delete(bibleDrafts)
   })
 
+  it('refuses a style picture in a look edit, and opens no draft for it', async () => {
+    const result = await editBibleSectionAction(FIRST_CHANNEL_ID, 'look', {
+      stylePicture: {
+        r2Key: 'boom-busters/channels/x/style/a.png',
+        contentHash: 'a'.repeat(64),
+        mimeType: 'image/png',
+        width: 10,
+        height: 10,
+      },
+    })
+    expect(result).toEqual({
+      ok: false,
+      error: 'The style picture is set with its own buttons',
+    })
+    expect(await getBibleDraft(db, FIRST_CHANNEL_ID)).toBeNull()
+  })
+
   it('edits a section, opens the draft, approves it and takes only that section', async () => {
     expect(await getBibleDraft(db, FIRST_CHANNEL_ID)).toBeNull()
     const result = await editBibleSectionAction(FIRST_CHANNEL_ID, 'search', {
@@ -918,6 +935,35 @@ describeDb('copying the bible from another channel', () => {
     expect(draft.bible.youtubeCategoryId).toBe('27')
     expect(draft.statuses.publishing).toBe('approved')
     expect(result.draft).toEqual(draft)
+  })
+
+  it("leaves the target's style picture alone when it copies the look section", async () => {
+    const picture = (name: string) => ({
+      r2Key: `boom-busters/style/x/${name}.png`,
+      contentHash: name,
+      mimeType: 'image/png' as const,
+      width: 800,
+      height: 600,
+    })
+    const source = await makeChannel('Source')
+    await saveBibleVersion(
+      db,
+      source.id,
+      {
+        ...ChannelBibleSchema.parse({}),
+        medium: 'painting',
+        paintedStyleLine: 'Gouache.',
+        stylePicture: picture('theirs'),
+      },
+      'v2',
+    )
+    const target = await makeChannel('Target')
+
+    const result = await copyBibleFromChannelAction(target.id, source.id, ['look'])
+    expect(result.ok).toBe(true)
+    const draft = (await getBibleDraft(db, target.id))!
+    expect(draft.bible.paintedStyleLine).toBe('Gouache.')
+    expect(draft.bible.stylePicture).toBeNull()
   })
 
   it('copies formats, the channel hashtag and the footer', async () => {

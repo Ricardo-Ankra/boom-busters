@@ -12,6 +12,7 @@ import {
   buildBibleUnitRequest,
   mergeBibleUnit,
   parseBibleUnit,
+  unitKeys,
 } from './bible-draft'
 import { mockBibleUnit, mockResearchDigest } from './bible-mocks'
 
@@ -79,6 +80,30 @@ describe('bibleUnitSchema', () => {
     const unit = { section: 'examples', slotId: scriptSlots[0]!.id } as const
     expect(bibleUnitSchema(unit).safeParse(mockBibleUnit(unit)).success).toBe(true)
     expect(bibleUnitSchema(unit).safeParse(mockBibleUnit(scriptUnit)).success).toBe(false)
+  })
+})
+
+describe('the style picture is never drafted', () => {
+  it('stays out of the look unit, also when asked for alone', () => {
+    expect(unitKeys({ section: 'look' })).not.toContain('stylePicture')
+    expect(unitKeys({ section: 'look' }, 'medium')).toEqual(['medium'])
+    expect(() => unitKeys({ section: 'look' }, 'stylePicture')).toThrow()
+  })
+
+  it("takes a look answer without it and keeps the draft's own picture on merge", () => {
+    const unit = { section: 'look' } as const
+    const answer = mockBibleUnit(unit)
+    expect(answer).not.toHaveProperty('stylePicture')
+    expect(bibleUnitSchema(unit).safeParse(answer).success).toBe(true)
+    const picture = {
+      r2Key: 'k',
+      contentHash: 'h',
+      mimeType: 'image/png' as const,
+      width: 1,
+      height: 1,
+    }
+    const merged = mergeBibleUnit({ ...EMPTY_BIBLE, stylePicture: picture }, unit, answer)
+    expect(merged.stylePicture).toEqual(picture)
   })
 })
 

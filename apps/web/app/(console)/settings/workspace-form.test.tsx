@@ -85,6 +85,13 @@ vi.mock('../c/[slug]/settings/logo-actions', () => ({
   removeLogoAction: vi.fn(),
   setChannelMarkAction: vi.fn(),
 }))
+vi.mock('../c/[slug]/settings/style-picture-actions', () => ({
+  createStylePictureUploadAction: vi.fn(),
+  finaliseStylePictureAction: vi.fn(),
+  drawStyleScenesAction: vi.fn(),
+  chooseStyleSceneAction: vi.fn(),
+  removeStylePictureAction: vi.fn(),
+}))
 vi.mock('../c/[slug]/settings/voice-actions', () => ({
   listAuditionVoices: vi.fn(),
   cachedAuditions: vi.fn(),

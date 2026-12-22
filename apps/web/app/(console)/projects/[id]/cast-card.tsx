@@ -27,6 +27,8 @@ import {
   describeCastMemberAction,
   finaliseCastPhotoAction,
   generateCastPortraitAction,
+  keepRedrawnPortraitAction,
+  redrawPortraitsAction,
   removeCastMemberAction,
   removeCastPhotoAction,
   restoreCastFromBookAction,
@@ -79,7 +81,14 @@ export interface CastCardProps {
   notices?: readonly Notice[]
   /** The channel's cast mode: invented characters have generated portraits, not likenesses. */
   castMode?: CastMode
+  /** Content hashes of generated portraits drawn under an older style than the film's now. */
+  outOfStyleHashes?: readonly string[]
+  /** What one portrait costs on the portrait route, for the redraw button's estimate. */
+  redrawPortraitPriceUsd?: number
 }
+
+/** A redraw waiting to be kept or discarded. */
+type Redraw = { memberId: string; view: 'front' | 'three-quarter'; candidate: SlotCandidate }
 
 export function CastCard({
   projectId,
@@ -88,11 +97,15 @@ export function CastCard({
   restorable = [],
   notices = [],
   castMode = 'real',
+  outOfStyleHashes = [],
+  redrawPortraitPriceUsd = 0,
 }: CastCardProps) {
   const invented = castMode === 'invented'
   const router = useRouter()
   const { toast } = useToast()
   const [busy, setBusy] = React.useState<string | null>(null)
+  const [redraws, setRedraws] = React.useState<Redraw[]>([])
+  const flagged = invented ? outOfStyleHashes.length : 0
   // Open while anyone still needs a photo or has a notice to read: both sit
   // on the member's row, which only the open card shows.
   const [open, setOpen] = React.useState(
@@ -182,6 +195,26 @@ export function CastCard({
           ) : null}
         </div>
         <div className="flex flex-wrap gap-2">
+          {flagged > 0 ? (
+            <Button
+              variant="outline"
+              disabled={busy !== null}
+              onClick={() =>
+                void act(
+                  'redraw',
+                  async () => {
+                    const result = await redrawPortraitsAction(projectId)
+                    if (result.ok) setRedraws(result.redraws ?? [])
+                    return result
+                  },
+                  'Redrawn portraits ready to review',
+                )
+              }
+            >
+              Redraw portraits in the current style · est. $
+              {(flagged * redrawPortraitPriceUsd).toFixed(2)}
+            </Button>
+          ) : null}
           {restorable.length > 0 && !invented ? (
             <Button
               variant="outline"
@@ -236,6 +269,29 @@ export function CastCard({
                   photoUrls={photoUrls}
                   busy={busy}
                   act={act}
+                  outOfStyle={new Set(outOfStyleHashes)}
+                  redraws={redraws.filter((redraw) => redraw.memberId === member.id)}
+                  onKeep={(redraw) =>
+                    act(
+                      `${member.id}:keep`,
+                      async () => {
+                        const result = await keepRedrawnPortraitAction({
+                          memberId: member.id,
+                          view: redraw.view,
+                          r2Key: redraw.candidate.r2Key ?? null,
+                          sourceUrl: redraw.candidate.sourceUrl,
+                          width: redraw.candidate.width ?? 0,
+                          height: redraw.candidate.height ?? 0,
+                        })
+                        if (result.ok) setRedraws((all) => all.filter((entry) => entry !== redraw))
+                        return result
+                      },
+                      `Portrait of ${member.name} saved`,
+                    )
+                  }
+                  onDiscard={(redraw) =>
+                    setRedraws((all) => all.filter((entry) => entry !== redraw))
+                  }
                 />
               ) : (
                 <MemberRow
@@ -731,12 +787,20 @@ function InventedRow({
   photoUrls,
   busy,
   act,
+  outOfStyle,
+  redraws,
+  onKeep,
+  onDiscard,
 }: {
   member: CastMember
   notices: readonly Notice[]
   photoUrls: Readonly<Record<string, string>>
   busy: string | null
   act: Act
+  outOfStyle: ReadonlySet<string>
+  redraws: readonly Redraw[]
+  onKeep: (redraw: Redraw) => Promise<void>
+  onDiscard: (redraw: Redraw) => void
 }) {
   const [editing, setEditing] = React.useState(false)
   const [look, setLook] = React.useState(member.identityString)
@@ -910,6 +974,54 @@ function InventedRow({
 
       <Notices notices={notices} />
 
+      {redraws.length > 0 ? (
+        <ul aria-label={`${member.name} redrawn portraits`} className="flex flex-wrap gap-3">
+          {redraws.map((redraw) => {
+            const redrawThumb = candidateThumb(redraw.candidate)
+            const replaces = member.photos.find(
+              (photo) => photo.view === redraw.view && photo.origin === 'generated',
+            )
+            const replacesUrl = replaces ? photoUrls[replaces.contentHash] : undefined
+            return (
+              <li key={redraw.candidate.id} className="space-y-2">
+                <div className="flex gap-2">
+                  {replacesUrl ? (
+                    <img
+                      src={replacesUrl}
+                      alt={`${member.name}, current ${VIEW_LABELS[redraw.view].toLowerCase()} portrait`}
+                      className="h-40 w-32 rounded-md object-cover"
+                      width={128}
+                      height={160}
+                    />
+                  ) : null}
+                  {redrawThumb ? (
+                    <img
+                      src={redrawThumb}
+                      alt={`${member.name}, redrawn ${VIEW_LABELS[redraw.view].toLowerCase()} portrait`}
+                      className="h-40 w-32 rounded-md object-cover"
+                      width={128}
+                      height={160}
+                    />
+                  ) : (
+                    <div className="grid h-40 w-32 place-items-center rounded-md bg-[var(--color-surface-2)] text-[12px]">
+                      Redrawn {VIEW_LABELS[redraw.view].toLowerCase()}
+                    </div>
+                  )}
+                </div>
+                <div className="flex gap-2">
+                  <Button variant="primary" disabled={rowBusy} onClick={() => void onKeep(redraw)}>
+                    Keep
+                  </Button>
+                  <Button variant="outline" disabled={rowBusy} onClick={() => onDiscard(redraw)}>
+                    Discard
+                  </Button>
+                </div>
+              </li>
+            )
+          })}
+        </ul>
+      ) : null}
+
       {member.photos.length > 0 ? (
         <ul aria-label={`${member.name} photos`} className="flex flex-wrap gap-2">
           {member.photos.map((photo) => (
@@ -918,6 +1030,11 @@ function InventedRow({
               className="flex items-center gap-1 rounded-md border border-[var(--color-border)] px-2 py-1"
             >
               <span className="text-[12px]">{`${VIEW_LABELS[photo.view]}, ${photo.origin}`}</span>
+              {outOfStyle.has(photo.contentHash) ? (
+                <span className="rounded-[4px] bg-[var(--color-surface-2)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--color-warning)]">
+                  Drawn in an older style
+                </span>
+              ) : null}
               <Button
                 variant="ghost"
                 disabled={rowBusy}

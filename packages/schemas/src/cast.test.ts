@@ -156,3 +156,12 @@ describe('cast kind and photo origin', () => {
     expect(parsed.photos[0]!.origin).toBe('uploaded')
   })
 })
+
+describe('a photos style key', () => {
+  it('parses with the key a generated portrait was drawn under, and without one', () => {
+    const withKey = CastPhotoSchema.parse({ ...photo('front'), styleKey: 'abc:123' })
+    expect(withKey.styleKey).toBe('abc:123')
+    const without = CastPhotoSchema.parse(photo('front'))
+    expect('styleKey' in without).toBe(false)
+  })
+})
