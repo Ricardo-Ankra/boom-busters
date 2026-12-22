@@ -12,6 +12,8 @@ import {
   endsOnQuestion,
   estimateRuntimeSec,
   filmExplains,
+  openingShapeOf,
+  withoutViewerPlan,
   openingBudget,
   narrationTags,
   CLOSE_WORDS,
@@ -381,6 +383,51 @@ describe('OutlineSchema', () => {
         claims: [2],
       })
     })
+  })
+})
+
+describe('openingShapeOf', () => {
+  const format = { intent: 'tension' as const, wordsPerMinute: 193, introLine: ' Settle in. ' }
+
+  it('reads the intent, the rate, the fixed line and whether the film explains', () => {
+    expect(openingShapeOf(format, { researchProfile: 'science' })).toEqual({
+      intent: 'tension',
+      wordsPerMinute: 193,
+      hasIntroLine: true,
+      explains: true,
+    })
+    expect(openingShapeOf({ ...format, introLine: '  ' }, {})).toMatchObject({
+      hasIntroLine: false,
+      explains: false,
+    })
+    expect(
+      openingShapeOf({ ...format, intent: 'calm' }, { researchProfile: 'science' }).explains,
+    ).toBe(false)
+  })
+})
+
+describe('withoutViewerPlan', () => {
+  it('drops the anchor scene, the unmet promise, the promise and every return, and nothing else', () => {
+    const chapter = { title: 'The setup', beat: 'x'.repeat(30), targetWords: 900 }
+    const outline = OutlineSchema.parse({
+      centralQuestion: 'Why?',
+      anchorScene: 'Sunday lunch.',
+      unmetPromise: 'Nothing covers the click.',
+      opening: {
+        hook: 'A result.',
+        contradiction: 'A tension.',
+        promise: 'A promise.',
+        claims: [1],
+      },
+      chapters: [chapter, { ...chapter, question: 'Who?', bringsHome: 'You had decided.' }],
+    })
+    expect(withoutViewerPlan(outline)).toEqual({
+      centralQuestion: 'Why?',
+      opening: { hook: 'A result.', contradiction: 'A tension.', claims: [1] },
+      chapters: [chapter, { ...chapter, question: 'Who?' }],
+    })
+    const plain = OutlineSchema.parse({ chapters: [chapter, chapter] })
+    expect(withoutViewerPlan(plain)).toEqual(plain)
   })
 })
 

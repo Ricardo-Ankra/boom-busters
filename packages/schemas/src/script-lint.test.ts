@@ -602,18 +602,34 @@ describe('scriptLint "the record" in an explaining film', () => {
       .filter((f) => f.warning.message === RECORD_WORD)
       .map((f) => f.warning.sentence)
 
-  it('flags the sentence that says it', () => {
-    const text =
-      "The researchers measured both. The record doesn't say why those two habits cost a teacher. And in the studies on record, thinking harder didn't help."
-    expect(recordWords(text, { explains: true })).toEqual([
+  it("flags the three shapes the app's word takes", () => {
+    const flagged = [
       "The record doesn't say why those two habits cost a teacher.",
+      'No study in the record tests instant dislike directly.',
       "And in the studies on record, thinking harder didn't help.",
-    ])
+      'Most of the research in this record looked at one person reading another.',
+      'The records do not say why.',
+      'The scientific record shows the same thing.',
+    ]
+    expect(
+      recordWords(`The researchers measured both. ${flagged.join(' ')}`, { explains: true }),
+    ).toEqual(flagged)
   })
 
   it('leaves ordinary speech alone', () => {
-    const text =
-      'She set the record straight. He holds the record for the longest stare. They broke the record. It went into the record books. He kept a record of every meal.'
+    const text = [
+      'She set the record straight.',
+      'He holds the record for the longest stare.',
+      'They have broken the record.',
+      'It went into the record books.',
+      'He kept a record of every meal.',
+      'For the record, nobody laughed.',
+      'It was the hottest summer on record.',
+      'She went on record about it.',
+      'He said it off the record.',
+      'Then she put the record on.',
+      'Thirteen teachers were recorded in class.',
+    ].join(' ')
     expect(recordWords(text, { explains: true })).toEqual([])
   })
 

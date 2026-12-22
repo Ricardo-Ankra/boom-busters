@@ -183,11 +183,21 @@ export const RECORD_WORD =
   '"The record" is the app\'s word, not the viewer\'s. Say the research or the studies, or that nobody has tested it.'
 
 /**
- * "The record", "this record", "on record". Ordinary speech passes: "set the
- * record straight", "holds the record for", "broke the record", "the record books".
+ * "The record" in the app's sense only, by the three shapes it takes: the
+ * record as the subject of what is known ("the record doesn't say why"), a
+ * thing found in it ("no study in the record") and studies "on record".
+ * Ordinary speech passes: "for the record", "off the record", "the hottest
+ * summer on record", "holds the record", "put the record on".
  */
-const RECORD =
-  /(?<!\b(?:sets?|broke|breaks?|beats?|holds?|held)\s)\b(?:the|this|on) record\b(?! straight| for\b| books?\b)/i
+const RECORD_SAYS =
+  /\b(?:the|this) (?:(?:published|scientific|research|written) )?records?\s+(?:(?:does|do)(?:n['’]t| not)?|shows?|says?|tells?|has|have|holds?|stops|ends|runs out|offers|gives?|leaves?|lacks?|contains?|can(?:['’]t|not)?|never|only|is (?:silent|thin|clear|unclear|mixed|incomplete|limited))\b/i
+const RECORD_HOLDS =
+  /\b(?:in|from|across) (?:the|this) (?:(?:published|scientific|research|written) )?record\b(?! books?\b)/i
+const RECORD_STUDIES =
+  /\b(?:stud(?:y|ies)|research|papers?|findings?|experiments?|evidence) (?:on|in) (?:the |this )?record\b/i
+const RECORD = {
+  test: (text: string) => [RECORD_SAYS, RECORD_HOLDS, RECORD_STUDIES].some((r) => r.test(text)),
+}
 
 /**
  * An explaining film speaks to a viewer who has never seen the claim list, so

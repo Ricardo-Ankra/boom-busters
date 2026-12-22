@@ -917,6 +917,47 @@ export function filmExplains(
 }
 
 /**
+ * The opening shape the code checks read, from the format and the bible the
+ * film runs under. One builder, so every lint call judges a film that explains
+ * as one (decision 555).
+ */
+export function openingShapeOf(
+  format: { intent?: 'tension' | 'calm'; wordsPerMinute?: number; introLine: string },
+  bible: { researchProfile?: string } | undefined,
+): OpeningShape {
+  return {
+    intent: format.intent,
+    wordsPerMinute: format.wordsPerMinute,
+    hasIntroLine: format.introLine.trim() !== '',
+    explains: filmExplains(format.intent, bible),
+  }
+}
+
+/**
+ * An outline without the viewer plan (decision 555): the anchor scene, the
+ * unanswered part of the title, the opening's promise and each chapter's
+ * return. For a film that does not explain, whose prompts never ask for them:
+ * a model that fills them anyway must not reach the strip or a later prompt.
+ */
+export function withoutViewerPlan<
+  T extends {
+    anchorScene?: string
+    unmetPromise?: string
+    opening?: { promise?: string }
+    chapters: readonly { bringsHome?: string }[]
+  },
+>(outline: T): T {
+  const { anchorScene: _scene, unmetPromise: _unmet, ...rest } = outline
+  const opening = outline.opening
+  const { promise: _promise, ...openingRest } = opening ?? {}
+  return {
+    ...rest,
+    ...(opening ? { opening: openingRest } : {}),
+    chapters: outline.chapters.map(({ bringsHome: _home, ...chapter }) => chapter),
+  } as unknown as T
+}
+
+/**
  * Under tension (an absent intent is tension), a format's fixed opening line is
  * spoken straight after the opening's question and closes the opening chapter
  * (decisions 502 and 520): nothing is spoken after it in that chapter.
