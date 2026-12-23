@@ -82,7 +82,7 @@ async function projectOnNewChannel(voiceId: string) {
 async function runFor(projectId: string): Promise<string> {
   const engine = new InngestTestEngine({ function: voiceRunner })
   const { error } = await engine.execute({
-    events: [{ name: 'gate/script.approved', data: { projectId } }],
+    events: [{ name: 'voice/generate.requested', data: { projectId } }],
   })
   return String((error as { message?: string } | undefined)?.message ?? '')
 }
@@ -146,7 +146,7 @@ describeDb('voice-runner narration speed', () => {
   async function narrate(projectId: string) {
     const engine = new InngestTestEngine({ function: voiceRunner })
     await engine.execute({
-      events: [{ name: 'gate/script.approved', data: { projectId } }],
+      events: [{ name: 'voice/generate.requested', data: { projectId } }],
       // Nobody approves the gate here; the run ends at its timeout.
       steps: [{ id: 'await-voice-gate', handler: () => null }],
     })

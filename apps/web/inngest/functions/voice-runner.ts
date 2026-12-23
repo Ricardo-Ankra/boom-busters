@@ -40,7 +40,12 @@ import {
 /**
  * voice-runner (build spec section 7.3).
  *
- * `gate/script.approved` → fan-out TTS per paragraph → gate.
+ * `voice/generate.requested` → fan-out TTS per paragraph → gate.
+ *
+ * Not `gate/script.approved` any more (decision 557): approving a script, by
+ * hand or automatically, leaves the project at "script approved", and nothing
+ * is bought until the owner presses Generate voice. Re-drafting a script used
+ * to buy a fresh voiceover every time, whether or not the owner wanted one yet.
  *
  * Fanned out rather than sequential, which is the opposite of the script
  * runner and for the opposite reason: chapters are drafted in order because
@@ -87,10 +92,10 @@ export const voiceRunner = inngest.createFunction(
         serialiseError(event.data.error),
       )
     },
-    triggers: [events.scriptApproved],
+    triggers: [events.voiceGenerateRequested],
   },
   async ({ event, step, runId }) => {
-    const { projectId } = parseEventData('gate/script.approved', event.data)
+    const { projectId } = parseEventData('voice/generate.requested', event.data)
     const ctx: GateContext = { inngestRunId: runId, functionId: FUNCTION_ID, projectId }
 
     /**

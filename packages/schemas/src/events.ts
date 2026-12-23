@@ -77,6 +77,17 @@ export const ScriptReviewRequestedSchema = z.object({
   scriptId: UlidSchema,
 })
 
+/**
+ * Narrate the approved script: the voice runner's trigger. Sent only by the
+ * owner's Generate voice press (or a voice re-run), never by script approval,
+ * so a new script waits at "approved" rather than buying a voiceover.
+ */
+export const VoiceGenerateRequestedSchema = z.object({
+  ...projectRef,
+  /** Who pressed. */
+  requestedBy: z.email().optional(),
+})
+
 /** Re-render a project's narration at the format's current speed and pause. */
 export const VoiceRespeedRequestedSchema = z.object({
   projectId: UlidSchema,
@@ -547,6 +558,7 @@ export const EVENT_SCHEMAS = {
   'budget/approved': BudgetApprovedSchema,
 
   'script/review.requested': ScriptReviewRequestedSchema,
+  'voice/generate.requested': VoiceGenerateRequestedSchema,
   'voice/retake.requested': VoiceRetakeRequestedSchema,
   'voice/respeed.requested': VoiceRespeedRequestedSchema,
   'visuals/refetch.requested': VisualsRefetchRequestedSchema,
