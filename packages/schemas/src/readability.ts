@@ -80,7 +80,8 @@ export function readingFindings(
       words > target.sentenceCap
         ? `Too long for ${target.grade} reading: over ${target.sentenceCap} words.`
         : `Too hard for ${target.grade} reading: the chapter scores under Flesch ${target.easeMin}.`,
-    fix: 'Split it into short sentences, one idea each, in everyday words. Keep every fact, name and figure.',
+    // Decision 557: "split it into short sentences" clipped whole chapters into lists.
+    fix: 'Split it in two at its natural joint, in everyday words. Keep a fact with its reason and a cause with its effect. Keep every fact, name and figure.',
   }))
 }
 

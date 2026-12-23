@@ -446,3 +446,51 @@ describe('under the psychology bible', () => {
     }
   })
 })
+
+/**
+ * Decision 557: the editor flags a sentence that leaves the listener to work
+ * out who did what, and a study or event with no scene; a fix may spell a
+ * sentence out; and a plain noun said again is no longer a repeat.
+ */
+describe('the editor checks a chapter is spelt out (decision 557)', () => {
+  const science = {
+    ...checkInput,
+    bible: {
+      ...FIRST_CHANNEL_IN_USE,
+      bible: { ...FIRST_CHANNEL_IN_USE.bible, researchProfile: 'science' as const },
+    },
+  }
+  const unspelled = '"they" where two groups are in play, or a verb with its object left off'
+  const noScene = 'a study or event told with no scene'
+  const plainNoun =
+    'a plain noun such as "the students" said again so the listener knows who is meant is never this'
+
+  it('checks a documentary and a science chapter for who did what, and for a scene', () => {
+    for (const system of [
+      buildCraftCheckRequest(checkInput).system,
+      buildCraftCheckRequest(science).system,
+    ]) {
+      expect(system).toContain(unspelled)
+      expect(system).toContain(noScene)
+      expect(system).toContain(plainNoun)
+      expect(system).not.toContain('- a figure, name or attribution the listener has already heard')
+    }
+    expect(buildCraftCheckRequest(checkInput).system).toContain(
+      'a row of bare facts, one to a sentence, with the reasons between them cut out',
+    )
+  })
+
+  it('checks a calm chapter for who did what, without asking it for a scene', () => {
+    const calm = buildCraftCheckRequest({ ...checkInput, intent: 'calm' }).system
+    expect(calm).toContain(unspelled)
+    expect(calm).toContain(plainNoun)
+    expect(calm).not.toContain(noScene)
+  })
+
+  it('lets a fix spell a sentence out, and still never add a fact', () => {
+    const system = buildCraftCheckRequest(checkInput).system
+    expect(system).toContain(
+      'A fix never adds a fact, a figure, a name or a quote: it cuts, moves or rewords, or spells out who acted and what they acted on in words the chapter already uses.',
+    )
+  })
+})

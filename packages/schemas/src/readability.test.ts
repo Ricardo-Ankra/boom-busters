@@ -102,7 +102,7 @@ describe('hardestSentences', () => {
       {
         sentence: long,
         problem: 'Too long for 6th to 7th grade reading: over 25 words.',
-        fix: 'Split it into short sentences, one idea each, in everyday words. Keep every fact, name and figure.',
+        fix: 'Split it in two at its natural joint, in everyday words. Keep a fact with its reason and a cause with its effect. Keep every fact, name and figure.',
       },
     ])
     expect(readingFindings(chapter, 'off')).toEqual([])

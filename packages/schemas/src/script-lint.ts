@@ -288,7 +288,41 @@ function readingLevelWarnings(
       ),
     )
   }
+  found.push(...clippedChapter(sentences, target))
   return found
+}
+
+/** A chapter needs this many sentences before its average says anything. */
+const CLIPPED_MIN_SENTENCES = 8
+/** How far under the level's average a chapter may fall before it reads as a list. */
+const CLIPPED_MARGIN = 2
+/** A sentence this short or shorter starts a clipped run. */
+const CLIPPED_RUN_WORDS = 8
+
+/**
+ * A chapter clipped into a list of facts (decision 557): its sentences average
+ * well under the level's band, the way the first-impressions draft ran at 8.7
+ * words against 12 to 15. Pinned to the first run of three short sentences,
+ * where joining a fact to its reason helps most, else to the first sentence.
+ */
+function clippedChapter(
+  sentences: readonly string[],
+  target: NonNullable<ReturnType<typeof readingTarget>>,
+): Found {
+  const counts = sentences.map(spokenWords)
+  if (counts.length < CLIPPED_MIN_SENTENCES) return []
+  const [low, high] = target.averageWords
+  const average = counts.reduce((sum, n) => sum + n, 0) / counts.length
+  if (average >= low - CLIPPED_MARGIN) return []
+  const runStart = counts.findIndex(
+    (_, i) => i + 2 < counts.length && counts.slice(i, i + 3).every((n) => n <= CLIPPED_RUN_WORDS),
+  )
+  return [
+    style(
+      sentences[runStart === -1 ? 0 : runStart]!,
+      `This chapter averages ${Math.round(average * 10) / 10} words a sentence, against ${low} to ${high} for ${target.grade}: it reads as a list of facts. Join each fact to its reason or its result with because, so or but, and keep short sentences for the turn.`,
+    ),
+  ]
 }
 
 /** Paragraphs as the narrator would see them, tag-only ones included. */

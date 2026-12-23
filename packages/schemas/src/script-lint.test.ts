@@ -745,6 +745,56 @@ describe('scriptLint reading level', () => {
     expect(splitSentences(hard)).toContain(score?.warning.sentence)
   })
 
+  /**
+   * Decision 557: the first-impressions draft averaged 8.7 words a sentence
+   * against 12 to 15 for its level, a list of facts with the reasons cut out.
+   */
+  const clipped = [
+    'The sample was thirteen graduate students.',
+    'They taught undergraduate sections.',
+    'Each was filmed in class.',
+    'Each class ran about an hour.',
+    'Nine untrained undergraduates watched.',
+    'The sound was turned all the way down.',
+    'The comparison came afterwards.',
+    'They counted frowns.',
+    'They counted fidgeting too.',
+    'The researchers measured both.',
+  ].join(' ')
+  const spelt = [
+    'In one study, psychologists asked students to put on a Barry Manilow T-shirt, a shirt picked because it was embarrassing to wear.',
+    'Then each student walked into a room full of strangers.',
+    'Afterwards, the researchers asked each student to guess how many of those strangers had noticed the T-shirt.',
+    'On average, the students guessed roughly half the room.',
+    'But when the researchers checked with the strangers themselves, the real figure was closer to twenty per cent.',
+    "That's about one person in five.",
+    'So the students expected more than twice as many people to notice the shirt as actually did.',
+    "Honestly, I'd have guessed half as well.",
+  ].join(' ')
+  const listWarning = (contentMd: string) =>
+    scriptLint([{ index: 0, contentMd }], noTarget, 0, 'grade-6-7').find((l) =>
+      l.warning.message.includes('reads as a list of facts'),
+    )
+
+  it('flags a chapter clipped into a list of facts, at its first run of short sentences', () => {
+    expect(listWarning(clipped)?.warning).toEqual({
+      kind: 'style',
+      sentence: 'The sample was thirteen graduate students.',
+      message:
+        'This chapter averages 4.8 words a sentence, against 12 to 15 for 6th to 7th grade: it reads as a list of facts. Join each fact to its reason or its result with because, so or but, and keep short sentences for the turn.',
+    })
+  })
+
+  it('leaves a spelt-out chapter, a short chapter and a format with no level alone', () => {
+    expect(listWarning(spelt)).toBeUndefined()
+    expect(listWarning(clipped.split('. ').slice(0, 7).join('. '))).toBeUndefined()
+    expect(
+      scriptLint([{ index: 0, contentMd: clipped }], noTarget, 0, 'off').some((l) =>
+        l.warning.message.includes('reads as a list of facts'),
+      ),
+    ).toBe(false)
+  })
+
   it('checks nothing without a level', () => {
     const contentMd = `${easy} ${long}`
     expect(scriptLint([{ index: 0, contentMd }], noTarget, 0, 'off')).toEqual(

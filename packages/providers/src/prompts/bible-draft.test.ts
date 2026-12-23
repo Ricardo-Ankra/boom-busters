@@ -107,6 +107,24 @@ describe('the style picture is never drafted', () => {
   })
 })
 
+describe("the channel's passages are never drafted (decision 557)", () => {
+  it("stay out of the voice unit, and a voice answer keeps the owner's own on merge", () => {
+    const unit = { section: 'voice' } as const
+    expect(unitKeys(unit)).not.toContain('passages')
+    expect(() => unitKeys(unit, 'passages')).toThrow()
+    const answer = mockBibleUnit(unit)
+    expect(answer).not.toHaveProperty('passages')
+    const passages = [
+      {
+        text: 'In one study, students walked into a room full of strangers.',
+        note: '',
+        drawnFrom: [],
+      },
+    ]
+    expect(mergeBibleUnit({ ...EMPTY_BIBLE, passages }, unit, answer).passages).toEqual(passages)
+  })
+})
+
 describe('parseBibleUnit and mergeBibleUnit', () => {
   it('parses a fenced answer and refuses a wrong shape', () => {
     const unit = { section: 'voice' } as const

@@ -129,6 +129,7 @@ export const PSYCHOLOGY_TEST_BIBLE: ChannelBible = {
   hooks: [],
   openings: [],
   shortHooks: [],
+  passages: [],
   titles: [],
   language: 'en',
   country: 'US',

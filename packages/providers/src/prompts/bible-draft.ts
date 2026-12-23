@@ -58,6 +58,8 @@ const FIELD_NOTES: Record<keyof ChannelBible, string> = {
     'array of up to 12 entries { text: string, note: string, drawnFrom: [{ videoId, channel, title }] }: the first lines of a film',
   shortHooks:
     'array of up to 12 entries { text: string, note: string, drawnFrom: [{ videoId, channel, title }] }: formulas for the first line of a Short',
+  passages:
+    "never drafted: the owner writes the channel's passages of narration, and a draft leaves them as they are",
   titles:
     'array of up to 12 entries { text: string, note: string, drawnFrom: [{ videoId, channel, title }] }: video titles',
   language: 'string: a language code such as "en"',
@@ -94,7 +96,8 @@ function required(key: keyof ChannelBible): z.ZodType {
 }
 
 /** Bible fields the model never drafts: a draft keeps the current value. */
-export const NOT_DRAFTED_KEYS: readonly (keyof ChannelBible)[] = ['stylePicture']
+// Decision 557: the passages are the owner's own telling, never a model's draft.
+export const NOT_DRAFTED_KEYS: readonly (keyof ChannelBible)[] = ['stylePicture', 'passages']
 
 /**
  * The keys a unit writes: its section's, or only the one `only` names.

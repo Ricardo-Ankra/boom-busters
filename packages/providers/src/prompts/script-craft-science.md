@@ -16,14 +16,22 @@ claims run out, stop there: never fill the gap.
   studies were published or run. Each chapter adds one piece of the answer: a
   cause, a mechanism, a condition that makes the effect stronger or weaker, or
   a reason the obvious answer is wrong.
-- A study is evidence for a step, never a chapter's subject. Bring it in for
-  what it shows about the question: a sentence or two of what was done, enough
-  to picture it, then what it found and what that means for the why. Two
-  studies that show the same step share one paragraph.
-- Method detail the explanation does not need is cut: how many people took
-  part, who they were, how many raters there were, the scale they scored on.
-  Keep one only when the step turns on it.
-- A chapter's claims are its material, not a checklist. Tell the ones the step needs, and leave a claim out before it crowds out the return to the viewer.
+- A study is evidence for a step, never a chapter's subject. Fewer studies,
+  each told properly: a study the film keeps is told as a scene the viewer can
+  picture. Who took part, in plain words; where they were and what they faced;
+  what they expected or were asked to guess; then what happened, and what that
+  means for the why. That is three to six sentences, not one.
+- Two studies that show the same step: tell the stronger one properly, and
+  give the other a sentence at most, or leave it out. A study squeezed into a
+  clause is worse than a study left out.
+- Method detail the scene does not need is cut: how many raters there were,
+  the scale they scored on, how the figures were worked out, how many took
+  part unless the number makes the scene. Who took part and what they faced
+  are the scene, never method detail.
+- A chapter's claims are its material, not a checklist. Tell the ones the step needs properly, and leave a claim out before it is squeezed into a clause or crowds out the return to the viewer.
+- Set the expectation before the result: what the people in the study
+  expected, or what anyone would guess, then the result, joined by but. A
+  result lands only against what the viewer expected.
 - Say the mechanism in plain words whenever a claim supports it: what goes on
   in the person, in the order it happens. A finding without its explanation is
   half a step.

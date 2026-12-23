@@ -730,18 +730,18 @@ describe('buildChapterRequest', () => {
     expect(brief).toContain('repeating no figure, date or attribution: [1]')
     expect(brief).toContain('that chapter tells them in full: [4]')
     expect(brief).not.toContain('Do not narrate')
-    expect(brief).not.toContain('Not placed by the outline')
+    expect(brief).not.toContain('Left out by the outline')
     expect(JSON.stringify(request.messages)).toContain(
       'Narrate in full, once, with attribution: [2]',
     )
   })
 
-  it('names the claims the outline placed nowhere, free to any chapter once', () => {
+  it('names the claims the outline left out, for a chapter that cannot be told without them (decision 557)', () => {
     const brief = ownershipBrief(outline, 1, 4)
-    expect(brief).toContain('Not placed by the outline')
+    expect(brief).toContain('Left out by the outline, to give the events it kept room')
     expect(brief).toContain('once in the film: [3], [4]')
     // The request knows the claim list's length, so the drafter sees them too.
-    expect(JSON.stringify(request.messages)).not.toContain('Not placed by the outline')
+    expect(JSON.stringify(request.messages)).not.toContain('Left out by the outline')
   })
 
   it("lists the opening's figures on their own line for the opening chapter only", () => {
@@ -843,7 +843,7 @@ describe('buildChapterRequest', () => {
   it('carries the humanize rules, minus the two exceptions', () => {
     expect(request.system).toContain('Sound like a person')
     expect(request.system).toMatch(/Never write: delve, leverage/)
-    expect(request.system).toMatch(/Never three same-length sentences/)
+    expect(request.system).toMatch(/never three same-length sentences/i)
     expect(request.system).toMatch(/One canonical name/)
     expect(request.system).toMatch(/not just X/)
     // The legal hedges survive hedge surgery, in so many words.
@@ -2293,7 +2293,8 @@ describe('the opening chapter drafts the first minute (tension only)', () => {
  * Calm prompts are byte for byte what they were before the opening hook:
  * hashes of the whole request, captured from the code before the change.
  * Re-captured once, deliberately, by decision 503 (the close no longer framed
- * as the channel's reading), which reaches calm too.
+ * as the channel's reading), which reaches calm too, and again by decision
+ * 557 (the house style's "Spell it out for the listener" block).
  */
 describe('calm prompts are unchanged by the opening hook', () => {
   const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
@@ -2348,27 +2349,27 @@ describe('calm prompts are unchanged by the opening hook', () => {
 
   it('the outline', () => {
     expect(hash(buildOutlineRequest(ob))).toBe(
-      '9fe02a5c92b9c08bfc5ff573ca9118c14b4d0f442fcf43e52bc327cf79506ad2',
+      'acf5ee403f8073913a11f811d08944234f01dbe869fbf1a160cfe0b56b481f7b',
     )
     expect(hash(buildOutlineRequest({ ...ob, introRule: 'Greet.' }))).toBe(
-      '6b98b2c3add4ad253bd2ff2ff81c6bc581c01c5dd66a939e09ffca0989c3bf1a',
+      '7f2740678ae17a196a348c882555e4f4afa41ab1010531b11234967f3857e42b',
     )
   })
 
   it("the outline with a fixed opening line, at either placement (decision 496's wording)", () => {
     expect(hash(buildOutlineRequest({ ...ob, introLine: 'Hello.' }))).toBe(
-      'cb247c91c6bd1e376aa301007d0da01ee2de60f0f1b78c7663e2ca3021987164',
+      '790777886ea0fe484beff035e068c72701b9e646268ff99b945b677dd54668a2',
     )
     expect(
       hash(
         buildOutlineRequest({ ...ob, introLine: 'Hello.', introLinePlacement: 'after-opening' }),
       ),
-    ).toBe('ef2b61767939c5784f04c52de56f52e1813e9e0fef85e82cb888897fd2b48784')
+    ).toBe('c13a70c6c3f6dccc9c7dba8bde08aab9ab1467fd774ffc3df15335064841a550')
   })
 
   it('the chapters, with and without a fixed opening line', () => {
     expect(hash(buildChapterRequest({ ...cb, chapterIndex: 0, introLine: 'Hello.' }))).toBe(
-      'a7e232449959e8b667952b20cca65c4bdbbb2999e194a4272f4b70f5992f4a44',
+      '2fa289c4b3d7157e177330197c3ac2d04fec5b6694e719030259ad491088da92',
     )
     expect(
       hash(
@@ -2379,9 +2380,9 @@ describe('calm prompts are unchanged by the opening hook', () => {
           introLinePlacement: 'after-opening',
         }),
       ),
-    ).toBe('aee41c7ebcf0b241c9aad40bd06f96e3eb7647a4a1b60c7ddc69fe8f8eee369d')
+    ).toBe('b1ba3468369f28b04c52fcdfbd98bdae5bb3239258d72252967a7182c03f908b')
     expect(hash(buildChapterRequest({ ...cb, chapterIndex: 1 }))).toBe(
-      'a4457c1c9f3efff57aefe274c2842ce3a66d38b4e465d6c0e495cd0f3a28839e',
+      'b390763def67954d1b7cb71d648ca539eda7af952acfc0f3149f4433e39262d3',
     )
   })
 })
@@ -2516,7 +2517,9 @@ describe('a film that explains brings each finding home to the viewer (decision 
         expect(other).not.toContain('at most five claims')
       }
       expect(documentary).toContain('name no single study as their only standing')
-      expect(documentary).toContain('Put a fragment — five words or fewer — near')
+      // Decision 557: the fragment mandate is gone from every film.
+      expect(documentary).not.toContain('Put a fragment')
+      expect(documentary).toContain('keep both in one sentence.')
     })
   })
 
@@ -2584,7 +2587,7 @@ describe('a film that explains brings each finding home to the viewer (decision 
         "- Left out by the outline, on purpose. Use one only where this chapter's step cannot be told without it, once in the film: [3], [4]",
       )
       expect(ownershipBrief(planned, 1, 4)).toContain(
-        '- Not placed by the outline. Free to any chapter that needs them, once in the film: [3], [4]',
+        '- Left out by the outline, to give the events it kept room. Use one only where this chapter cannot be told without it, once in the film: [3], [4]',
       )
     })
 
@@ -2695,14 +2698,15 @@ describe('a film that explains brings each finding home to the viewer (decision 
   })
 
   describe('the house style and the reading rule', () => {
-    it('joins a cause to its effect and drops the fragment mandate', () => {
+    it('joins a cause to its effect and drops the fragment mandate in every film (decision 557)', () => {
       const style = houseStyle(science.bible, { explains: true })
       expect(style).toContain('A row\n  of short, clipped sentences is the same tell.')
       expect(style).toContain('keep both in one sentence.')
       expect(style).not.toContain('Put a fragment')
       expect(style).toContain("The one thing you invent is the viewer's own everyday scene")
       expect(style).toContain("A return to the viewer's own scene is not a summing-up")
-      expect(houseStyle(science.bible)).toContain('Put a fragment — five words or fewer — near')
+      expect(houseStyle(science.bible)).not.toContain('Put a fragment')
+      expect(houseStyle(science.bible)).toContain('keep both in one sentence.')
       expect(houseStyle(science.bible)).not.toContain('everyday scene')
     })
 
@@ -2725,14 +2729,17 @@ describe('a film that explains brings each finding home to the viewer (decision 
       expect(opening).toContain("except the one that ends a documentary's opening")
     })
 
-    it('reads a cause and its effect as one idea at a reading level', () => {
+    it('reads a fact and its reason as one idea at a reading level, in every film (decision 557)', () => {
       const leveled = (bible: BibleInUse) =>
         buildChapterRequest({ ...chapterInput, bible, chapterIndex: 1, readingLevel: 'grade-6-7' })
           .system
       const joined =
-        'A cause and its effect are one idea, and so is a contrast: keep each in one sentence, joined by so, because or but.'
+        'A fact and its reason, a cause and its effect, an expectation and its result, and a contrast are each one idea: keep each in one sentence, joined by so, because or but.'
       expect(leveled(science)).toContain(joined)
-      expect(leveled(FIRST_CHANNEL_IN_USE)).not.toContain(joined)
+      expect(leveled(FIRST_CHANNEL_IN_USE)).toContain(joined)
+      expect(leveled(FIRST_CHANNEL_IN_USE)).toContain(
+        'A chapter that averages under 12 reads as a list of facts: keep short sentences for the turn.',
+      )
     })
 
     it("never calls the viewer's invented scene unsourced", () => {
@@ -2750,5 +2757,113 @@ describe('a film that explains brings each finding home to the viewer (decision 
       expect(check(FIRST_CHANNEL_IN_USE)).not.toContain(line)
       expect(check(science, 'calm')).not.toContain(line)
     })
+  })
+})
+
+/**
+ * Decision 557. The drafts read clipped: correct, but not spelt out for a
+ * listener ("They guessed roughly half would notice"). Our first-impressions
+ * chapters averaged 8.7 words a sentence with a connective in 4% of them,
+ * against 14 to 17 words and 30 to 39% for the storytellers we measured. Both
+ * channels now spell out who did what to whom, tell fewer studies or events
+ * properly, and draft every chapter beside the channel's own passages.
+ */
+describe('narration spelt out for the listener (decision 557)', () => {
+  const tellClaims: ScriptClaim[] = [
+    {
+      id: '01ABCDEFGHJKMNPQRSTVWXYZ10',
+      text: 'Students guessed about half of a room of strangers would notice their Barry Manilow T-shirt.',
+      sourceUrl: 'https://example.com/spotlight',
+      confidence: 'sourced',
+    },
+    {
+      id: '01ABCDEFGHJKMNPQRSTVWXYZ11',
+      text: 'About twenty per cent of the strangers noticed the T-shirt.',
+      sourceUrl: 'https://example.com/spotlight',
+      confidence: 'sourced',
+    },
+  ]
+  const tellOutline = OutlineSchema.parse({
+    centralQuestion: 'Why do we think everyone noticed?',
+    storylines: ['a', 'b'],
+    chapters: [
+      { title: 'The shirt', beat: 'x'.repeat(30), claims: [1, 2], targetWords: 400 },
+      { title: 'The room', beat: 'y'.repeat(30), targetWords: 400 },
+    ],
+  })
+  const science: BibleInUse = {
+    ...FIRST_CHANNEL_IN_USE,
+    bible: { ...FIRST_CHANNEL_IN_USE.bible, researchProfile: 'science' },
+  }
+  const passage = {
+    text: 'In one study, psychologists asked students to put on a Barry Manilow T-shirt. Then each student walked into a room full of strangers.',
+    note: 'the T-shirt study, told as a scene',
+    drawnFrom: [],
+  }
+  const withPassage = (inUse: BibleInUse): BibleInUse => ({
+    ...inUse,
+    bible: { ...inUse.bible, passages: [passage] },
+  })
+  const chapter = (bible: BibleInUse, chapterIndex = 1, intent?: 'calm') =>
+    buildChapterRequest({
+      bible,
+      caseTitle: 'The spotlight effect',
+      outline: tellOutline,
+      previousChapters: [],
+      claims: tellClaims,
+      chapterIndex,
+      ...(intent ? { intent } : {}),
+    }).system
+  const outline = (bible: BibleInUse, intent?: 'calm') =>
+    buildOutlineRequest({
+      bible,
+      caseTitle: 'The spotlight effect',
+      dossierMd: '# Spotlight',
+      claims: tellClaims,
+      targetRuntimeMin: 13,
+      ...(intent ? { intent } : {}),
+    }).system
+
+  it('tells both channels who acted and on what, with the reasons joined and vivid wording allowed', () => {
+    for (const style of [houseStyle(FIRST_CHANNEL_IN_USE.bible), houseStyle(science.bible)]) {
+      expect(style).toContain('Spell it out for the listener, who hears every sentence once:')
+      expect(style).toContain(
+        '"the students guessed half of the strangers would notice the\n  T-shirt"',
+      )
+      expect(style).toContain('Short sentences are for the turn')
+      expect(style).toContain('say the noun\n  again: a listener cannot go back and check.')
+      expect(style).toContain('"a room full of\n  strangers"')
+      expect(style).toContain('never add a number, an\n  event or a reaction they do not report.')
+      expect(style).not.toContain('Put a fragment')
+    }
+  })
+
+  it('gives a study or event room in the outline, and leaves a calm outline without the rule', () => {
+    expect(outline(FIRST_CHANNEL_IN_USE)).toContain('Fewer events, each told properly')
+    expect(outline(FIRST_CHANNEL_IN_USE)).toContain('Every claim the film tells belongs')
+    expect(outline(science)).toContain('tells at most two studies in full')
+    expect(outline(science, 'calm')).not.toContain('Fewer events, each told properly')
+    expect(outline(science, 'calm')).toContain('Every claim belongs')
+  })
+
+  it('tells a study as a scene, with the expectation before the result', () => {
+    expect(SCRIPT_CRAFT).toContain('Fewer events, each told properly.')
+    expect(SCRIPT_CRAFT).toContain('Set what people expected before what happened, joined by but.')
+    const scienceChapter = chapter(science)
+    expect(scienceChapter).toContain('Fewer studies,\n  each told properly')
+    expect(scienceChapter).toContain('That is three to six sentences, not one.')
+    expect(scienceChapter).toContain('Set the expectation before the result')
+    expect(scienceChapter).not.toContain('a sentence or two of what was done')
+  })
+
+  it("drafts every chapter beside the channel's passages, and adds nothing without them", () => {
+    const heading = "## The channel's own passages, for how a study or event is told."
+    expect(chapter(withPassage(FIRST_CHANNEL_IN_USE), 0)).toContain(heading)
+    expect(chapter(withPassage(science), 1)).toContain(heading)
+    expect(chapter(withPassage(science), 1)).toContain('walked into a room full of strangers')
+    expect(chapter(withPassage(science), 1)).toContain(
+      'Never copy their subject, their facts or their wording',
+    )
+    expect(chapter(FIRST_CHANNEL_IN_USE)).not.toContain("The channel's own passages")
   })
 })

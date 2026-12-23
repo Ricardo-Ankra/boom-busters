@@ -1302,6 +1302,27 @@ describe('BibleTab', () => {
       ])
     })
 
+    it('edits the passages in the Voice section, decision 557', async () => {
+      editBibleSectionAction.mockResolvedValue({ ok: true, draft: draftOf() })
+      renderTab(draftOf({ bible: { ...FIRST_CHANNEL_BIBLE, passages: [entry('A told study.')] } }))
+      await userEvent.click(screen.getByRole('button', { name: 'Edit Voice' }))
+      expect(
+        screen.getByText(
+          /Every chapter draft copies how it is told, never its subject or wording\./,
+        ),
+      ).toBeInTheDocument()
+
+      await userEvent.click(screen.getByRole('button', { name: 'Add passage' }))
+      await userEvent.type(screen.getByLabelText('Passages 2 text'), 'A second telling')
+      await userEvent.click(screen.getByRole('button', { name: 'Done editing Voice' }))
+
+      const [, , patch] = editBibleSectionAction.mock.calls[0]!
+      expect((patch as { passages: { text: string }[] }).passages.map((p) => p.text)).toEqual([
+        'A told study.',
+        'A second telling',
+      ])
+    })
+
     it('disables Add at twelve entries and nowhere else', async () => {
       renderTab(withLists(12, 2))
       await userEvent.click(screen.getByRole('button', { name: 'Edit Hooks, openings and titles' }))
