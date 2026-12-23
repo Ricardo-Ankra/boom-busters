@@ -44,6 +44,23 @@ export const CRAFT_OUTPUT_TOKENS = 2000
  */
 export const CRAFT_THINKING_TOKENS = 10_000
 
+/**
+ * Decision 557: a plain noun said again for the listener is not a repeat. The
+ * old line ("a figure, name or attribution ... repeated in full") taught the
+ * writer to drop "the strangers" and "the T-shirt" until a sentence was
+ * correct but no longer said who did what.
+ */
+const REPEATED_IN_FULL =
+  'a figure, full name or attribution the listener has already heard, repeated in full (a plain noun such as "the students" said again so the listener knows who is meant is never this)'
+
+/** Decision 557: who did what to whom, for a listener who hears it once. */
+const UNSPELLED_ITEM =
+  'a sentence that leaves the listener to work out who acted or what they acted on: "they" where two groups are in play, or a verb with its object left off'
+
+/** Decision 557: a result with no scene before it, or a study or event squeezed into a clause. */
+const NO_SCENE_ITEM =
+  'a study or event told with no scene: its result arrives before who was there, what they faced and what they expected, or it is squeezed into a clause'
+
 /** The checklist for a documentary chapter, one line per fault. */
 const TENSION_CHECKLIST = [
   'opening by restating or paraphrasing where the script so far ended',
@@ -55,13 +72,20 @@ const TENSION_CHECKLIST = [
   'a chapter that does not end on the hand-off its outline question needs',
   'a stand-alone caveat sentence',
   'metronomic sentences',
+  'a row of bare facts, one to a sentence, with the reasons between them cut out',
   'tags that gasp at everything',
-  'a figure, name or attribution the listener has already heard, repeated in full',
+  REPEATED_IN_FULL,
+  UNSPELLED_ITEM,
+  NO_SCENE_ITEM,
 ]
 
-/** What a fix may do. One line, shared with the seam check so the two cannot drift. */
+/**
+ * What a fix may do. One line, shared with the seam check so the two cannot
+ * drift. Decision 557 lets a fix spell a sentence out: before it, every fix
+ * could only cut, so each review round left the chapter more clipped.
+ */
 export const FIX_ADDS_NOTHING =
-  'A fix never adds a fact, a figure, a name or a quote: it cuts, moves or rewords.'
+  'A fix never adds a fact, a figure, a name or a quote: it cuts, moves or rewords, or spells out who acted and what they acted on in words the chapter already uses.'
 
 /**
  * The list for a science channel's film (decision 497), with the two faults
@@ -86,7 +110,9 @@ const scienceChecklist = (opening: boolean): string[] => [
   'a stand-alone caveat sentence',
   'metronomic sentences, or a row of short clipped sentences where a cause and its effect belong in one sentence',
   'tags that gasp at everything',
-  'a figure, name or attribution the listener has already heard, repeated in full',
+  REPEATED_IN_FULL,
+  UNSPELLED_ITEM,
+  NO_SCENE_ITEM,
   'a study narrated for its own sake: method detail the explanation does not need, or a finding left without what it means for the central why',
   'a note about the research itself (a missing page, a publication date, who funded a study) narrated where it changes nothing the viewer should believe',
   "a return to the viewer's scene that does not say what the viewer concluded or did there, or does not say what the finding means for that moment",
@@ -108,7 +134,8 @@ const CALM_CHECKLIST = [
   'a stand-alone caveat sentence',
   'metronomic sentences',
   'tags that gasp at everything',
-  'a figure, name or attribution the listener has already heard, repeated in full',
+  REPEATED_IN_FULL,
+  UNSPELLED_ITEM,
 ]
 
 /** The one opening check chapter 1 also gets, when chapter 0 ended on the opening's question. */
@@ -239,7 +266,7 @@ The rules the writer drafted under:
 
 ${houseStyle(input.bible.bible, { openingQuestion: opening, explains: explaining, turnQuestion: input.chapterIndex > 0 })}
 
-${craftFor(input.intent, input.bible.bible)}${scriptRules(input.bible)}${readingRule(input.readingLevel, explaining)}
+${craftFor(input.intent, input.bible.bible)}${scriptRules(input.bible)}${readingRule(input.readingLevel)}
 
 Look for:
 ${checklist}

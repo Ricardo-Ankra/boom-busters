@@ -15,6 +15,12 @@ invents is worse than a flat script.
   round. If a paragraph explains how something worked and the viewer does
   not yet know why it matters, the paragraph is in the wrong place.
 - Stakes are concrete: named people, real money, dates. [[example:script-concrete-figure]].
+- Fewer events, each told properly. An event the film keeps is told as a
+  scene the viewer can picture: who was there, what they faced, what they
+  expected or believed, then what happened. An event squeezed into a clause
+  is better given a few words of reference, or left out.
+- Set what people expected before what happened, joined by but. A result
+  lands only against what the viewer, or the people in the story, expected.
 
 ## The first thirty seconds
 

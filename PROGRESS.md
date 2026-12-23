@@ -16768,3 +16768,81 @@ Decisions made:
 
 **Ships with the Vercel deploy.** No migration, no stack deploy. It applies
 to the next still drawn; stills already drawn keep the look they have.
+
+## Narration spelt out for the listener (decision 557)
+
+Owner complaint, 2026-12-23: scripts are trimmed until they are correct but
+not spelt out. "They guessed roughly half would notice" should say that the
+students guessed half of the strangers would notice the T-shirt, and "a room
+full of strangers" is what makes the stakes land. Six storyteller transcripts
+(Veritasium, MagnatesMedia, Hidden Brain; kept outside the repo) were measured
+against our first-impressions draft: our chapters 1 to 3 averaged 8.7 words a
+sentence with a connective (because, so, but, which) in 4% of them; the
+storytellers ran 14 to 17 words and 30 to 39%. The gap was the reasons and the
+scene around each fact, not pronouns. Every rule pushed one way: the editor's
+fixes could only cut, "a name ... repeated in full" was a fault, the reading
+fix said "split it into short sentences", the science craft told a study in
+"a sentence or two" and cut "who they were", and the documentary house style
+asked for a fragment near every long sentence.
+
+- [x] House style, every film on both channels: a "Spell it out for the
+      listener" block (who acted and on what, a fact joined to its reason,
+      short sentences for the turn, a term explained where it first appears,
+      a figure made picturable from the sources' own numbers); say the noun
+      again where "they" could mean two groups; vivid wording of what the
+      sources report is the writer's, a new number, event or reaction never
+      is; the fragment mandate is gone.
+- [x] Reading level: the average is a floor too, and a fact and its reason,
+      a cause and its effect, an expectation and its result are one idea in
+      every film. The revision fix now splits a long sentence at its natural
+      joint and keeps a fact with its reason.
+- [x] Craft: fewer studies or events, each told as a scene (who, what they
+      faced, what they expected, what happened) in three to six sentences;
+      the expectation before the result, joined by but. The science craft no
+      longer cuts who took part.
+- [x] Outline: a documentary chapter owns no more claims than it can tell as
+      scenes, and a claim with no room is left out; a science chapter tells
+      at most two studies in full. The claims left out are no longer "free to
+      any chapter".
+- [x] Editor: new checks for a sentence that leaves the listener to work out
+      who did what, a study or event with no scene, and a row of bare facts;
+      a plain noun said again is no longer a repeat; a fix may spell a
+      sentence out in words the chapter already uses.
+- [x] Lint: the gutter flags a chapter that averages two or more words under
+      its level's band (eight sentences or more), pinned to its first run of
+      three short sentences.
+- [x] Bible: a new Passages list in the Voice section, edited like Hooks,
+      never drafted by the model, and shown to every chapter draft as the
+      telling to copy, never the subject or wording.
+- [x] Tests: the house style, outline, craft and passages blocks; the
+      editor's checks and fix line; the lint warning on a clipped chapter and
+      its silence on the T-shirt passage; passages left out of drafting and
+      edited in the Voice section; calm hashes and the first channel's lifted
+      prompts re-captured.
+
+Decisions made:
+
+- **Both channels, on the owner's call.** Boom & Busters prompts change byte
+  for byte for the first time since decision 555 kept them; calm prompts
+  change through the shared house style (their hashes re-captured), but
+  calm outlines keep placing every claim and get no scene rule.
+- **Vivid wording, never invented fact** (the owner's line, 2026-12-23): "a
+  room full of strangers" is allowed where the source says a room of
+  strangers; a number, event or reaction the source does not report is not.
+- **Fewer studies, told properly, at the same runtime** (the owner's
+  trade-off). Spelt-out telling costs about a quarter more words per fact.
+- **The passage is the owner's, not a model's.** Passages are excluded from
+  bible drafting. The psych channel's first passage is the T-shirt study
+  passage approved 2026-12-23, "I" line kept; it goes into the bible as a
+  new version after this deploys (the bible schema is strict, so the live app
+  would refuse a bible holding passages before it). Boom & Busters has none
+  yet: it runs on the rules alone until one is written.
+- **The clipped-chapter check is a gutter warning only**, not a revision
+  finding, so it cannot loop a chapter through rewrites. Promote it if a
+  back-test still comes out clipped.
+- **Unproven on a real script.** A redraft of one embarrassing-moments
+  chapter is the back-test; it is a paid run and waits for the owner.
+
+**Ships with the Vercel deploy.** No migration (bibles are jsonb), no stack
+deploy. Projects frozen on an older bible version get the rules at once and
+the passages only after "Use the latest bible".

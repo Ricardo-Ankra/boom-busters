@@ -146,6 +146,12 @@ const FIELD_META: Partial<Record<keyof ChannelBible, FieldMeta>> = {
     kind: 'entries',
     singular: 'Short hook',
   },
+  passages: {
+    label: 'Passages',
+    hint: 'Narration told the way this channel wants it: a study or event as a scene, who did what to whom, the reason joined to the fact. Every chapter draft copies how it is told, never its subject or wording.',
+    kind: 'entries',
+    singular: 'passage',
+  },
   titles: { label: 'Titles', kind: 'entries', singular: 'title' },
   language: { label: 'Language', hint: 'A language code such as en.', kind: 'text' },
   country: { label: 'Country', hint: 'A two-letter code such as US.', kind: 'text' },

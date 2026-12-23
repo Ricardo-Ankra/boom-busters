@@ -126,6 +126,8 @@ export const ChannelBibleSchema = z
     openings: z.array(BibleExampleEntrySchema).max(12).default([]),
     // Decision 537: formulas for a Short's first line, read by the Short writers.
     shortHooks: z.array(BibleExampleEntrySchema).max(12).default([]),
+    // Decision 557: passages told the way the owner wants, read by every chapter draft.
+    passages: z.array(BibleExampleEntrySchema).max(12).default([]),
     titles: z.array(BibleExampleEntrySchema).max(12).default([]),
     language: BibleLanguageSchema.default(''),
     country: z.string().max(2).default(''),
@@ -303,7 +305,14 @@ export const BIBLE_SECTIONS: Record<BibleSection, readonly (keyof ChannelBible)[
     'researchProfile',
   ],
   formats: ['formats'],
-  voice: ['narrationRegister', 'voiceDos', 'voiceDonts', 'hedgingRules', 'scriptRulesMd'],
+  voice: [
+    'narrationRegister',
+    'voiceDos',
+    'voiceDonts',
+    'hedgingRules',
+    'scriptRulesMd',
+    'passages',
+  ],
   look: [
     'visualRegister',
     'castMode',
@@ -416,6 +425,7 @@ export const FIRST_CHANNEL_BIBLE: ChannelBible = {
   hooks: [],
   openings: [],
   shortHooks: [],
+  passages: [],
   titles: [],
   language: 'en',
   country: 'US',

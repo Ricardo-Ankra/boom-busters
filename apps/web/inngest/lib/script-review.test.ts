@@ -1466,7 +1466,11 @@ describe('the code gate after an accepted revision', () => {
     expect(model.revisions[1]).toMatch(OVER_LIMIT)
     expect(model.revisions[1]).not.toContain('No claim says this.')
     expect(editChapter).toHaveBeenCalledTimes(2)
-    expect(stored('ch-3')).toEqual([])
+    // The fixture chapter is a list of short facts, so decision 557's gutter
+    // note stays, left for the owner: it never sends the chapter round again.
+    const left = stored('ch-3')
+    expect(left.filter((note) => !note.message.includes('reads as a list of facts'))).toEqual([])
+    expect(left.every((note) => note.message.endsWith('(style note; left for you)'))).toBe(true)
     if (!result.ok) throw new Error('expected ok')
     expect(result.changedChapters).toEqual([3])
   })

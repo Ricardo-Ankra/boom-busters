@@ -141,13 +141,21 @@ function claimLine(claim: ScriptClaim, index: number): string {
  * narrator's hesitation channel, not decoration), and the legal hedges
  * ("alleged", "reportedly") are mandatory here, not filler — a humanizer
  * that deleted them would walk defamation into a script.
+ *
+ * The "Spell it out" block (decision 557) answers the clipped drafts: our
+ * chapters averaged 8.7 words a sentence with a connective in 4% of them,
+ * where Veritasium and Hidden Brain run 14 to 17 words and 30 to 39%. Every
+ * film, both channels: name who acted and on what, join a fact to its reason,
+ * keep short sentences for the turn. Vivid wording of what a source says is
+ * the writer's; a new fact never is.
  */
 export function houseStyle(
   bible: ChannelBible,
   /**
-   * `explains` is a film that builds an explanation (decision 555): cause and
-   * effect share a sentence, the viewer's own scene is the writer's to invent,
-   * and with `turnQuestion` a chapter may ask one question aloud and answer it.
+   * `explains` is a film that builds an explanation (decision 555): the
+   * viewer's own scene is the writer's to invent, and with `turnQuestion` a
+   * chapter may ask one question aloud and answer it. Cause and effect share a
+   * sentence in every film since decision 557.
    */
   options: { openingQuestion?: boolean; explains?: boolean; turnQuestion?: boolean } = {},
 ): string {
@@ -177,20 +185,19 @@ addressing the audience as "guys". Let the facts carry it.
 
 Sound like a person, not a language model:
 - Never write: ${BANNED_WORDS.map((word) => (word.includes(' ') ? `"${word}"` : word)).join(', ')}.
-${
-  explaining
-    ? `- Vary sentence length, and never three same-length sentences in a row:
+- Vary sentence length, and never three same-length sentences in a row:
   metronomic pacing is the loudest tell there is once it is read aloud. A row
   of short, clipped sentences is the same tell. Where one thing causes or
-  explains another, keep both in one sentence.`
-    : `- Vary sentence length hard. Put a fragment — five words or fewer — near
-  every long sentence. Never three same-length sentences in a row: metronomic
-  pacing is the loudest tell there is once it is read aloud.`
-}
+  explains another, keep both in one sentence.
 - One canonical name per person or ${literalBibleText(noun(bible, 'singular'))}, then pronouns. Never [[example:script-elegant-variation]] — elegant
-  variation is a tell, and it makes a listener work out who you mean.
+  variation is a tell, and it makes a listener work out who you mean. Where
+  "they" or "it" could point at two people, groups or things, say the noun
+  again: a listener cannot go back and check.
 - The scenes are the dossier's: use them for what people did, wanted and said.
-  The claims are the facts. A detail in neither is not yours to write.${
+  The claims are the facts. A detail in neither is not yours to write. The
+  wording is yours: say what the sources report vividly ("a room full of
+  strangers", "in front of the whole board"), but never add a number, an
+  event or a reaction they do not report.${
     explaining
       ? `
   The one thing you invent is the viewer's own everyday scene: second person,
@@ -213,6 +220,21 @@ ${
   one stock-take sentence the craft rules give the film's middle chapter.`
       : ''
   }
+
+Spell it out for the listener, who hears every sentence once:
+- A sentence that carries a fact says who acted and what they acted on.
+  Never leave the listener to supply either: not "they guessed half would
+  notice", but "the students guessed half of the strangers would notice the
+  T-shirt".
+- Join a fact to its reason or its consequence with because, so, but or which
+  meant, wherever the sources give the reason. A row of bare facts, one to a
+  sentence with the reasons cut out, reads as a list, not a story.
+- Short sentences are for the turn: the result, the reversal, the line that
+  should land. Never one short sentence per fact.
+- Explain a term, an organisation or a statistic in the sentence where it
+  first appears.
+- Make a figure easy to picture with the sources' own numbers: "twenty per
+  cent, about one person in five". Never a new number.
 
 Written for the ear, not the eye. Every word you write is read aloud by a
 text-to-speech narrator, and punctuation is its pacing:
@@ -250,13 +272,11 @@ export const scriptRules = (inUse: BibleInUse): string =>
  * The format's reading level as rules a writer can follow (decision 498):
  * sentence length, one idea a sentence, plain words, the point before its
  * source, no packed lists or asides. Empty without a level, so every request
- * of a format with none is unchanged. The app measures the result.
+ * of a format with none is unchanged. The app measures the result. Since
+ * decision 557 the average is a floor as well as a ceiling, and a fact keeps
+ * its reason in every film, not only an explaining one (decision 555).
  */
-export function readingRule(
-  level: ReadingLevel | undefined,
-  /** An explaining film (decision 555): a cause and its effect stay in one sentence. */
-  explaining = false,
-): string {
+export function readingRule(level: ReadingLevel | undefined): string {
   const target = readingTarget(level)
   if (!target) return ''
   const [low, high] = target.averageWords
@@ -265,17 +285,24 @@ export function readingRule(
 ## Reading level
 
 Write for a ${target.grade} reader: a Flesch Reading Ease of ${target.easeMin} to ${target.easeMax}. The app measures every chapter and sends back any sentence over ${target.sentenceCap} words.
-- Sentences average ${low} to ${high} words, and none runs past ${target.sentenceCap}. Mix in short ones.
-- One idea per sentence. Where a sentence would go on to a second idea after "and", "which" or a colon, end it and start a new one.${
-    explaining
-      ? ' A cause and its effect are one idea, and so is a contrast: keep each in one sentence, joined by so, because or but.'
-      : ''
-  }
-- Everyday words: the short word over the long one. A technical term is said once, then explained in plain words in the next sentence.
+- Sentences average ${low} to ${high} words, and none runs past ${target.sentenceCap}. A chapter that averages under ${low} reads as a list of facts: keep short sentences for the turn.
+- One idea per sentence. Where a sentence would go on to a second idea after "and", "which" or a colon, end it and start a new one. A fact and its reason, a cause and its effect, an expectation and its result, and a contrast are each one idea: keep each in one sentence, joined by so, because or but.
+- Everyday words: the short word over the long one. A technical term is explained in plain words where it first appears, in the same sentence or the next.
 - The point first, then who found it. Never open a sentence with a source, a year and a list of names stacked before the verb.
 - No list of three or more inside one sentence. Give each item its own sentence, or keep the strongest.
 - No aside dropped between commas in the middle of a sentence. Give it a sentence of its own, or cut it.`
 }
+
+/**
+ * The channel's own passages (decision 557), for every chapter: narration told
+ * the way the owner wants it, so the writer copies the telling. Empty when the
+ * bible has none, so every request of such a channel is unchanged by them.
+ */
+const passageExamples = (inUse: BibleInUse): string =>
+  exampleEntriesBlock(
+    "The channel's own passages, for how a study or event is told. Copy how they are told: the scene before the result, who did what to whom, the reason joined to the fact. Never copy their subject, their facts or their wording",
+    inUse.bible.passages,
+  )
 
 /** The channel's drafted hooks and openings, for the opening chapter's rules; empty when it has none. */
 const openingExamples = (inUse: BibleInUse): string =>
@@ -572,14 +599,17 @@ The plan, per chapter:
 - "beat": one to three sentences on what the chapter accomplishes. Never a
   list of facts: the facts are the claims it owns.
 - "claims": the numbers of the claims this chapter narrates in full, from the
-  claim list below. Every claim belongs to exactly one chapter, the chapter
+  claim list below. Every claim ${calm ? 'belongs' : 'the film tells belongs'} to exactly one chapter, the chapter
   where it lands hardest. A claim listed by two chapters stays with the first;
   the app drops the second listing. A chapter may still refer in a few words
   to a claim another chapter owns.${
     explaining
       ? `
-  In this film a chapter owns at most five claims, the ones its step needs. A claim no step needs is listed by no chapter: a method detail left out is better than a viewer crowded out.`
-      : ''
+  In this film a chapter owns at most five claims, the ones its step needs, and tells at most two studies in full: a study told properly, as a scene with its expectation and its result, takes three to six sentences. A claim no step needs is listed by no chapter: a method detail left out is better than a viewer crowded out.`
+      : calm
+        ? ''
+        : `
+  Fewer events, each told properly: a chapter owns no more claims than its words can tell as scenes, and an event told as a scene, with what people expected and what happened, takes three to six sentences. A claim no chapter has room for is listed by none.`
   }
 - "storyline": which of the film's "storylines" this chapter advances. Name
   two to four storylines for the film ([[example:script-storyline-examples]]). A
@@ -1047,7 +1077,8 @@ export function ownershipBrief(
           explaining
             ? `- Left out by the outline, on purpose. Use one only where this chapter's step cannot be told without it, ` +
               `once in the film: ${list(unplaced)}`
-            : `- Not placed by the outline. Free to any chapter that needs them, ` +
+            : // Decision 557: left out to give the told events room, not free to squeeze in.
+              `- Left out by the outline, to give the events it kept room. Use one only where this chapter cannot be told without it, ` +
               `once in the film: ${list(unplaced)}`,
         ]
       : []),
@@ -1155,14 +1186,14 @@ export function buildChapterRequest(input: {
     system: fillSlots(
       `${houseStyle(input.bible.bible, { openingQuestion, explains: explaining, turnQuestion: input.chapterIndex > 0 })}
 
-${craftFor(input.intent, input.bible.bible)}${scriptRules(input.bible)}${readingRule(input.readingLevel, explaining)}
+${craftFor(input.intent, input.bible.bible)}${scriptRules(input.bible)}${readingRule(input.readingLevel)}
 
 Write ONE chapter of narration as plain prose paragraphs. No headings, no
 bullet points, no lists — the words are read aloud exactly as written, and
 the bracketed narration tags the house style describes are the one thing in
 the text that is direction rather than words. Place them inline as you draft.
 
-Aim for about ${targetWords} words. Up to a quarter more is fine where the chapter needs it to land. Never pad to reach ${targetWords} and never drop a beat to stay under it.${input.chapterIndex === 0 ? openingExamples(input.bible) : ''}`,
+Aim for about ${targetWords} words. Up to a quarter more is fine where the chapter needs it to land. Never pad to reach ${targetWords} and never drop a beat to stay under it.${input.chapterIndex === 0 ? openingExamples(input.bible) : ''}${passageExamples(input.bible)}`,
       input.bible,
     ),
     messages: [
@@ -1715,7 +1746,7 @@ export function buildRegenerateRequest(input: {
     system: fillSlots(
       `${houseStyle(input.bible.bible, { explains: input.intent !== 'calm' && explains(input.bible.bible) })}
 
-${craftFor(input.intent, input.bible.bible)}${scriptRules(input.bible)}${readingRule(input.readingLevel, input.intent !== 'calm' && explains(input.bible.bible))}
+${craftFor(input.intent, input.bible.bible)}${scriptRules(input.bible)}${readingRule(input.readingLevel)}
 
 You are rewriting ONE passage of an existing chapter.
 
