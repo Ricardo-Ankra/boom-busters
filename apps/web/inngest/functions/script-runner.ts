@@ -932,17 +932,19 @@ export const scriptRunner = inngest.createFunction(
 
     // Blocking warnings are the reviewer's yes-or-no findings: grounding, liability,
     // standing per research profile and repeats. Advisory ones are craft, style and length.
-    // Zero blocking goes on to voice without a human, whatever the advisory count (decision 458).
+    // Zero blocking approves the script without a human, whatever the advisory count
+    // (decision 458). It stops there: the voiceover waits for the owner's Generate
+    // voice press, so a re-drafted script never buys narration on its own (decision 557).
     if (blocking === 0) {
       await step.run('auto-approve', async () => {
         await setScriptStatus(db, setup.scriptId, 'approved')
         await autoCloseReviewGate(ctx, {
           stage: 'script',
-          nextStage: 'voice',
+          nextStage: 'script',
+          nextStatus: 'approved',
           summary: gateSummary,
         })
       })
-      await step.sendEvent('advance-to-voice', events.scriptApproved.create({ projectId }))
 
       return { projectId, outcome: 'auto-approved' as const, ...summary }
     }
@@ -972,7 +974,8 @@ export const scriptRunner = inngest.createFunction(
 
     await step.run('close-gate', async () => {
       await setScriptStatus(db, setup.scriptId, 'approved')
-      await closeReviewGate(ctx, { stage: 'script', nextStage: 'voice' })
+      // Approved and parked on the script: Generate voice starts the narration (decision 557).
+      await closeReviewGate(ctx, { stage: 'script', nextStage: 'script', nextStatus: 'approved' })
     })
 
     return { projectId, outcome: 'approved' as const, ...summary }

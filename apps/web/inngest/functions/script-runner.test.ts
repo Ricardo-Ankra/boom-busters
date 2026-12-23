@@ -925,7 +925,7 @@ describeDb('script-runner around the Shorts marking (decision 293)', () => {
 
       const { result } = await engine.execute({
         events: approved(),
-        steps: [...throughSelfCheck(), { id: 'advance-to-voice', handler: () => undefined }],
+        steps: throughSelfCheck(),
       })
 
       expect(result).toMatchObject({ outcome: 'auto-approved', shorts: 0, shortsOff: true })
@@ -944,7 +944,6 @@ describeDb('script-runner around the Shorts marking (decision 293)', () => {
         steps: [
           ...throughSelfCheck(),
           { id: 'mark-shorts', handler: () => ({ ok: true, candidates: [candidate] }) },
-          { id: 'advance-to-voice', handler: () => undefined },
         ],
       })
 
@@ -962,7 +961,6 @@ describeDb('script-runner around the Shorts marking (decision 293)', () => {
         ...throughSelfCheck(),
         { id: 'mark-shorts', handler: () => [candidate] },
         { id: 'auto-approve', handler: () => undefined },
-        { id: 'advance-to-voice', handler: () => undefined },
       ],
     })
 
@@ -1124,17 +1122,23 @@ ${text}`
         warning('style'),
         warning('style'),
       ])
-      const { result } = await engine.execute({
+      const { result, ctx } = await engine.execute({
         events: approved(),
         steps: [
           ...upTo(chapterId),
           { id: 'self-check-0', handler: () => ({ warnings: 3 }) },
           { id: 'mark-shorts', handler: () => ({ ok: true, candidates: [] }) },
-          { id: 'advance-to-voice', handler: () => undefined },
         ],
       })
 
       expect(result).toMatchObject({ outcome: 'auto-approved', blocking: 0, advisory: 3 })
+      // Approved and parked on the script: the voiceover waits for Generate voice
+      // (decision 557), so nothing is sent on to the voice runner.
+      expect(await getProject(db, FIXTURE_PROJECT_ID)).toMatchObject({
+        stage: 'script',
+        stageStatus: 'approved',
+      })
+      expect(ctx.step.sendEvent).not.toHaveBeenCalled()
       expect(notify).toHaveBeenCalledWith(
         expect.objectContaining({ body: expect.stringContaining('0 blocking · 3 advisory') }),
       )
@@ -2044,7 +2048,6 @@ describeDb('the run reviews the whole script (Task 15)', () => {
           handler: () => ({ ok: true, contentMd: revised, spoken: revised }),
         },
         { id: 'review-r2-self-check-0', handler: () => ({ ok: true, warnings: [] }) },
-        { id: 'advance-to-voice', handler: () => undefined },
       ],
     })
 
