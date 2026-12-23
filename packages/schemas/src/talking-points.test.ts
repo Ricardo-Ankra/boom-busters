@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  POINT_GRAPHIC_IDEA_MAX,
   PointPendingSchema,
   PointPlanShotSchema,
   PointVoiceParagraphSchema,
@@ -243,6 +244,44 @@ describe('new pictures for a Short (decision 548)', () => {
     expect(PointPendingSchema.safeParse({ ...graphic, claimIds: claimIds.slice(1) }).success).toBe(
       true,
     )
+  })
+
+  it('keeps a designed graphic whose brief carries the whole idea it was asked for (decision 559)', () => {
+    const designed = (idea: string) =>
+      PointPlanShotSchema.safeParse({
+        ...base,
+        slot: {
+          type: 'still',
+          startMs: 0,
+          durationMs: 3000,
+          transition: 'cut',
+          motion: { kind: 'static' },
+          payload: { kind: 'image', src: { r2Key: 'stills/a.png' } },
+        },
+        pending: null,
+        graphicBrief: {
+          type: 'graphic',
+          coversText: idea,
+          description: idea,
+          intent: idea,
+          intentClaimIds: [ULID_A],
+          motion: { kind: 'static' },
+          transition: 'cut',
+        },
+        shortDesign: { outcome: 'designed' },
+      }).success
+    const idea = (n: number) => 'x'.repeat(n)
+    expect(
+      PointPendingSchema.safeParse({
+        kind: 'graphic',
+        idea: idea(POINT_GRAPHIC_IDEA_MAX),
+        claimIds: [ULID_A],
+        fallback: 'room at dusk',
+      }).success,
+    ).toBe(true)
+    expect(designed(idea(562))).toBe(true)
+    expect(designed(idea(POINT_GRAPHIC_IDEA_MAX))).toBe(true)
+    expect(designed(idea(POINT_GRAPHIC_IDEA_MAX + 1))).toBe(false)
   })
 
   it('takes the source audio and a voice speed on a paragraph', () => {

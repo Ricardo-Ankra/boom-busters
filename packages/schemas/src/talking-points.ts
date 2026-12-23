@@ -213,6 +213,13 @@ export const PointVoiceRecordSchema = z.object({
 })
 export type PointVoiceRecord = z.infer<typeof PointVoiceRecordSchema>
 
+/**
+ * The longest idea a Short's planner may write for a new graphic. The idea
+ * becomes the designed graphic's brief intent, so the stored brief takes the
+ * same length (decision 559), not the film's GRAPHIC_INTENT_MAX.
+ */
+export const POINT_GRAPHIC_IDEA_MAX = 600
+
 export const PointPendingSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('stock'), query: z.string().min(2).max(200) }),
   z.object({
@@ -229,7 +236,7 @@ export const PointPendingSchema = z.discriminatedUnion('kind', [
    */
   z.object({
     kind: z.literal('graphic'),
-    idea: z.string().min(4).max(600),
+    idea: z.string().min(4).max(POINT_GRAPHIC_IDEA_MAX),
     claimIds: z.array(UlidSchema).min(1).max(8),
     fallback: z.string().min(4).max(2000),
   }),
@@ -262,8 +269,15 @@ export const PointPlanShotSchema = z
         z.object({ outcome: z.literal('kept'), issue: z.string().max(500) }),
       ])
       .optional(),
-    /** The brief a new graphic was designed from, kept so the studio can redesign it. */
-    graphicBrief: GraphicBriefSchema.optional(),
+    /**
+     * The brief a new graphic was designed from, kept so the studio can
+     * redesign it. Its intent is the planner's whole idea, so it takes the
+     * idea's length; at the film's 300 a stored plan stopped parsing and the
+     * studio showed no shots (decision 559).
+     */
+    graphicBrief: GraphicBriefSchema.extend({
+      intent: z.string().trim().min(1).max(POINT_GRAPHIC_IDEA_MAX).optional(),
+    }).optional(),
   })
   .refine((shot) => (shot.slot === null) !== (shot.pending === null), {
     message: 'a shot carries exactly one of slot and pending',
