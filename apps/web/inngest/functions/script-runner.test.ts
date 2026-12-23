@@ -1133,7 +1133,7 @@ ${text}`
 
       expect(result).toMatchObject({ outcome: 'auto-approved', blocking: 0, advisory: 3 })
       // Approved and parked on the script: the voiceover waits for Generate voice
-      // (decision 557), so nothing is sent on to the voice runner.
+      // (decision 558), so nothing is sent on to the voice runner.
       expect(await getProject(db, FIXTURE_PROJECT_ID)).toMatchObject({
         stage: 'script',
         stageStatus: 'approved',

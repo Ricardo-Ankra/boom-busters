@@ -16769,7 +16769,7 @@ Decisions made:
 **Ships with the Vercel deploy.** No migration, no stack deploy. It applies
 to the next still drawn; stills already drawn keep the look they have.
 
-## Voice waits for a Generate voice press (decision 557)
+## Voice waits for a Generate voice press (decision 558)
 
 Owner request, 2026-12-23: every time a script was re-drafted, the pipeline
 went straight on to the voice stage and bought a new voiceover. Narration

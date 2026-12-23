@@ -494,7 +494,7 @@ export default async function ProjectPage({
             />
           ) : null}
           {control.kind === 'restart' && control.stage === 'voice' && viewingCurrent ? (
-            /* An approved script waits for this press (decision 557). */
+            /* An approved script waits for this press (decision 558). */
             <RestartRunButton
               projectId={project.id}
               stage="voice"

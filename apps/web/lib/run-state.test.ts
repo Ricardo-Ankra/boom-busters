@@ -384,7 +384,7 @@ describe('projectControl', () => {
     ).toMatchObject({ kind: 'restart', label: 'Run the assembly stage again' })
   })
 
-  it('offers Generate voice on an approved script rather than starting it (decision 557)', () => {
+  it('offers Generate voice on an approved script rather than starting it (decision 558)', () => {
     const control = projectControl(project('script', 'approved'), false, {
       hasDossier: true,
       hasScript: true,

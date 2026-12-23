@@ -934,7 +934,7 @@ export const scriptRunner = inngest.createFunction(
     // standing per research profile and repeats. Advisory ones are craft, style and length.
     // Zero blocking approves the script without a human, whatever the advisory count
     // (decision 458). It stops there: the voiceover waits for the owner's Generate
-    // voice press, so a re-drafted script never buys narration on its own (decision 557).
+    // voice press, so a re-drafted script never buys narration on its own (decision 558).
     if (blocking === 0) {
       await step.run('auto-approve', async () => {
         await setScriptStatus(db, setup.scriptId, 'approved')
@@ -974,7 +974,7 @@ export const scriptRunner = inngest.createFunction(
 
     await step.run('close-gate', async () => {
       await setScriptStatus(db, setup.scriptId, 'approved')
-      // Approved and parked on the script: Generate voice starts the narration (decision 557).
+      // Approved and parked on the script: Generate voice starts the narration (decision 558).
       await closeReviewGate(ctx, { stage: 'script', nextStage: 'script', nextStatus: 'approved' })
     })
 

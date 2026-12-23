@@ -423,7 +423,7 @@ describeDb('the voice and visuals gates and the narration speed', () => {
   })
 })
 
-describeDb('Generate voice on an approved script (decision 557)', () => {
+describeDb('Generate voice on an approved script (decision 558)', () => {
   let projectId = ''
 
   beforeEach(async () => {

@@ -375,7 +375,7 @@ test.describe('moving between stages', () => {
 })
 
 /**
- * An approved script waits for the owner (decision 557). Re-drafting a script
+ * An approved script waits for the owner (decision 558). Re-drafting a script
  * used to buy a fresh voiceover the moment it was approved; now the header
  * offers Generate voice and nothing is narrated until it is pressed.
  */

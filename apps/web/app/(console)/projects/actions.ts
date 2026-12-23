@@ -227,7 +227,7 @@ export async function restartStage(projectId: string, stage?: string): Promise<A
     return { ok: false, error: `Unknown stage "${target}"` }
   }
   // The one step forward allowed: an approved script waits here for Generate
-  // voice (decision 557), so its next stage is entered from this button.
+  // voice (decision 558), so its next stage is entered from this button.
   const generatingVoice =
     target === 'voice' && project.stage === 'script' && project.stageStatus === 'approved'
   if (

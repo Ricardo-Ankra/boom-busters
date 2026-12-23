@@ -78,7 +78,7 @@ export async function closeReviewGate(
     /**
      * What the project reads afterwards. `running` hands straight on to the
      * next stage's runner; the script gate passes `approved` and stays put,
-     * because voice waits for the owner's press (decision 557).
+     * because voice waits for the owner's press (decision 558).
      */
     nextStatus?: 'running' | 'approved'
     /** Overrides the audit line — the visuals PLAN park closes with its own words. */

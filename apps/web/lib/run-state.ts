@@ -89,7 +89,7 @@ export const QUEUED_STUCK_AFTER_MS = 3 * 60_000
  * The stages whose runner exists and can be re-entered from a single event.
  *
  * `dossier` re-enters on `project/created`, `script` on `gate/dossier.approved`,
- * `voice` on `voice/generate.requested` (decision 557), `visuals` on `gate/voice.approved`,
+ * `voice` on `voice/generate.requested` (decision 558), `visuals` on `gate/voice.approved`,
  * `assembly` on `gate/visuals.approved` (M6.7), `shorts` on
  * `project/master.ready` (decision 223) — the events those runners trigger
  * on. Nothing else is listed because nothing else has a runner that a single
@@ -113,7 +113,7 @@ export type ProjectControl =
   /**
    * Nothing is running and a human has to start it. `stage` is the stage the
    * button runs, when it is not the one the project is on: an approved script
-   * offers Generate voice (decision 557).
+   * offers Generate voice (decision 558).
    */
   | { kind: 'restart'; label: string; message: string; stage?: ProjectStage }
   /**
@@ -309,7 +309,7 @@ export function projectControl(
           message: 'Done. Every screen stays reachable from the rail.',
         }
       }
-      // An approved script waits for the owner (decision 557): narration is the
+      // An approved script waits for the owner (decision 558): narration is the
       // first stage that spends per paragraph, and a re-drafted script used to
       // buy a fresh voiceover every time it was approved.
       if (project.stage === 'script' && inputs.hasScript) {

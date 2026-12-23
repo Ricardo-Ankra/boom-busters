@@ -42,7 +42,7 @@ import {
  *
  * `voice/generate.requested` → fan-out TTS per paragraph → gate.
  *
- * Not `gate/script.approved` any more (decision 557): approving a script, by
+ * Not `gate/script.approved` any more (decision 558): approving a script, by
  * hand or automatically, leaves the project at "script approved", and nothing
  * is bought until the owner presses Generate voice. Re-drafting a script used
  * to buy a fresh voiceover every time, whether or not the owner wanted one yet.
