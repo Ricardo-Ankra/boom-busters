@@ -280,6 +280,7 @@ describe('ShortsScreen', () => {
       medium: 'photograph',
       scriptBehind: false,
       planBehind: false,
+      planUnreadable: null,
       pending: null,
       failure: null,
     }

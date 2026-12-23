@@ -379,6 +379,12 @@ export function PointStudio({
               These shots were planned for an earlier voice. Re-plan the shots before you assemble.
             </p>
           ) : null}
+          {studio.planUnreadable !== null ? (
+            <p role="alert" className="text-[12px] text-[var(--color-warning)]">
+              This Short has a shot plan, but the app cannot read it, so its shots cannot show (
+              {studio.planUnreadable}).
+            </p>
+          ) : null}
           <div
             tabIndex={0}
             aria-label="Shot list"

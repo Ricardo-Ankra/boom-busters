@@ -16881,3 +16881,32 @@ Decisions made:
   "approved without you" notification.
 
 **Ships with the Vercel deploy.** No migration, no stack deploy.
+
+## A Short keeps its shots when a graphic idea is long (decision 559)
+
+Owner report, 2026-12-23: three of the five Mistral AI point Shorts showed
+no shots in the Short studio after the morning's rebuilds. The shots were
+stored; the plan no longer parsed.
+
+- [x] Cause: `pendingGraphicBrief` copies a pending graphic's `idea` (up to
+      600 characters) into the designed shot's `graphicBrief.intent`, which
+      `GraphicBriefSchema` caps at the film's `GRAPHIC_INTENT_MAX` (300).
+      Four intents of 375 to 562 characters made `PointPlanRecordSchema`
+      fail, and every reader treats a failed plan as none.
+- [x] `POINT_GRAPHIC_IDEA_MAX` (600) is the pending idea's cap and the
+      intent cap of a point shot's `graphicBrief`. The film's brief and the
+      shot-list prompt keep 300.
+- [x] The studio model carries `planUnreadable` (the first bad field), and
+      the Shots section says so in a warning instead of an empty list alone.
+- [x] Tests: the schema takes a 562- and a 600-character intent and refuses
+      601; the model keeps every shot of a long-idea graphic and names the
+      bad field of an unreadable plan; the studio shows and hides the line.
+
+Decisions made:
+
+- **Widen the stored cap, do not trim the idea.** The idea is what a
+  Redesign works from, and the stored rows heal on deploy with no data
+  repair and no paid re-run.
+
+**Ships with the Vercel deploy.** No migration, no stack deploy: the broker
+validates timelines, not point plans.
