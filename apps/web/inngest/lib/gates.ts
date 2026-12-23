@@ -75,6 +75,12 @@ export async function closeReviewGate(
   gate: {
     stage: GateStage
     nextStage: ProjectStage
+    /**
+     * What the project reads afterwards. `running` hands straight on to the
+     * next stage's runner; the script gate passes `approved` and stays put,
+     * because voice waits for the owner's press (decision 558).
+     */
+    nextStatus?: 'running' | 'approved'
     /** Overrides the audit line — the visuals PLAN park closes with its own words. */
     message?: string
   },
@@ -88,7 +94,10 @@ export async function closeReviewGate(
     data: { gate: gate.stage },
   })
   await setRunStatus(db, runId, 'running')
-  await setProjectStage(db, ctx.projectId, { stage: gate.nextStage, stageStatus: 'running' })
+  await setProjectStage(db, ctx.projectId, {
+    stage: gate.nextStage,
+    stageStatus: gate.nextStatus ?? 'running',
+  })
 }
 
 /**
@@ -111,7 +120,13 @@ export async function closeReviewGate(
  */
 export async function autoCloseReviewGate(
   ctx: GateContext,
-  gate: { stage: GateStage; nextStage: ProjectStage; summary: string },
+  gate: {
+    stage: GateStage
+    nextStage: ProjectStage
+    summary: string
+    /** As `closeReviewGate`'s: `approved` stays on the stage, `running` moves on. */
+    nextStatus?: 'running' | 'approved'
+  },
 ): Promise<void> {
   const runId = await runRowId(ctx)
 
@@ -124,14 +139,23 @@ export async function autoCloseReviewGate(
   await recordRunEvent(db, {
     runId,
     kind: 'gate.closed',
-    message: `${gate.stage} clean — approved automatically and moved on`,
+    message:
+      gate.nextStatus === 'approved'
+        ? `${gate.stage} clean — approved automatically`
+        : `${gate.stage} clean — approved automatically and moved on`,
     data: { gate: gate.stage, auto: true },
   })
-  await setProjectStage(db, ctx.projectId, { stage: gate.nextStage, stageStatus: 'running' })
+  await setProjectStage(db, ctx.projectId, {
+    stage: gate.nextStage,
+    stageStatus: gate.nextStatus ?? 'running',
+  })
 
   await notify({
     kind: 'gate-auto',
-    title: `${gate.stage} clean — moved on without you`,
+    title:
+      gate.nextStatus === 'approved'
+        ? `${gate.stage} clean — approved without you`
+        : `${gate.stage} clean — moved on without you`,
     body: gate.summary,
     href: `/projects/${ctx.projectId}`,
   })

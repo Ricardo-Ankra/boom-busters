@@ -226,7 +226,14 @@ export async function restartStage(projectId: string, stage?: string): Promise<A
   if (!PIPELINE_STAGES.includes(target as ProjectStage)) {
     return { ok: false, error: `Unknown stage "${target}"` }
   }
-  if (PIPELINE_STAGES.indexOf(target as ProjectStage) > PIPELINE_STAGES.indexOf(project.stage)) {
+  // The one step forward allowed: an approved script waits here for Generate
+  // voice (decision 558), so its next stage is entered from this button.
+  const generatingVoice =
+    target === 'voice' && project.stage === 'script' && project.stageStatus === 'approved'
+  if (
+    !generatingVoice &&
+    PIPELINE_STAGES.indexOf(target as ProjectStage) > PIPELINE_STAGES.indexOf(project.stage)
+  ) {
     // Re-running a stage the project has not reached would run it on inputs
     // that do not exist yet.
     return { ok: false, error: `This project has not reached the ${target} stage yet.` }
@@ -322,7 +329,7 @@ export async function restartStage(projectId: string, stage?: string): Promise<A
       : target === 'script'
         ? events.dossierApproved.create({ projectId, approvedBy })
         : target === 'voice'
-          ? events.scriptApproved.create({ projectId, approvedBy })
+          ? events.voiceGenerateRequested.create({ projectId, requestedBy: approvedBy })
           : target === 'visuals'
             ? events.voiceApproved.create({ projectId, approvedBy })
             : target === 'assembly'

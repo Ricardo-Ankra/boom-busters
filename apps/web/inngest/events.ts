@@ -37,6 +37,7 @@ import {
   VisualsReplanRequestedSchema,
   VisualsRetypeRequestedSchema,
   VisualsStretchRequestedSchema,
+  VoiceGenerateRequestedSchema,
   VoiceRespeedRequestedSchema,
   VoiceRetakeRequestedSchema,
   EVENT_SCHEMAS,
@@ -98,6 +99,9 @@ export const events = {
     schema: ScriptReviewRequestedSchema,
   }),
 
+  voiceGenerateRequested: eventType('voice/generate.requested', {
+    schema: VoiceGenerateRequestedSchema,
+  }),
   voiceRetakeRequested: eventType('voice/retake.requested', {
     schema: VoiceRetakeRequestedSchema,
   }),

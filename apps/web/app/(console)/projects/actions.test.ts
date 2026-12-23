@@ -423,6 +423,55 @@ describeDb('the voice and visuals gates and the narration speed', () => {
   })
 })
 
+describeDb('Generate voice on an approved script (decision 558)', () => {
+  let projectId = ''
+
+  beforeEach(async () => {
+    inngest.send.mockReset()
+    inngest.send.mockResolvedValue(undefined)
+    await seed(db)
+    await truncateRunMirror(db)
+    projectId = (await narratedProject(db, { formatSpeed: 1, projectSpeed: null, takeSpeeds: [1] }))
+      .projectId
+  })
+
+  afterEach(async () => {
+    await deleteProject(db, projectId)
+  })
+
+  it('moves an approved script on to voice and sends the generate event', async () => {
+    await setProjectStage(db, projectId, { stage: 'script', stageStatus: 'approved' })
+
+    expect(await restartStage(projectId, 'voice')).toEqual({ ok: true })
+    expect(inngest.send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'voice/generate.requested',
+        data: { projectId, requestedBy: 'owner@example.com' },
+      }),
+    )
+    expect(await getProject(db, projectId)).toMatchObject({ stage: 'voice', stageStatus: 'queued' })
+  })
+
+  it('still refuses voice on a script that is not approved', async () => {
+    await setProjectStage(db, projectId, { stage: 'script', stageStatus: 'awaiting_review' })
+
+    expect(await restartStage(projectId, 'voice')).toEqual({
+      ok: false,
+      error: 'This project has not reached the voice stage yet.',
+    })
+    expect(inngest.send).not.toHaveBeenCalled()
+  })
+
+  it('re-runs voice from the voice stage with the same event', async () => {
+    await setProjectStage(db, projectId, { stage: 'voice', stageStatus: 'failed' })
+
+    expect(await restartStage(projectId, 'voice')).toEqual({ ok: true })
+    expect(inngest.send).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'voice/generate.requested' }),
+    )
+  })
+})
+
 describeDb('stopping a master rendered in parts', () => {
   let projectId = ''
 

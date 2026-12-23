@@ -384,6 +384,32 @@ describe('projectControl', () => {
     ).toMatchObject({ kind: 'restart', label: 'Run the assembly stage again' })
   })
 
+  it('offers Generate voice on an approved script rather than starting it (decision 558)', () => {
+    const control = projectControl(project('script', 'approved'), false, {
+      hasDossier: true,
+      hasScript: true,
+      hasMaster: false,
+      hasShorts: false,
+      now: NOW,
+    })
+    expect(control).toMatchObject({ kind: 'restart', label: 'Generate voice', stage: 'voice' })
+    expect(control).not.toMatchObject({
+      message: expect.stringContaining('next stage starts on its own'),
+    })
+  })
+
+  it('offers Generate voice only while no run is live', () => {
+    expect(
+      projectControl(project('script', 'approved'), true, {
+        hasDossier: true,
+        hasScript: true,
+        hasMaster: false,
+        hasShorts: false,
+        now: NOW,
+      }),
+    ).toEqual({ kind: 'stop' })
+  })
+
   it('a done project promises no further motion — only that its screens remain', () => {
     // "The next stage starts on its own" would be a lie on the last stage
     // (decision 226): nothing starts after done.

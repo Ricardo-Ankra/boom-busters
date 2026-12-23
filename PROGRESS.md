@@ -16846,3 +16846,38 @@ Decisions made:
 **Ships with the Vercel deploy.** No migration (bibles are jsonb), no stack
 deploy. Projects frozen on an older bible version get the rules at once and
 the passages only after "Use the latest bible".
+
+## Voice waits for a Generate voice press (decision 558)
+
+Owner request, 2026-12-23: every time a script was re-drafted, the pipeline
+went straight on to the voice stage and bought a new voiceover. Narration
+now starts only from a labelled button.
+
+- [x] New event `voice/generate.requested` is the voice runner's trigger.
+      `gate/script.approved` only resumes the script runner's own gate.
+- [x] The script runner's auto-approve and its manual gate both leave the
+      project at `script`/`approved` (new `nextStatus` on
+      `closeReviewGate`/`autoCloseReviewGate`); `advance-to-voice` is gone.
+- [x] `projectControl` offers **Generate voice** on `script`/`approved`, and
+      the header's confirm says what it buys and that unchanged paragraphs
+      are reused. `restartStage` allows this one step forward and sends the
+      new event; Re-run voice sends it too.
+- [x] Tests: the runner stays on the script and sends nothing; the action
+      moves to voice and sends the event, and still refuses voice on an
+      unapproved script; the control; an e2e on the approved-script fixture.
+
+Decisions made:
+
+- **The project stays on the script stage, approved, until the press.** The
+  rail already shows `script`/`approved` as a tick, nothing runs, and the
+  owner can read or re-draft before paying. No new status or column.
+- **Visuals still follow voice approval on their own.** Only the
+  script-to-voice handoff changed, as asked.
+- **Runs already parked keep their own behaviour.** A script runner parked at
+  its gate before this deploy resumes into the new close step and stays on
+  the script. A voice runner already running is untouched.
+- **Not in the Needs-you queue.** That queue lists open gates only; a script
+  waiting for Generate voice is reached from its project page and the
+  "approved without you" notification.
+
+**Ships with the Vercel deploy.** No migration, no stack deploy.
