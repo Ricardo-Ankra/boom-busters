@@ -374,6 +374,27 @@ test.describe('moving between stages', () => {
   })
 })
 
+/**
+ * An approved script waits for the owner (decision 557). Re-drafting a script
+ * used to buy a fresh voiceover the moment it was approved; now the header
+ * offers Generate voice and nothing is narrated until it is pressed.
+ */
+test.describe('an approved script', () => {
+  test('offers Generate voice instead of starting the narration', async ({ page }) => {
+    await openProject(page, DENSE_WARNINGS_TITLE)
+
+    await expect(page.getByText(/The voiceover is not made until you press/)).toBeVisible()
+    await expect(page.getByText(/next stage starts on its own/)).toHaveCount(0)
+
+    await page.getByRole('button', { name: 'Generate voice' }).click()
+    await expect(
+      page.getByText(/Narrates the approved script paragraph by paragraph/),
+    ).toBeVisible()
+    await expectHitTargets(page)
+    await page.getByRole('button', { name: 'Cancel' }).click()
+  })
+})
+
 test.describe('work built from research that has since been replaced', () => {
   test('says so, rather than presenting the old script as current', async ({ page }) => {
     await openProject(page, STALE_PROJECT_TITLE)

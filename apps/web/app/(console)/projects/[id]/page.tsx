@@ -493,7 +493,20 @@ export default async function ProjectPage({
                 : {})}
             />
           ) : null}
-          {control.kind === 'restart' && viewingCurrent ? (
+          {control.kind === 'restart' && control.stage === 'voice' && viewingCurrent ? (
+            /* An approved script waits for this press (decision 557). */
+            <RestartRunButton
+              projectId={project.id}
+              stage="voice"
+              label={control.label}
+              confirmLabel="Generate voice"
+              consequence={
+                'Narrates the approved script paragraph by paragraph with the channel voice. ' +
+                'Paragraphs already narrated with the same words and voice are reused, not ' +
+                'bought again.'
+              }
+            />
+          ) : control.kind === 'restart' && viewingCurrent ? (
             <RestartRunButton
               projectId={project.id}
               stage={project.stage}
