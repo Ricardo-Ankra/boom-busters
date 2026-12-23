@@ -253,6 +253,49 @@ describeDb('pointStudioModel', () => {
     expect(model.shots[0]!.prompt).toBeUndefined()
   })
 
+  it('keeps the shots of a graphic designed from a long idea (decision 559)', async () => {
+    const row = (await getShort(db, shortId))!
+    const plan = PointPlanRecordSchema.parse(row.pointPlan)
+    const idea = 'Get across that a rival model sits inside the catalogue. '.repeat(10).trim()
+    expect(idea.length).toBeGreaterThan(300)
+    const shots = plan.shots.map((shot, index) =>
+      index === 1
+        ? {
+            ...shot,
+            graphicBrief: {
+              type: 'graphic' as const,
+              coversText: idea,
+              description: idea,
+              intent: idea,
+              intentClaimIds: ['01HQ0000000000000000000C01'],
+              motion: { kind: 'static' as const },
+              transition: 'cut' as const,
+            },
+            shortDesign: { outcome: 'designed' as const },
+          }
+        : shot,
+    )
+    await updateShort(db, shortId, { pointPlan: { ...plan, shots } })
+
+    const model = await studioOf()
+
+    expect(model.shots).toHaveLength(plan.shots.length)
+    expect(model.planUnreadable).toBeNull()
+  })
+
+  it('names the bad field when the stored plan cannot be read, instead of an empty list alone', async () => {
+    expect((await studioOf()).planUnreadable).toBeNull()
+    const row = (await getShort(db, shortId))!
+    const plan = PointPlanRecordSchema.parse(row.pointPlan)
+    const shots = plan.shots.map((shot, index) => (index === 1 ? { ...shot, startWord: -1 } : shot))
+    await updateShort(db, shortId, { pointPlan: { ...plan, shots } })
+
+    const model = await studioOf()
+
+    expect(model.shots).toEqual([])
+    expect(model.planUnreadable).toMatch(/^shots\.1\.startWord: /)
+  })
+
   it('says the Short was written from an earlier script only when a newer one exists', async () => {
     expect((await studioOf()).scriptBehind).toBe(false)
 

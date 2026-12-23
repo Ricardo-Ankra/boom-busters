@@ -142,6 +142,12 @@ export interface PointStudioModel {
   scriptBehind: boolean
   /** The plan was made for a voice or script this Short no longer has. */
   planBehind: boolean
+  /**
+   * Why a stored shot plan cannot be read, naming its first bad field; null
+   * when there is no plan or it reads. Without it an unreadable plan shows as
+   * an empty shot list with no word why (decision 559).
+   */
+  planUnreadable: string | null
   /** The studio's work in flight right now, within its cooldown; null when idle. */
   pending: PointWork | null
   /** Why the last piece of work stopped, in words; null when it did not. */
@@ -394,9 +400,18 @@ export async function pointStudioModel(
     medium: channel.bible.medium,
     scriptBehind: sources.scriptVersion > script.scriptVersion,
     planBehind: planIsBehind(plan.success ? plan.data : null, voice.success ? voice.data : null),
+    planUnreadable: row.pointPlan === null || plan.success ? null : unreadableReason(plan.error),
     pending: pointWorkPending(state, now),
     failure: state?.state === 'failed' ? state.reason : null,
   }
+}
+
+/** The first issue of a failed parse, as "path: message". */
+function unreadableReason(error: { issues: { path: PropertyKey[]; message: string }[] }): string {
+  const issue = error.issues[0]
+  if (!issue) return 'no reason given'
+  const path = issue.path.map(String).join('.')
+  return path ? `${path}: ${issue.message}` : issue.message
 }
 
 /** The plan was made for a voice (or script version) that is no longer the Short's. */

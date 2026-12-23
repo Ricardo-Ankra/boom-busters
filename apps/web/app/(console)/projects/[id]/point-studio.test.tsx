@@ -149,6 +149,7 @@ function studioModel(overrides: Partial<PointStudioModel> = {}): PointStudioMode
     medium: 'photograph',
     scriptBehind: false,
     planBehind: false,
+    planUnreadable: null,
     pending: null,
     failure: null,
     ...overrides,
@@ -586,6 +587,20 @@ describe('PointStudio', () => {
       screen.getByText(/The last request stopped: the model refused that picture/),
     ).toBeInTheDocument()
     expect(screen.getByText(/planned for an earlier voice/)).toBeInTheDocument()
+  })
+
+  it('says when the stored plan cannot be read, naming the bad field (decision 559)', () => {
+    renderStudio(studioModel({ shots: [], planUnreadable: 'shots.1.graphicBrief.intent: Too big' }))
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      /has a shot plan, but the app cannot read it.*shots\.1\.graphicBrief\.intent: Too big/,
+    )
+  })
+
+  it('says nothing about the plan when it reads', () => {
+    renderStudio(studioModel())
+
+    expect(screen.queryByText(/cannot read it/)).not.toBeInTheDocument()
   })
 
   it('marks mock mode on every spending button', () => {
