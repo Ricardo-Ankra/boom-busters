@@ -17334,3 +17334,30 @@ still or rebuild a set to replace one. The sheet prompt keeps its white
 gutters, which the cutter needs to find the cut.
 
 **Ships with the Vercel deploy.** No migration, no stack deploy.
+
+## Every still and plate prompt opens full-bleed (decision 571)
+
+A second guard beside decision 569's trim, at the owner's request: ask for a
+picture that runs to its edges, so a frame comes back less often in the
+first place.
+
+- [x] `FULL_BLEED_LINE` in `photograph-lines.ts`: "A full-bleed image: the
+      scene runs to all four edges of the frame." It leads every prompt
+      `assembleStillPrompt` builds (still, plate, occupied view, teaser,
+      Short), ahead of the framing lead, because the opening of a prompt
+      wins (decision 275's live runs). A portrait goes without: a character
+      sheet is a reference, never a frame in the film.
+- [x] The contact sheet keeps its white borders, which the cutter needs, and
+      adds "Each panel is full-bleed: its scene runs right up to the white
+      borders on all four sides." after the grid sentence.
+- [x] Tests: still-prompt (the line opens every kind once and never names
+      border, margin, mat or white; framing follows it; a portrait has none);
+      set-plates (the sheet's panel sentence).
+
+Decisions made: the line is positive only. Decision 287 found that a fixed
+line naming a thing gets it drawn, so "no border, no frame" could invite the
+frame it forbids, and nothing is added to the avoid list for the same
+reason. Not proved on a paid run: the trim (decision 569) still catches
+whatever comes back framed.
+
+**Ships with the Vercel deploy.** No migration, no stack deploy.
