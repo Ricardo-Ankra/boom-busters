@@ -12,6 +12,7 @@ import { ChapterCard } from './components/ChapterCard'
 import { TitleCard } from './components/TitleCard'
 import { ChartReveal } from './components/ChartReveal'
 import type { ChartPayload } from './components/ChartReveal'
+import { CardOverlay } from './components/CardOverlay'
 import { DocumentaryMaster, SlotView } from './components/DocumentaryMaster'
 import { EndCardFixture } from './components/EndCard'
 import { EndCta } from './components/EndCta'
@@ -103,6 +104,27 @@ const PUNCH_SLOT: TimelineSlot = {
     src: { r2Key: 'boom-busters/stills/fixture-skyline.png', url: FIXTURE_IMAGE_SKYLINE },
   },
 }
+
+/** A painted channel: light palette, paper ground. */
+const PAPER_BRAND: BrandKitTokens = {
+  ...FIXTURE_BRAND,
+  colors: {
+    ...FIXTURE_BRAND.colors,
+    primary: '#2b2118',
+    accent: '#b4541a',
+    background: '#f3ead8',
+    surface: '#fbf6ea',
+    textPrimary: '#2b2118',
+    textSecondary: '#6b5a48',
+    captionHighlight: '#b4541a',
+    chartSeries: ['#b4541a', '#2f5d8a', '#4a7c59', '#7a4e8a', '#a63232', '#2e7d7a'],
+    semantic: { collapse: '#a63232', recovery: '#4a7c59' },
+  },
+  look: { ...FIXTURE_BRAND.look, graphicGround: 'paper' },
+}
+
+/** The skyline, as a materialised picture card carries it. */
+const PICTURE_CARD_SRC = { r2Key: 'fixture/skyline.svg', url: FIXTURE_IMAGE_SKYLINE }
 
 function lookVariant(look: Partial<BrandKitTokens['look']>): BrandKitTokens {
   return { ...FIXTURE_BRAND, look: { ...FIXTURE_BRAND.look, ...look } }
@@ -542,22 +564,7 @@ export function Root() {
         {...WIDE}
         defaultProps={{
           payload: GRAPHIC_CODE_PAYLOAD,
-          brand: {
-            ...FIXTURE_BRAND,
-            colors: {
-              ...FIXTURE_BRAND.colors,
-              primary: '#2b2118',
-              accent: '#b4541a',
-              background: '#f3ead8',
-              surface: '#fbf6ea',
-              textPrimary: '#2b2118',
-              textSecondary: '#6b5a48',
-              captionHighlight: '#b4541a',
-              chartSeries: ['#b4541a', '#2f5d8a', '#4a7c59', '#7a4e8a', '#a63232', '#2e7d7a'],
-              semantic: { collapse: '#a63232', recovery: '#4a7c59' },
-            },
-            look: { ...FIXTURE_BRAND.look, graphicGround: 'paper' },
-          },
+          brand: PAPER_BRAND,
           durationInFrames: 240,
         }}
       />
@@ -689,6 +696,32 @@ export function Root() {
           title: 'The money that never was',
           brand: lookVariant({ chapterCardVariant: 'minimal' }),
           durationInFrames: 78,
+        }}
+      />
+
+      {/* The picture card (decision 572) on a painted channel's paper ground. */}
+      <Composition
+        id="ChapterCardPictureWide"
+        component={CardOverlay}
+        durationInFrames={135}
+        {...WIDE}
+        defaultProps={{
+          title: "The Money That Wasn't There",
+          pictureCard: { number: 2, total: 5, src: PICTURE_CARD_SRC },
+          brand: PAPER_BRAND,
+          durationInFrames: 135,
+        }}
+      />
+      <Composition
+        id="ChapterCardPictureTall"
+        component={CardOverlay}
+        durationInFrames={135}
+        {...TALL}
+        defaultProps={{
+          title: "The Money That Wasn't There",
+          pictureCard: { number: 2, total: 5, src: PICTURE_CARD_SRC },
+          brand: PAPER_BRAND,
+          durationInFrames: 135,
         }}
       />
 
