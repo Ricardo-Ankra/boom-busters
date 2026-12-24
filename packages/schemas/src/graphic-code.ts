@@ -46,7 +46,7 @@ export const GraphicFactSchema = z.object({
   claimId: UlidSchema,
 })
 
-/** Still nearly empty this far in is a fault of the design, not an entrance (decision 572). */
+/** Still nearly empty this far in is a fault of the design, not an entrance (decision 573). */
 export const GRAPHIC_EMPTY_OPENING_MS = 1500
 
 export const GraphicCodeSchema = z.object({
@@ -70,13 +70,13 @@ export const GraphicCodeSchema = z.object({
   motion: z.number().int().positive().optional(),
   /**
    * The design was checked with the 16:9 caption band given back to it
-   * (decision 572). Absent on a design stored before, which was laid out
+   * (decision 573). Absent on a design stored before, which was laid out
    * clear of captions the film does not show and keeps that layout.
    */
   fullFrame: z.literal(true).optional(),
   /**
    * How far in the design's 16:9 frame is still nearly empty, as the browser
-   * saw it (decision 572). Absent when it fills at once, when no browser
+   * saw it (decision 573). Absent when it fills at once, when no browser
    * looked, and on a design stored before.
    */
   emptyMs: z.number().int().positive().optional(),

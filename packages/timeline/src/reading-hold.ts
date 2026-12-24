@@ -138,7 +138,7 @@ export function planReadingPauses(input: PlanReadingPausesInput): {
 export const CLIP_BREATH_MS = 300
 
 /**
- * Where the narration stops for each clip that is heard (decision 572): after
+ * Where the narration stops for each clip that is heard (decision 573): after
  * the last word its slot covers. A slot with no words of its own, one whose
  * next shot already starts before that word ends, and the film's last sentence
  * (nothing follows for the narrator to come back to) keep the clip silent.

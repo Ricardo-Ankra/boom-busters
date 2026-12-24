@@ -917,7 +917,7 @@ export function filmExplains(
 }
 
 /**
- * Whether a film is a documentary in the channel's sense (decision 572): it
+ * Whether a film is a documentary in the channel's sense (decision 573): it
  * tells a plot, so it neither calms nor explains. Its writing, shot plan and
  * graphics carry rules the other two do not.
  */

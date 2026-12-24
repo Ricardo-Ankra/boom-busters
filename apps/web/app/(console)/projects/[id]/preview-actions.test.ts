@@ -74,7 +74,7 @@ function master(style: Timeline['captions']['style']): Timeline {
   }
 }
 
-describeDb('renderFault (decision 572)', () => {
+describeDb('renderFault (decision 573)', () => {
   beforeEach(async () => {
     await seed(db)
     await db.delete(renders)

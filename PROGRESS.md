@@ -17435,3 +17435,86 @@ timeline schema) and `deploy:remotion` (the card).** Pick the card on a channel
 only after all three: the old broker refuses a timeline whose variant is
 `picture`. Cards are written at assembly, so a film already assembled keeps its
 old ones until it is assembled again. No migration.
+
+## The next film: people, evidence and pace (decision 573)
+
+From the owner's review of the Mistral film, 2026-12-24 and 2026-12-25. The
+film itself is not touched; everything here acts on the next one. "A
+documentary" below is `filmIsDocumentary`: a film that neither calms nor
+explains. The psychology channel's prompts are byte for byte what they were.
+
+Script
+
+- [x] Undisputed facts are stated plainly; a source is named aloud only for an
+      accusation, an opinion, a forecast, an estimate or a company's claim
+      about itself, and never as "news reports".
+- [x] A named person in a scene in the first 15 seconds, at least one scene
+      from the dossier in every chapter, three or more real quotations, and a
+      cap on claims per chapter.
+
+Pictures
+
+- [x] A drawn shot must compare, explain or reveal; about a fifth of the
+      narration, never over a third. The designer never retypes the narrator
+      and opens with the subject already drawn.
+- [x] The film's first shot is a person or a place. Sets, props and stock
+      searches are capped per chapter; a stock picture the film already shows
+      is offered last, and a moving clip ahead of a photograph.
+- [x] Maps keep their proportions, print whole place names that never overlap,
+      and draw their route clear of them (`geo/index.ts`, `AnimatedMap`).
+- [x] A graphic uses the caption band when captions are off (`fullFrame`).
+
+Real footage
+
+- [x] Every upload says whose it is before the board can be approved
+      (`FootageRightsSchema`): mine, licensed, open, press, or somebody else's
+      work the narration discusses, which needs the link, the owner and the
+      reason. One answer fills every slot showing the same file.
+- [x] An uploaded clip can be heard: "Play with its own sound", 3 to 12 s. The
+      narrator finishes the shot's words and stops, the music ducks, the clip
+      plays with an optional subtitle, the narrator goes on.
+- [x] The source is printed on footage somebody else made. The teaser and the
+      suggested Shorts pictures leave it out, a chapter card never uses it, and
+      a Short over one minute that shows it does not compile.
+- [x] Fixed on the way: a video uploaded to a real-footage slot was accepted by
+      the board and refused by the timeline (`SLOT_PAYLOAD_KINDS.archival`).
+
+Checks (`film-checks.ts`)
+
+- [x] Visuals, under "For you to decide": slow opening and body, drawn shots
+      over a third, a room with too many shots, a map drawn twice, map labels,
+      a graphic that sets the sentence in type, a graphic nearly empty for its
+      first 1.5 s, heard clips over a tenth of the film.
+- [x] Assemble, "Before you render": pace, shot mix, clip share and a drawn
+      opening, read off the compiled film. One line holds the master back: a
+      film that opens on black (screen and server alike).
+- [x] After the render: a freeze inside one still, graphic, map or card is the
+      film's own and is dropped (`withoutHeldFrames`). On the Mistral master's
+      stored report this takes 310 findings to 24: four stock clips that stall
+      and twenty graphics that sit nearly black.
+
+Decisions made
+
+- Only two things block: an upload without its rights, and a film that opens
+  on black. Map labels cannot be cut off any more, so they need no gate.
+- "Nearly empty" is measured in the designer's own browser as pixels clear of
+  the ground, under 2%. Read against the Mistral film it finds 17 of the 18
+  graphics whose openings the render's black scan flagged. Counting words in
+  the markup found four, so that version was dropped. A design made before
+  this carries no measurement and gets no note.
+- Pace targets are the format's own when set, else 2.5 s for the first minute
+  and 5 s after it for a documentary. The planner follows the format's
+  settings only, because shorter shots mean more stills to buy; that is the
+  owner's switch in Settings.
+- A reused clip is silent: it is heard where it was first shown.
+- One score per film stays, at the owner's word.
+
+Not built
+
+- Maps drawn by the graphics designer: the map is still the house component,
+  now in the house motion.
+- Uploads made inside a Short's own studio are not asked for their rights yet.
+
+**Ships with three deploys, in this order: the broker stack, the Remotion
+site, then Vercel.** The broker bundles the timeline schema and an older one
+strips a clip's sound, which would leave a silent gap. No migration.

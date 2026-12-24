@@ -1002,7 +1002,7 @@ describeDb('showing a set photo in a slot (decision 278)', () => {
     ).toEqual({ ok: true })
   })
 
-  it('records an upload’s source, and refuses an incomplete answer or a stretch past the end (decision 572)', async () => {
+  it('records an upload’s source, and refuses an incomplete answer or a stretch past the end (decision 573)', async () => {
     const clip: SlotCandidate = {
       id: 'upload-clip',
       provider: 'upload',

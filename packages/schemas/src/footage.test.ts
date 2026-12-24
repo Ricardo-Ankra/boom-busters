@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ClipSoundSchema, footageCredit, FootageRightsSchema, rightsGaps } from './footage'
 
-describe('footage rights (decision 572)', () => {
+describe('footage rights (decision 573)', () => {
   it('asks each kind of footage for what a claim would ask', () => {
     expect(rightsGaps(undefined)).toEqual(['whose footage it is'])
     expect(rightsGaps({ basis: 'own' })).toEqual([])

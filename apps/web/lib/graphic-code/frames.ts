@@ -89,7 +89,7 @@ export interface FramesInput {
   graphicGround?: 'flat' | 'paper'
   /** The frames the design plays in: both by default, the 9:16 alone for a Short's own (decision 476). */
   frames?: GraphicFrameSet
-  /** The 16:9 frame has no caption band (decision 572), as the design's `fullFrame` says. */
+  /** The 16:9 frame has no caption band (decision 573), as the design's `fullFrame` says. */
   fullFrame?: boolean
   /** Photograph the review's moments. */
   shots: boolean
@@ -131,7 +131,7 @@ export interface FramesResult {
   sheets: Partial<Record<FrameSize['orientation'], string>>
   /**
    * The last opening moment at which the 16:9 frame was still nearly empty
-   * (decision 572): 0 when it filled at once, absent when it was not looked at.
+   * (decision 573): 0 when it filled at once, absent when it was not looked at.
    */
   emptyMs?: number
 }

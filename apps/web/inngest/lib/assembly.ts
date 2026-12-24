@@ -578,6 +578,8 @@ export function chapterCardPictures(input: {
     if (input.unusable?.[row.id] !== undefined) continue
     const candidate = chosenCandidate(row)
     if (candidate?.kind !== 'image') continue
+    // Another outlet's picture is shown to be discussed, never as decoration (decision 573).
+    if (candidate.rights?.basis === 'commentary') continue
     const asset = row.chosenAssetId ? input.assetsById.get(row.chosenAssetId) : undefined
     const r2Key = asset?.r2Key ?? candidate.r2Key
     if (r2Key === undefined) continue

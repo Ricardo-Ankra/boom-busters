@@ -495,7 +495,7 @@ export async function approveGate(
     if (blocked) return { ok: false, error: blocked }
   }
 
-  // A film that opens on black is not rendered (decision 572); every other
+  // A film that opens on black is not rendered (decision 573); every other
   // finding on that screen is the producer's to accept.
   if (parsedStage.data === 'preview') {
     const fault = await renderFault(db, projectId)

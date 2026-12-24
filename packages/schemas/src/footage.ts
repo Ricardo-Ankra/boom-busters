@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 /**
- * Whose footage an upload is, and a clip's own sound (decision 572).
+ * Whose footage an upload is, and a clip's own sound (decision 573).
  *
  * Until now every upload was stored as "Uploaded by owner", which says who
  * pressed the button and nothing about who made the picture. A film that shows

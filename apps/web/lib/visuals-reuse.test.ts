@@ -92,7 +92,7 @@ describe('timecode and describeGap', () => {
   })
 })
 
-describe('stockInOrder (decision 572)', () => {
+describe('stockInOrder (decision 573)', () => {
   it('offers a picture the film already shows last, whatever it scored', () => {
     const inUse = picturesInUse([
       { candidates: [candidate('seen', { chosen: true }), candidate('b')] },
@@ -113,7 +113,7 @@ describe('stockInOrder (decision 572)', () => {
   })
 })
 
-describe('repeatedShotWarnings (decision 572)', () => {
+describe('repeatedShotWarnings (decision 573)', () => {
   const holding = (id: string, startMs: number, extra: Partial<ReusableRow> = {}) =>
     row(id, startMs, { candidates: [candidate('pic', { chosen: true })], ...extra })
 

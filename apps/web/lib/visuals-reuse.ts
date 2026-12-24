@@ -62,7 +62,7 @@ function chosenKey(row: ReusableRow): string | null {
 const providerKey = (candidate: Pick<SlotCandidate, 'provider' | 'id'>): string =>
   `${candidate.provider}:${candidate.id}`
 
-/** The pictures the film's slots already show, for a new stock search to keep off (decision 572). */
+/** The pictures the film's slots already show, for a new stock search to keep off (decision 573). */
 export function picturesInUse(
   rows: readonly { candidates: readonly SlotCandidate[] }[],
 ): Set<string> {
@@ -75,7 +75,7 @@ export function picturesInUse(
 export const CLIP_SCORE_EDGE = 10
 
 /**
- * Scored stock in the order the board offers it (decision 572): a picture the
+ * Scored stock in the order the board offers it (decision 573): a picture the
  * film already shows goes last, and a moving clip goes ahead of a photograph
  * that scores no more than `CLIP_SCORE_EDGE` better. Nothing is dropped, so
  * the producer can still pick a repeat on purpose.

@@ -15,7 +15,7 @@ import { saveUploadDetailsAction } from './visuals-actions'
 import type { ActionResult } from './visuals-actions'
 
 /**
- * Whose footage an upload is, and whether it is heard (decision 572).
+ * Whose footage an upload is, and whether it is heard (decision 573).
  *
  * The board waits for the first answer before it can be approved: a film that
  * shows news, television or another channel's work needs the source, the owner

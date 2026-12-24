@@ -707,7 +707,7 @@ export interface UploadDetails {
 }
 
 /**
- * Record an upload's rights and its sound (decision 572). The rights belong
+ * Record an upload's rights and its sound (decision 573). The rights belong
  * to the file, so every other slot of the film that shows the same upload
  * takes them where it has none of its own, and a copy always follows. The
  * sound belongs to this slot alone.
@@ -792,7 +792,7 @@ function reusedCandidate(source: ShotSlotRow, candidate: SlotCandidate): SlotCan
     (brief.type === 'still' || brief.type === 'hero') && brief.depicts && brief.depicts.length > 0
       ? brief.depicts
       : undefined
-  // Its sound stays behind as well (decision 572): a clip is heard once.
+  // Its sound stays behind as well (decision 573): a clip is heard once.
   const { chosen: _chosen, score: _score, scoreReason: _reason, sound: _sound, ...rest } = candidate
   return {
     ...rest,

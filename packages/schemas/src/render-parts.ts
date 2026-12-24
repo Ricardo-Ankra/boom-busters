@@ -197,7 +197,7 @@ export interface HeldSpan {
 }
 
 /**
- * Where a held frame is the film's own doing (decision 572): under a still
+ * Where a held frame is the film's own doing (decision 573): under a still
  * picture, a chart, a map, a graphic or a card. Moving footage is left out,
  * so a clip that runs dry and freezes is still found.
  */
@@ -214,7 +214,7 @@ export function heldSpans(timeline: Timeline): HeldSpan[] {
 const HELD_EDGE_MS = 600
 
 /**
- * A QC report without the holds the film asked for (decision 572), so a pass
+ * A QC report without the holds the film asked for (decision 573), so a pass
  * means something: 41 frozen stills buried the one clip that really stuck. A
  * freeze goes only when one held shot contains it; one that runs across a cut
  * is the render's fault and stays, as do silence, black and loudness.

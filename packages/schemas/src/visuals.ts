@@ -499,9 +499,9 @@ export const SlotCandidateSchema = z.object({
   reusedFrom: z
     .object({ slotId: UlidSchema, depicts: z.array(z.string().min(1)).optional() })
     .optional(),
-  /** Whose footage an upload is (decision 572); approval waits for it. Uploads only. */
+  /** Whose footage an upload is (decision 573); approval waits for it. Uploads only. */
   rights: FootageRightsSchema.optional(),
-  /** The stretch of an uploaded clip the film plays with its own sound (decision 572). */
+  /** The stretch of an uploaded clip the film plays with its own sound (decision 573). */
   sound: ClipSoundSchema.optional(),
 })
 export type SlotCandidate = z.infer<typeof SlotCandidateSchema>
@@ -1228,7 +1228,7 @@ export function plannedBriefRejection(
 /** The minimum a caller must know about a slot to reason about the gate. */
 export interface SlotRef {
   status: ShotSlotStatus
-  /** The slot shows an upload nobody has said the source of (decision 572). */
+  /** The slot shows an upload nobody has said the source of (decision 573). */
   rightsMissing?: boolean
 }
 

@@ -29,7 +29,7 @@ const frame = (ground: string, block?: { colour: string; width: number; height: 
     .toBuffer()
 }
 
-describe('inkShare (decision 572)', () => {
+describe('inkShare (decision 573)', () => {
   it('reads a bare ground, dark or light, as empty', async () => {
     expect(await inkShare(await frame('#0b0f14'))).toBeLessThan(0.001)
     expect(await inkShare(await frame('#f3ecdf'))).toBeLessThan(0.001)

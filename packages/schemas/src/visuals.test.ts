@@ -637,7 +637,7 @@ describe('the visuals gate', () => {
     expect(visualsApprovalBlockedReason(slots, 2)).toBeUndefined()
   })
 
-  it('blocks while an upload does not say whose footage it is (decision 572)', () => {
+  it('blocks while an upload does not say whose footage it is (decision 573)', () => {
     const upload: SlotCandidate = {
       id: 'u1',
       provider: 'upload',

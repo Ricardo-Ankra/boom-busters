@@ -88,7 +88,7 @@ export interface CompileSlot {
     previewR2Key?: string
     width?: number
     height?: number
-    /** A clip's heard stretch: the narration stops for it after the slot's last word (decision 572). */
+    /** A clip's heard stretch: the narration stops for it after the slot's last word (decision 573). */
     sound?: ClipSound
     credit?: string
     commentary?: true
@@ -425,7 +425,7 @@ export function compileTimelineWithReport(input: CompileInput): {
     chapterBreaks,
     withinChapterCapMs: DEFAULT_RISE_THRESHOLD_MS - pauseMs - 1,
   })
-  // A clip with sound stops the narration the same way (decision 572).
+  // A clip with sound stops the narration the same way (decision 573).
   const clips = planClipPauses({
     slots: anchoredSlots,
     ranges,

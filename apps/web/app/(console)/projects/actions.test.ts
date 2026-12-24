@@ -338,7 +338,7 @@ describeDb('approving the visuals gate while a stretch re-plan runs', () => {
     expect(inngest.send).not.toHaveBeenCalled()
   })
 
-  it('refuses while an upload does not say whose footage it is (decision 572)', async () => {
+  it('refuses while an upload does not say whose footage it is (decision 573)', async () => {
     const [slot] = await listShotSlots(db, projectId)
     await setSlotResolution(db, slot!.id, {
       candidates: [

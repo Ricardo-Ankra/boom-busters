@@ -212,7 +212,7 @@ export const renderRunner = inngest.createFunction(
         timeoutMinutes: settings.render.timeoutMinutes,
         // Where the closing card starts (decision 482), for QC to leave alone.
         closingFromMs: closingCardStartMs(timeline),
-        // Where the film itself holds still (decision 572): no fault of the render.
+        // Where the film itself holds still (decision 573): no fault of the render.
         held: heldSpans(timeline),
       }
     })
@@ -533,7 +533,7 @@ export const renderRunner = inngest.createFunction(
     // (above) fails the stage; an unmeasured master is a different thing
     // from a measured one with findings.
     // A run parked before decision 482 replays a setup without the card's start.
-    // Nor, parked before decision 572, where its shots hold still.
+    // Nor, parked before decision 573, where its shots hold still.
     const qcReport = withoutHeldFrames(
       withoutClosingCardFindings(
         QcReportSchema.parse(qcDone.data.result),
@@ -594,7 +594,7 @@ interface PartsSetup {
   concurrency: number
   /** Absent on a run parked before decision 482. */
   closingFromMs?: number | null
-  /** Absent on a run parked before decision 572. */
+  /** Absent on a run parked before decision 573. */
   held?: HeldSpan[]
 }
 

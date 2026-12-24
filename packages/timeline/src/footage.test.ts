@@ -9,7 +9,7 @@ const video: SlotPayload = {
   heard: { atMs: 0, durationMs: 5_000, fromMs: 0 },
 }
 
-describe('footage a Short may lift (decision 572)', () => {
+describe('footage a Short may lift (decision 573)', () => {
   it('drops the sound and keeps the picture', () => {
     expect(withoutClipSound(video)).toEqual({ kind: 'video', src: { r2Key: 'a.mp4' }, muted: true })
     const image: SlotPayload = { kind: 'image', src: { r2Key: 'a.jpg' } }

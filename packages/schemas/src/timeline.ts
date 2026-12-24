@@ -165,7 +165,7 @@ export const TimelineMotionSchema = z.discriminatedUnion('kind', [
 ])
 export type TimelineMotion = z.infer<typeof TimelineMotionSchema>
 
-/** What the screen and the Shorts need to know about footage somebody else made (decision 572). */
+/** What the screen and the Shorts need to know about footage somebody else made (decision 573). */
 const footageNote = {
   /** Printed small over the shot: "Source: France 2". */
   credit: z.string().min(1).max(100).optional(),
@@ -189,7 +189,7 @@ export const VideoPayloadSchema = z.object({
   /** The clip under narration is silent: narration and music own the mix there. */
   muted: z.literal(true),
   /**
-   * The one stretch that is heard (decision 572). The compiler has stopped the
+   * The one stretch that is heard (decision 573). The compiler has stopped the
    * narration for it and ducked the music under it.
    */
   heard: z
@@ -322,7 +322,7 @@ export const GraphicCodePayloadSchema = z.object({
     }),
   ),
   claimIds: z.array(UlidSchema),
-  /** Checked on the 16:9 frame without a caption band (decision 572); absent keeps the band. */
+  /** Checked on the 16:9 frame without a caption band (decision 573); absent keeps the band. */
   fullFrame: z.literal(true).optional(),
   data: z
     .object({

@@ -269,7 +269,7 @@ export function compileShortTimeline(input: ShortCompileInput): Timeline {
   }
 
   // YouTube blocks a Short of more than a minute worldwide while a claim on it is
-  // active, so footage the film only discusses stays out of one (decision 572).
+  // active, so footage the film only discusses stays out of one (decision 573).
   if (
     durationMs > CLAIMABLE_SHORT_MAX_MS &&
     slots.some((slot) => 'commentary' in slot.payload && slot.payload.commentary)

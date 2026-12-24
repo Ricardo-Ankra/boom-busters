@@ -142,12 +142,12 @@ export interface GraphicDesignInput {
   motion?: MotionIdentity
   /** A painted film, or one on the house paper ground: its graphics are told. Absent adds nothing. */
   painted?: PaintedGraphics
-  /** The film tells a plot (`filmIsDocumentary`): its graphics never retype the narrator (decision 572). */
+  /** The film tells a plot (`filmIsDocumentary`): its graphics never retype the narrator (decision 573). */
   documentary?: boolean
 }
 
 /**
- * Added after the seven rules for a documentary (decision 572). On the
+ * Added after the seven rules for a documentary (decision 573). On the
  * Mistral film a drawn shot in three was the narrator's sentence set in type
  * as it was spoken, which shows the viewer nothing they are not hearing.
  */
