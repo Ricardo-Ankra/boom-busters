@@ -18,6 +18,7 @@ import {
   listCastMembers,
   addUploadedThumbnail,
   channelForProject,
+  scheduledPublishItems,
   channelYoutubeConnected,
   channelYoutubeToken,
   recordChannelYoutubeVerify,
@@ -66,6 +67,7 @@ import { metadataGrounding } from '@/lib/publish-grounding'
 import { shortNarration } from '@/lib/title-drafting'
 import { pillarOf } from '@/lib/pillar'
 import { testRunningReason } from '@/lib/test-running'
+import { clashAt, clashRefusal } from '@/lib/slot-clash'
 import { searchTags } from '@/lib/search-tags'
 import { orderShortTags } from '@/lib/short-tags'
 import { scoreTagList } from '@/lib/tag-scoring'
@@ -743,6 +745,26 @@ async function pointShortRefusal(
 }
 
 /**
+ * One channel, one video per moment (decision 568): a moment any other item
+ * on the channel holds, from this project or another, is refused. The grid
+ * already hides those slots; this also covers a custom time and two tabs
+ * racing for one slot.
+ */
+async function channelClashRefusal(
+  type: 'master' | 'short',
+  targetId: string,
+  projectId: string,
+  publishAt: Date,
+): Promise<ActionResult | null> {
+  const { channelId } = await channelForProject(db, projectId)
+  const clash = clashAt(await scheduledPublishItems(db, channelId), publishAt, {
+    targetType: type,
+    targetId,
+  })
+  return clash ? { ok: false, error: clashRefusal(clash, projectId) } : null
+}
+
+/**
  * A video with a Test & Compare marked running takes no upload that would
  * write its title or thumbnail: YouTube stops the test on that change.
  */
@@ -802,7 +824,8 @@ export async function schedulePublish(
 
   const refused =
     (await pointShortRefusal(type, targetId, projectId, publishAt)) ??
-    (await masterMoveRefusal(type, projectId, publishAt))
+    (await masterMoveRefusal(type, projectId, publishAt)) ??
+    (await channelClashRefusal(type, targetId, projectId, publishAt))
   if (refused) return refused
 
   const running = await runningTestRefusal(type, targetId)
@@ -871,7 +894,8 @@ export async function reschedulePublish(
 
   const refused =
     (await pointShortRefusal(type, targetId, projectId, publishAt)) ??
-    (await masterMoveRefusal(type, projectId, publishAt))
+    (await masterMoveRefusal(type, projectId, publishAt)) ??
+    (await channelClashRefusal(type, targetId, projectId, publishAt))
   if (refused) return refused
 
   const record = await getPublishRecord(db, type, targetId)

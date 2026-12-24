@@ -746,6 +746,94 @@ describeDb('point Shorts publish only after their long form', () => {
 })
 
 /**
+ * Decision 568: the publish slots are the channel's. A moment another item on
+ * the channel holds, from any project, is refused on schedule and on move.
+ */
+describeDb('one video per moment across the channel', () => {
+  const day = 86_400_000
+  let projectA: string
+  let projectB: string
+  let channelId: string
+
+  beforeEach(async () => {
+    vi.clearAllMocks()
+    const channel = await createChannel(db, {
+      name: 'Slot channel',
+      handle: null,
+      slug: `slots-${Math.random().toString(36).slice(2, 8)}`,
+      settings: DEFAULT_SETTINGS,
+      bible: EMPTY_BIBLE,
+    })
+    channelId = channel.id
+    const caseA = await createCase(db, { channelId, title: 'A', category: 'collapse' })
+    const caseB = await createCase(db, { channelId, title: 'B', category: 'collapse' })
+    projectA = (await createProjectFromCase(db, { caseId: caseA.id, title: 'Project A' })).id
+    projectB = (await createProjectFromCase(db, { caseId: caseB.id, title: 'Project B' })).id
+  })
+
+  async function masterOf(projectId: string, status: 'scheduled' | 'failed' | 'draft', at: Date) {
+    const record = await ensurePublishRecord(db, 'master', projectId)
+    await updatePublishRecord(db, record.id, {
+      status,
+      youtubeVideoId: status === 'scheduled' ? `vid-${projectId}` : null,
+      publishAt: at,
+    })
+  }
+
+  const taken = {
+    ok: false,
+    error: 'That moment is already taken by the long-form video "Project B". Pick another time.',
+  }
+
+  it("refuses to schedule at a moment another project's video holds", async () => {
+    const at = new Date(Date.now() + 4 * day)
+    await masterOf(projectB, 'scheduled', at)
+
+    expect(await schedulePublish('master', projectA, at.toISOString())).toEqual(taken)
+    expect(inngestSeam.send).not.toHaveBeenCalled()
+  })
+
+  it("refuses to move onto a moment another project's video holds", async () => {
+    const at = new Date(Date.now() + 4 * day)
+    await masterOf(projectB, 'scheduled', at)
+    await masterOf(projectA, 'scheduled', new Date(Date.now() + 2 * day))
+
+    expect(await reschedulePublish('master', projectA, at.toISOString())).toEqual(taken)
+    expect(youtube.movePublishAt).not.toHaveBeenCalled()
+  })
+
+  it('lets a failed record free its moment, and an item never clash with itself', async () => {
+    const at = new Date(Date.now() + 4 * day)
+    await masterOf(projectB, 'failed', at)
+    // Its own draft at the same moment: re-pressing its slot retries the upload.
+    await masterOf(projectA, 'draft', at)
+
+    const result = await schedulePublish('master', projectA, at.toISOString())
+
+    // Past the clash check, the ordinary readiness checks answer instead.
+    expect(result).toMatchObject({ ok: false })
+    expect((result as { error: string }).error).not.toMatch(/already taken/)
+  })
+
+  it('leaves a moment held on another channel alone', async () => {
+    const at = new Date(Date.now() + 4 * day)
+    const other = await createChannel(db, {
+      name: 'Other slot channel',
+      handle: null,
+      slug: `slots-other-${Math.random().toString(36).slice(2, 8)}`,
+      settings: DEFAULT_SETTINGS,
+      bible: EMPTY_BIBLE,
+    })
+    const kase = await createCase(db, { channelId: other.id, title: 'C', category: 'collapse' })
+    const elsewhere = await createProjectFromCase(db, { caseId: kase.id, title: 'Project C' })
+    await masterOf(elsewhere.id, 'scheduled', at)
+
+    const result = await schedulePublish('master', projectA, at.toISOString())
+    expect((result as { error?: string }).error ?? '').not.toMatch(/already taken/)
+  })
+})
+
+/**
  * The frozen search brief: the prompts carry it, the tags lead with it, and a
  * master's first three titles are scored with VidIQ (mock client here, so no
  * credit is spent), each call a ledger row. A cap refusal keeps the titles.
