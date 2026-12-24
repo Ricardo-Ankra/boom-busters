@@ -22,8 +22,10 @@ vi.mock('./publish-actions', () => ({
 }))
 
 const suggestTitles = vi.fn()
+const scoreAllTitles = vi.fn()
 vi.mock('./title-actions', () => ({
   suggestTitles: (...args: unknown[]) => suggestTitles(...args),
+  scoreAllTitles: (...args: unknown[]) => scoreAllTitles(...args),
 }))
 
 const refresh = vi.fn()
@@ -40,6 +42,7 @@ beforeEach(() => {
     removeThumbnail,
     uploadThumbnail,
     suggestTitles,
+    scoreAllTitles,
   ]) {
     action.mockResolvedValue({ ok: true })
   }
@@ -79,6 +82,8 @@ function record(over: Partial<PublishRecordProp> = {}): PublishRecordProp {
     searchTags: [],
     channelTags: [],
     channelTagsDropped: [],
+    tagScores: {},
+    tagScoreNote: '',
     thumbs: [],
     thumbnails: [],
     titles: [candidate('c1', 'First option'), candidate('c2', 'Second option')],
@@ -108,6 +113,7 @@ function item(over: Partial<PublishItemModel> = {}): PublishItemModel {
     studioUrl: null,
     styleReferencesLeftOut: null,
     relatedLinkChecked: false,
+    spokenText: null,
     record: record(),
     ...over,
   }
@@ -124,6 +130,7 @@ const model: PublishModel = {
   footer: '',
   hasSearchBrief: false,
   titleScoreCredits: 5,
+  tagScoreCredits: 5,
   slots: [],
   apiAuditPassed: false,
   dailyUploadBudget: 4,
@@ -134,9 +141,15 @@ const model: PublishModel = {
   demandNow: null,
 }
 
-function renderEditor(props: { item?: PublishItemModel; live?: boolean } = {}) {
+function renderEditor(
+  props: { item?: PublishItemModel; live?: boolean; model?: Partial<PublishModel> } = {},
+) {
   return render(
-    <ShortEditor item={props.item ?? item()} model={model} live={props.live ?? false} />,
+    <ShortEditor
+      item={props.item ?? item()}
+      model={{ ...model, ...props.model }}
+      live={props.live ?? false}
+    />,
   )
 }
 
@@ -272,6 +285,73 @@ describe('ShortEditor', () => {
     expect(screen.queryByText('No thumbnails stored yet.')).not.toBeInTheDocument()
     await user.click(screen.getAllByRole('button', { name: 'Remove' })[0]!)
     expect(removeThumbnail).toHaveBeenCalledWith('short', SHORT, 'boom-busters/thumbs/p/a.png')
+  })
+
+  describe("a Short's title scores (decision 564)", () => {
+    const scoredOptions = () =>
+      record({
+        titles: [
+          { ...candidate('c1', 'First option'), scored: true, score: 64 },
+          { ...candidate('c2', 'Second option'), scored: true, score: null },
+          candidate('c3', 'Third option'),
+        ],
+      })
+
+    it("shows each option's VidIQ score beside it", () => {
+      renderEditor({ item: item({ record: scoredOptions() }) })
+      expect(screen.getByRole('radio', { name: 'First option' })).toHaveAccessibleDescription(
+        'VidIQ 64',
+      )
+      expect(screen.getByRole('radio', { name: 'Second option' })).toHaveAccessibleDescription(
+        'VidIQ gave no score',
+      )
+      expect(screen.getByRole('radio', { name: 'Third option' })).toHaveAccessibleDescription(
+        'not scored',
+      )
+    })
+
+    it('Score all titles (mock) scores the Short when the project has a search brief', async () => {
+      const user = userEvent.setup()
+      renderEditor({ item: item({ record: scoredOptions() }), model: { hasSearchBrief: true } })
+      await user.click(screen.getByRole('button', { name: 'Score all titles (mock)' }))
+      expect(scoreAllTitles).toHaveBeenCalledWith('short', SHORT)
+    })
+
+    it('asks first when live, pricing only the unscored titles', async () => {
+      const user = userEvent.setup()
+      renderEditor({
+        item: item({ record: scoredOptions() }),
+        model: { hasSearchBrief: true },
+        live: true,
+      })
+      await user.click(screen.getByRole('button', { name: 'Score all titles (about 5 credits)' }))
+      expect(scoreAllTitles).not.toHaveBeenCalled()
+      expect(screen.getByText(/VidIQ scores 1 title as a Short at 5 credits/)).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Score them' }))
+      expect(scoreAllTitles).toHaveBeenCalledWith('short', SHORT)
+    })
+
+    it('offers no scoring without a search brief, or when every title is scored', () => {
+      const { unmount } = renderEditor()
+      expect(screen.queryByRole('button', { name: /Score all titles/ })).toBeNull()
+      unmount()
+      renderEditor({
+        item: item({
+          record: record({ titles: [{ ...candidate('c1', 'First option'), scored: true }] }),
+        }),
+        model: { hasSearchBrief: true },
+      })
+      expect(screen.queryByRole('button', { name: /Score all titles/ })).toBeNull()
+    })
+
+    it('shows why the last scoring run stopped', () => {
+      renderEditor({
+        item: item({
+          record: record({ titleScoreNote: 'VidIQ did not score the titles: capped' }),
+        }),
+      })
+      expect(screen.getByText('VidIQ did not score the titles: capped')).toBeInTheDocument()
+    })
   })
 
   it('disables the fields when the record is no longer a draft', () => {

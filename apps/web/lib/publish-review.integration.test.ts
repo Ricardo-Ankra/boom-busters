@@ -43,6 +43,7 @@ import {
   PUBLISH_DISCLAIMER,
 } from '@boom-busters/schemas'
 import type { TalkingPoint } from '@boom-busters/schemas'
+import { eq } from 'drizzle-orm'
 import { describe, expect, it, vi } from 'vitest'
 import { db } from '@/lib/db'
 import { descriptionIngredients, publishModel, spokenIntro } from './publish-review'
@@ -260,6 +261,56 @@ describeDb('publishModel search brief fields', () => {
       })
     } finally {
       await db.update(projects).set({ searchBrief: null })
+    }
+  })
+})
+
+describeDb('publishModel tag check fields (decision 564)', () => {
+  it("carries a Short's spoken words, the tag scores and the note, and the tag price", async () => {
+    await seed(db)
+    await db.delete(publishRecords)
+    const script = await createScriptVersion(db, FIXTURE_PROJECT_ID)
+    const chapter = await saveChapter(db, {
+      scriptId: script.id,
+      index: 0,
+      title: 'The audit',
+      contentMd: 'The opening.\n\n[pause] EY asked   for the Manila statements.',
+      estRuntimeSec: 10,
+    })
+    const short = await insertShort(db, {
+      projectId: FIXTURE_PROJECT_ID,
+      title: 'The statements',
+      segmentRef: { chapterId: chapter.id, fromParagraph: 1, toParagraph: 1 },
+    })
+    const record = await ensurePublishRecord(db, 'short', short.id)
+    const score = {
+      overall: 61,
+      volume: 40,
+      competition: 22,
+      checkedAt: '2026-12-24T10:00:00.000Z',
+    }
+    await updatePublishRecord(db, record.id, {
+      metadata: {
+        tags: ['manila statements'],
+        tagScores: { 'manila statements': score },
+        tagScoreNote: 'VidIQ scored 1 of 2 tags, then stopped: the cap is reached.',
+      },
+    })
+    try {
+      const model = await publishModel(db, FIXTURE_PROJECT_ID, { presign: null })
+      expect(model.tagScoreCredits).toBe(5)
+      expect(model.items[0]!.spokenText).toBeNull()
+      const item = model.items.find((i) => i.targetId === short.id)!
+      // Markup out, spaces folded: the words the screen checks the tags against.
+      expect(item.spokenText).toBe('EY asked for the Manila statements.')
+      expect(item.record).toMatchObject({
+        tagScores: { 'manila statements': score },
+        tagScoreNote: 'VidIQ scored 1 of 2 tags, then stopped: the cap is reached.',
+      })
+    } finally {
+      await db.delete(publishRecords)
+      await db.delete(shorts).where(eq(shorts.id, short.id))
+      await db.delete(scripts)
     }
   })
 })

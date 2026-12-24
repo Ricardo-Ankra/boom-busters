@@ -1,7 +1,6 @@
 import 'server-only'
 import { getShort, latestScriptParagraphSources } from '@boom-busters/db'
 import type { getProject } from '@boom-busters/db'
-import { splitParagraphs, TeaserScriptSchema } from '@boom-busters/schemas'
 import {
   buildTitlesRequest,
   mockProvidersEnabled,
@@ -14,6 +13,7 @@ import { completeForProject } from '@/lib/answer-call'
 import { descriptionIngredients } from '@/lib/publish-review'
 import { metadataGrounding, titleFrameFor } from '@/lib/publish-grounding'
 import { completeFrozenBible } from '@/lib/publish-action-guards'
+import { narrationOfShort } from '@/lib/short-narration'
 
 /**
  * The part of title drafting that `suggestTitles` runs: the bible gate, the
@@ -31,16 +31,7 @@ export async function shortNarration(
   textOf: ReadonlyMap<string, string>,
 ): Promise<string | undefined> {
   const short = await getShort(db, shortId)
-  if (!short) return undefined
-  if (short.kind === 'teaser') {
-    const script = TeaserScriptSchema.safeParse(short.teaserScript)
-    return script.success ? script.data.paragraphs.map((p) => p.text).join(' ') : undefined
-  }
-  const chapter = textOf.get(short.segmentRef.chapterId)
-  if (chapter === undefined) return undefined
-  return splitParagraphs(chapter)
-    .slice(short.segmentRef.fromParagraph, short.segmentRef.toParagraph + 1)
-    .join(' ')
+  return short ? narrationOfShort(short, textOf) : undefined
 }
 
 type Project = NonNullable<Awaited<ReturnType<typeof getProject>>>

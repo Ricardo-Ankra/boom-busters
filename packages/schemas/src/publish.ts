@@ -36,6 +36,18 @@ export const HASHTAGS_MAX = 3
 export const HASHTAG_MAX = 60
 
 /**
+ * One tag as VidIQ measured it (decision 564): its overall score, search
+ * volume and competition, each 0 to 100 as VidIQ gives them, and when.
+ */
+export const TagScoreSchema = z.object({
+  overall: z.number().nullable(),
+  volume: z.number().nullable(),
+  competition: z.number().nullable(),
+  checkedAt: z.string().datetime(),
+})
+export type TagScore = z.infer<typeof TagScoreSchema>
+
+/**
  * Draft fields the Publish screen stores in `publish_records.metadata`
  * while an item is being prepared. They live beside the final
  * `PublishMetadataSchema` keys (title/description/tags) in the same jsonb;
@@ -76,6 +88,14 @@ export const PublishDraftSchema = z.object({
   channelTags: z.array(z.string()).default([]),
   /** The channel's own tags left out to keep the tag list inside YouTube's limit. */
   channelTagsDropped: z.array(z.string()).default([]),
+  /**
+   * VidIQ's reading of each tag that was scored (decision 564), keyed by the
+   * tag lower-cased. Kept when a tag leaves the list, so putting it back does
+   * not buy it again. All three numbers null: VidIQ had no data for the tag.
+   */
+  tagScores: z.record(z.string(), TagScoreSchema).default({}),
+  /** Why the last Score tags run stopped or scored only some; empty when it did not fail. */
+  tagScoreNote: z.string().max(500).default(''),
 })
 export type PublishDraft = z.infer<typeof PublishDraftSchema>
 

@@ -59,6 +59,7 @@ import type {
   ScheduleSlot,
   SearchBrief,
   SearchReport,
+  TagScore,
   TermBucket,
   ThumbnailIdea,
   TitleSlot,
@@ -72,6 +73,7 @@ import type { LineUpProp, TitleCandidateProp } from './line-up-model'
 import { SEARCH_SOURCE_KEY } from './youtube-analytics'
 import { pillarOf } from './pillar'
 import { shortSlotsAfter } from './schedule-slots'
+import { narrationOfShort } from './short-narration'
 
 /**
  * What the Publish screen (build spec section 11.3) needs in one read: an
@@ -147,10 +149,14 @@ export interface PublishRecordProp {
   channelTags: string[]
   /** The channel tags left out to keep the list inside YouTube's limit. */
   channelTagsDropped: string[]
+  /** VidIQ's reading of each scored tag, keyed by the tag lower-cased (decision 564). */
+  tagScores: Record<string, TagScore>
+  /** Why the last Score tags run stopped or scored only some; empty when it did not fail. */
+  tagScoreNote: string
   thumbs: { key: string; url: string | null }[]
   /** A master's thumbnails, in position order; empty for a Short. */
   thumbnails: ThumbnailProp[]
-  /** The title candidates, in the order they were made; a Short's are never scored. */
+  /** The title candidates, in the order they were made; a Short's are scored as a Short (decision 564). */
   titles: TitleCandidateProp[]
   /** A master's line-up; null for a Short. */
   lineUp: LineUpProp | null
@@ -186,6 +192,11 @@ export interface PublishItemModel {
    * on scheduled cards instead of refusing draft ones.
    */
   relatedLinkChecked: boolean | null
+  /**
+   * What a Short says, on one line, for the tag check that marks the tags it
+   * names (decision 564). Null for the master; empty when it cannot be read.
+   */
+  spokenText: string | null
   record: PublishRecordProp | null
   /**
    * Real people shown by generated likeness in the chosen visuals (decision
@@ -418,6 +429,8 @@ export interface PublishModel {
   hasSearchBrief: boolean
   /** What VidIQ charges to score one title, for the Score all estimate. */
   titleScoreCredits: number
+  /** What VidIQ charges to score one tag, for the Score tags estimate (decision 564). */
+  tagScoreCredits: number
   slots: ScheduleSlot[]
   apiAuditPassed: boolean
   dailyUploadBudget: number
@@ -444,6 +457,7 @@ export function emptyPublishModel(): PublishModel {
     footer: '',
     hasSearchBrief: false,
     titleScoreCredits: VIDIQ_CREDIT_COST.scoreTitle,
+    tagScoreCredits: VIDIQ_CREDIT_COST.keywordResearch,
     slots: [],
     apiAuditPassed: false,
     dailyUploadBudget: 0,
@@ -674,6 +688,8 @@ function toRecordProp(
     searchTags: draft.success ? draft.data.searchTags : [],
     channelTags: draft.success ? draft.data.channelTags : [],
     channelTagsDropped: draft.success ? draft.data.channelTagsDropped : [],
+    tagScores: draft.success ? draft.data.tagScores : {},
+    tagScoreNote: draft.success ? draft.data.tagScoreNote : '',
     thumbs,
     thumbnails,
     titles: lineUpProps.titles,
@@ -814,6 +830,8 @@ export async function publishModel(
     format: channel.format,
   })
   const current = { hook, scriptVersion: scriptSources.scriptVersion }
+  // Each chapter's text, for what a Short says (the tag check, decision 564).
+  const textOf = new Map(scriptSources.chapters.map((chapter) => [chapter.id, chapter.contentMd]))
 
   // --- Items ---------------------------------------------------------------
 
@@ -923,7 +941,7 @@ export async function publishModel(
     })
   }
 
-  // A Short's title candidates are never scored; it has no line-up.
+  // A Short has no line-up; its title candidates carry their scores (decision 564).
   const shortRecordProp = async (row: PublishRecordRow) => {
     const [thumbs, candidates] = await Promise.all([
       thumbsFor(row),
@@ -952,6 +970,7 @@ export async function publishModel(
           ? null
           : 'There is no finished master render yet.',
       relatedLinkChecked: null,
+      spokenText: null,
       record: masterRecord
         ? toRecordProp(
             masterRecord,
@@ -1005,6 +1024,9 @@ export async function publishModel(
       durationMs: null,
       notReadyReason,
       relatedLinkChecked: short.relatedLinkChecked,
+      spokenText: stripNarrationMarkup(narrationOfShort(short, textOf) ?? '')
+        .replace(/\s+/g, ' ')
+        .trim(),
       record: record ? await shortRecordProp(record) : null,
       syntheticLikenesses: likenesses,
       inventedPeople: inventedPeopleIn(likenesses, cast),
@@ -1083,6 +1105,7 @@ export async function publishModel(
     footer: channel.bible.channelFooter,
     hasSearchBrief: project.searchBrief !== null,
     titleScoreCredits: VIDIQ_CREDIT_COST.scoreTitle,
+    tagScoreCredits: VIDIQ_CREDIT_COST.keywordResearch,
     slots: settings.publish.defaultScheduleSlots,
     apiAuditPassed: settings.publish.apiAuditPassed,
     dailyUploadBudget: settings.publish.dailyUploadBudget,

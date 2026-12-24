@@ -27,7 +27,9 @@ import { scoreTitleList } from '@/lib/title-scoring'
 
 /**
  * The Publish card's title candidates: the titles a video may carry. Master
- * and Short records both have them; only a master's are scored, and a master
+ * and Short records both have them, and both are scored on the owner's press
+ * (a Short's since decision 564, as a Short; only a master's fresh set is
+ * scored without a press). A master
  * is refused only while it uploads (a title may still be added to a video that
  * is live). A title in the line-up is changed or removed through the db
  * helpers, which know what a variant and the video's phase lock.
@@ -35,7 +37,6 @@ import { scoreTitleList } from '@/lib/title-scoring'
 
 const TITLE_MAX_CHARS = 100
 const UPLOADING = 'The video is uploading. Wait for it to finish.'
-const FILM_ONLY = "Only the full film's titles are scored."
 const NO_BRIEF = 'This project has no search brief, so its titles are not scored.'
 const UNKNOWN_TITLE = 'Unknown title'
 
@@ -118,7 +119,8 @@ async function scoreCandidates(
     channelId: channel.channelId,
     projectId: target.projectId,
     titles: candidates.map((candidate) => candidate.text),
-    type: 'long',
+    // A Short is scored as a Short (decision 564): VidIQ reads a Shorts title differently.
+    type: target.type === 'short' ? 'short' : 'long',
     ...(options.skipWithoutKey ? { skipWithoutKey: true } : {}),
   })
   const rows = candidates.flatMap((candidate) =>
@@ -232,11 +234,11 @@ export async function scoreTitle(titleId: string): Promise<ActionResult> {
   await requireOwner()
   const found = await resolveCandidate(titleId)
   if (!isTarget(found)) return found
-  if (found.type !== 'master') return { ok: false, error: FILM_ONLY }
   if (!(await getProject(db, found.projectId))?.searchBrief) {
     return { ok: false, error: NO_BRIEF }
   }
-  if (benchLocked(found.record)) return { ok: false, error: UPLOADING }
+  const blocked = listRefusal(found.type, found.record)
+  if (blocked) return { ok: false, error: blocked }
   const { candidate } = found
   if (candidate.score !== null || candidate.scoredAt !== null) {
     return { ok: false, error: 'That title is already scored.' }
@@ -254,15 +256,13 @@ export async function scoreTitle(titleId: string): Promise<ActionResult> {
  */
 export async function scoreAllTitles(targetType: string, targetId: string): Promise<ActionResult> {
   await requireOwner()
-  const invalid = parseTarget(targetType, targetId)
-  if (invalid) return invalid
-  if (targetType !== 'master') return { ok: false, error: FILM_ONLY }
   const target = await resolveTarget(targetType, targetId)
   if (!isTarget(target)) return target
   if (!(await getProject(db, target.projectId))?.searchBrief) {
     return { ok: false, error: NO_BRIEF }
   }
-  if (benchLocked(target.record)) return { ok: false, error: UPLOADING }
+  const blocked = listRefusal(target.type, target.record)
+  if (blocked) return { ok: false, error: blocked }
   const unscored = await unscoredTitleCandidates(db, target.record.id)
   if (unscored.length === 0) return { ok: false, error: 'Every title is already scored.' }
 

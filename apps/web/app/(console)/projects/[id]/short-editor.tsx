@@ -12,12 +12,12 @@ import { DescriptionEditor } from './description-editor'
 import { useAction } from './project-controls'
 import { removeThumbnail, savePublishDraft } from './publish-actions'
 import { ThumbnailUploader } from './thumbnail-upload'
-import { suggestTitles } from './title-actions'
+import { scoreAllTitles, suggestTitles } from './title-actions'
 
 /**
  * A Short's editor: its title and the candidates it was offered, its
- * description, and the plain upload strip. A Short has no line-up and its
- * titles are never scored.
+ * description, and the plain upload strip. A Short has no line-up; its titles
+ * are scored by VidIQ as a Short on the owner's press (decision 564).
  */
 export function ShortEditor({
   item,
@@ -36,6 +36,9 @@ export function ShortEditor({
   // Only a draft or a failed upload may still change.
   const closed = record !== null && record.status !== 'draft' && record.status !== 'failed'
   const candidates = record?.titles ?? []
+  const unscored = candidates.filter((option) => !option.scored).length
+  const scoreAll = () =>
+    act(() => scoreAllTitles('short', item.targetId), 'Titles scored', 'score-titles')
 
   const suggest = () =>
     act(() => suggestTitles('short', item.targetId), 'Titles generated', 'titles')
@@ -78,14 +81,54 @@ export function ShortEditor({
                 <input
                   type="radio"
                   name={`title-${item.targetId}`}
+                  aria-label={option.text}
+                  aria-describedby={`title-score-${option.id}`}
                   checked={title === option.text}
                   disabled={closed}
                   onChange={() => setTitle(option.text)}
                 />
                 <span>{option.text}</span>
+                <span
+                  id={`title-score-${option.id}`}
+                  className="ml-auto text-[12px] whitespace-nowrap text-[var(--color-text-secondary)]"
+                >
+                  {!option.scored
+                    ? 'not scored'
+                    : option.score === null
+                      ? 'VidIQ gave no score'
+                      : `VidIQ ${option.score}`}
+                </span>
               </label>
             ))}
           </fieldset>
+        ) : null}
+
+        {model.hasSearchBrief && unscored > 0 ? (
+          live ? (
+            <ConfirmButton
+              label={`Score all titles (about ${unscored * model.titleScoreCredits} credits)`}
+              confirmLabel="Score them"
+              consequence={`VidIQ scores ${unscored} title${unscored === 1 ? '' : 's'} as a Short at ${model.titleScoreCredits} credits each, against this month's cap.`}
+              confirmVariant="primary"
+              busy={pressed === 'score-titles'}
+              disabled={busy || closed}
+              onConfirm={scoreAll}
+            />
+          ) : (
+            <Button
+              variant="outline"
+              busy={pressed === 'score-titles'}
+              disabled={busy || closed}
+              onClick={() => void scoreAll()}
+            >
+              Score all titles (mock)
+            </Button>
+          )
+        ) : null}
+        {record?.titleScoreNote ? (
+          <p role="alert" className="text-[12px] text-[var(--color-warning)]">
+            {record.titleScoreNote}
+          </p>
         ) : null}
 
         {title !== savedTitle && title.trim() !== '' ? (

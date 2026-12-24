@@ -187,6 +187,52 @@ test.describe('the publish flow', () => {
     }
   })
 
+  test("a Short's tags: the tag check marks them, and Score tags reads them on a press (decision 564)", async ({
+    page,
+  }) => {
+    const saved = await readShortTitleState()
+    try {
+      await page.getByRole('button', { name: 'Edit metadata' }).first().click()
+      await expect(
+        page.getByRole('heading', { name: `Excerpt short: ${READY_SHORT_TITLE}` }),
+      ).toBeVisible()
+
+      const tags = page.getByRole('textbox', { name: /Tags, comma-separated/ })
+      await tags.fill('e2e tag one, e2e tag two')
+      const check = page.getByRole('list', { name: 'Tag check' })
+      await expect(check.getByRole('listitem').filter({ hasText: 'e2e tag one' })).toContainText(
+        'not scored',
+      )
+      // Only saved tags are scored.
+      const score = page.getByRole('button', { name: 'Score tags with VidIQ (mock)' })
+      await expect(score).toBeDisabled()
+      await page.getByRole('button', { name: 'Save draft' }).click()
+      await expect(page.getByText(/draft saved/i).first()).toBeVisible()
+
+      await expect(score).toBeEnabled({ timeout: 15_000 })
+      await score.click()
+      await expect(page.getByText(/tags scored/i).first()).toBeVisible()
+
+      await expect(async () => {
+        await page.reload()
+        await page.getByRole('button', { name: 'Edit metadata' }).first().click()
+        await expect(
+          page
+            .getByRole('list', { name: 'Tag check' })
+            .getByRole('listitem')
+            .filter({ hasText: 'e2e tag two' }),
+        ).toContainText('VidIQ 68 · volume 66 · competition 30', { timeout: 5_000 })
+      }).toPass({ timeout: 30_000 })
+      await expect(page.getByText('Every saved tag is scored.')).toBeVisible()
+    } finally {
+      await restoreShortTitleState(saved)
+      await withDb(
+        (sql) =>
+          sql`delete from vidiq_credits where purpose = 'tag-score' and args::text like '%e2e tag%'`,
+      )
+    }
+  })
+
   test('the description preview composes hook, chapters, sources and disclaimer', async ({
     page,
   }) => {

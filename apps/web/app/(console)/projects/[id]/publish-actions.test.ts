@@ -60,6 +60,7 @@ import {
   publishNow,
   requestLinkCommentAction,
   reschedulePublish,
+  scoreTags,
   schedulePublish,
   savePublishDraft,
   unlinkPublishRecord,
@@ -1020,6 +1021,116 @@ describeDb('the search brief in titles, description and tags', () => {
     })
   })
 
+  describe("a Short's tags (decision 564)", () => {
+    const scoredKeyword = (word: string, overall: number) => ({ ...keyword(word), overall })
+    const SHORT_BRIEF: SearchBrief = {
+      ...BRIEF,
+      targetKeyword: scoredKeyword('wirecard scandal', 80),
+      secondaryKeywords: [
+        scoredKeyword('wirecard documentary', 20),
+        scoredKeyword('wirecard explained', 60),
+        scoredKeyword('markus braun', 70),
+        scoredKeyword('enron vs wirecard', 10),
+        scoredKeyword('fintech fraud', 55),
+        scoredKeyword('wirecard collapse', 40),
+      ],
+    }
+    const SHORT_ANSWER = JSON.stringify({
+      body: 'The auditors asked for the Manila bank statements.',
+      chapterGlosses: [],
+      hashtags: ['#Wirecard'],
+      tags: ['manila bank statements', 'german fintech', 'Wirecard'],
+    })
+
+    async function shortOnItsOwnChapter() {
+      const script = await createScriptVersion(db, FIXTURE_PROJECT_ID)
+      const chapter = await saveChapter(db, {
+        scriptId: script.id,
+        index: 0,
+        title: 'The audit',
+        contentMd: '[pause] The auditors at EY asked Wirecard for the Manila bank statements.',
+        estRuntimeSec: 12,
+      })
+      return insertShort(db, {
+        projectId: FIXTURE_PROJECT_ID,
+        title: 'The statements',
+        segmentRef: { chapterId: chapter.id, fromParagraph: 0, toParagraph: 0 },
+      })
+    }
+    const shortDraft = async (id: string) =>
+      (await getPublishRecord(db, 'short', id))?.metadata as Record<string, unknown>
+
+    it('puts what the Short names first and keeps the five best-scored film-wide tags', async () => {
+      await setBrief(SHORT_BRIEF)
+      const short = await shortOnItsOwnChapter()
+      callLlm.mockResolvedValueOnce({ text: SHORT_ANSWER })
+      expect(await generateDescription('short', short.id)).toEqual({ ok: true })
+      const stored = await shortDraft(short.id)
+      expect(stored['tags']).toEqual([
+        'manila bank statements',
+        'Wirecard',
+        'german fintech',
+        'wirecard scandal',
+        'markus braun',
+        'wirecard explained',
+        'fintech fraud',
+        'wirecard collapse',
+      ])
+      // Every brief tag is still recorded as the brief's, kept or not.
+      expect(stored['searchTags']).toEqual([
+        'wirecard scandal',
+        ...SHORT_BRIEF.secondaryKeywords.map((row) => row.keyword),
+      ])
+    })
+
+    it('ranks film-wide tags by the Score tags reading first, and reorders a list written before', async () => {
+      await setBrief(SHORT_BRIEF)
+      const short = await shortOnItsOwnChapter()
+      callLlm.mockResolvedValueOnce({ text: SHORT_ANSWER })
+      await generateDescription('short', short.id)
+      const record = await getPublishRecord(db, 'short', short.id)
+      await mergePublishMetadata(db, record!.id, {
+        tagScores: {
+          'wirecard documentary': {
+            overall: 99,
+            volume: 90,
+            competition: 10,
+            checkedAt: '2026-12-24T10:00:00.000Z',
+          },
+        },
+      })
+      callLlm.mockResolvedValueOnce({ text: SHORT_ANSWER })
+      expect(await generateDescription('short', short.id)).toEqual({ ok: true })
+      const tags = (await shortDraft(short.id))['tags'] as string[]
+      expect(tags.slice(0, 4)).toEqual([
+        'manila bank statements',
+        'Wirecard',
+        'german fintech',
+        'wirecard documentary',
+      ])
+      expect(tags).toHaveLength(8)
+      expect(tags).not.toContain('wirecard collapse')
+      expect(tags).not.toContain('enron vs wirecard')
+    })
+
+    it("keeps the owner's own tags, after what the Short names", async () => {
+      await setBrief(SHORT_BRIEF)
+      const short = await shortOnItsOwnChapter()
+      await ensurePublishRecord(db, 'short', short.id)
+      await savePublishDraft('short', short.id, { tags: 'my own tag, EY auditors' })
+      callLlm.mockResolvedValueOnce({ text: SHORT_ANSWER })
+      expect(await generateDescription('short', short.id)).toEqual({ ok: true })
+      const tags = (await shortDraft(short.id))['tags'] as string[]
+      expect(tags.slice(0, 5)).toEqual([
+        'EY auditors',
+        'manila bank statements',
+        'Wirecard',
+        'my own tag',
+        'german fintech',
+      ])
+    })
+  })
+
   it("seeds the description from the first paragraph after the format's fixed line", async () => {
     const { bible } = await channelForProject(db, FIXTURE_PROJECT_ID)
     const format = { ...bible.formats[0]!, introLine: 'Settle in.', outroLine: 'Sleep well.' }
@@ -1463,5 +1574,146 @@ describeDb('requestLinkCommentAction (decision 538)', () => {
       error: 'The link comment is already posted.',
     })
     expect(inngestSeam.send).not.toHaveBeenCalled()
+  })
+})
+
+/**
+ * Score tags (decision 564): VidIQ measures each saved tag without a score, on
+ * the owner's press, through the cap and the ledger (mock client here, so no
+ * credit is spent; each call is still a ledger row).
+ */
+describeDb('Score tags', () => {
+  const tagDraft = async () =>
+    (await getPublishRecord(db, 'master', FIXTURE_PROJECT_ID))?.metadata as Record<string, unknown>
+  const saveTags = async (tags: string) => {
+    await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)
+    expect(await savePublishDraft('master', FIXTURE_PROJECT_ID, { tags })).toEqual({ ok: true })
+  }
+  const ledger = () => db.select().from(vidiqCredits)
+
+  beforeEach(async () => {
+    vi.stubEnv('MOCK_PROVIDERS', '1')
+    await seed(db)
+    await db.delete(publishRecords)
+    await db.delete(vidiqCredits)
+    await updateWorkspace(db, DEFAULT_WORKSPACE_SETTINGS)
+  })
+
+  afterEach(async () => {
+    creditsSeam.calls = 0
+    creditsSeam.failOn = 0
+    await updateWorkspace(db, DEFAULT_WORKSPACE_SETTINGS)
+    vi.unstubAllEnvs()
+  })
+
+  it('scores each saved tag once, keyed lower-case, one ledger row apiece', async () => {
+    await saveTags('Wirecard Scandal, markus braun, wirecard scandal')
+    expect(await scoreTags('master', FIXTURE_PROJECT_ID)).toEqual({ ok: true })
+    const scores = (await tagDraft())['tagScores'] as Record<string, Record<string, unknown>>
+    expect(Object.keys(scores).sort()).toEqual(['markus braun', 'wirecard scandal'])
+    // The mock client's reading of any phrase, measured in the US as Demand now is.
+    for (const score of Object.values(scores)) {
+      expect(score).toMatchObject({ overall: 68, volume: 66, competition: 30 })
+      expect(typeof score['checkedAt']).toBe('string')
+    }
+    const rows = await ledger()
+    expect(rows).toHaveLength(2)
+    expect(rows.every((row) => row.purpose === 'tag-score')).toBe(true)
+    expect(rows.every((row) => row.projectId === FIXTURE_PROJECT_ID)).toBe(true)
+    expect((await tagDraft())['tagScoreNote']).toBe('')
+  })
+
+  it('buys only the tags not scored yet, and says when every tag is', async () => {
+    await saveTags('wirecard scandal')
+    await scoreTags('master', FIXTURE_PROJECT_ID)
+    await saveTags('wirecard scandal, markus braun')
+    expect(await scoreTags('master', FIXTURE_PROJECT_ID)).toEqual({ ok: true })
+    expect(await ledger()).toHaveLength(2)
+    expect(await scoreTags('master', FIXTURE_PROJECT_ID)).toEqual({
+      ok: false,
+      error: 'Every tag is already scored.',
+    })
+    expect(await ledger()).toHaveLength(2)
+  })
+
+  it('keeps a score when its tag leaves the list, so putting it back buys nothing', async () => {
+    await saveTags('wirecard scandal')
+    await scoreTags('master', FIXTURE_PROJECT_ID)
+    await saveTags('markus braun')
+    await scoreTags('master', FIXTURE_PROJECT_ID)
+    await saveTags('wirecard scandal, markus braun')
+    expect(await scoreTags('master', FIXTURE_PROJECT_ID)).toEqual({
+      ok: false,
+      error: 'Every tag is already scored.',
+    })
+    expect(await ledger()).toHaveLength(2)
+  })
+
+  it('scores a tag spelt like an object method, rather than taking it as scored', async () => {
+    await saveTags('constructor, toString')
+    expect(await scoreTags('master', FIXTURE_PROJECT_ID)).toEqual({ ok: true })
+    expect(await ledger()).toHaveLength(2)
+    const scores = (await tagDraft())['tagScores'] as Record<string, unknown>
+    expect(Object.keys(scores).sort()).toEqual(['constructor', 'tostring'])
+  })
+
+  it('refuses with no saved tags, and spends nothing', async () => {
+    await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)
+    expect(await scoreTags('master', FIXTURE_PROJECT_ID)).toEqual({
+      ok: false,
+      error: 'There are no saved tags to score.',
+    })
+    expect(await ledger()).toHaveLength(0)
+  })
+
+  it('a cap that cannot cover the lot buys nothing and says why', async () => {
+    await updateWorkspace(db, { ...DEFAULT_WORKSPACE_SETTINGS, vidiq: { monthlyCreditCap: 5 } })
+    await saveTags('wirecard scandal, markus braun')
+    const result = await scoreTags('master', FIXTURE_PROJECT_ID)
+    expect(result.ok).toBe(false)
+    expect(result.ok ? '' : result.error).toMatch(
+      /^VidIQ did not score the tags: This run needs about 10 credits/,
+    )
+    expect((await tagDraft())['tagScores']).toEqual({})
+    expect((await tagDraft())['tagScoreNote']).toMatch(/needs about 10 credits/)
+    expect(await ledger()).toHaveLength(0)
+  })
+
+  it('after a failure part-way, keeps what was bought and does not buy it again', async () => {
+    await saveTags('wirecard scandal, markus braun')
+    // Reads: the budget check, the first purchase, then the second purchase fails.
+    creditsSeam.calls = 0
+    creditsSeam.failOn = 3
+    expect(await scoreTags('master', FIXTURE_PROJECT_ID)).toEqual({
+      ok: false,
+      error: 'VidIQ scored 1 of 2 tags, then stopped: the ledger is unreachable',
+    })
+    expect(Object.keys((await tagDraft())['tagScores'] as object)).toEqual(['wirecard scandal'])
+    creditsSeam.failOn = 0
+    expect(await scoreTags('master', FIXTURE_PROJECT_ID)).toEqual({ ok: true })
+    expect(await ledger()).toHaveLength(2)
+    expect((await tagDraft())['tagScoreNote']).toBe('')
+  })
+
+  it("scores a Short's tags, and refuses once the Short is on YouTube", async () => {
+    const short = await insertShort(db, {
+      projectId: FIXTURE_PROJECT_ID,
+      title: 'Nine days',
+      segmentRef: { chapterId: '01HQ0000000000000000000CH1', fromParagraph: 0, toParagraph: 0 },
+    })
+    const record = await ensurePublishRecord(db, 'short', short.id)
+    expect(await savePublishDraft('short', short.id, { tags: 'wirecard scandal' })).toEqual({
+      ok: true,
+    })
+    expect(await scoreTags('short', short.id)).toEqual({ ok: true })
+    expect(await ledger()).toHaveLength(1)
+
+    await savePublishDraft('short', short.id, { tags: 'wirecard scandal, markus braun' })
+    await updatePublishRecord(db, record.id, { status: 'live' })
+    expect(await scoreTags('short', short.id)).toEqual({
+      ok: false,
+      error: 'This item is already on YouTube — edit it in Studio.',
+    })
+    expect(await ledger()).toHaveLength(1)
   })
 })

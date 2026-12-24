@@ -549,25 +549,43 @@ describeDb('the title actions', () => {
     })
   })
 
-  it("a Short's titles are not scored", async () => {
+  it("a Short's titles are scored as a Short, on a press only (decision 564)", async () => {
     await withWorld({}, async (world) => {
       const { short, record } = await makeShort(world)
+      // A fresh set is not scored without a press: a film has several Shorts.
       expect(await suggestTitles('short', short.id)).toEqual({ ok: true })
       expect(await scored(record.id)).toHaveLength(0)
       expect(await credits(world)).toHaveLength(0)
 
-      const refusal = { ok: false, error: "Only the full film's titles are scored." }
-      expect(await scoreAllTitles('short', short.id)).toEqual(refusal)
-      const [first] = await listTitleCandidates(db, record.id)
-      expect(await scoreTitle(first!.id)).toEqual(refusal)
+      const [first, ...rest] = await listTitleCandidates(db, record.id)
+      expect(await scoreTitle(first!.id)).toEqual({ ok: true })
+      expect(await scoreAllTitles('short', short.id)).toEqual({ ok: true })
+      expect(await scored(record.id)).toHaveLength(1 + rest.length)
+      const rows = await credits(world)
+      expect(rows).toHaveLength(1 + rest.length)
+      // VidIQ is asked for a Shorts score, not a long-form one.
+      expect(rows.every((row) => (row.args as { type?: string }).type === 'short')).toBe(true)
+      expect(rows.every((row) => row.purpose === 'title-score')).toBe(true)
+    })
+  })
+
+  it("a Short's list follows the Short's own rule, and a Short no longer a draft is not scored", async () => {
+    await withWorld({}, async (world) => {
+      const { short, record } = await makeShort(world)
+      expect(await suggestTitles('short', short.id)).toEqual({ ok: true })
 
       // A Short's list follows the Short's own rule: it is open while a draft.
       expect(await addTitle('short', short.id, 'Typed for the Short')).toEqual({ ok: true })
       await updatePublishRecord(db, record.id, { status: 'live' })
-      expect(await addTitle('short', short.id, 'Too late')).toEqual({
+      const onYoutube = {
         ok: false,
         error: 'This item is already on YouTube — edit it in Studio.',
-      })
+      }
+      expect(await addTitle('short', short.id, 'Too late')).toEqual(onYoutube)
+      expect(await scoreAllTitles('short', short.id)).toEqual(onYoutube)
+      const [first] = await listTitleCandidates(db, record.id)
+      expect(await scoreTitle(first!.id)).toEqual(onYoutube)
+      expect(await credits(world)).toHaveLength(0)
     })
   })
 
