@@ -535,6 +535,7 @@ export type CraftFindingKind =
   | 'ignored-set'
   | 'shared-camera'
   | 'occupants-unflagged'
+  | 'ghost'
 
 /**
  * Who may spend on fixing a finding. `auto`: the automatic repair after each
@@ -569,6 +570,8 @@ export interface FindingContext {
    * this package must not import the providers package that owns it).
    */
   bannedWords?: readonly string[]
+  /** A painted film, where a remembered or reflected person is drawn as a ghost (decision 573). */
+  painted?: boolean
 }
 
 /** Words a painted channel's prompts may not carry, on top of the house list. */
@@ -600,6 +603,39 @@ export function promptCarriesBannedWord(prompt: string, word: string): boolean {
   return new RegExp(`\\b${phrase}s?\\b`, 'i').test(prompt)
 }
 
+/** A scene the prompt says is only in someone's head. "A memory test" is a real thing on a desk. */
+const REMEMBERED =
+  /\b(?:memory|memories)\b(?!\s+(?:tests?|tasks?|games?|cards?|experiments?|stud(?:y|ies)|labs?|sticks?|foam)\b)|\b(?:remembered|imagined)\b/i
+
+/** A person who is not solid. */
+const SEE_THROUGH =
+  /\b(?:see-through|translucent|semi-transparent|transparent|ghostly|ghost-like|spectral|faint|glowing) (?:figures?|person|people|man|men|woman|women|silhouettes?|outlines?)\b|\bvisible through (?:him|her|them)\b/i
+
+/** A person in glass. Light reflected off a table, or a lamp's reflection, is ordinary light. */
+const REFLECTED =
+  /\b(?:his|her|their)(?: \w+){0,2} reflections?\b|\breflections? (?:shows?|holds?)\b|\breflections? of (?!(?:\w+ ){0,2}(?:lights?|lamps?|bulbs?|windows?|sky|sun|streets?|rooms?|trees?|screens?)\b)|\b(?:face|figure|he|she|they) (?:is |are )?reflected in\b/i
+
+/** "Ricardo's reflection": a name keeps its capital, so "the lamp's reflection" passes. */
+const NAMED_REFLECTION = /\b[A-Z][a-z]+'s(?: \w+){0,2} reflections?\b/
+
+/**
+ * The words in a painted prompt that come back as a ghost (decision 573): a
+ * memory drawn inside another scene, a see-through person, or a second person
+ * hung in a window or a screen. Null when there are none. A sentence that is
+ * itself about a mirror or a reflection may show one.
+ */
+export function ghostWords(brief: { coversText: string; prompt?: string }): string | null {
+  const prompt = brief.prompt ?? ''
+  const reflective = /\b(?:mirrors?|reflections?|reflected)\b/i.test(brief.coversText)
+  for (const pattern of reflective
+    ? [REMEMBERED, SEE_THROUGH]
+    : [REMEMBERED, SEE_THROUGH, REFLECTED, NAMED_REFLECTION]) {
+    const hit = pattern.exec(prompt)
+    if (hit) return hit[0].trim()
+  }
+  return null
+}
+
 const LIKENESS_TYPES = new Set(['still', 'hero'])
 
 /**
@@ -621,6 +657,7 @@ export function findingContext(input: {
   cast: readonly { name: string; photographed: boolean }[]
   sets: readonly { name: string; occupants?: string }[]
   bannedWords?: readonly string[]
+  painted?: boolean
 }): FindingContext {
   const principals = input.direction?.principals ?? []
   return {
@@ -641,6 +678,7 @@ export function findingContext(input: {
       }))
       .filter((entry) => entry.labels.length > 0),
     bannedWords: input.bannedWords ?? [],
+    painted: input.painted ?? false,
   }
 }
 
@@ -829,6 +867,25 @@ export function craftFindings(
         words.map((word) => `"${word}"`),
       )}; say it another way`,
     })
+  }
+
+  // Ghosts (decision 573). The message overrules the book, because a book
+  // written before the rule can ask for the reflection itself.
+  if (context.painted) {
+    for (const [index, { brief }] of slots.entries()) {
+      if (brief.type !== 'still' && brief.type !== 'hero') continue
+      const words = ghostWords(brief)
+      if (words === null) continue
+      findings.push({
+        kind: 'ghost',
+        slotIndex: index,
+        repair: 'auto',
+        message:
+          `"${words}" is drawn as a ghost; show one solid scene. A remembered or imagined ` +
+          'moment fills the whole frame, in the place it happens, and nobody is see-through, ' +
+          "glowing or reflected in glass, even where the director's book asks for it",
+      })
+    }
   }
 
   // Shared cameras (decision 275): two stills in one room from the same place

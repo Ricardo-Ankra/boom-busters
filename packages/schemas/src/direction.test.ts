@@ -258,6 +258,52 @@ const ctx = (over: Partial<FindingContext> = {}): FindingContext => ({
   ...over,
 })
 
+describe('ghosts in a painted film (decision 573)', () => {
+  const still = (prompt: string, coversText = 'Your liking arrived just as bare.') =>
+    at({ type: 'still', prompt, coversText })
+  const ghosts = (slot: FindingSlot, painted = true) =>
+    craftFindings([slot], ctx({ painted })).filter((finding) => finding.kind === 'ghost')
+
+  it.each([
+    'In that chair a memory of Leila shows as a faint, see-through figure the colour of lamplight.',
+    'She sits upright, the back of the chair visible through her.',
+    'Held in the black glass is his memory of Leila as she looked that morning.',
+    'The window glass holds one imagined scene, softly glowing: Martin sits at a table.',
+    'In the window glass beside Ricardo his reflection shows the weekend instead.',
+    'In the dark glass of the wall display hangs the faint reflection of Ricardo, the viewer.',
+    'Over the picture lie the faint reflections of two seated undergraduates.',
+    "Ricardo's own tired reflection hangs in the switched-off display.",
+    'A translucent woman stands beside the desk.',
+  ])('flags: %s', (prompt) => {
+    const found = ghosts(still(prompt))
+    expect(found).toHaveLength(1)
+    expect(found[0]).toMatchObject({ slotIndex: 0, repair: 'auto' })
+    expect(found[0]!.message).toContain('fills the whole frame')
+  })
+
+  it.each([
+    "A softer light reflected off the table reaches Ricardo's cheek.",
+    'The reflections of the street lamps lie along the wet road.',
+    "The lamp's reflection sits on the polished tabletop.",
+    'A participant fills in a memory test at a bare desk.',
+    'Light comes through a translucent blind, and the lamp casts a warm, even glow.',
+    'Ricardo gives Martin a brief handshake across the corner of the meeting table.',
+  ])('leaves alone: %s', (prompt) => {
+    expect(ghosts(still(prompt))).toEqual([])
+  })
+
+  it('lets a sentence about a mirror show a reflection, but never a see-through person', () => {
+    const mirror = 'You check the mirror before you leave.'
+    expect(ghosts(still('She studies her reflection above the basin.', mirror))).toEqual([])
+    expect(ghosts(still('A see-through figure stands behind her.', mirror))).toHaveLength(1)
+  })
+
+  it('says nothing on a photograph channel or a slot with no picture prompt', () => {
+    expect(ghosts(still('His reflection shows in the glass.'), false)).toEqual([])
+    expect(ghosts(at({ type: 'graphic', prompt: 'a memory' }))).toEqual([])
+  })
+})
+
 describe('motifPattern', () => {
   it('matches the head noun and its plural, never the modifier', () => {
     expect(motifPattern('reflections in dark glass')?.test('her glasses on the desk')).toBe(true)
@@ -765,6 +811,7 @@ describe('repairTargets, repairSummary and findingContext', () => {
       sets: ['Lobby'],
       occupants: [],
       bannedWords: [],
+      painted: false,
     })
     expect(findingContext({ direction: null, cast: [], sets: [] })).toEqual({
       motifs: [],
@@ -773,7 +820,11 @@ describe('repairTargets, repairSummary and findingContext', () => {
       sets: [],
       occupants: [],
       bannedWords: [],
+      painted: false,
     })
+    expect(findingContext({ direction: null, cast: [], sets: [], painted: true }).painted).toBe(
+      true,
+    )
   })
 
   it("reads each set's occupant labels, leaving out a set with none", () => {
