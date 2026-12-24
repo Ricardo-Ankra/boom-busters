@@ -16386,6 +16386,12 @@ Decisions made:
 registered by the Inngest sync after the deploy. After the first real fetch,
 compare the charge on Google's billing page with the half price shown.
 
+**Event name kept (2026-12-24).** `visuals/still-batch.settled` breaks the
+underscore rule `events.test.ts` pins for every event subject. It stays as
+shipped: the visuals runner parks on it for up to 25 hours, so a rename would
+leave any run parked at deploy time waiting for its timeout. The test names it
+as the one hyphenated event, and any new event still has to use underscores.
+
 ## One style picture for every image on a painted channel (decision 554)
 
 Owner report, 2026-12-21: Teresa and Ricardo were drawn in different styles in

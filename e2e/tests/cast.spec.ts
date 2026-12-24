@@ -39,7 +39,7 @@ test.describe('the cast', () => {
 
     const project = new URL(page.url()).pathname
     await page.goto(`${project}?stage=script`)
-    await expect(page.getByRole('link', { name: /Script/, current: 'page' })).toBeVisible({
+    await expect(page.locator('a[aria-current="page"]', { hasText: 'Script' })).toBeVisible({
       timeout: 30_000,
     })
     await expect(page.getByLabel('Cast', { exact: true })).toHaveCount(0)

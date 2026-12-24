@@ -17,9 +17,15 @@ const caseId = fixtureId('case', 1)
 
 describe('event registry', () => {
   it('names every event `<domain>/<subject>[.<verb>]`, per spec section 7', () => {
+    // Shipped before this rule caught it (decision 553). Renaming it would
+    // strand every visuals run parked on the old name until its 25 h
+    // timeout, so it keeps its hyphen; a new event may not add one.
+    const shippedWithAHyphen = ['visuals/still-batch.settled']
     for (const name of EVENT_NAMES) {
+      if (shippedWithAHyphen.includes(name)) continue
       expect(name).toMatch(/^[a-z]+\/[a-z_]+(\.[a-z_]+){0,2}$/)
     }
+    for (const name of shippedWithAHyphen) expect(EVENT_NAMES).toContain(name)
   })
 
   it('defines an approved and a changes_requested event for all five gates', () => {
