@@ -8,7 +8,7 @@ import {
   type PlannedGraphicScene,
 } from './graphics'
 import { UlidSchema } from './ids'
-import { ClipSoundSchema, FootageRightsSchema } from './footage'
+import { ClipSoundSchema, FootageRightsSchema, rightsGaps } from './footage'
 import { GraphicCodeSchema } from './graphic-code'
 import { logoForEntity, type LogoIndex } from './logos'
 import type { OpeningPace } from './formats'
@@ -1228,6 +1228,18 @@ export function plannedBriefRejection(
 /** The minimum a caller must know about a slot to reason about the gate. */
 export interface SlotRef {
   status: ShotSlotStatus
+  /** The slot shows an upload nobody has said the source of (decision 572). */
+  rightsMissing?: boolean
+}
+
+/**
+ * Whether a slot's chosen picture is the producer's upload with its rights
+ * still to fill in. A copy of another slot's upload counts too: it is on
+ * screen, and saving the answer on either card fills both.
+ */
+export function uploadLacksRights(candidates: readonly SlotCandidate[]): boolean {
+  const chosen = candidates.find((candidate) => candidate.chosen === true)
+  return chosen?.provider === 'upload' && rightsGaps(chosen.rights).length > 0
 }
 
 export interface VisualsCoverage {
@@ -1271,6 +1283,14 @@ export function visualsApprovalBlockedReason(
     return (
       `${coverage.unresolved} slot${coverage.unresolved === 1 ? ' is' : 's are'} still unresolved. ` +
       'Each one needs a chosen candidate, a re-fetch, or your own upload.'
+    )
+  }
+
+  const unsourced = slots.filter((slot) => slot.rightsMissing === true).length
+  if (unsourced > 0) {
+    return (
+      `${unsourced} upload${unsourced === 1 ? ' does' : 's do'} not say whose footage ${unsourced === 1 ? 'it is' : 'they are'}. ` +
+      'Fill in "Whose footage is this?" on each card first.'
     )
   }
 

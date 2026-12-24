@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto'
-import { and, asc, eq, gte, inArray, isNotNull, notInArray, sql } from 'drizzle-orm'
+import { and, asc, eq, gte, inArray, isNotNull, ne, notInArray, sql } from 'drizzle-orm'
+import { rightsGaps, uploadLacksRights } from '@boom-busters/schemas'
 import type {
+  ClipSound,
+  FootageRights,
   ShotBrief,
   ShotSlotStatus,
   ShotSlotType,
@@ -696,6 +699,83 @@ export async function chooseSlotCandidate(
   return row
 }
 
+/** What an upload's card records: whose it is, and the stretch that is heard. */
+export interface UploadDetails {
+  rights: FootageRights
+  /** Null takes the clip's own sound off again. */
+  sound: ClipSound | null
+}
+
+/**
+ * Record an upload's rights and its sound (decision 572). The rights belong
+ * to the file, so every other slot of the film that shows the same upload
+ * takes them where it has none of its own, and a copy always follows. The
+ * sound belongs to this slot alone.
+ */
+export async function saveUploadDetails(
+  db: Database,
+  slotId: string,
+  candidateId: string,
+  details: UploadDetails,
+): Promise<ShotSlotRow | undefined> {
+  return db.transaction(async (tx) => {
+    const [slot] = await tx
+      .select()
+      .from(shotSlots)
+      .where(eq(shotSlots.id, slotId))
+      .limit(1)
+      .for('update')
+    if (!slot) return undefined
+    const own = slot.candidates as unknown as SlotCandidate[]
+    if (!own.some((entry) => entry.id === candidateId && entry.provider === 'upload')) {
+      return undefined
+    }
+
+    const write = async (id: string, candidates: SlotCandidate[]) => {
+      const [row] = await tx
+        .update(shotSlots)
+        .set({
+          candidates: candidates as unknown as Record<string, unknown>[],
+          updatedAt: sql`now()`,
+        })
+        .where(eq(shotSlots.id, id))
+        .returning()
+      return row
+    }
+
+    const others = await tx
+      .select()
+      .from(shotSlots)
+      .where(and(eq(shotSlots.projectId, slot.projectId), ne(shotSlots.id, slotId)))
+      .for('update')
+    for (const other of others) {
+      const held = other.candidates as unknown as SlotCandidate[]
+      const follows = (entry: SlotCandidate) =>
+        entry.id === candidateId &&
+        entry.provider === 'upload' &&
+        (entry.reusedFrom?.slotId === slotId || rightsGaps(entry.rights).length > 0)
+      if (!held.some(follows)) continue
+      await write(
+        other.id,
+        held.map((entry) => (follows(entry) ? { ...entry, rights: details.rights } : entry)),
+      )
+    }
+
+    return write(
+      slotId,
+      own.map((entry) => {
+        if (entry.id !== candidateId) return entry
+        const { sound: _sound, ...rest } = entry
+        return {
+          ...rest,
+          rights: details.rights,
+          ...(details.sound ? { sound: details.sound } : {}),
+        }
+      }),
+    )
+  })
+}
+
 // ---------------------------------------------------------------------------
 // Reusing a shot (decision 261)
 // ---------------------------------------------------------------------------
@@ -712,7 +792,8 @@ function reusedCandidate(source: ShotSlotRow, candidate: SlotCandidate): SlotCan
     (brief.type === 'still' || brief.type === 'hero') && brief.depicts && brief.depicts.length > 0
       ? brief.depicts
       : undefined
-  const { chosen: _chosen, score: _score, scoreReason: _reason, ...rest } = candidate
+  // Its sound stays behind as well (decision 572): a clip is heard once.
+  const { chosen: _chosen, score: _score, scoreReason: _reason, sound: _sound, ...rest } = candidate
   return {
     ...rest,
     chosen: true,
@@ -924,9 +1005,13 @@ export async function getAsset(db: Database, id: string): Promise<AssetRow | und
 export async function shotSlotStatuses(
   db: Database,
   projectId: string,
-): Promise<{ status: ShotSlotStatus }[]> {
-  return db
-    .select({ status: shotSlots.status })
+): Promise<{ status: ShotSlotStatus; rightsMissing: boolean }[]> {
+  const rows = await db
+    .select({ status: shotSlots.status, candidates: shotSlots.candidates })
     .from(shotSlots)
     .where(eq(shotSlots.projectId, projectId))
+  return rows.map((row) => ({
+    status: row.status,
+    rightsMissing: uploadLacksRights(row.candidates as unknown as SlotCandidate[]),
+  }))
 }

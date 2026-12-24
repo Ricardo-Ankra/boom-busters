@@ -28,6 +28,7 @@ import {
   getAsset,
   getShotSlot,
   linkSlotReuse,
+  saveUploadDetails,
   listShotSlots,
   listSlotDependants,
   markUndesignedGraphics,
@@ -626,6 +627,49 @@ suite('shot slots', () => {
       expect(await linkSlotReuse(db, dependant.id, source.id, 'g1')).toEqual({ copied: true })
       const [copy] = (await getShotSlot(db, dependant.id))!.candidates as unknown as SlotCandidate[]
       expect(copy?.reusedFrom).toEqual({ slotId: source.id, depicts: ['Markus Braun'] })
+    })
+
+    it('saves an upload’s rights on every slot that shows it, and its sound on one (decision 572)', async () => {
+      const { source, dependant } = await twoSlots()
+      await setSlotResolution(db, source.id, {
+        candidates: [
+          candidate('u1', {
+            provider: 'upload',
+            kind: 'video',
+            chosen: true,
+            sound: { fromMs: 0, durationMs: 5_000 },
+          }),
+          candidate('p2'),
+        ],
+        status: 'resolved',
+        answered: await answering(source.id),
+      })
+      await linkSlotReuse(db, dependant.id, source.id, 'u1')
+      const held = async (id: string) =>
+        (await getShotSlot(db, id))!.candidates as unknown as SlotCandidate[]
+      // A reused clip is silent: it was heard where it was first shown.
+      expect((await held(dependant.id))[0]?.sound).toBeUndefined()
+      const missing = async () =>
+        (await shotSlotStatuses(db, projectId)).filter((slot) => slot.rightsMissing).length
+      expect(await missing()).toBe(2)
+
+      const rights = {
+        basis: 'press' as const,
+        sourceUrl: 'https://example.com/p',
+        owner: 'Mistral AI',
+      }
+      const sound = { fromMs: 1_000, durationMs: 6_000 }
+      await saveUploadDetails(db, source.id, 'u1', { rights, sound })
+      expect((await held(source.id))[0]).toMatchObject({ rights, sound, chosen: true })
+      expect((await held(source.id))[1]?.rights).toBeUndefined()
+      expect((await held(dependant.id))[0]).toMatchObject({ rights })
+      expect((await held(dependant.id))[0]?.sound).toBeUndefined()
+      expect(await missing()).toBe(0)
+
+      await saveUploadDetails(db, source.id, 'u1', { rights, sound: null })
+      expect((await held(source.id))[0]?.sound).toBeUndefined()
+      // Only an upload has rights to record.
+      expect(await saveUploadDetails(db, source.id, 'p2', { rights, sound: null })).toBeUndefined()
     })
 
     it('leaves a dependant a placeholder when its source has nothing chosen', async () => {

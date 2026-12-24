@@ -127,6 +127,7 @@ import {
 } from './slot-previews'
 import { SocialPreview } from './social-preview'
 import { StretchBar, useStretchSelection } from './stretch-bar'
+import { UploadDetails } from './upload-details'
 
 /**
  * The visual board (build spec section 11.3): a filmstrip synced to an audio
@@ -3673,6 +3674,7 @@ function MediaLightbox({
 function CandidateStrip({ slot, projectId, act }: { slot: SlotView; projectId: string; act: Act }) {
   const { busy, pressed } = useSlotLock()
   if (slot.candidates.length === 0) return null
+  const chosen = slot.candidates.find((candidate) => candidate.chosen)
 
   return (
     <div className="flex flex-col gap-1">
@@ -3750,6 +3752,18 @@ function CandidateStrip({ slot, projectId, act }: { slot: SlotView; projectId: s
         ) : null}
       </div>
       <ChosenFacts slot={slot} />
+      {chosen?.provider === 'upload' ? (
+        <UploadDetails
+          // A different upload is a different question, so the form starts over.
+          key={chosen.id}
+          slotId={slot.id}
+          projectId={projectId}
+          candidate={chosen}
+          busy={busy}
+          pressed={pressed}
+          act={act}
+        />
+      ) : null}
     </div>
   )
 }

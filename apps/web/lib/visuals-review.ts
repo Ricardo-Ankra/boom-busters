@@ -60,6 +60,7 @@ import {
   SlotRefusalSchema,
   SlotDraftStateSchema,
   StillRouteSchema,
+  uploadLacksRights,
   visualsApprovalBlockedReason,
   visualsCoverage,
   VisualsJobSchema,
@@ -253,6 +254,8 @@ export interface SlotView {
   candidates: SlotCandidate[]
   /** How many more were fetched than the strip shows. */
   extraCandidates: number
+  /** It shows an upload whose footage nobody has named yet (decision 572); approval waits. */
+  rightsMissing: boolean
   /**
    * Whether the next fetch pass owes this slot work (staged-visuals design):
    * unresolved, or resolved for an older brief than the one it carries now.
@@ -1218,6 +1221,7 @@ export async function visualsReviewModel(
           : null,
       candidates: ordered.slice(0, CANDIDATES_SHOWN),
       extraCandidates: Math.max(0, ordered.length - CANDIDATES_SHOWN),
+      rightsMissing: uploadLacksRights(candidates),
       needsFetch: slotNeedsResolution(row),
       article:
         parsed.success && parsed.data.type === 'headline'
