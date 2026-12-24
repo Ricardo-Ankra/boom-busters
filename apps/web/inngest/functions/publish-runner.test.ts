@@ -8,6 +8,7 @@ import {
   getPublishRecord,
   insertRender,
   insertShort,
+  mergePublishMetadata,
   projects,
   publishRecords,
   publishVariants,
@@ -22,6 +23,7 @@ import {
   truncateRunMirror,
   updateRender,
   updateChannelSettings,
+  updatePublishRecord,
   updateShort,
 } from '@boom-busters/db'
 import {
@@ -122,8 +124,13 @@ describeDb('publish-runner', () => {
         targetId,
         // A moment genuinely ahead: a hardcoded date rotted into the past
         // and quietly turned every fixture into a publish-now (decision 226).
-        publishAt: new Date(Date.now() + 24 * 3600 * 1000),
-        metadata: { title: 'The audit that lied', description: 'Wirecard.', tags: ['finance'] },
+        publishAt: new Date(Date.now() + 48 * 3600 * 1000),
+        metadata: {
+          title: 'The audit that lied',
+          descriptionBody: 'Wirecard.',
+          description: 'Wirecard.',
+          tags: ['finance'],
+        },
         ...overrides,
       })
       .returning()
@@ -520,6 +527,240 @@ describeDb('publish-runner', () => {
       },
     )
 
+    describe('an upload that waited (decision 573)', () => {
+      const HOUR = 3_600_000
+      const slottedEvent = (targetType: 'master' | 'short', targetId: string) => {
+        const [event] = requestedEvent(targetType, targetId)
+        return [{ ...event, data: { ...event.data, slotted: true } }] as [typeof event]
+      }
+
+      /** The day's one upload is spent, so the next has to wait. */
+      async function spentBudget() {
+        await updateChannelSettings(db, FIRST_CHANNEL_ID, { publish: { dailyUploadBudget: 1 } })
+        await draftRecord('short', '01HQ00000000000000000000T9', {
+          status: 'scheduled',
+          uploadStartedAt: new Date(),
+        })
+        await doneMasterRender()
+      }
+
+      it(
+        'sends the title, description, tags and slot as they are after the wait',
+        { timeout: 120_000 },
+        async () => {
+          await spentBudget()
+          const record = await draftRecord('master', FIXTURE_PROJECT_ID, {
+            uploadedThumbKeys: ['boom-busters/thumbs/a.png'],
+          })
+          const moved = new Date(Date.now() + 72 * HOUR)
+          await engine.executeStep('submit-upload', {
+            events: slottedEvent('master', FIXTURE_PROJECT_ID),
+            steps: [
+              {
+                id: 'wait-quota-day',
+                handler: async () => {
+                  // The draft is edited, not the description composed at scheduling.
+                  await mergePublishMetadata(db, record.id, {
+                    title: 'Edited while waiting',
+                    descriptionBody: 'The new opening.',
+                    tags: ['new tag'],
+                  })
+                  await updatePublishRecord(db, record.id, { publishAt: moved })
+                  await db
+                    .delete(publishRecords)
+                    .where(eq(publishRecords.targetId, '01HQ00000000000000000000T9'))
+                },
+              },
+            ],
+          })
+          const job = broker.submitMediaJob.mock.calls[0]![0] as Record<string, unknown>
+          expect(job['title']).toBe('Edited while waiting')
+          expect(job['description']).toMatch(/^The new opening\./)
+          expect(job['tags']).toEqual(['new tag'])
+          expect(job['publishAt']).toBe(moved.toISOString())
+          // The record says what was sent.
+          const stored = await getPublishRecord(db, 'master', FIXTURE_PROJECT_ID)
+          expect((stored?.metadata as { description: string }).description).toBe(job['description'])
+        },
+      )
+
+      it(
+        'does not upload when the slot passed during the wait, and says so',
+        { timeout: 120_000 },
+        async () => {
+          await spentBudget()
+          const record = await draftRecord('master', FIXTURE_PROJECT_ID, {
+            uploadedThumbKeys: ['boom-busters/thumbs/a.png'],
+          })
+          const { result } = await engine.execute({
+            events: slottedEvent('master', FIXTURE_PROJECT_ID),
+            steps: [
+              {
+                id: 'wait-quota-day',
+                handler: async () => {
+                  await updatePublishRecord(db, record.id, {
+                    publishAt: new Date(Date.now() - HOUR),
+                  })
+                  await db
+                    .delete(publishRecords)
+                    .where(eq(publishRecords.targetId, '01HQ00000000000000000000T9'))
+                },
+              },
+            ],
+          })
+          expect(result).toMatchObject({ outcome: 'refused' })
+          expect(broker.submitMediaJob).not.toHaveBeenCalled()
+          const stored = await getPublishRecord(db, 'master', FIXTURE_PROJECT_ID)
+          expect(stored?.status).toBe('draft')
+          expect(stored?.error).toMatchObject({
+            message: expect.stringContaining('publish time passed'),
+          })
+          expect(notify).toHaveBeenCalledWith(
+            expect.objectContaining({ title: 'The upload did not run' }),
+          )
+        },
+      )
+
+      it(
+        'tells the owner when it is refused after the wait for any other reason',
+        { timeout: 120_000 },
+        async () => {
+          await spentBudget()
+          const record = await draftRecord('master', FIXTURE_PROJECT_ID, {
+            uploadedThumbKeys: ['boom-busters/thumbs/a.png'],
+          })
+          const { result } = await engine.execute({
+            events: slottedEvent('master', FIXTURE_PROJECT_ID),
+            steps: [
+              {
+                id: 'wait-quota-day',
+                handler: async () => {
+                  await updatePublishRecord(db, record.id, { uploadedThumbKeys: [] })
+                  await db
+                    .delete(publishRecords)
+                    .where(eq(publishRecords.targetId, '01HQ00000000000000000000T9'))
+                },
+              },
+            ],
+          })
+          expect(result).toMatchObject({ outcome: 'refused' })
+          expect(notify).toHaveBeenCalledWith(
+            expect.objectContaining({
+              title: 'The upload did not run',
+              body: expect.stringContaining('No thumbnail is uploaded yet'),
+            }),
+          )
+        },
+      )
+
+      it(
+        'says at once when uploads start again after the slot, and does not wait',
+        { timeout: 120_000 },
+        async () => {
+          await spentBudget()
+          await draftRecord('master', FIXTURE_PROJECT_ID, {
+            uploadedThumbKeys: ['boom-busters/thumbs/a.png'],
+            publishAt: new Date(Date.now() + 5 * 60_000),
+          })
+          // Uploads start again ten minutes after the quota day turns, at the soonest.
+          const waited = vi.fn()
+          const { result } = await engine.execute({
+            events: slottedEvent('master', FIXTURE_PROJECT_ID),
+            steps: [{ id: 'wait-quota-day', handler: waited }],
+          })
+          expect(result).toMatchObject({ outcome: 'slot-before-budget' })
+          expect(waited).not.toHaveBeenCalled()
+          const stored = await getPublishRecord(db, 'master', FIXTURE_PROJECT_ID)
+          expect(stored?.status).toBe('draft')
+          expect(stored?.error).toMatchObject({
+            message: expect.stringMatching(/Pick a later slot/),
+          })
+          expect(notify).toHaveBeenCalledTimes(1)
+        },
+      )
+
+      it(
+        "says at once when YouTube's own quota outlasts the slot, and queues nothing",
+        { timeout: 120_000 },
+        async () => {
+          await doneMasterRender()
+          await draftRecord('master', FIXTURE_PROJECT_ID, {
+            uploadedThumbKeys: ['boom-busters/thumbs/a.png'],
+            publishAt: new Date(Date.now() + 5 * 60_000),
+          })
+          // The harness cannot hand a waitForEvent result through its step mocks.
+          const answering = new InngestTestEngine({
+            function: publishRunner,
+            transformCtx: (ctx) => ({
+              ...ctx,
+              step: {
+                ...ctx.step,
+                waitForEvent: (async () => ({
+                  name: 'media/job.completed',
+                  data: { ok: false, error: 'quotaExceeded' },
+                })) as never,
+              },
+            }),
+          })
+          const { result } = await answering.execute({
+            events: slottedEvent('master', FIXTURE_PROJECT_ID),
+          })
+          expect(result).toMatchObject({ outcome: 'slot-before-budget' })
+          const stored = await getPublishRecord(db, 'master', FIXTURE_PROJECT_ID)
+          expect(stored?.status).toBe('draft')
+          expect(stored?.error).toMatchObject({
+            message: expect.stringMatching(/Pick a later slot/),
+          })
+        },
+      )
+
+      it(
+        'an upload made for a slot that already passed is refused, not sent',
+        { timeout: 120_000 },
+        async () => {
+          await doneMasterRender()
+          await draftRecord('master', FIXTURE_PROJECT_ID, {
+            uploadedThumbKeys: ['boom-busters/thumbs/a.png'],
+            publishAt: new Date(Date.now() - HOUR),
+          })
+          const { result } = await engine.execute({
+            events: slottedEvent('master', FIXTURE_PROJECT_ID),
+          })
+          expect(result).toMatchObject({ outcome: 'refused' })
+          expect(broker.submitMediaJob).not.toHaveBeenCalled()
+        },
+      )
+    })
+
+    it(
+      "refuses a Short that would go out with the film's description",
+      { timeout: 120_000 },
+      async () => {
+        const short = await insertShort(db, {
+          projectId: FIXTURE_PROJECT_ID,
+          title: 'x',
+          segmentRef: { chapterId: CHAPTER, fromParagraph: 0, toParagraph: 0 },
+        })
+        const render = await insertRender(db, {
+          projectId: FIXTURE_PROJECT_ID,
+          timelineVersion: 1,
+          kind: 'short',
+          shortId: short.id,
+        })
+        await updateRender(db, render.id, { status: 'done', outputS3Key: 'renders/short.mp4' })
+        await updateShort(db, short.id, { renderId: render.id })
+        await draftRecord('short', short.id, {
+          metadata: { title: 'x', description: "The film's opening.", tags: [] },
+        })
+        const { result } = await engine.execute({ events: requestedEvent('short', short.id) })
+        expect(result).toMatchObject({
+          outcome: 'refused',
+          reason: expect.stringMatching(/no description of its own/),
+        })
+        expect(broker.submitMediaJob).not.toHaveBeenCalled()
+      },
+    )
+
     it(
       'a pre-audit publish-now uploads private with no moment — the Studio flip stays human',
       { timeout: 120_000 },
@@ -537,7 +778,7 @@ describeDb('publish-runner', () => {
 
         const job = broker.submitMediaJob.mock.calls[0]![0] as Record<string, unknown>
         expect(job['privacyStatus']).toBe('private')
-        // A past publishAt would be rejected by YouTube — it is omitted.
+        // YouTube publishes a video at once on a past publishAt, so it is omitted.
         expect(job).not.toHaveProperty('publishAt')
       },
     )

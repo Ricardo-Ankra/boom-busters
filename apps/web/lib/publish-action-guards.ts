@@ -6,6 +6,7 @@ import { UlidSchema } from '@boom-busters/schemas'
 import { auth } from '@/auth'
 import { db } from '@/lib/db'
 import { FROZEN_BIBLE_INCOMPLETE_MESSAGE } from '@/lib/bible-gate'
+import { textLocked } from '@/lib/video-text'
 import { requireCompleteBible } from '@/inngest/lib/channel'
 
 /**
@@ -50,6 +51,15 @@ export function editableReason(record: PublishRecordRow | undefined): string | n
   return record.status === 'scheduled' || record.status === 'live'
     ? 'This item is already on YouTube — edit it in Studio.'
     : 'This item is uploading right now.'
+}
+
+/**
+ * The description and tags stay editable once the video is on YouTube, where
+ * "Update on YouTube" sends them (decision 573). Only an upload in flight, which
+ * has already read them, closes them. The title and thumbnail keep `editableReason`.
+ */
+export function textEditableReason(record: PublishRecordRow | undefined): string | null {
+  return textLocked(record?.status) ? editableReason(record) : null
 }
 
 /**

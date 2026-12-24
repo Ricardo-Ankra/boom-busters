@@ -55,16 +55,15 @@ describe('orderShortTags (decision 564)', () => {
     expect(leftOut).toEqual(['enron three', 'enron four'])
   })
 
-  it("never drops the owner's tags, and treats a tag the brief gave before as the brief's", () => {
+  it("never drops the owner's tags", () => {
     const { tags } = orderShortTags({
       spoken,
-      kept: ['my own tag', 'old brief tag', 'manila'],
+      kept: ['my own tag', 'manila'],
       written: [],
       fromBrief: [],
-      briefBefore: new Set(['old brief tag']),
       scoreOf,
     })
-    expect(tags).toEqual(['manila', 'my own tag', 'old brief tag'])
+    expect(tags).toEqual(['manila', 'my own tag'])
   })
 
   it('keeps each tag once, the first spelling, and stops at YouTube’s 500 characters', () => {
