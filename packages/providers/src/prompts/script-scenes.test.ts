@@ -2,7 +2,7 @@ import type { GroundedResearch } from '@boom-busters/schemas'
 import { describe, expect, it } from 'vitest'
 import { mockScenes } from './dossier-mocks'
 import { renderDossierMarkdown } from './dossier-render'
-import { sceneLines, sceneList } from './script-scenes'
+import { SOURCE_TEXT_RULE, sceneLines, sceneList } from './script-scenes'
 
 const researchWith = (scenes: ReturnType<typeof mockScenes>): GroundedResearch =>
   ({
@@ -96,5 +96,29 @@ describe('sceneLines', () => {
 describe('sceneList', () => {
   it('numbers scenes with an S', () => {
     expect(sceneList(['a', 'b'])).toBe('[S1] a\n[S2] b')
+  })
+})
+
+describe("a scene's source text", () => {
+  const withQuote = (quote: string | null, found = true) => {
+    const research = researchWith(mockScenes())
+    research.scenes[0]!.ref = { ...research.scenes[0]!.ref, quote, found }
+    return sceneLines({ research, contentMd: '# T' })
+  }
+
+  it('prints the words the app found in the document, and the rule for quoting them', () => {
+    const lines = withQuote('"We were warned,"  she said.')
+    expect(lines[0]).toContain('Source text: «"We were warned," she said.»')
+    expect(lines[1]).not.toContain('Source text')
+    expect(sceneList(lines)).toContain(SOURCE_TEXT_RULE)
+  })
+
+  it('prints nothing for a quote nobody found, and no rule without any', () => {
+    expect(withQuote('"We were warned."', false)[0]).not.toContain('Source text')
+    expect(sceneList(withQuote(null))).not.toContain(SOURCE_TEXT_RULE)
+  })
+
+  it('cuts a long one', () => {
+    expect(withQuote('a'.repeat(900))[0]!.length).toBeLessThan(700)
   })
 })

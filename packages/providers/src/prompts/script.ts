@@ -126,6 +126,24 @@ function claimLine(claim: ScriptClaim, index: number): string {
 }
 
 /**
+ * Which facts name their source aloud. The Mistral film said "according to" 19
+ * times in 2,460 words, 12 of them "according to news reports" over funding
+ * rounds nobody disputes: the ownership brief asked for attribution on every
+ * claim, and the channel's saved hedging rules predate the claim markers and
+ * ask for "reportedly" on anything no court has ruled on. This rule says which
+ * facts are attributed and the hedging rules keep the wording, so a saved
+ * bible does not have to change first. A science film keeps its own rule: who
+ * ran a study is part of the finding.
+ */
+const ATTRIBUTION_RULE = `
+
+When a source is named aloud. This decides WHICH facts name a source; the rules above decide only the wording of the ones that do, whatever they say about claims no court has ruled on.
+- Name the source aloud for exactly these: a claim marked ALLEGED; an opinion, a judgement or a forecast; what a person or an organisation says about itself or about a rival; a figure somebody estimated, surveyed or ranked.
+- Every other claim is a fact of the record: a founding, a deal, a price, an appointment, a launch, a dated event. State it plainly, with no source and no hedge. The app lists the sources in the description.
+- A source named aloud has a name. Never "according to news reports", "reports say", "media reports" or "sources say": they name nobody, and the listener hears doubt about a fact that has none.
+- A named source goes where it is lightest, once per passage. Never open two sentences in a row with one.`
+
+/**
  * The "written for the ear" block exists because the script's only consumer
  * is a text-to-speech voice (ElevenLabs Eleven v3), whose levers are the
  * words, the punctuation, and bracketed narration tags. Scripting guidance —
@@ -157,7 +175,13 @@ export function houseStyle(
    * chapter may ask one question aloud and answer it. Cause and effect share a
    * sentence in every film since decision 557.
    */
-  options: { openingQuestion?: boolean; explains?: boolean; turnQuestion?: boolean } = {},
+  options: {
+    openingQuestion?: boolean
+    explains?: boolean
+    turnQuestion?: boolean
+    /** A calm telling keeps the bible's own attribution wording. */
+    calm?: boolean
+  } = {},
 ): string {
   const audience = bible.audience.trim()
   const language = languageName(bible.language)
@@ -261,7 +285,7 @@ text-to-speech narrator, and punctuation is its pacing:
 - Numbers, dates and abbreviations are read exactly as written: write
   [[example:script-read-aloud-numbers]].
 
-${literalBibleText(bible.hedgingRules)}`
+${literalBibleText(bible.hedgingRules)}${explaining || options.calm === true ? '' : ATTRIBUTION_RULE}`
 }
 
 /** The channel's own script rules, protected so `fillSlots` leaves their text as typed. */
@@ -374,7 +398,9 @@ there, in plain, unhurried words. It glimpses no later moment and holds nothing 
   const beats = `The opening chapter is the film's first minute, in four beats, counted from its
 first word wherever the chapter cut falls: a short first sentence that confirms
 the click (the subject and what is at stake, with one concrete figure or
-consequence from the claims); within the first half minute the tension, two
+consequence from the claims); then at once, inside the first fifteen seconds, a
+named person in one moment the claims or scenes record, where they are and what
+they are doing or facing; within the first half minute the tension, two
 claims set against each other; then the film's central question in plain
 spoken words, which ends the opening at the end of a paragraph inside its first
 minute; then the handover, where the story starts unannounced. The cold open
@@ -530,7 +556,9 @@ The opening ends on "centralQuestion", asked aloud once, at the end of a paragra
   return `"opening" plans the film's first minute, the first ${openingWords} words, and is not a chapter:
 - "hook": the first sentence's content: the subject and what is at stake, with
   one concrete figure or consequence from the claims. Never a date, a
-  mechanism or background.
+  mechanism or background. Then, inside the first fifteen seconds, the moment
+  the film opens on: the named person, where they are and what they are doing
+  or facing, from one of the dossier's scenes.
 - "contradiction": the tension in one sentence: two claims set against each
   other, the height against the fall or what people believe against what the
   record shows.
@@ -572,7 +600,7 @@ export function buildOutlineRequest(input: {
   return {
     task: 'scripting',
     system: fillSlots(
-      `${houseStyle(input.bible.bible, { openingQuestion: !calm, explains: explaining, turnQuestion: explaining })}
+      `${houseStyle(input.bible.bible, { openingQuestion: !calm, explains: explaining, turnQuestion: explaining, calm })}
 
 ${craftFor(input.intent, input.bible.bible)}${scriptRules(input.bible)}
 
@@ -609,9 +637,17 @@ The plan, per chapter:
       : calm
         ? ''
         : `
-  Fewer events, each told properly: a chapter owns no more claims than its words can tell as scenes, and an event told as a scene, with what people expected and what happened, takes three to six sentences. A claim no chapter has room for is listed by none.`
+  Fewer events, each told properly: a chapter owns no more claims than its words can tell as scenes, and an event told as a scene, with what people expected and what happened, takes three to six sentences. A claim no chapter has room for is listed by none.
+  As a ceiling, one claim for every sixty of the chapter's "targetWords": a 400-word chapter owns six at most.
+  A product name, a version number, a price list or a benchmark score earns its place only when the central question cannot be answered without it. A list of launches, rounds or deals in date order is not a chapter: keep the ones that changed something and leave the rest out.`
   }
-- "storyline": which of the film's "storylines" this chapter advances. Name
+${
+  calm || explaining
+    ? ''
+    : `- "beat" also names the dossier scene the chapter is built on: a named person, a place, something they wanted or had to decide. Every chapter has at least one. Where the dossier's scenes carry a person's own words, plan at least three quotations across the film, in different chapters.
+  When the film has a central person, one of the "storylines" is theirs: what they wanted, the choice they faced and what it cost, moving in every act.
+`
+}- "storyline": which of the film's "storylines" this chapter advances. Name
   two to four storylines for the film ([[example:script-storyline-examples]]). A
   chapter advances one and may touch the others in a few words; a storyline
   left untouched for two chapters returns in the next.
@@ -679,7 +715,9 @@ ${
   [[example:script-close-hedge]], never framed as anyone's view.
 - "echo": one image, number or phrase from the opening chapter that the
   ending returns to, so the film closes the loop it opened.
-- "openThread": the one thing still unresolved, which is the last line.`
+- "openThread": the one thing still unresolved and what hangs on it for the
+  people in the story, which is the last line. A status report ("some sites
+  are still being built") is not a last line.`
 }
 The close is the one place the film says what it thinks. It is never a recap
 of the chapters.
@@ -1037,6 +1075,8 @@ export function ownershipBrief(
   claimCount = 0,
   /** An explaining film (decision 555): a chapter's claims are material, not a checklist. */
   explaining = false,
+  /** A calm telling keeps the bible's own attribution wording. */
+  calm = false,
 ): string {
   if (!outline.chapters.some((chapter) => (chapter.claims?.length ?? 0) > 0)) return ''
   const numbers = (chapters: readonly OutlineChapter[]) =>
@@ -1058,7 +1098,9 @@ export function ownershipBrief(
     "Claim ownership for this chapter (the numbers are the claim list's):",
     explaining
       ? `- Yours to tell, once, with attribution. Tell the ones this chapter's step needs, and leave out a method detail the explanation does not need: ${list(own)}`
-      : `- Narrate in full, once, with attribution: ${list(own)}`,
+      : calm
+        ? `- Narrate in full, once, with attribution: ${list(own)}`
+        : `- Narrate in full, once. Name a source aloud only where the attribution rule asks for one: ${list(own)}`,
     `- Already told in an earlier chapter. The listener remembers: refer back in a few words at most, ` +
       `repeating no figure, date or attribution: ${list(told)}`,
     `- Owned by a later chapter. A glimpse or a hint in a few words at most; ` +
@@ -1175,6 +1217,7 @@ export function buildChapterRequest(input: {
     input.chapterIndex,
     input.claims.length,
     explaining,
+    input.intent === 'calm',
   )
   const contract = tensionContract(input.outline, input.chapterIndex, input.intent, {
     wordsPerMinute: input.wordsPerMinute,
@@ -1187,7 +1230,7 @@ export function buildChapterRequest(input: {
   return {
     task: 'scripting',
     system: fillSlots(
-      `${houseStyle(input.bible.bible, { openingQuestion, explains: explaining, turnQuestion: input.chapterIndex > 0 })}
+      `${houseStyle(input.bible.bible, { openingQuestion, explains: explaining, turnQuestion: input.chapterIndex > 0, calm: input.intent === 'calm' })}
 
 ${craftFor(input.intent, input.bible.bible)}${scriptRules(input.bible)}${readingRule(input.readingLevel)}
 
@@ -1749,7 +1792,7 @@ export function buildRegenerateRequest(input: {
   return {
     task: 'editing',
     system: fillSlots(
-      `${houseStyle(input.bible.bible, { explains: input.intent !== 'calm' && explains(input.bible.bible) })}
+      `${houseStyle(input.bible.bible, { explains: input.intent !== 'calm' && explains(input.bible.bible), calm: input.intent === 'calm' })}
 
 ${craftFor(input.intent, input.bible.bible)}${scriptRules(input.bible)}${readingRule(input.readingLevel)}
 

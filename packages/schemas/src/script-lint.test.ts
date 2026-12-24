@@ -4,6 +4,7 @@ import {
   CHAPTER_LENGTH_CEILING,
   CHAPTER_LENGTH_FLOOR,
   OPENING_RUNS_ON,
+  NAMELESS_SOURCE,
   RECORD_WORD,
   SCRIPT_LENGTH_CEILING,
   SCRIPT_LENGTH_FLOOR,
@@ -596,6 +597,55 @@ describe('scriptLint the opening question', () => {
 })
 
 /** Decision 555: the first-impressions film said "the record" six times to a viewer who has never seen one. */
+describe('scriptLint spoken sources', () => {
+  const lint = (contentMd: string, opening?: Parameters<typeof scriptLint>[4]) =>
+    scriptLint([{ index: 1, contentMd }], noTarget, 0, undefined, opening)
+  const nameless = (contentMd: string) =>
+    lint(contentMd)
+      .filter((f) => f.warning.message === NAMELESS_SOURCE)
+      .map((f) => f.warning.sentence)
+
+  it('flags a source that names nobody', () => {
+    const flagged = [
+      'A month after founding, it closed a seed round, according to news reports.',
+      'News reports put it at six hundred million euros.',
+      'The deal was dead, according to multiple reports.',
+      'Sources say the board was split.',
+      'It was sold for less, according to press coverage.',
+    ]
+    expect(nameless(`The office was quiet. ${flagged.join(' ')}`)).toEqual(flagged)
+  })
+
+  it('leaves a named source, and a report that is a thing, alone', () => {
+    expect(
+      nameless(
+        [
+          'Those copies were pirated, according to the publisher.',
+          'The figure was lower, according to Fortune.',
+          'It was lower still, according to reports from the regulator.',
+          'Its annual reports show the loss.',
+          'She reports to the board.',
+          'He filed three reports before lunch.',
+          'Nobody read the news reports.',
+        ].join(' '),
+      ),
+    ).toEqual([])
+  })
+
+  it('says when a chapter leans on "according to", and never in an explaining film', () => {
+    const text = `It fell, according to Kong. ${filler(60)}. It rose, according to Fortune. ${filler(60)}.`
+    const over = (opening?: Parameters<typeof scriptLint>[4]) =>
+      lint(text, opening).filter((f) => f.warning.message.includes('Keep it for accusations'))
+    expect(over().map((f) => f.warning.sentence)).toEqual(['It rose, according to Fortune.'])
+    expect(over({ explains: true })).toEqual([])
+    expect(
+      lint(`It fell, according to Kong. ${filler(60)}.`).some((f) =>
+        f.warning.message.includes('Keep it for accusations'),
+      ),
+    ).toBe(false)
+  })
+})
+
 describe('scriptLint "the record" in an explaining film', () => {
   const recordWords = (contentMd: string, opening?: Parameters<typeof scriptLint>[4]) =>
     scriptLint([{ index: 1, contentMd }], noTarget, 0, undefined, opening)

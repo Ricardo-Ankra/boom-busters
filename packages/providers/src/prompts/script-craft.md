@@ -22,6 +22,16 @@ invents is worse than a flat script.
 - Set what people expected before what happened, joined by but. A result
   lands only against what the viewer, or the people in the story, expected.
 
+## People carry it
+
+- Every chapter has at least one scene with a named person in it, wanting,
+  deciding, refusing or losing something. A chapter that is only rounds,
+  launches, prices and dates is a list, however good the lines between them.
+- A person's own words beat a summary of them. Where the sources print what
+  somebody said, quote the line that shows what they wanted or feared.
+- A figure or a product earns its sentence by changing somebody's position.
+  One that changes nobody's is left out, even when it is true.
+
 ## The first thirty seconds
 
 The opening is the film's first minute, counted from the first word of the
@@ -32,6 +42,10 @@ narration, wherever the chapter cut falls. It has four beats, in this order.
   or consequence from the claims (what was lost, what it was worth, what
   someone faces, how many people it happens to). Never a date, a fund, a
   mechanism or background first. The first sentence is short.
+  Then, inside the first fifteen seconds, the viewer meets somebody: a named
+  person in one moment the claims or scenes record, where they are and what
+  they are doing or facing. A valuation is not an opening; a person about to
+  win or lose one is.
 - The tension. Within the first thirty seconds, set two things the claims
   support against each other: the height against the fall, or what people
   believe against what the record shows.
@@ -67,12 +81,12 @@ These rules hold for all four beats:
 ## One home per fact
 
 - Every claim belongs to exactly one chapter, named in the outline. That
-  chapter narrates it in full, once, with its attribution. Any other chapter
+  chapter narrates it in full, once, with its source where one is named. Any other chapter
   refers to it in a few words at most: no figure, no date and no attribution
   repeated.
 - The opening is the one exception: it may state the figures of the claims it
   names, without attribution. The chapter that owns each claim still narrates
-  it in full, with attribution, and opens on one line of callback.
+  it in full, and opens on one line of callback.
 - The listener remembers. A person, [[example:script-subject-with-article]], a paper or a figure is
   introduced once; afterwards it gets its name and nothing else.
 

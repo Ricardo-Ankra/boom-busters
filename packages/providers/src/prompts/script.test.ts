@@ -726,13 +726,15 @@ describe('buildChapterRequest', () => {
       ],
     })
     const brief = ownershipBrief(three, 1, 4)
-    expect(brief).toContain('Narrate in full, once, with attribution: [2], [3]')
+    expect(brief).toContain(
+      'Narrate in full, once. Name a source aloud only where the attribution rule asks for one: [2], [3]',
+    )
     expect(brief).toContain('repeating no figure, date or attribution: [1]')
     expect(brief).toContain('that chapter tells them in full: [4]')
     expect(brief).not.toContain('Do not narrate')
     expect(brief).not.toContain('Left out by the outline')
     expect(JSON.stringify(request.messages)).toContain(
-      'Narrate in full, once, with attribution: [2]',
+      'only where the attribution rule asks for one: [2]',
     )
   })
 
@@ -2581,9 +2583,7 @@ describe('a film that explains brings each finding home to the viewer (decision 
         "- Yours to tell, once, with attribution. Tell the ones this chapter's step needs",
       )
       expect(brief(draft(1))).not.toContain('- Narrate in full, once, with attribution')
-      expect(brief(draft(1, FIRST_CHANNEL_IN_USE))).toContain(
-        '- Narrate in full, once, with attribution',
-      )
+      expect(brief(draft(1, FIRST_CHANNEL_IN_USE))).toContain('- Narrate in full, once. Name')
     })
 
     it('never offers the claims the plan left out back to every chapter', () => {
@@ -2886,5 +2886,54 @@ describe('narration spelt out for the listener (decision 557)', () => {
       'Never copy their subject, their facts or their wording',
     )
     expect(chapter(FIRST_CHANNEL_IN_USE)).not.toContain("The channel's own passages")
+  })
+})
+
+describe('which facts name their source aloud (decision 572)', () => {
+  const chapters = (intent?: 'calm', bible = FIRST_CHANNEL_IN_USE) =>
+    buildChapterRequest({
+      bible,
+      caseTitle: 'Case',
+      outline: OutlineSchema.parse({
+        chapters: [
+          { title: 'One', beat: 'x'.repeat(30), claims: [1], targetWords: 300 },
+          { title: 'Two', beat: 'y'.repeat(30), claims: [2], targetWords: 300 },
+        ],
+      }),
+      chapterIndex: 1,
+      previousChapters: [],
+      claims: [],
+      ...(intent ? { intent } : {}),
+    })
+  const RULE = 'This decides WHICH facts name a source'
+
+  it('tells a documentary writer to state an undisputed fact plainly', () => {
+    const system = chapters().system!
+    expect(system).toContain(RULE)
+    expect(system).toContain('Never "according to news reports"')
+    // After the channel's own hedging rules, so it can say what they do not decide.
+    expect(system.indexOf(RULE)).toBeGreaterThan(system.indexOf('The hard rules'))
+  })
+
+  it('leaves a calm telling and an explaining film to their own rules', () => {
+    expect(chapters('calm').system).not.toContain(RULE)
+    const science = {
+      ...FIRST_CHANNEL_IN_USE,
+      bible: { ...FIRST_CHANNEL_IN_USE.bible, researchProfile: 'science' as const },
+    }
+    expect(chapters(undefined, science).system).not.toContain(RULE)
+  })
+
+  it('plans a person, a ceiling of claims and quotations into a documentary outline', () => {
+    const system = buildOutlineRequest({
+      bible: FIRST_CHANNEL_IN_USE,
+      caseTitle: 'Case',
+      dossierMd: '# D',
+      claims: [],
+      targetRuntimeMin: 18,
+    }).system!
+    expect(system).toContain('one claim for every sixty')
+    expect(system).toContain('at least three quotations')
+    expect(system).toContain('inside the first fifteen seconds')
   })
 })
