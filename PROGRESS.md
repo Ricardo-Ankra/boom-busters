@@ -17194,3 +17194,24 @@ for a budget that can be any number from 1 to 25.
   the runner's per-target singleton (`mode: 'cancel'`) cancels the sleeper.
 
 **Ships with the Vercel deploy.** No migration, no stack deploy.
+
+## An approved script can still be re-drafted (decision 567)
+
+On 2026-12-24 the owner reported that an approved script offered only
+Generate voice, with no way to run the script again. The header message
+said "read it through or re-draft it first if you want to", but no button
+did that: `projectControl` returned the voice button alone, and the page's
+`canRerun` excludes the stage the project is on.
+
+- [x] `projectControl` (`apps/web/lib/run-state.ts`): at `script`/`approved`
+      with a script and a dossier, the restart control carries
+      `rerunLabel: 'Run the script stage again'`, and the message names it.
+      Without a dossier the label is left off, since the script runner would
+      fail on its first step.
+- [x] Project header: a "Run the script stage again" button beside
+      Generate voice, the same confirm and downstream wording as any other
+      re-run. `restartStage` already accepted `script` from this state.
+- [x] Tests: run-state offers the label with a dossier and omits it
+      without one; e2e "an approved script" opens the new button's confirm.
+
+**Ships with the Vercel deploy.** No migration, no stack deploy.

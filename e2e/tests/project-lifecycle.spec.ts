@@ -393,6 +393,16 @@ test.describe('an approved script', () => {
     await expectHitTargets(page)
     await page.getByRole('button', { name: 'Cancel' }).click()
   })
+
+  // The message said "re-draft it first" with no button that did (decision 567).
+  test('still offers a re-draft of the script beside Generate voice', async ({ page }) => {
+    await openProject(page, DENSE_WARNINGS_TITLE)
+
+    await page.getByRole('button', { name: 'Run the script stage again' }).click()
+    await expect(page.getByRole('button', { name: 'Run it again' })).toBeVisible()
+    await expectHitTargets(page)
+    await page.getByRole('button', { name: 'Cancel' }).click()
+  })
 })
 
 test.describe('work built from research that has since been replaced', () => {

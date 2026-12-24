@@ -495,6 +495,16 @@ export default async function ProjectPage({
                 : {})}
             />
           ) : null}
+          {/* Beside Generate voice: the approved script can still be
+              re-drafted before any voice is bought (decision 567). */}
+          {control.kind === 'restart' && control.rerunLabel && viewingCurrent ? (
+            <RestartRunButton
+              projectId={project.id}
+              stage={project.stage}
+              label={control.rerunLabel}
+              downstream={downstreamOf(project.stage, views)}
+            />
+          ) : null}
           {control.kind === 'restart' && control.stage === 'voice' && viewingCurrent ? (
             /* An approved script waits for this press (decision 558). */
             <RestartRunButton
