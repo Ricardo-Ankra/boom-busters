@@ -89,6 +89,253 @@ export function scaleBounds(bounds: GeoBounds, factor: number): GeoBounds {
   }
 }
 
+/** Expand or tighten a window around its centre, never clamped, so its proportions hold. */
+export function zoomBounds(bounds: GeoBounds, factor: number): GeoBounds {
+  const centreLon = (bounds.west + bounds.east) / 2
+  const centreLat = (bounds.south + bounds.north) / 2
+  const halfLon = ((bounds.east - bounds.west) / 2) * factor
+  const halfLat = ((bounds.north - bounds.south) / 2) * factor
+  return {
+    west: centreLon - halfLon,
+    east: centreLon + halfLon,
+    south: centreLat - halfLat,
+    north: centreLat + halfLat,
+  }
+}
+
+/** Slide a span back inside its limits; one too wide for them is centred over them. */
+function slideInside(low: number, high: number, min: number, max: number): [number, number] {
+  if (high - low >= max - min) {
+    const over = (high - low - (max - min)) / 2
+    return [min - over, max + over]
+  }
+  if (low < min) return [min, high + (min - low)]
+  if (high > max) return [low - (high - max), max]
+  return [low, high]
+}
+
+/**
+ * The window around a set of locations at the frame's own proportions.
+ * `fitBounds` alone maps its box onto whatever frame it is given, so Paris to
+ * Suwon (a wide, shallow box) came out as a smeared Asia on the Mistral film.
+ * This grows the short side until a degree north is as long on screen as the
+ * same distance east, at the window's middle latitude.
+ */
+export function frameBounds(points: readonly GeoPoint[], width: number, height: number): GeoBounds {
+  const lats = points.map((point) => point.lat)
+  const lons = points.map((point) => point.lon)
+  const [south, north] = [Math.min(...lats), Math.max(...lats)]
+  const [west, east] = [Math.min(...lons), Math.max(...lons)]
+  const midLat = (south + north) / 2
+  const midLon = (west + east) / 2
+  // A degree of longitude shrinks towards the poles; past 65 it is held, or the window runs away.
+  const squeeze = Math.cos((Math.min(65, Math.abs(midLat)) * Math.PI) / 180)
+  const aspect = width / height
+
+  let spanLon = east - west + 2 * Math.max(8, (east - west) * 0.25)
+  let spanLat = north - south + 2 * Math.max(5, (north - south) * 0.25)
+  if ((spanLon * squeeze) / spanLat < aspect) spanLon = (spanLat * aspect) / squeeze
+  else spanLat = (spanLon * squeeze) / aspect
+
+  const [w, e] = slideInside(midLon - spanLon / 2, midLon + spanLon / 2, -180, 180)
+  const [s, n] = slideInside(midLat - spanLat / 2, midLat + spanLat / 2, -90, 90)
+  return { west: w, east: e, south: s, north: n }
+}
+
+/** The most characters a place label carries; longer is a note, not a name. */
+export const MAP_LABEL_MAX = 28
+
+/**
+ * A place's label as the map prints it: the name, without the bracketed note a
+ * planner adds for itself ("Sweden (second site, location not named)").
+ */
+export function mapLabel(label: string): string {
+  const name = label
+    .replace(/\s*\([^)]*\)?/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return name === '' ? label.trim() : name
+}
+
+/** A rough width per character for a label, in em: a little over the house faces' average. */
+const LABEL_EM = 0.58
+/** The label's line height, in em. */
+const LABEL_LINE_EM = 1.15
+
+/** How much a route leg bows, as a share of its length. */
+const ROUTE_BOW = 0.16
+
+type Point = { x: number; y: number }
+
+/** The control point of a route leg's arc, bowed towards the top of the frame. */
+function legControl(from: Point, to: Point): Point {
+  const dx = to.x - from.x
+  const dy = to.y - from.y
+  const side = dx >= 0 ? 1 : -1
+  return {
+    x: (from.x + to.x) / 2 + dy * ROUTE_BOW * side,
+    y: (from.y + to.y) / 2 - dx * ROUTE_BOW * side,
+  }
+}
+
+/** One route leg as a gentle arc. */
+export function legPath(from: Point, to: Point): string {
+  const bow = legControl(from, to)
+  return `M${from.x.toFixed(1)} ${from.y.toFixed(1)}Q${bow.x.toFixed(1)} ${bow.y.toFixed(1)} ${to.x.toFixed(1)} ${to.y.toFixed(1)}`
+}
+
+/** Points along every leg of the route through `pins`, for a label to keep off. */
+function routePoints(pins: readonly Point[], steps = 40): Point[] {
+  return pins.slice(1).flatMap((to, index) => {
+    const from = pins[index]!
+    const bow = legControl(from, to)
+    return Array.from({ length: steps - 1 }, (_, step) => {
+      const t = (step + 1) / steps
+      const mix = (a: number, b: number, c: number) =>
+        (1 - t) ** 2 * a + 2 * (1 - t) * t * b + t ** 2 * c
+      return { x: mix(from.x, bow.x, to.x), y: mix(from.y, bow.y, to.y) }
+    })
+  })
+}
+
+export interface PlacedLabel {
+  text: string
+  /** SVG text position: the anchor point on the baseline. */
+  x: number
+  y: number
+  anchor: 'start' | 'middle' | 'end'
+  size: number
+  /** The label's box, for checks. */
+  box: { x0: number; y0: number; x1: number; y1: number }
+  /** False when no position kept it off its neighbours. */
+  clear: boolean
+}
+
+type LabelBox = PlacedLabel['box']
+
+const overlapArea = (a: LabelBox, b: LabelBox): number =>
+  Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)) *
+  Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0))
+
+/**
+ * Where each place's label sits: beside its pin on whichever side is inside
+ * the frame and off every other pin and label, and off the route line where it
+ * can be. The old map always drew right
+ * of the pin, so a pin near the edge lost its name and two near pins printed
+ * one name over the other.
+ */
+export function placeLabels(
+  pins: readonly { x: number; y: number; label: string }[],
+  frame: {
+    width: number
+    height: number
+    size: number
+    margin: number
+    pin: number
+    /** The map draws its route through the pins, so names keep off the line. */
+    route?: boolean
+  },
+): PlacedLabel[] {
+  const { width, height, margin, pin } = frame
+  const dots: LabelBox[] = pins.map(({ x, y }) => ({
+    x0: x - pin,
+    y0: y - pin,
+    x1: x + pin,
+    y1: y + pin,
+  }))
+  const line = frame.route ? routePoints(pins) : []
+  const placed: PlacedLabel[] = []
+  pins.forEach((point, index) => {
+    const text = mapLabel(point.label)
+    // A very long name shrinks to fit rather than running off the frame.
+    const size = Math.min(frame.size, (width - 2 * margin) / Math.max(1, text.length * LABEL_EM))
+    const w = text.length * LABEL_EM * size
+    const h = LABEL_LINE_EM * size
+    const gap = pin + size * 0.3
+    const candidates: { anchor: PlacedLabel['anchor']; x: number; mid: number }[] = [
+      { anchor: 'start', x: point.x + gap, mid: point.y },
+      { anchor: 'end', x: point.x - gap, mid: point.y },
+      { anchor: 'middle', x: point.x, mid: point.y - gap - h / 2 },
+      { anchor: 'middle', x: point.x, mid: point.y + gap + h / 2 },
+      { anchor: 'start', x: point.x + gap, mid: point.y - h },
+      { anchor: 'start', x: point.x + gap, mid: point.y + h },
+      { anchor: 'end', x: point.x - gap, mid: point.y - h },
+      { anchor: 'end', x: point.x - gap, mid: point.y + h },
+    ]
+    const others = [...dots.filter((_, at) => at !== index), ...placed.map((label) => label.box)]
+    const scored = candidates.map((candidate) => {
+      const left =
+        candidate.anchor === 'start'
+          ? candidate.x
+          : candidate.anchor === 'end'
+            ? candidate.x - w
+            : candidate.x - w / 2
+      // Slid back inside the frame; how far it had to move counts against it.
+      const x0 = Math.min(Math.max(left, margin), Math.max(margin, width - margin - w))
+      const top = candidate.mid - h / 2
+      const y0 = Math.min(Math.max(top, margin), Math.max(margin, height - margin - h))
+      const box = { x0, y0, x1: x0 + w, y1: y0 + h }
+      const hits = others.reduce((sum, other) => sum + overlapArea(box, other), 0)
+      const moved = Math.abs(x0 - left) + Math.abs(y0 - top)
+      // A line under a name is untidy, never unreadable: it settles a choice
+      // between clear sides and does not make a side unclear.
+      const crossed = line.some(({ x, y }) => x > x0 && x < x0 + w && y > y0 && y < y0 + h)
+      return {
+        candidate,
+        box,
+        dx: x0 - left,
+        hits,
+        cost: hits + moved * size + (crossed ? h * h : 0),
+      }
+    })
+    const best = scored.reduce((a, b) => (b.cost < a.cost ? b : a))
+    placed.push({
+      text,
+      x: best.candidate.x + best.dx,
+      y: best.box.y0 + h * 0.74,
+      anchor: best.candidate.anchor,
+      size,
+      box: best.box,
+      clear: best.hits === 0,
+    })
+  })
+  return placed
+}
+
+/** Two pins nearer than this, on a 1920 frame, read as one. */
+const PINS_APART_PX = 56
+
+/**
+ * What is wrong with a map before anyone sees it, in the words the board uses.
+ * Judged on the film's 1920 x 1080 frame.
+ */
+export function mapIssues(
+  locations: readonly { label: string; lat: number; lon: number }[],
+): string[] {
+  const [width, height] = [1920, 1080]
+  const issues: string[] = []
+  for (const { label } of locations) {
+    if (/\(/.test(label)) {
+      issues.push(`the label "${label}" carries a note; the map prints "${mapLabel(label)}"`)
+    }
+    if (mapLabel(label).length > MAP_LABEL_MAX) {
+      issues.push(`the label "${mapLabel(label)}" is too long for a map; name the place alone`)
+    }
+  }
+  const { x, y } = projector(frameBounds(locations, width, height), width, height)
+  const pins = locations.map((location) => ({ x: x(location.lon), y: y(location.lat) }))
+  for (let b = 1; b < pins.length; b += 1) {
+    for (let a = 0; a < b; a += 1) {
+      const apart = Math.hypot(pins[a]!.x - pins[b]!.x, pins[a]!.y - pins[b]!.y)
+      if (apart >= PINS_APART_PX) continue
+      issues.push(
+        `"${mapLabel(locations[a]!.label)}" and "${mapLabel(locations[b]!.label)}" land on one spot at this scale; keep one, or show it another way`,
+      )
+    }
+  }
+  return issues
+}
+
 /** Linear blend between two windows — the map camera's flight path. */
 export function interpolateBounds(from: GeoBounds, to: GeoBounds, t: number): GeoBounds {
   const lerp = (a: number, b: number) => a + (b - a) * t
