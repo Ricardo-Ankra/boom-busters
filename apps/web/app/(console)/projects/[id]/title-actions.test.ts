@@ -502,6 +502,19 @@ describeDb('the title actions', () => {
     })
   })
 
+  it("scores a Short's typed title, and Score all, without a search brief (decision 565)", async () => {
+    await withWorld({ brief: false }, async (world) => {
+      const { short, record } = await makeShort(world)
+      expect(await addTitle('short', short.id, 'Typed for the Short')).toEqual({ ok: true })
+      expect(await addTitle('short', short.id, 'Another one typed')).toEqual({ ok: true })
+      const [first] = await listTitleCandidates(db, record.id)
+      expect(await scoreTitle(first!.id)).toEqual({ ok: true })
+      expect(await scoreAllTitles('short', short.id)).toEqual({ ok: true })
+      expect(await scored(record.id)).toHaveLength(2)
+      expect(await credits(world)).toHaveLength(2)
+    })
+  })
+
   it('score all buys only the unscored', async () => {
     await withWorld({}, async (world) => {
       const ids: string[] = []
@@ -636,21 +649,20 @@ describeDb('the title actions', () => {
     })
   })
 
-  it('suggesting titles for a Short with no brief buys no score and says why', async () => {
+  it("scores a Short's three new titles as a Short without a search brief (decision 565)", async () => {
     await withWorld({ brief: false }, async (world) => {
       const { short, record } = await makeShort(world)
       expect(await suggestTitles('short', short.id)).toEqual({ ok: true })
       expect(await listTitleCandidates(db, record.id)).toHaveLength(3)
-      expect(await scored(record.id)).toHaveLength(0)
-      expect(await credits(world)).toHaveLength(0)
-      // A Short's titles are scored without a press, so a skip is said, not silent.
+      expect(await scored(record.id)).toHaveLength(3)
+      const rows = await credits(world)
+      expect(rows).toHaveLength(3)
+      expect(rows.every((row) => (row.args as { type?: string }).type === 'short')).toBe(true)
       const stored = (await getPublishRecord(db, 'short', short.id))?.metadata as Record<
         string,
         unknown
       >
-      expect(stored['titleScoreNote']).toBe(
-        'This project has no search brief, so its titles are not scored.',
-      )
+      expect(stored['titleScoreNote']).toBe('')
     })
   })
 
