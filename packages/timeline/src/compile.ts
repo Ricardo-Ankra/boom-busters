@@ -20,6 +20,7 @@ import type {
   GraphicScene,
   HeadlinePayload,
   MapBrief,
+  MediaRef,
   MotionSpec,
   NarrationSegment,
   Overlay,
@@ -148,6 +149,12 @@ export interface CompileInput {
     chapter?: Omit<CardCode, 'words' | 'durationMs'>
     title?: Omit<CardCode, 'words' | 'durationMs'>
   }
+  /**
+   * A still for each chapter's card, by chapter id, for a brand whose
+   * `chapterCardVariant` is `picture` (decision 572). A chapter without one
+   * gets a card of its number and title alone. Any other variant ignores it.
+   */
+  chapterPictures?: Readonly<Record<string, MediaRef>>
   /**
    * The closing card (decision 482): the channel's mark, its name and the
    * prompt to YouTube's Subscribe button, for `CLOSING_CARD_MS` after the
@@ -284,6 +291,9 @@ export function compileTimelineWithReport(input: CompileInput): {
   const chapterBreaks = new Map<number, { cardStartMs?: number }>()
   const chapters: { id: string; title: string }[] = []
   const seenChapters = new Set<string>()
+  const pictureCards = input.brand.look.chapterCardVariant === 'picture'
+  /** Every chapter after the opening has a card. */
+  const cardTotal = new Set(input.paragraphs.map((paragraph) => paragraph.chapterId)).size - 1
   let oldClock = 0
   let shift = 0
   for (const [paragraphIndex, paragraph] of input.paragraphs.entries()) {
@@ -298,21 +308,30 @@ export function compileTimelineWithReport(input: CompileInput): {
         switch (marking) {
           case 'cards': {
             const durationMs = cardDurationMs(paragraph.chapterTitle)
+            const picture = input.chapterPictures?.[paragraph.chapterId]
             overlayParagraph.push({
               overlay: {
                 kind: 'chapterCard',
                 startMs: leadMs,
                 durationMs,
                 props: { index: paragraph.chapterIndex + 1, title: paragraph.chapterTitle },
-                ...(input.cardCode?.chapter
+                ...(pictureCards
                   ? {
-                      code: {
-                        ...input.cardCode.chapter,
-                        words: cardWords(paragraph.chapterTitle),
-                        durationMs,
+                      pictureCard: {
+                        number: chapters.length - 1,
+                        total: cardTotal,
+                        ...(picture ? { src: picture } : {}),
                       },
                     }
-                  : {}),
+                  : input.cardCode?.chapter
+                    ? {
+                        code: {
+                          ...input.cardCode.chapter,
+                          words: cardWords(paragraph.chapterTitle),
+                          durationMs,
+                        },
+                      }
+                    : {}),
               },
               paragraph: paragraphIndex,
             })

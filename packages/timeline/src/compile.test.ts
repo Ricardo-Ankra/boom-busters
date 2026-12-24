@@ -374,6 +374,31 @@ describe('compileTimeline', () => {
     expect(compileTimeline(goldenInput()).overlays[0]).not.toHaveProperty('code')
   })
 
+  it('picture variant: numbers the cards, not the chapters, and carries each picture (decision 572)', () => {
+    const chapter = { version: 1, compiled: 'export default 1', title: 'The collapse' }
+    const input = threeChapterInput({
+      cardCode: { chapter },
+      chapterPictures: { [CHAPTER_TWO]: { r2Key: 'boom-busters/stills/two.png' } },
+    })
+    const plain = compileTimeline(input)
+    const brand = structuredClone(input.brand)
+    brand.look.chapterCardVariant = 'picture'
+    const timeline = compileTimeline({ ...input, brand })
+
+    const cards = timeline.overlays.filter((overlay) => overlay.kind === 'chapterCard')
+    expect(cards.map((card) => card.pictureCard)).toEqual([
+      { number: 1, total: 2, src: { r2Key: 'boom-busters/stills/two.png' } },
+      { number: 2, total: 2 },
+    ])
+    // The preview still finds a card's chapter by its index.
+    expect(cards.map((card) => card.props.index)).toEqual([2, 3])
+    expect(cards.some((card) => card.code !== undefined)).toBe(false)
+    // The card changes, the film's clock does not.
+    expect(timeline.narration).toEqual(plain.narration)
+    // Every other variant ignores the pictures.
+    expect(plain.overlays.every((overlay) => !('pictureCard' in overlay))).toBe(true)
+  })
+
   it('card code for a title with an abbreviation has no word but the last ending in a full stop', () => {
     const chapter = { version: 1, compiled: 'export default 1', title: "Dr. Braun's Empire" }
     const input = goldenInput()

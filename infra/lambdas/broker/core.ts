@@ -204,6 +204,13 @@ export async function materialiseTimeline(
       }
     }
   }
+  // The picture on a chapter card (decision 572).
+  for (const overlay of copy.overlays) {
+    const src = overlay.kind === 'chapterCard' ? overlay.pictureCard?.src : undefined
+    if (!src) continue
+    if (src.r2Key !== undefined) src.url = await presign(src.r2Key)
+    else if (src.externalUrl !== undefined) src.url = src.externalUrl
+  }
   return copy
 }
 
