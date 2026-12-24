@@ -10,6 +10,7 @@ import {
   createProjectFromCase,
   createScriptVersion,
   deleteCastMember,
+  deleteProject,
   dismissCastMember,
   ensurePublishRecord,
   FIXTURE_PROJECT_ID,
@@ -22,6 +23,7 @@ import {
   currentBible,
   insertTalkingPointSet,
   approveTalkingPointSet,
+  cases,
   projects,
   saveChapter,
   scripts,
@@ -194,6 +196,46 @@ describeDb('publishModel point Short pre-fill (design section 8)', () => {
     // Nothing is scheduled by the suggestion, and legacy Shorts carry none.
     expect(items.get('First point')?.record).toBeNull()
     expect(items.get('Old excerpt')?.suggestedPublishAtIso ?? null).toBeNull()
+  })
+
+  it('skips a Short slot another project on the channel holds (decision 568)', async () => {
+    const master = new Date(Date.now() + 10 * day)
+    await setUp(master)
+    const before = await byTarget()
+    const firstSlot = before.get('First point')!.suggestedPublishAtIso!
+    const secondSlot = before.get('Second point')!.suggestedPublishAtIso!
+
+    // Another project on the fixture's channel takes the first of those slots.
+    const kase = await createCase(db, {
+      channelId: FIRST_CHANNEL_ID,
+      title: 'Slot holder',
+      category: 'con',
+    })
+    const other = await createProjectFromCase(db, { caseId: kase.id, title: 'Slot holder' })
+    try {
+      const record = await ensurePublishRecord(db, 'master', other.id)
+      await updatePublishRecord(db, record.id, {
+        status: 'scheduled',
+        publishAt: new Date(firstSlot),
+      })
+
+      const model = await publishModel(db, FIXTURE_PROJECT_ID, { presign: null })
+      const items = new Map(model.items.map((item) => [item.label, item]))
+      expect(items.get('First point')?.suggestedPublishAtIso).toBe(secondSlot)
+      expect(items.get('Second point')?.suggestedPublishAtIso).not.toBe(firstSlot)
+      expect(model.channelTaken).toEqual([
+        {
+          iso: new Date(firstSlot).toISOString(),
+          targetType: 'master',
+          projectTitle: 'Slot holder',
+          label: 'Slot holder',
+        },
+      ])
+    } finally {
+      await db.delete(publishRecords).where(eq(publishRecords.targetId, other.id))
+      await deleteProject(db, other.id)
+      await db.delete(cases).where(eq(cases.id, kase.id))
+    }
   })
 
   it('suggests nothing before the long form has a time, or once the Short has one', async () => {

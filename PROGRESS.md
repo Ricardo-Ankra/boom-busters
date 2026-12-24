@@ -17249,3 +17249,38 @@ did that: `projectControl` returned the voice button alone, and the page's
       without one; e2e "an approved script" opens the new button's confirm.
 
 **Ships with the Vercel deploy.** No migration, no stack deploy.
+
+## Publish slots are the channel's, not a project's (decision 568)
+
+On 2026-12-24 the owner asked that a slot another project's Short or
+long form already holds be unavailable to the project being scheduled. The
+Publish screen's grid, the point-Short suggestion and the server knew only
+the project's own records, so two projects could put a video out at the
+same moment.
+
+- [x] `scheduledPublishItems` carries each record's `targetId`, so a caller
+      can tell an item's own record from another's.
+- [x] `apps/web/lib/slot-clash.ts` (pure): `takenByOtherProjects` lists the
+      future moments other projects on the channel hold; `clashAt` finds the
+      item at an exact moment, never the item's own record; `clashRefusal`
+      words it. A failed record frees its moment, as the grid always had it;
+      any other status holds it, a draft with a slot included.
+- [x] Publish model: `channelTaken` (other projects only; this project's own
+      items are already on the grid). The point-Short suggestion skips those
+      moments too, and only held moments after its starting point widen the
+      search.
+- [x] Publish screen: a slot another project holds reads "Taken by
+      Project title" (plus the Short's title for a Short) with no Schedule,
+      Move or drop target. A custom time on such a moment disables its
+      button and says why.
+- [x] `schedulePublish` and `reschedulePublish` refuse a moment any other
+      item on the channel holds, this project's included, so a custom time
+      or two tabs cannot double-book. Exact moment only: a time a minute
+      away is not a clash.
+- [x] Tests: slot-clash unit tests; publish-actions (schedule and move
+      refused, a failed record and the item's own draft let through, another
+      channel ignored); publish-review integration (the suggestion moves to
+      the next free slot, `channelTaken` filled); publish-screen (taken
+      slot, Short label, custom time); db `targetId`.
+
+**Ships with the Vercel deploy.** No migration, no stack deploy.
