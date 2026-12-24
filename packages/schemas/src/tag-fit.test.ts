@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { spokenWords, tagNamedIn } from './tag-fit'
+import { spokenWordSet, tagNamedIn } from './tag-fit'
 
-const SHORT = spokenWords(
+const SHORT = spokenWordSet(
   "In June 2020 Wirecard's auditors could not find €1.9 billion. The scandal took Markus Braun's company down in days.",
 )
 
@@ -20,9 +20,9 @@ describe('tagNamedIn (decision 563)', () => {
   it('ignores joining words, case, accents, possessives and plurals', () => {
     expect(tagNamedIn('The Wirecard Scandal', SHORT)).toBe(true)
     expect(tagNamedIn("wirecard's auditor", SHORT)).toBe(true)
-    expect(tagNamedIn('company', spokenWords('Two companies merged.'))).toBe(true)
-    expect(tagNamedIn('café', spokenWords('The cafe closed.'))).toBe(true)
-    expect(tagNamedIn('glass box', spokenWords('The glass box.'))).toBe(true)
+    expect(tagNamedIn('company', spokenWordSet('Two companies merged.'))).toBe(true)
+    expect(tagNamedIn('café', spokenWordSet('The cafe closed.'))).toBe(true)
+    expect(tagNamedIn('glass box', spokenWordSet('The glass box.'))).toBe(true)
   })
 
   it('never names a tag made only of joining words, or an empty one', () => {

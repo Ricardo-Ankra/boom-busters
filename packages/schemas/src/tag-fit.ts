@@ -55,7 +55,7 @@ function stem(word: string): string {
 }
 
 /** The spoken words of a text, ready for `tagNamedIn`; build it once for many tags. */
-export function spokenWords(text: string): ReadonlySet<string> {
+export function spokenWordSet(text: string): ReadonlySet<string> {
   return new Set(words(text).map(stem))
 }
 
