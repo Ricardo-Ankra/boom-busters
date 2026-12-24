@@ -16,14 +16,21 @@ import {
   updateRender,
   updateShort,
 } from '@boom-busters/db'
-import { DEFAULT_SETTINGS, resolveBrandKit } from '@boom-busters/schemas'
+import {
+  DEFAULT_SETTINGS,
+  resolveBrandKit,
+  TeaserFetchesRecordSchema,
+  TeaserShotsRecordSchema,
+} from '@boom-busters/schemas'
 import type { TeaserFetchesRecord } from '@boom-busters/schemas'
 import { TEASER_CHAPTER_ID } from '@boom-busters/timeline'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@/lib/db'
 import { seedLongForm } from '@/lib/point-studio.fixture'
 import {
+  createTeaserUpload,
   fetchTeaserShotOptions,
+  finaliseTeaserUpload,
   requestShortRender,
   rewriteTeaserScript,
   setShortCaptions,
@@ -41,6 +48,21 @@ vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 
 const send = vi.hoisted(() => vi.fn())
 vi.mock('@/inngest/client', () => ({ inngest: { send } }))
+
+const storage = vi.hoisted(() => ({
+  configured: vi.fn(() => true),
+  presignPut: vi.fn(async (key: string) => `https://r2.example/put/${key}`),
+  headObject: vi.fn(async (): Promise<{ size: number } | null> => ({ size: 1024 })),
+  deleteObject: vi.fn(),
+}))
+vi.mock('@/lib/storage', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  R2_PREFIX: 'boom-busters',
+  storageConfigured: () => storage.configured(),
+  presignPut: storage.presignPut,
+  headObject: storage.headObject,
+  deleteObject: storage.deleteObject,
+}))
 
 const describeDb = requireTestDatabase() ? describe : describe.skip
 
@@ -364,5 +386,126 @@ describeDb('rewriteTeaserScript (decision 478)', () => {
       ok: false,
       error: 'Only a teaser has this script.',
     })
+  })
+})
+
+describeDb('teaser picture upload (decision 561)', () => {
+  const HASH = 'cd'.repeat(32)
+  const KEY = `boom-busters/uploads/${FIXTURE_PROJECT_ID}/${HASH}.png`
+  const file = { fileType: 'image/png', fileName: 'ledger.png', contentHash: HASH }
+  const stock = {
+    id: 'pexels-1',
+    provider: 'pexels' as const,
+    kind: 'image' as const,
+    sourceUrl: 'https://images.example/1.jpg',
+    licence: 'Pexels',
+  }
+
+  beforeEach(async () => {
+    vi.clearAllMocks()
+    storage.configured.mockReturnValue(true)
+    storage.headObject.mockResolvedValue({ size: 1024 })
+    await seed(db)
+    await db.delete(renders)
+    await db.delete(shorts)
+  })
+
+  const fetchesOf = async (id: string) =>
+    TeaserFetchesRecordSchema.parse((await getShort(db, id))?.teaserFetches)
+  const choicesOf = async (id: string) =>
+    TeaserShotsRecordSchema.parse((await getShort(db, id))?.teaserShots).choices
+
+  it('presigns the long form’s upload key for the file', async () => {
+    const teaser = await insertTeaser()
+
+    expect(
+      await createTeaserUpload(teaser.id, 1, {
+        fileType: 'image/png',
+        fileSize: 2048,
+        contentHash: HASH,
+      }),
+    ).toEqual({ ok: true, url: `https://r2.example/put/${KEY}` })
+  })
+
+  it('adds the picture to the beat’s strip and makes it the beat’s shot', async () => {
+    const teaser = await insertTeaser({ beats: [null, { state: null, candidates: [stock] }] })
+
+    expect(
+      await finaliseTeaserUpload(teaser.id, 1, { ...file, width: 1080, height: 1920 }),
+    ).toEqual({ ok: true })
+
+    const beat = (await fetchesOf(teaser.id)).beats[1]!
+    expect(beat.candidates.map((entry) => entry.id)).toEqual([
+      'pexels-1',
+      `upload-${HASH.slice(0, 12)}`,
+    ])
+    expect(beat.candidates[1]).toMatchObject({
+      provider: 'upload',
+      r2Key: KEY,
+      summary: 'ledger.png',
+    })
+    const choices = await choicesOf(teaser.id)
+    expect(choices[0]).toBeNull()
+    expect(choices[1]).toMatchObject({
+      type: 'upload',
+      payload: { kind: 'image', src: { r2Key: KEY }, width: 1080, height: 1920 },
+    })
+  })
+
+  it('the same file twice keeps one entry, and a teaser with no strip gets one', async () => {
+    const teaser = await insertTeaser()
+
+    expect(await finaliseTeaserUpload(teaser.id, 0, file)).toEqual({ ok: true })
+    expect(await finaliseTeaserUpload(teaser.id, 0, file)).toEqual({ ok: true })
+
+    const beat = (await fetchesOf(teaser.id)).beats[0]!
+    expect(beat.state).toBeNull()
+    expect(beat.candidates.map((entry) => entry.provider)).toEqual(['upload'])
+  })
+
+  it('refuses while the beat is fetching, and stores nothing', async () => {
+    const teaser = await insertTeaser(fetchingBeat(new Date().toISOString()))
+
+    const result = await finaliseTeaserUpload(teaser.id, 0, file)
+
+    expect(result.ok).toBe(false)
+    expect(result.error).toMatch(/is fetching/)
+    expect(storage.headObject).not.toHaveBeenCalled()
+    expect((await getShort(db, teaser.id))?.teaserShots).toBeNull()
+  })
+
+  it('refuses a missing or oversized object, a beat that is not there, an excerpt and no storage', async () => {
+    const teaser = await insertTeaser()
+    storage.headObject.mockResolvedValueOnce(null)
+    expect((await finaliseTeaserUpload(teaser.id, 0, file)).error).toMatch(/never arrived/)
+    storage.headObject.mockResolvedValueOnce({ size: 9 * 1024 * 1024 })
+    expect((await finaliseTeaserUpload(teaser.id, 0, file)).error).toMatch(/8 MB/)
+    expect(storage.deleteObject).toHaveBeenCalledWith(KEY)
+
+    expect((await finaliseTeaserUpload(teaser.id, 2, file)).error).toMatch(/no such beat/)
+    const excerpt = await insertShort(db, {
+      projectId: FIXTURE_PROJECT_ID,
+      title: 'An excerpt',
+      segmentRef: { chapterId: TEASER_CHAPTER_ID, fromParagraph: 0, toParagraph: 0 },
+    })
+    expect((await finaliseTeaserUpload(excerpt.id, 0, file)).error).toMatch(/Only a teaser/)
+
+    storage.configured.mockReturnValue(false)
+    const refused = await createTeaserUpload(teaser.id, 0, {
+      fileType: 'image/png',
+      fileSize: 2048,
+      contentHash: HASH,
+    })
+    expect(refused.error).toMatch(/R2/)
+    expect(storage.presignPut).not.toHaveBeenCalled()
+    expect(
+      (
+        await createTeaserUpload(teaser.id, 0, {
+          fileType: 'video/mp4',
+          fileSize: 1,
+          contentHash: HASH,
+        })
+      ).error,
+    ).toMatch(/PNG, JPEG or WebP/)
   })
 })

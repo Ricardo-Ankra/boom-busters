@@ -43,8 +43,13 @@ const FUNCTION_ID = 'teaser-shot-fetcher'
 /** How many stock results a beat's strip keeps per search. */
 export const TEASER_STOCK_KEPT = 12
 
-function isStillCandidate(candidate: SlotCandidate): boolean {
-  return candidate.provider === 'fal' || candidate.provider === 'google'
+/** What a stock re-search keeps: bought stills and the owner's uploads (decision 561). */
+function keptOnReSearch(candidate: SlotCandidate): boolean {
+  return (
+    candidate.provider === 'fal' ||
+    candidate.provider === 'google' ||
+    candidate.provider === 'upload'
+  )
 }
 
 export const teaserShotFetcher = inngest.createFunction(
@@ -147,8 +152,8 @@ export const teaserShotFetcher = inngest.createFunction(
       await step.run('store-stock', () =>
         writeBeat(shortId, beatIndex, (stored) => ({
           state: null,
-          // A re-search replaces the free results; bought stills stay.
-          candidates: [...stored.candidates.filter(isStillCandidate), ...outcome.found],
+          // A re-search replaces the free results; bought stills and uploads stay.
+          candidates: [...stored.candidates.filter(keptOnReSearch), ...outcome.found],
         })),
       )
       return {

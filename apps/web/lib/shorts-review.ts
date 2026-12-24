@@ -70,7 +70,7 @@ export interface TeaserFetchedOptionProp {
   /** The candidate's provider-scoped id, what the ingest pick names. */
   id: string
   kind: 'image' | 'video'
-  /** Where it came from: a free stock search, a paid generation, or the owner's own upload (point Shorts, decision 560). */
+  /** Where it came from: a free stock search, a paid generation, or the owner's own upload (decisions 560, 561). */
   origin: 'stock' | 'still' | 'upload'
   /** Provider thumb, data: SVG, or presigned stored bytes; null when nothing shows. */
   url: string | null
@@ -341,7 +341,11 @@ export async function shortsModel(
           id: candidate.id,
           kind: candidate.kind,
           origin:
-            candidate.provider === 'fal' || candidate.provider === 'google' ? 'still' : 'stock',
+            candidate.provider === 'fal' || candidate.provider === 'google'
+              ? 'still'
+              : candidate.provider === 'upload'
+                ? 'upload'
+                : 'stock',
           url: preview.url,
           previewKind: preview.previewKind,
           slot: teaserCandidateReady(candidate, mocked)
