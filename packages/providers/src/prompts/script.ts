@@ -909,7 +909,10 @@ export function tensionContract(
     if (chapter.bringsHome) {
       lines.push(
         `- Bring it home. After this chapter's finding, return to the viewer's scene and say, in two to four sentences, ` +
-          `what the finding means for that moment, naming what the viewer concluded there: ${chapter.bringsHome}`,
+          `what the finding means for that moment, naming what the viewer concluded there: ${chapter.bringsHome}` +
+          // Decision 561: seven returns in one film all opened "Think of that Monday meeting".
+          ` Never announce the return ("back to", "think of"), and begin it differently from every earlier return in the script so far.` +
+          ` Once an earlier return has said the scene and the verdict in full, use a short handle or the one detail this step is about, and a short form of the verdict that keeps its object.`,
       )
     }
     if (outline.unmetPromise && !isFinal) {
@@ -1289,7 +1292,9 @@ A scene marked (unplaced) supports no checkable specific.
 Never unsourced: a transition, a characterisation, an image, the channel's reading, or a
 generalisation nobody could check.${
         input.intent !== 'calm' && explains(input.bible.bible)
-          ? "\nNever unsourced either: the viewer's own everyday scene, told in the second person. It is invented, and it names no real person."
+          ? "\nNever unsourced either: the viewer's own everyday scene, told in the second person. It is invented, and it names no real person." +
+            // Decision 561: the scale is how a correlation reads, not a finding.
+            '\nNever unsourced either: the scale a correlation runs on, said in plain words (one a perfect match, zero no match at all), and where the figure sits on it. That is how the number is read, not a finding.'
           : ''
       }
 - Unsourced: "She checked her watch at 9.40." when no claim or scene has it;

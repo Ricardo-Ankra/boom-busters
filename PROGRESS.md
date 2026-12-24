@@ -16955,3 +16955,55 @@ Decisions made:
   mock mode changes nothing about it.
 
 **Ships with the Vercel deploy.** No migration, no stack deploy.
+
+## Returns that vary, and a correlation's scale said once (decision 561)
+
+Owner review, 2026-12-24, of v7 of "Why You Instantly Dislike Some People
+(and Click With Others)": the script read correlations out as bare figures
+("point two zero", "point four one") and never said that one is a perfect
+match and zero none, so a listener could not tell 0.7 from 0.2. Every return
+to the viewer's scene opened the same way ("Think of that Monday meeting
+again", "Now go back to the new director on Monday", "Now back to that
+Monday meeting", seven times), each restating "you'd decided he was
+arrogant", and eight results were set up with "you'd expect".
+
+- [x] Science craft: the first correlation said aloud gives the scale in
+      plain words and where the figure sits on it (around point seven a close
+      match, around point four a loose one, point two or under a faint one; a
+      claim's own words win); later figures are measured against it; "strongly"
+      or "low correlation" with no scale is not a meaning. The scale is no
+      longer cut as method detail.
+- [x] Science craft: the first return says the scene and the verdict in full,
+      later ones use a short handle or the step's one detail and a short
+      verdict that keeps its object; a return never announces itself ("back
+      to", "think of", "picture", "remember"); no two returns open the same
+      way. "Never 'back to' an unshown scene" became "never refer to an unshown
+      scene as if the viewer had seen it".
+- [x] Science craft: the expectation set-up is varied, with "you'd expect",
+      "you'd think" and "you'd guess" at most twice a film.
+- [x] Chapter brief: the bring-it-home line tells the writer not to announce
+      the return, to begin it differently from earlier returns, and to use the
+      short form once the full one has been said.
+- [x] Craft self-check (science films only): new items for an announced or
+      same-opening return, a long-form verdict said again, an unscaled first
+      correlation, a later bare decimal or label, and a third "you'd expect";
+      the existing return item accepts the short verdict. A fix may add the
+      scale sentence.
+- [x] Grounding self-check: the scale sentence is never unsourced in an
+      explaining film.
+- [x] Tests: the craft text, the editor's checklist and fix allowance, the
+      chapter brief and the grounding line, each for science films only.
+
+Decisions made:
+
+- **Rough bands, not Cohen's.** Cohen calls 0.5 large; a listener hears
+  "point four" as middling. The bands are for the ear, and a claim that names
+  the strength itself overrides them.
+- **The editor catches repeated openers, not a lint.** It already reads the
+  script so far; a deterministic first-words lint can follow if drafts still
+  repeat.
+- **Science films only.** The documentary and calm crafts have no returns
+  and rarely a correlation.
+
+**Ships with the Vercel deploy.** No migration, no stack deploy. Scripts
+already drafted change only when the script stage runs again.
