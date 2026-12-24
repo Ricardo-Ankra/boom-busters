@@ -16955,3 +16955,35 @@ Decisions made:
   mock mode changes nothing about it.
 
 **Ships with the Vercel deploy.** No migration, no stack deploy.
+
+## Upload a picture for a teaser's beat (decision 561)
+
+Owner request, 2026-12-24: the teaser studio should take an upload too, as
+the point Short studio does since decision 560.
+
+- [x] Every beat has an **Upload a picture** button beside "Fetch new shots
+      for this beat". `createTeaserUpload` presigns, the browser PUTs to R2,
+      `finaliseTeaserUpload` checks the object, records the asset, adds it
+      to the beat's new-shot strip as a `provider: 'upload'` candidate and
+      makes it the beat's shot, as a pick does.
+- [x] Refused in words while the beat is fetching (the runner would write
+      the strip over it), checked again after the storage round trip. The
+      same file twice keeps one strip entry; the strip keeps its newest 40.
+- [x] The teaser-shot-fetcher's stock re-search keeps uploads, as it keeps
+      bought stills. The strip labels them `upload`.
+- [x] Shared with the point Short studio: `lib/picture-upload.ts` (types,
+      8 MB, the long form's upload key, the head check, the asset and the
+      candidate) and `lib/upload-picture-file.ts` (the browser's presign,
+      PUT and finalise). Decision 560's actions now call them.
+- [x] Tests: the actions presign the key, store the strip and the choice,
+      keep one entry for a repeat, refuse a fetching beat without touching
+      storage, a missing or oversized object (deleting it), a beat that is
+      not there, an excerpt, a wrong type and no storage; the fetcher keeps
+      an upload on re-search; the studio uploads for a beat.
+
+Decisions made:
+
+- **Pictures only, straight into the beat**, as decision 560 did for point
+  Shorts.
+
+**Ships with the Vercel deploy.** No migration, no stack deploy.
