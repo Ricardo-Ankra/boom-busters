@@ -17193,6 +17193,15 @@ them. The Stability AI project has no search brief; a VidIQ key is stored.
 So the titles came from the film because of the narration bug, and were not
 scored because of the brief gate (decision 381), which the card now states.
 
+**Short titles scored without a brief (2026-12-24, owner's call).** VidIQ's
+title score reads only the title and the Short type, so the brief gate
+(decision 381) now holds for a master only. A Short's three new titles are
+scored on Generate whether or not the case has a brief, and its Score all
+and per-title Score work without one; the no-brief note above no longer
+appears on a Short. The Short editor offers Score all and names the spend in
+the Generate confirmation (about 15 credits) brief or not. `briefRefusal`
+in `title-actions.ts` holds the rule.
+
 ## The daily upload budget runs from 1 to 25 (decision 566)
 
 On 2026-12-24 four Stability AI Shorts scheduled between 15:20 and 15:26 UTC
