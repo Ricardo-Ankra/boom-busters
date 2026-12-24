@@ -40,15 +40,20 @@ export const TITLE_OPTION_COUNT = 8
 /** YouTube truncates at 100; anything longer would publish less than shown. */
 const TITLE_MAX_CHARS = 100
 
-/** How much of a chapter, or of a Short, a metadata writer reads. */
+/** How much of a chapter a metadata writer reads. */
 const NARRATION_EXCERPT_MAX = 600
 
-/** The spoken words alone, on one line, cut at the excerpt length. */
-function spokenExcerpt(text: string): string {
+/**
+ * How much of a Short a metadata writer reads (decision 563): all of it, in
+ * practice. A 45 to 60 second Short runs past 600 characters, and the cut fell
+ * on its payoff; this is about three minutes of narration, YouTube's longest Short.
+ */
+export const SHORT_NARRATION_MAX = 2400
+
+/** The spoken words alone, on one line, cut at `max` characters. */
+function spokenExcerpt(text: string, max = NARRATION_EXCERPT_MAX): string {
   const spoken = stripNarrationMarkup(text).replace(/\s+/g, ' ').trim()
-  return spoken.length > NARRATION_EXCERPT_MAX
-    ? `${spoken.slice(0, NARRATION_EXCERPT_MAX)}...`
-    : spoken
+  return spoken.length > max ? `${spoken.slice(0, max)}...` : spoken
 }
 
 /**
@@ -274,7 +279,10 @@ export function buildTitlesRequest(input: {
   intent?: 'tension' | 'calm'
 }): LLMTaskRequest {
   const shape = `Return JSON: {"titles": ["...", ...]} — exactly ${TITLE_OPTION_COUNT} strings.`
-  const clip = input.target === 'short' && input.shortText ? spokenExcerpt(input.shortText) : null
+  const clip =
+    input.target === 'short' && input.shortText
+      ? spokenExcerpt(input.shortText, SHORT_NARRATION_MAX)
+      : null
   const rules = titleRuleParts({
     bible: input.bible,
     target: input.target,
@@ -375,7 +383,10 @@ export function buildDescriptionRequest(input: {
   intent?: 'tension' | 'calm'
 }): LLMTaskRequest {
   const glossCount = input.target === 'master' ? input.chapters.length : 0
-  const clip = input.target === 'short' && input.shortText ? spokenExcerpt(input.shortText) : null
+  const clip =
+    input.target === 'short' && input.shortText
+      ? spokenExcerpt(input.shortText, SHORT_NARRATION_MAX)
+      : null
 
   return {
     task: 'metadata',

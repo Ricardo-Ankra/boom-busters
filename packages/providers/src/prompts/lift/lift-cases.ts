@@ -337,7 +337,10 @@ const HOOK =
 const SHORT_TEXT =
   'In 2016 one anonymous account said the accounts were inflated. [pause] ' +
   'The company called it a lie, and the regulator agreed.'
-/** Over the 600-character excerpt cut, with a narration tag that is stripped. */
+/**
+ * Over a chapter's 600-character excerpt cut and under a Short's (decision
+ * 563), with a narration tag that is stripped.
+ */
 const LONG_NARRATION =
   'The money was meant to sit in two trust accounts in Manila. [long pause] ' +
   'The auditors were told it did. The bank was told nothing. ' +

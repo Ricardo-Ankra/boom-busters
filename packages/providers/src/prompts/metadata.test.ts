@@ -14,6 +14,7 @@ import {
   mockTitleOptions,
   parseDescriptionAnswer,
   parseTitleOptions,
+  SHORT_NARRATION_MAX,
   TITLE_OPTION_COUNT,
 } from './metadata'
 import type { Note, Repair } from './repair'
@@ -208,6 +209,53 @@ describe('buildDescriptionRequest (decision 303)', () => {
     expect(content).not.toContain('[pause]')
     expect(short.system).toMatch(/about what this\s+Short says rather than the whole case/)
     expect(short.system).toMatch(/full documentary is on the channel/)
+  })
+
+  /**
+   * Decision 563: a 45 to 60 second Short runs past 600 characters, and the
+   * old cut fell on its payoff. A Short is read whole up to SHORT_NARRATION_MAX;
+   * a chapter keeps its 600-character excerpt.
+   */
+  it("reads a Short's narration whole, to its payoff, in the description and the titles", () => {
+    const sentence = 'The auditors were told the money sat in Manila, and nobody went to look. '
+    const narration = `${sentence.repeat(14)}The payoff: the money never existed.`
+    expect(narration.length).toBeGreaterThan(1000)
+    const description = buildDescriptionRequest({
+      bible: FIRST_CHANNEL_IN_USE,
+      channelName: 'Boom & Busters',
+      target: 'short',
+      claims: [CLAIM],
+      chapters: [],
+      shortText: narration,
+    })
+    const titles = buildTitlesRequest({
+      bible: FIRST_CHANNEL_IN_USE,
+      channelName: 'Boom & Busters',
+      caseTitle: 'Wirecard',
+      hook: 'A hook.',
+      target: 'short',
+      workingTitle: 'Wirecard',
+      shortText: narration,
+    })
+    for (const request of [description, titles]) {
+      const content = request.messages.map((m) => m.content).join('\n')
+      expect(content).toContain('The payoff: the money never existed.')
+    }
+  })
+
+  it(`cuts a Short only past ${SHORT_NARRATION_MAX} characters`, () => {
+    const narration = 'word '.repeat(SHORT_NARRATION_MAX)
+    const short = buildDescriptionRequest({
+      bible: FIRST_CHANNEL_IN_USE,
+      channelName: 'Boom & Busters',
+      target: 'short',
+      claims: [CLAIM],
+      chapters: [],
+      shortText: narration,
+    })
+    const said = short.messages[0]!.content.replace(/^What this Short says:\n/, '')
+    expect(said).toHaveLength(SHORT_NARRATION_MAX + '...'.length)
+    expect(said.endsWith('...')).toBe(true)
   })
 })
 
