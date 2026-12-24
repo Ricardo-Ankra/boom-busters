@@ -133,6 +133,7 @@ const model: PublishModel = {
   tagScoreCredits: 5,
   shortTitleCount: 3,
   slots: [],
+  channelTaken: [],
   apiAuditPassed: false,
   dailyUploadBudget: 4,
   uploadsToday: 0,

@@ -21,6 +21,7 @@ import {
   listDemandChecks,
   listDismissedCastNames,
   listPublishRecords,
+  scheduledPublishItems,
   listShorts,
   listShotSlots,
   musicBedByR2Key,
@@ -74,6 +75,8 @@ import type { LineUpProp, TitleCandidateProp } from './line-up-model'
 import { SEARCH_SOURCE_KEY } from './youtube-analytics'
 import { pillarOf } from './pillar'
 import { shortSlotsAfter } from './schedule-slots'
+import { takenByOtherProjects } from './slot-clash'
+import type { ChannelTakenSlot } from './slot-clash'
 import { narrationOfShort } from './short-narration'
 
 /**
@@ -435,6 +438,11 @@ export interface PublishModel {
   /** How many titles a Short's Generate writes, each scored when there is a search brief. */
   shortTitleCount: number
   slots: ScheduleSlot[]
+  /**
+   * Future moments other projects on the channel already hold (decision 568):
+   * the grid shows them as taken and offers nothing there.
+   */
+  channelTaken: ChannelTakenSlot[]
   apiAuditPassed: boolean
   dailyUploadBudget: number
   uploadsToday: number
@@ -463,6 +471,7 @@ export function emptyPublishModel(): PublishModel {
     tagScoreCredits: VIDIQ_CREDIT_COST.keywordResearch,
     shortTitleCount: SHORT_TITLE_OPTION_COUNT,
     slots: [],
+    channelTaken: [],
     apiAuditPassed: false,
     dailyUploadBudget: 0,
     uploadsToday: 0,
@@ -814,8 +823,9 @@ export async function publishModel(
       listCastMembers(db, projectId),
     ])
 
-  const [records, uploadsToday, demandChecks, demandThresholds] = await Promise.all([
+  const [records, channelItems, uploadsToday, demandChecks, demandThresholds] = await Promise.all([
     listPublishRecords(db, { projectId, shortIds: shorts.map((short) => short.id) }),
+    scheduledPublishItems(db, channel.channelId),
     countUploadsSince(db, channel.channelId, quotaDayStartUtc(new Date())),
     project.searchBrief ? listDemandChecks(db, projectId) : Promise.resolve([]),
     project.searchBrief
@@ -1041,9 +1051,12 @@ export async function publishModel(
     })
   }
 
+  const channelTaken = takenByOtherProjects(channelItems, projectId, new Date())
+
   // Unscheduled point Shorts take the Short slots after the long form, in
-  // their talking-point order, skipping moments another item already holds.
-  // A long form that is already live starts the search from now.
+  // their talking-point order, skipping moments another item already holds,
+  // in this project or any other on the channel (decision 568). A long form
+  // that is already live starts the search from now.
   if (masterRecord?.publishAt) {
     const order = new Map(
       ((await approvedTalkingPointSet(db, projectId))?.points ?? []).map((point) => [
@@ -1060,12 +1073,17 @@ export async function publishModel(
           order.get(shorts.find((short) => short.id === item.targetId)?.pointId ?? '') ?? Infinity,
       }))
       .sort((a, b) => a.order - b.order || a.position - b.position)
-    const held = new Set(
-      records
-        .filter((row) => row.publishAt && row.status !== 'failed')
-        .map((row) => row.publishAt!.getTime()),
-    )
     const from = new Date(Math.max(masterRecord.publishAt.getTime(), Date.now()))
+    // Only moments after `from` can push a suggestion along, so only they
+    // widen the search.
+    const held = new Set(
+      [
+        ...records
+          .filter((row) => row.publishAt && row.status !== 'failed')
+          .map((row) => row.publishAt!.getTime()),
+        ...channelTaken.map((taken) => new Date(taken.iso).getTime()),
+      ].filter((at) => at > from.getTime()),
+    )
     const free = shortSlotsAfter(
       from,
       settings.publish.defaultScheduleSlots,
@@ -1112,6 +1130,7 @@ export async function publishModel(
     tagScoreCredits: VIDIQ_CREDIT_COST.keywordResearch,
     shortTitleCount: SHORT_TITLE_OPTION_COUNT,
     slots: settings.publish.defaultScheduleSlots,
+    channelTaken,
     apiAuditPassed: settings.publish.apiAuditPassed,
     dailyUploadBudget: settings.publish.dailyUploadBudget,
     uploadsToday,
