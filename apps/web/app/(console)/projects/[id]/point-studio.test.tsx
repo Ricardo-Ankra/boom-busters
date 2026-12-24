@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PointStudioModel } from '@/lib/point-studio-model'
@@ -32,8 +32,12 @@ const actions = vi.hoisted(() => ({
   rebuildPointFromScript: vi.fn(),
   rewritePointScript: vi.fn(),
   tightenPointScript: vi.fn(),
+  createPointUpload: vi.fn(),
+  finalisePointUpload: vi.fn(),
 }))
 vi.mock('./point-studio-actions', () => ({
+  createPointUpload: (...args: unknown[]) => actions.createPointUpload(...args),
+  finalisePointUpload: (...args: unknown[]) => actions.finalisePointUpload(...args),
   tightenPointScript: (...args: unknown[]) => actions.tightenPointScript(...args),
   savePointScript: (...args: unknown[]) => actions.savePointScript(...args),
   revoicePoint: (...args: unknown[]) => actions.revoicePoint(...args),
@@ -193,6 +197,11 @@ function renderStudio(studio: PointStudioModel | null = studioModel(), live = tr
 beforeEach(() => {
   vi.clearAllMocks()
   for (const action of Object.values(actions)) action.mockResolvedValue({ ok: true })
+  actions.createPointUpload.mockResolvedValue({ ok: true, url: 'https://r2.example/put' })
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(null, { status: 200 })),
+  )
 })
 
 describe('PointStudio', () => {
@@ -205,6 +214,9 @@ describe('PointStudio', () => {
     expect(screen.getByRole('button', { name: 'Assemble and render' })).toBeInTheDocument()
     for (const n of [1, 2]) {
       expect(screen.getByRole('button', { name: `Swap shot ${n}` })).toBeInTheDocument()
+      expect(
+        screen.getByRole('button', { name: `Upload a picture for shot ${n}` }),
+      ).toBeInTheDocument()
       for (const crop of ['Left', 'Centre', 'Right']) {
         expect(screen.getByRole('button', { name: `Shot ${n} crop ${crop}` })).toBeInTheDocument()
       }
@@ -361,6 +373,53 @@ describe('PointStudio', () => {
       'centre',
       'kenburns-in',
     )
+  })
+
+  it('uploads a picture for one shot, straight to storage, and puts it in that shot (decision 560)', async () => {
+    renderStudio()
+
+    const file = new File([new Uint8Array([1, 2, 3, 4])], 'ledger.png', { type: 'image/png' })
+    await userEvent.upload(screen.getByLabelText('Shot 2 picture file'), file)
+
+    await waitFor(() =>
+      expect(actions.finalisePointUpload).toHaveBeenCalledWith(
+        SHORT_ID,
+        1,
+        expect.objectContaining({ fileType: 'image/png', fileName: 'ledger.png' }),
+      ),
+    )
+    const [, shotIndex, sent] = actions.createPointUpload.mock.calls[0]!
+    expect(shotIndex).toBe(1)
+    expect(sent).toMatchObject({ fileType: 'image/png', fileSize: 4 })
+    expect(sent.contentHash).toMatch(/^[0-9a-f]{64}$/)
+    expect(fetch).toHaveBeenCalledWith(
+      'https://r2.example/put',
+      expect.objectContaining({ method: 'PUT', body: file }),
+    )
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith({ title: 'Uploaded. Shot 2 shows it now' }),
+    )
+  })
+
+  it('stops before storage when the upload is refused, and says why', async () => {
+    actions.createPointUpload.mockResolvedValue({
+      ok: false,
+      error: 'Uploads need R2 configured: there is nowhere to store the file.',
+    })
+    renderStudio()
+
+    const file = new File([new Uint8Array([1])], 'ledger.png', { type: 'image/png' })
+    await userEvent.upload(screen.getByLabelText('Shot 1 picture file'), file)
+
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          description: 'Uploads need R2 configured: there is nowhere to store the file.',
+        }),
+      ),
+    )
+    expect(fetch).not.toHaveBeenCalled()
+    expect(actions.finalisePointUpload).not.toHaveBeenCalled()
   })
 
   it('offers no stock search on a painted project, only the still', async () => {

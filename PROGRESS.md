@@ -16910,3 +16910,48 @@ Decisions made:
 
 **Ships with the Vercel deploy.** No migration, no stack deploy: the broker
 validates timelines, not point plans.
+
+## Upload a picture for a Short's shot (decision 560)
+
+Owner report, 2026-12-24: the Short studio had no way to upload a picture for
+a shot. A shot could take a long-form shot, a stock result or a generated
+still, but not a picture from the owner's disk, which the long form's board
+offers as Upload own.
+
+- [x] Every shot row has an **Upload a picture** button beside Swap. The file
+      goes browser to R2 on a presigned PUT (decision 213's shape):
+      `createPointUpload` presigns, the browser PUTs, `finalisePointUpload`
+      checks the object landed, records the asset, and puts the picture in
+      the shot. AVIF becomes JPEG first, as on the board.
+- [x] PNG, JPEG or WebP, 8 MB, the long form's upload key
+      (`uploads/<project>/<sha256>.<ext>`), so one file is one object and
+      one asset across the film and its Shorts.
+- [x] The upload joins the Short's pool as a `provider: 'upload'` candidate
+      and the shot takes it in one conditional write
+      (`savePointShotChoice` with `added`), keeping the shot's crop and
+      motion and dropping its design record, cues and graphic brief as any
+      new picture does (decision 476). A plan that moved on meanwhile is
+      refused in words and nothing is written.
+- [x] A stock re-search keeps uploads, as it keeps bought stills. The pool
+      strip labels them `upload`.
+- [x] `POINT_POOL_MAX` (60) names the pool cap the schema, the actions and
+      the database write share; an added picture drops the oldest.
+- [x] Tests: the db write appends once, makes a pool where there was none,
+      keeps the work state and holds the cap; the actions presign the key,
+      store the shot and the pool, refuse a missing or oversized object
+      (deleting it), a wrong type, a bad hash, an unknown shot, no storage,
+      work in flight and a moved plan; the studio uploads and stops before
+      storage on a refusal.
+
+Decisions made:
+
+- **Pictures only, no video.** A Short's frame is a 9:16 picture, and the
+  board allows video only for real-footage slots. Stock search still brings
+  clips.
+- **The upload goes straight into the shot**, as Upload own does on the
+  board, rather than waiting in the pool for a pick. It stays in the pool,
+  so another shot can take it from Swap.
+- **Free and storage-only.** Without R2 the first step refuses in words;
+  mock mode changes nothing about it.
+
+**Ships with the Vercel deploy.** No migration, no stack deploy.

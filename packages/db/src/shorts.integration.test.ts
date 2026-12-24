@@ -345,5 +345,55 @@ suite('shorts bookkeeping', () => {
       ).toBe(false)
       expect((await getShort(db, row.id))?.pointPlan).toEqual(chosen)
     })
+
+    it('appends an added candidate once, keeps the work state, and holds the pool cap', async () => {
+      const row = await draftPoint()
+      const plan = { shots: [{ n: 1 }] } as never
+      await updateShort(db, row.id, { pointPlan: plan })
+      expect((await getShort(db, row.id))?.pointFetches).toBeNull()
+      // No pool yet: one is made around the upload.
+      expect(
+        await savePointShotChoice(db, row.id, {
+          expectedPlan: plan,
+          plan,
+          added: { id: 'up', r2Key: 'u/1' },
+        }),
+      ).toBe(true)
+      expect((await getShort(db, row.id))?.pointFetches).toEqual({
+        candidates: [{ id: 'up', r2Key: 'u/1' }],
+        state: null,
+      })
+
+      // A full pool with a claim on it: the oldest drops, the same id is replaced.
+      const full = Array.from({ length: 60 }, (_, index) => ({ id: `c${index}` }))
+      await updateShort(db, row.id, {
+        pointFetches: { candidates: [...full.slice(1), { id: 'up' }], state: null } as never,
+      })
+      expect(await claimPointWork(db, row.id, 'plan', new Date(0))).toBe(true)
+      expect(
+        await savePointShotChoice(db, row.id, {
+          expectedPlan: plan,
+          plan,
+          added: { id: 'up', r2Key: 'u/2' },
+        }),
+      ).toBe(true)
+      const after = (await getShort(db, row.id))?.pointFetches
+      expect(after?.candidates).toHaveLength(60)
+      expect(after?.candidates[0]).toEqual({ id: 'c1' })
+      expect(after?.candidates.at(-1)).toEqual({ id: 'up', r2Key: 'u/2' })
+      expect(after?.candidates.filter((entry) => entry.id === 'up')).toHaveLength(1)
+      expect(after?.state).toMatchObject({ state: 'fetching', what: 'plan' })
+
+      await updateShort(db, row.id, {
+        pointFetches: { candidates: [...full], state: null } as never,
+      })
+      expect(
+        await savePointShotChoice(db, row.id, { expectedPlan: plan, plan, added: { id: 'new' } }),
+      ).toBe(true)
+      const capped = (await getShort(db, row.id))?.pointFetches?.candidates
+      expect(capped).toHaveLength(60)
+      expect(capped?.[0]).toEqual({ id: 'c1' })
+      expect(capped?.at(-1)).toEqual({ id: 'new' })
+    })
   })
 })

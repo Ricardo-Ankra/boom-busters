@@ -70,8 +70,8 @@ export interface TeaserFetchedOptionProp {
   /** The candidate's provider-scoped id, what the ingest pick names. */
   id: string
   kind: 'image' | 'video'
-  /** Where it came from: a free stock search, or a paid generation. */
-  origin: 'stock' | 'still'
+  /** Where it came from: a free stock search, a paid generation, or the owner's own upload (point Shorts, decision 560). */
+  origin: 'stock' | 'still' | 'upload'
   /** Provider thumb, data: SVG, or presigned stored bytes; null when nothing shows. */
   url: string | null
   /** What `url` actually is: a video's provider thumb is an image. */

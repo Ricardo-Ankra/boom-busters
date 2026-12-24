@@ -324,8 +324,11 @@ export const PointWorkStateSchema = z.union([
 ])
 export type PointWorkState = z.infer<typeof PointWorkStateSchema>
 
+/** The most pictures a point Short's pool keeps. */
+export const POINT_POOL_MAX = 60
+
 export const PointFetchesRecordSchema = z.object({
-  candidates: z.array(SlotCandidateSchema).max(60),
+  candidates: z.array(SlotCandidateSchema).max(POINT_POOL_MAX),
   state: PointWorkStateSchema.nullable(),
 })
 export type PointFetchesRecord = z.infer<typeof PointFetchesRecordSchema>

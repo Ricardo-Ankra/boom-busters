@@ -14,6 +14,7 @@ import {
   savePointShotChoice,
   settlePointWork,
   updateShort,
+  upsertAssetByHash,
 } from '@boom-busters/db'
 import type { ShortRow } from '@boom-busters/db'
 import {
@@ -29,6 +30,7 @@ import {
   BudgetExceededError,
   CropFocusSchema,
   PAINTED_NO_STOCK_REFUSAL,
+  POINT_POOL_MAX,
   PointFetchesRecordSchema,
   PointPlanRecordSchema,
   PointScriptRecordSchema,
@@ -37,6 +39,7 @@ import {
   PointVoiceRecordSchema,
   pointScriptIssues,
   serialiseError,
+  SlotCandidateSchema,
   TimelineSchema,
   TimelineSlotSchema,
   UlidSchema,
@@ -69,6 +72,7 @@ import {
 } from '@/inngest/lib/point-build'
 import { pointWorkPending, pointWorkStaleBefore } from '@/lib/point-studio-model'
 import { ingestCandidateBytes } from '@/lib/stock-ingest'
+import { deleteObject, headObject, presignPut, R2_PREFIX, storageConfigured } from '@/lib/storage'
 import { slotFromTeaserCandidate, teaserCandidateReady } from '@/lib/teaser-fetch'
 import {
   fetchStockCandidates,
@@ -95,7 +99,7 @@ export interface ActionResult {
 const STOCK_KEPT = 12
 
 /** The record cap `PointFetchesRecordSchema` holds. */
-const POOL_MAX = 60
+const POOL_MAX = POINT_POOL_MAX
 
 const WORK_WORDS: Record<PointWork, string> = {
   stock: 'stock search',
@@ -505,12 +509,7 @@ export async function savePointShot(
   // again. A graphic's brief goes too: the new picture is not that graphic, so Redesign
   // has nothing to redraw and the Short's own-graphic count drops. Only crop and motion
   // changed (`choice: null`): the shot keeps all of it.
-  const { shortDesign: _tried, cueEndWord: _cue, graphicBrief: _brief, ...unmarked } = current
-  const base = choice === null ? current : unmarked
-  const shots = plan.data.shots.map((shot, index) =>
-    index === shotIndex ? { ...base, slot, pending: null, crop, motion } : shot,
-  )
-  const record: PointPlanRecord = { ...plan.data, shots }
+  const record = planWithChoice(plan.data, shotIndex, slot, crop, motion, choice === null)
   // One conditional write: the plan only if it is still the one read, and just
   // the settled candidate in the pool (a re-pick is then instant), so the work
   // state, a newer plan or a picture bought meanwhile are never overwritten.
@@ -524,6 +523,182 @@ export async function savePointShot(
     return {
       ok: false,
       error: 'This Short’s shots changed while you were choosing. Reload and pick again.',
+    }
+  }
+  revalidatePath(`/projects/${short.projectId}`)
+  return { ok: true }
+}
+
+/**
+ * The plan with one shot's choice in it. A new picture is not the one the
+ * Short's design or cues were made for (decision 476): its record goes with it,
+ * and pacing works its cues out again. A graphic's brief goes too: the new
+ * picture is not that graphic, so Redesign has nothing to redraw and the
+ * Short's own-graphic count drops. `samePicture` (only crop and motion
+ * changed) keeps all of it.
+ */
+function planWithChoice(
+  plan: PointPlanRecord,
+  shotIndex: number,
+  slot: PointPlanRecord['shots'][number]['slot'],
+  crop: CropFocus,
+  motion: PointShotMotion,
+  samePicture: boolean,
+): PointPlanRecord {
+  const current = plan.shots[shotIndex]!
+  const { shortDesign: _tried, cueEndWord: _cue, graphicBrief: _brief, ...unmarked } = current
+  const base = samePicture ? current : unmarked
+  const shots = plan.shots.map((shot, index) =>
+    index === shotIndex ? { ...base, slot, pending: null, crop, motion } : shot,
+  )
+  return { ...plan, shots }
+}
+
+// ---------------------------------------------------------------------------
+// The owner's own picture (decision 560)
+// ---------------------------------------------------------------------------
+
+/** What a Short's shot takes from the owner's disk: a 9:16 frame is a picture. Not exported: a 'use server' module may only export async functions. */
+const UPLOAD_TYPES: Record<string, string> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/webp': 'webp',
+}
+
+/** The long form's Upload own limit, repeated in the studio so a big file fails before it uploads. */
+const UPLOAD_MAX_BYTES = 8 * 1024 * 1024
+
+interface UploadTarget {
+  short: ShortRow
+  plan: PointPlanRecord
+  key: string
+}
+
+/**
+ * Everything both upload steps check before touching storage: the Short, the
+ * shot, the file's type and fingerprint, and a bucket to put it in. The key is
+ * the long form's own upload key, so the same file uploaded twice is one
+ * object and one asset.
+ */
+async function uploadTarget(
+  shortId: string,
+  shotIndex: number,
+  fileType: string,
+  contentHash: string,
+): Promise<UploadTarget | { error: string }> {
+  const loaded = await loadPoint(shortId)
+  if ('error' in loaded) return { error: loaded.error }
+  const { short } = loaded
+  const plan = PointPlanRecordSchema.safeParse(short.pointPlan)
+  if (!plan.success) return { error: 'This Short has no shot plan yet. Re-plan first.' }
+  if (!Number.isInteger(shotIndex) || shotIndex < 0 || shotIndex >= plan.data.shots.length) {
+    return { error: 'Unknown shot.' }
+  }
+  const extension = UPLOAD_TYPES[fileType]
+  if (!extension) return { error: 'Only PNG, JPEG or WebP images can be uploaded for a shot.' }
+  if (!/^[0-9a-f]{64}$/.test(contentHash)) {
+    return { error: 'The file could not be fingerprinted. Try choosing it again.' }
+  }
+  if (!storageConfigured()) {
+    return { error: 'Uploads need R2 configured: there is nowhere to store the file.' }
+  }
+  return {
+    short,
+    plan: plan.data,
+    key: `${R2_PREFIX}/uploads/${short.projectId}/${contentHash}.${extension}`,
+  }
+}
+
+/**
+ * Upload a picture for one shot, step one: a presigned PUT, so the bytes go
+ * from the browser to R2 and never through a server action (decision 213's
+ * shape; Vercel refuses bodies over about 4.5 MB).
+ */
+export async function createPointUpload(
+  shortId: string,
+  shotIndex: number,
+  file: { fileType: string; fileSize: number; contentHash: string },
+): Promise<ActionResult & { url?: string }> {
+  await requireOwner()
+  const target = await uploadTarget(shortId, shotIndex, file.fileType, file.contentHash)
+  if ('error' in target) return { ok: false, error: target.error }
+  if (!Number.isFinite(file.fileSize) || file.fileSize <= 0) {
+    return { ok: false, error: 'That file looks empty.' }
+  }
+  if (file.fileSize > UPLOAD_MAX_BYTES) {
+    return { ok: false, error: `That file is over the ${UPLOAD_MAX_BYTES / 1024 / 1024} MB limit.` }
+  }
+  return { ok: true, url: await presignPut(target.key, file.fileType) }
+}
+
+/**
+ * Upload a picture for one shot, step two: check the object landed at a legal
+ * size, record it as an asset, and put it in the shot. The picture joins the
+ * Short's pool as an upload and the shot takes it, keeping its crop and
+ * motion, in one conditional write (as a pick does), so a re-plan that landed
+ * meanwhile is never overwritten. Free: nothing is bought, and the cut changes
+ * at Assemble.
+ */
+export async function finalisePointUpload(
+  shortId: string,
+  shotIndex: number,
+  file: {
+    fileType: string
+    fileName: string
+    contentHash: string
+    width?: number
+    height?: number
+  },
+): Promise<ActionResult> {
+  await requireOwner()
+  const target = await uploadTarget(shortId, shotIndex, file.fileType, file.contentHash)
+  if ('error' in target) return { ok: false, error: target.error }
+  const { short, plan, key } = target
+  const running = workInFlight(short)
+  if (running) return { ok: false, error: busyMessage(running) }
+
+  const head = await headObject(key)
+  if (!head) return { ok: false, error: 'The upload never arrived in storage. Try again.' }
+  if (head.size > UPLOAD_MAX_BYTES) {
+    await deleteObject(key)
+    return { ok: false, error: `That file is over the ${UPLOAD_MAX_BYTES / 1024 / 1024} MB limit.` }
+  }
+
+  const dims = {
+    ...(file.width && file.width > 0 ? { width: Math.round(file.width) } : {}),
+    ...(file.height && file.height > 0 ? { height: Math.round(file.height) } : {}),
+  }
+  const asset = await upsertAssetByHash(db, {
+    kind: 'image',
+    r2Key: key,
+    licence: 'Uploaded by owner',
+    contentHash: file.contentHash,
+    ...dims,
+  })
+  const candidate = SlotCandidateSchema.parse({
+    id: `upload-${file.contentHash.slice(0, 12)}`,
+    provider: 'upload',
+    kind: 'image',
+    sourceUrl: `upload://${file.contentHash}`,
+    assetId: asset.id,
+    r2Key: key,
+    licence: asset.licence,
+    summary: file.fileName.slice(0, 200) || 'Uploaded picture',
+    ...dims,
+  })
+  const slot = slotFromTeaserCandidate(candidate, { mocked: mockProvidersEnabled() })
+  if (!slot) return { ok: false, error: 'That picture could not become a timeline shot.' }
+
+  const current = plan.shots[shotIndex]!
+  const saved = await savePointShotChoice(db, shortId, {
+    expectedPlan: short.pointPlan,
+    plan: planWithChoice(plan, shotIndex, slot, current.crop, current.motion, false),
+    added: candidate,
+  })
+  if (!saved) {
+    return {
+      ok: false,
+      error: 'This Short’s shots changed while the picture uploaded. Reload and upload it again.',
     }
   }
   revalidatePath(`/projects/${short.projectId}`)
@@ -583,9 +758,12 @@ async function fetchIntoPool(
         motion: { kind: 'static' },
         transition: 'cut',
       })
-      // A re-search replaces the free results; bought stills stay.
+      // A re-search replaces the free results; bought stills and uploads stay.
       candidates = [
-        ...existing.filter((entry) => entry.provider === 'fal' || entry.provider === 'google'),
+        ...existing.filter(
+          (entry) =>
+            entry.provider === 'fal' || entry.provider === 'google' || entry.provider === 'upload',
+        ),
         ...found.slice(0, STOCK_KEPT),
       ]
     } else {

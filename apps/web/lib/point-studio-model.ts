@@ -132,7 +132,7 @@ export interface PointStudioModel {
   shots: PointStudioShot[]
   /** The long form's slots, in master order: a library entry's index is its `ref`. */
   library: TeaserShotOption[]
-  /** The Short's fetched pool: stock results and generated stills. */
+  /** The Short's fetched pool: stock results, generated stills and the owner's uploads. */
   fetched: TeaserFetchedOptionProp[]
   findings: RuleFinding[]
   /** What one "Generate a still" buys. */
@@ -377,7 +377,12 @@ export async function pointStudioModel(
     fetched.push({
       id: candidate.id,
       kind: candidate.kind,
-      origin: candidate.provider === 'fal' || candidate.provider === 'google' ? 'still' : 'stock',
+      origin:
+        candidate.provider === 'fal' || candidate.provider === 'google'
+          ? 'still'
+          : candidate.provider === 'upload'
+            ? 'upload'
+            : 'stock',
       url: preview.url,
       previewKind: preview.previewKind,
       slot,

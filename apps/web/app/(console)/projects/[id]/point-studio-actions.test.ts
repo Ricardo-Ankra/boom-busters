@@ -39,7 +39,9 @@ import { db } from '@/lib/db'
 import { seedPointShort, voiceFor } from '@/lib/point-studio.fixture'
 import {
   assemblePoint,
+  createPointUpload,
   fetchPointShotOptions,
+  finalisePointUpload,
   generatePointStill,
   rebuildPointFromScript,
   redesignPointGraphic,
@@ -61,8 +63,18 @@ import {
 
 vi.mock('@/auth', () => ({ auth: async () => ({ user: { email: 'owner@example.com' } }) }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
+const storage = vi.hoisted(() => ({
+  configured: vi.fn(() => false),
+  presignPut: vi.fn(async (key: string) => `https://r2.example/put/${key}`),
+  headObject: vi.fn(async (): Promise<{ size: number } | null> => ({ size: 1024 })),
+  deleteObject: vi.fn(),
+}))
 vi.mock('@/lib/storage', () => ({
-  storageConfigured: () => false,
+  R2_PREFIX: 'boom-busters',
+  storageConfigured: () => storage.configured(),
+  presignPut: storage.presignPut,
+  headObject: storage.headObject,
+  deleteObject: storage.deleteObject,
   putObject: vi.fn(),
   stillKey: vi.fn(),
   stockKey: vi.fn(),
@@ -91,6 +103,8 @@ describeDb('point studio actions', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks()
+    storage.configured.mockReturnValue(false)
+    storage.headObject.mockResolvedValue({ size: 1024 })
     vi.stubEnv('MOCK_PROVIDERS', '1')
     send.mockResolvedValue(undefined)
     await seed(db)
@@ -693,6 +707,140 @@ describeDb('point studio actions', () => {
       expect(await generatePointStill(shortId, 0, 'A cracked ledger on a desk')).toEqual({
         ok: true,
       })
+    })
+  })
+
+  describe('uploading a picture for a shot (decision 560)', () => {
+    const HASH = 'ab'.repeat(32)
+    const KEY = `boom-busters/uploads/${FIXTURE_PROJECT_ID}/${HASH}.png`
+    const file = { fileType: 'image/png', fileName: 'ledger.png', contentHash: HASH }
+
+    beforeEach(() => {
+      storage.configured.mockReturnValue(true)
+    })
+
+    it('presigns the long form’s upload key for the file', async () => {
+      const result = await createPointUpload(shortId, 1, {
+        fileType: 'image/png',
+        fileSize: 2048,
+        contentHash: HASH,
+      })
+
+      expect(result).toEqual({ ok: true, url: `https://r2.example/put/${KEY}` })
+      expect(storage.presignPut).toHaveBeenCalledWith(KEY, 'image/png')
+    })
+
+    it('puts the stored picture in the shot and the pool, keeping crop and motion', async () => {
+      const marked = PointPlanRecordSchema.parse((await stored()).pointPlan)
+      marked.shots = marked.shots.map((shot, index) =>
+        index === 1
+          ? { ...shot, crop: 'left' as const, motion: 'punch' as const, cueEndWord: 4 }
+          : shot,
+      )
+      await updateShort(db, shortId, { pointPlan: marked })
+      const poolBefore = PointFetchesRecordSchema.parse((await stored()).pointFetches).candidates
+
+      const result = await finalisePointUpload(shortId, 1, { ...file, width: 1080, height: 1920 })
+
+      expect(result).toEqual({ ok: true })
+      expect(storage.headObject).toHaveBeenCalledWith(KEY)
+      const plan = PointPlanRecordSchema.parse((await stored()).pointPlan)
+      expect(plan.shots[1]).toMatchObject({ crop: 'left', motion: 'punch', pending: null })
+      // A new picture is not the one the cues were worked out for (decision 476).
+      expect(plan.shots[1]!.cueEndWord).toBeUndefined()
+      expect(plan.shots[1]!.slot).toMatchObject({
+        type: 'upload',
+        payload: { kind: 'image', src: { r2Key: KEY }, width: 1080, height: 1920 },
+      })
+      const pool = PointFetchesRecordSchema.parse((await stored()).pointFetches).candidates
+      expect(pool.slice(0, poolBefore.length)).toEqual(poolBefore)
+      expect(pool.at(-1)).toMatchObject({
+        id: `upload-${HASH.slice(0, 12)}`,
+        provider: 'upload',
+        r2Key: KEY,
+        licence: 'Uploaded by owner',
+        summary: 'ledger.png',
+      })
+    })
+
+    it('uploading the same file twice keeps one pool entry', async () => {
+      expect(await finalisePointUpload(shortId, 0, file)).toEqual({ ok: true })
+      expect(await finalisePointUpload(shortId, 1, file)).toEqual({ ok: true })
+
+      const pool = PointFetchesRecordSchema.parse((await stored()).pointFetches).candidates
+      expect(pool.filter((entry) => entry.provider === 'upload')).toHaveLength(1)
+    })
+
+    it('gives a Short with no pool yet one holding the upload', async () => {
+      await updateShort(db, shortId, { pointFetches: null })
+
+      expect(await finalisePointUpload(shortId, 0, file)).toEqual({ ok: true })
+
+      const pool = PointFetchesRecordSchema.parse((await stored()).pointFetches)
+      expect(pool.state).toBeNull()
+      expect(pool.candidates.map((entry) => entry.provider)).toEqual(['upload'])
+    })
+
+    it('keeps the upload when a stock search replaces the free results', async () => {
+      expect(await finalisePointUpload(shortId, 0, file)).toEqual({ ok: true })
+
+      expect(await fetchPointShotOptions(shortId, 0, 'ledger pages')).toEqual({ ok: true })
+
+      const pool = PointFetchesRecordSchema.parse((await stored()).pointFetches).candidates
+      expect(pool.some((entry) => entry.provider === 'upload')).toBe(true)
+    })
+
+    it('refuses a file that never arrived, and deletes one over the limit', async () => {
+      storage.headObject.mockResolvedValueOnce(null)
+      expect((await finalisePointUpload(shortId, 0, file)).error).toMatch(/never arrived/)
+
+      storage.headObject.mockResolvedValueOnce({ size: 9 * 1024 * 1024 })
+      expect((await finalisePointUpload(shortId, 0, file)).error).toMatch(/8 MB/)
+      expect(storage.deleteObject).toHaveBeenCalledWith(KEY)
+    })
+
+    it('refuses without storage, a type that is no picture, a big file, a bad hash and an unknown shot', async () => {
+      const ask = (over: Partial<{ fileType: string; fileSize: number; contentHash: string }>) =>
+        createPointUpload(shortId, 0, {
+          fileType: 'image/png',
+          fileSize: 2048,
+          contentHash: HASH,
+          ...over,
+        })
+      expect((await ask({ fileType: 'video/mp4' })).error).toMatch(/PNG, JPEG or WebP/)
+      expect((await ask({ fileSize: 9 * 1024 * 1024 })).error).toMatch(/8 MB/)
+      expect((await ask({ fileSize: 0 })).error).toMatch(/empty/)
+      expect((await ask({ contentHash: 'nope' })).error).toMatch(/fingerprinted/)
+      expect(
+        (
+          await createPointUpload(shortId, 99, {
+            fileType: 'image/png',
+            fileSize: 1,
+            contentHash: HASH,
+          })
+        ).error,
+      ).toBe('Unknown shot.')
+      storage.configured.mockReturnValue(false)
+      expect((await ask({})).error).toMatch(/R2/)
+      expect(storage.presignPut).not.toHaveBeenCalled()
+    })
+
+    it('refuses while other work holds the Short, and when the plan moved on', async () => {
+      expect(await claimPointWork(db, shortId, 'plan', new Date(0))).toBe(true)
+      expect((await finalisePointUpload(shortId, 0, file)).error).toMatch(/already running/)
+      await settlePointWork(db, shortId, null)
+
+      // A re-plan lands between the read and the write.
+      storage.headObject.mockImplementationOnce(async () => {
+        const plan = PointPlanRecordSchema.parse((await stored()).pointPlan)
+        await updateShort(db, shortId, {
+          pointPlan: { ...plan, shots: plan.shots.map((shot) => ({ ...shot, crop: 'right' })) },
+        })
+        return { size: 1024 }
+      })
+      expect((await finalisePointUpload(shortId, 0, file)).error).toMatch(/changed while/)
+      const pool = PointFetchesRecordSchema.parse((await stored()).pointFetches).candidates
+      expect(pool.some((entry) => entry.provider === 'upload')).toBe(false)
     })
   })
 
