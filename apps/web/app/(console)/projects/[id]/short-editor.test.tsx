@@ -14,6 +14,10 @@ const savePublishDraft = vi.fn()
 const generateDescription = vi.fn()
 const removeThumbnail = vi.fn()
 const uploadThumbnail = vi.fn()
+vi.mock('./youtube-text-actions', () => ({
+  compareWithYoutube: vi.fn(),
+  updateOnYoutube: vi.fn(),
+}))
 vi.mock('./publish-actions', () => ({
   savePublishDraft: (...args: unknown[]) => savePublishDraft(...args),
   generateDescription: (...args: unknown[]) => generateDescription(...args),
@@ -368,10 +372,16 @@ describe('ShortEditor', () => {
     })
   })
 
-  it('disables the fields when the record is no longer a draft', () => {
+  it('closes the title and keeps the text open once the Short is on YouTube (decision 573)', () => {
     renderEditor({ item: item({ record: record({ status: 'scheduled' }) }) })
     expect(screen.getByRole('textbox', { name: 'Title' })).toBeDisabled()
     expect(screen.getByRole('radio', { name: 'First option' })).toBeDisabled()
+    expect(screen.getByRole('textbox', { name: /^Description/ })).toBeEnabled()
+  })
+
+  it('closes every field while the upload is in flight', () => {
+    renderEditor({ item: item({ record: record({ status: 'uploading' }) }) })
+    expect(screen.getByRole('textbox', { name: 'Title' })).toBeDisabled()
     expect(screen.getByRole('textbox', { name: /^Description/ })).toBeDisabled()
   })
 })

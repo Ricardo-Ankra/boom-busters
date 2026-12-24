@@ -134,7 +134,7 @@ function cardButtonLabel(item: PublishItemModel, isSelected: boolean): string {
     if (afterUpload) return isSelected ? 'Test kit open' : 'Open the test kit'
     return isSelected ? 'Titles and thumbnails open' : 'Open titles and thumbnails'
   }
-  if (movable(item)) return isSelected ? 'Pick a new slot below' : 'Move the slot'
+  if (movable(item)) return isSelected ? 'Pick a new slot below' : 'Move the slot or edit the text'
   return isSelected ? 'Editing' : 'Edit metadata'
 }
 
@@ -344,9 +344,9 @@ export function PublishScreen({
                     variant={isSelected ? 'selected' : 'outline'}
                     onClick={() => setSelectedKey(key)}
                   >
-                    {/* A scheduled Short's metadata is Studio's to edit, but its
-                        slot is still ours to move: selecting it arms the
-                        calendar's Move-here buttons below. A master opens on
+                    {/* A scheduled Short's title is Studio's to edit; its slot and
+                        its description are still ours: selecting it opens the
+                        editor and arms the calendar's Move-here buttons below. A master opens on
                         its test kit once it is on YouTube, else on its titles
                         and thumbnails. */}
                     {cardButtonLabel(item, isSelected)}

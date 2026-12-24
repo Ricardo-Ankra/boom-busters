@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { kindLabel } from '@/lib/line-up-model'
 import type { PublishItemModel, PublishModel } from '@/lib/publish-review'
+import { textLocked } from '@/lib/video-text'
 import { DescriptionEditor } from './description-editor'
 import { useAction } from './project-controls'
 import { removeThumbnail, savePublishDraft } from './publish-actions'
@@ -33,7 +34,7 @@ export function ShortEditor({
   const savedTitle = record?.title ?? item.label
   const [title, setTitle] = React.useState(savedTitle)
   React.useEffect(() => setTitle(savedTitle), [savedTitle])
-  // Only a draft or a failed upload may still change.
+  // Only a draft or a failed upload may still change its title and thumbnail.
   const closed = record !== null && record.status !== 'draft' && record.status !== 'failed'
   const candidates = record?.titles ?? []
   const unscored = candidates.filter((option) => !option.scored).length
@@ -177,7 +178,13 @@ export function ShortEditor({
           </Button>
         )}
 
-        <DescriptionEditor item={item} model={model} live={live} disabled={closed} />
+        {/* Open again once the Short is on YouTube: "Update on YouTube" sends it. */}
+        <DescriptionEditor
+          item={item}
+          model={model}
+          live={live}
+          disabled={textLocked(record?.status)}
+        />
 
         {/* Thumbnails are optional on Shorts (decision 232). The strip's
           geometry is RESERVED: uploading changes pixels, never the panel's

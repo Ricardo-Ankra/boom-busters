@@ -31,6 +31,10 @@ const savePublishDraft = vi.fn()
 const schedulePublish = vi.fn()
 const unlinkPublishRecord = vi.fn()
 const uploadThumbnail = vi.fn()
+vi.mock('./youtube-text-actions', () => ({
+  compareWithYoutube: vi.fn(),
+  updateOnYoutube: vi.fn(),
+}))
 vi.mock('./publish-actions', () => ({
   generateDescription: (...args: unknown[]) => generateDescription(...args),
   markProjectDone: (...args: unknown[]) => markProjectDone(...args),
@@ -414,8 +418,10 @@ describe("the Publish card is the master's panel and the Short's editor", () => 
       ],
     })
     expect(screen.getByRole('button', { name: 'Editing' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Move the slot' })).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Move the slot' }))
+    expect(
+      screen.getByRole('button', { name: 'Move the slot or edit the text' }),
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Move the slot or edit the text' }))
     expect(screen.getByRole('button', { name: 'Pick a new slot below' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Edit metadata' })).toBeInTheDocument()
   })
@@ -1045,7 +1051,9 @@ describe('PublishScreen', () => {
         }),
       ],
     })
-    expect(screen.queryByRole('button', { name: 'Move the slot' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Move the slot or edit the text' }),
+    ).not.toBeInTheDocument()
   })
 })
 

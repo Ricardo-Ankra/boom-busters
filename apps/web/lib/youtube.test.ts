@@ -6,7 +6,9 @@ import {
   insertComment,
   movePublishAt,
   pingChannel,
+  readVideoText,
   refreshAccessToken,
+  writeVideoText,
   YOUTUBE_SCOPES,
   YoutubeAuthError,
   YoutubeCommentError,
@@ -313,5 +315,97 @@ describe('insertComment (decision 538)', () => {
     expect(
       ((await insertComment('t', 'v', 'x').catch((e: unknown) => e)) as YoutubeCommentError).kind,
     ).toBe('retryable')
+  })
+})
+
+describe("a video's text (decision 573)", () => {
+  const SNIPPET = {
+    title: 'The title on YouTube',
+    description: 'Old words.',
+    tags: ['old'],
+    categoryId: '27',
+    defaultLanguage: 'en',
+    defaultAudioLanguage: 'en',
+    // Read-only fields the API answers with; they are not sent back.
+    channelTitle: 'Channel',
+    publishedAt: '2026-12-01T13:00:00Z',
+    thumbnails: {},
+  }
+  const next = { description: 'New words.', tags: ['new', 'newer'] }
+  const seen = { description: 'Old words.', tags: ['old'] }
+
+  it('reads the title, description and tags', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { items: [{ snippet: SNIPPET }] }))
+    expect(await readVideoText('ya29.access', 'vid-1')).toEqual({
+      ok: true,
+      text: { title: 'The title on YouTube', description: 'Old words.', tags: ['old'] },
+    })
+    const [url] = fetchMock.mock.calls[0] as [string]
+    expect(url).toContain('part=snippet')
+    expect(url).toContain('id=vid-1')
+  })
+
+  it('reads a video with no tags as having none', async () => {
+    const { tags: _tags, ...untagged } = SNIPPET
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { items: [{ snippet: untagged }] }))
+    expect(await readVideoText('ya29.access', 'vid-1')).toMatchObject({ text: { tags: [] } })
+  })
+
+  it('says when YouTube no longer has the video, or answers an error', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { items: [] }))
+    expect(await readVideoText('ya29.access', 'vid-1')).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/no longer knows this video/),
+    })
+    fetchMock.mockResolvedValueOnce(jsonResponse(403, { error: { message: 'quota spent' } }))
+    expect(await readVideoText('ya29.access', 'vid-1')).toEqual({ ok: false, error: 'quota spent' })
+  })
+
+  it('answers in words when the network fails', async () => {
+    fetchMock.mockRejectedValueOnce(new Error('socket hang up'))
+    expect(await readVideoText('ya29.access', 'vid-1')).toMatchObject({ ok: false })
+  })
+
+  it('writes the new description and tags and keeps the title, category and languages', async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(200, { items: [{ snippet: SNIPPET }] }))
+      .mockResolvedValueOnce(jsonResponse(200, { id: 'vid-1' }))
+    expect(await writeVideoText('ya29.access', 'vid-1', next, seen)).toEqual({ ok: true })
+    const [url, init] = fetchMock.mock.calls[1] as [string, RequestInit]
+    expect(url).toContain('part=snippet')
+    expect(url).not.toContain('status')
+    expect(init.method).toBe('PUT')
+    // videos.update replaces the whole snippet: what is left out is erased.
+    expect(JSON.parse(init.body as string)).toEqual({
+      id: 'vid-1',
+      snippet: {
+        title: 'The title on YouTube',
+        categoryId: '27',
+        defaultLanguage: 'en',
+        defaultAudioLanguage: 'en',
+        ...next,
+      },
+    })
+  })
+
+  it('writes nothing when the text on YouTube is not what the owner was shown', async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(200, { items: [{ snippet: { ...SNIPPET, description: 'Edited in Studio.' } }] }),
+    )
+    expect(await writeVideoText('ya29.access', 'vid-1', next, seen)).toEqual({
+      ok: false,
+      error: 'The text on YouTube changed since you compared. Compare again before you send it.',
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it("passes on YouTube's refusal of the write", async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(200, { items: [{ snippet: SNIPPET }] }))
+      .mockResolvedValueOnce(jsonResponse(400, { error: { message: 'invalid description' } }))
+    expect(await writeVideoText('ya29.access', 'vid-1', next, seen)).toEqual({
+      ok: false,
+      error: 'invalid description',
+    })
   })
 })
