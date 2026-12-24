@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { DEFAULT_PAINTED_STYLE_LINE } from '@boom-busters/schemas'
 import type { CastMember, ImageLook, ProjectSet } from '@boom-busters/schemas'
 import {
+  FULL_BLEED_LINE,
   PHOTOGRAPH_LINE,
   PLATE_PHOTOGRAPH_LINE,
   PORTRAIT_PHOTOGRAPH_LINE,
@@ -355,10 +356,11 @@ describe('assembleStillPrompt (decision 287)', () => {
     set: { name: 'The Stability AI Boardroom', plates: 2 },
   }
 
-  it('puts framing, camera, scene, references and the photograph line in that order', () => {
+  it('puts full bleed, framing, camera, scene, references and the photograph line in that order', () => {
     const prompt = assembleStillPrompt(base)
     const at = (text: string) => prompt.indexOf(text)
-    expect(at('A medium shot')).toBe(0)
+    expect(at(FULL_BLEED_LINE)).toBe(0)
+    expect(at('A medium shot')).toBe(FULL_BLEED_LINE.length + 2)
     expect(at('The camera stands at')).toBeGreaterThan(at('A medium shot'))
     expect(at('Emad Mostaque seated')).toBeGreaterThan(at('The camera stands at'))
     expect(at(REFERENCE_MARKER)).toBeGreaterThan(at('Emad Mostaque seated'))
@@ -380,7 +382,7 @@ describe('assembleStillPrompt (decision 287)', () => {
       people: [],
       set: null,
     })
-    expect(prompt.startsWith('A close shot:')).toBe(true)
+    expect(prompt.startsWith(`${FULL_BLEED_LINE}\n\nA close shot:`)).toBe(true)
   })
 
   it('gives a wide or unsized still no framing lead', () => {
@@ -390,7 +392,7 @@ describe('assembleStillPrompt (decision 287)', () => {
       people: [],
       set: null,
     })
-    expect(prompt.startsWith('A data centre aisle.')).toBe(true)
+    expect(prompt.startsWith(`${FULL_BLEED_LINE}\n\nA data centre aisle.`)).toBe(true)
   })
 
   it('sends the camera for a set with an inventory but no plates, and promises no photographs', () => {
@@ -422,9 +424,21 @@ describe('assembleStillPrompt (decision 287)', () => {
       set: { name: 'The Stability AI Boardroom', plates: 1 },
       kind: 'plate',
     })
-    expect(prompt.startsWith('The camera stands at')).toBe(true)
+    expect(prompt.startsWith(`${FULL_BLEED_LINE}\n\nThe camera stands at`)).toBe(true)
     expect(prompt.endsWith(PLATE_PHOTOGRAPH_LINE)).toBe(true)
     expect(prompt).not.toContain('candid')
+  })
+
+  // Decision 571: the model now and then mounts a picture on white paper
+  // inside a black rule. Said first, since the opening of a prompt wins, and
+  // said positively, since a fixed line that names a thing gets it drawn.
+  it('opens every still, plate, occupied view, teaser and Short with the full-bleed line', () => {
+    for (const kind of ['still', 'plate', 'occupied', 'teaser', 'short'] as const) {
+      const prompt = assembleStillPrompt({ ...base, kind })
+      expect(prompt.startsWith(`${FULL_BLEED_LINE}\n\n`)).toBe(true)
+      expect(prompt.match(/full-bleed/g)).toHaveLength(1)
+    }
+    expect(FULL_BLEED_LINE).not.toMatch(/border|frame line|margin|mat\b|white/i)
   })
 
   it('adds the teaser composition to a teaser', () => {
@@ -494,7 +508,9 @@ describe('portrait stills', () => {
     })
     expect(text.endsWith(PORTRAIT_PHOTOGRAPH_LINE)).toBe(true)
     expect(text).not.toContain(PHOTOGRAPH_LINE)
+    // A character sheet is a reference, never a frame in the film: no full-bleed line.
     expect(text.startsWith('Maya: late twenties')).toBe(true)
+    expect(text).not.toContain(FULL_BLEED_LINE)
   })
 })
 

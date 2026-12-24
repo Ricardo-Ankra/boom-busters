@@ -249,6 +249,10 @@ describe('buildSetSheetPrompt', () => {
     expect(prompt).toContain(
       'A 2x2 contact sheet of four photographs of one room, The boardroom, separated by thin white borders of equal width, each panel 16:9.',
     )
+    // Decision 571: each panel runs to the gutter, never drawn as a framed print inside it.
+    expect(prompt).toContain(
+      'Each panel is full-bleed: its scene runs right up to the white borders on all four sides.',
+    )
     expect(prompt).toContain(
       'Top left: facing north, the view in reference image 1, looking at the north wall: windows.',
     )

@@ -101,6 +101,8 @@ export function buildSetSheetPrompt(input: {
   return stripBannedWordsFor(
     [
       `A 2x2 contact sheet of four ${painted ? 'paintings' : 'photographs'} of one room, ${input.name}, separated by thin white borders of equal width, each panel 16:9.`,
+      // Each panel runs to the gutter, never a framed print inside it (decision 571).
+      'Each panel is full-bleed: its scene runs right up to the white borders on all four sides.',
       painted
         ? 'All four show the same room at the same moment in the same light, each painted at eye level from the middle of the opposite wall, with no people in the room.'
         : 'All four show the same room at the same moment in the same light, each taken at eye level with a 35mm lens from the middle of the opposite wall, with no people in the room.',
