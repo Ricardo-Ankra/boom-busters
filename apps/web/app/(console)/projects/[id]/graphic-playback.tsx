@@ -98,6 +98,7 @@ export function codePayloadFor(
       ]),
     ),
     claimIds: [],
+    ...(code.fullFrame ? { fullFrame: true as const } : {}),
     ...(data ? { data } : {}),
   }
 }

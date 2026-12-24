@@ -172,6 +172,7 @@ export function graphicCodeIssue(
     durationMs: slot.durationMs,
     props: dryRunProps(context, slot),
     stillMaxMs: motion.stillMaxMs,
+    fullFrame: true,
     ...(options.frames ? { frames: options.frames } : {}),
   }
   const orientations = frameSizesFor(options.frames).map((size) => size.orientation)
@@ -244,6 +245,7 @@ export function graphicCodeIssue(
       words: slot.words.map((word) => ({ text: word.text, atMs: word.atMs })),
       durationMs: slot.durationMs,
       motion: MOTION_VERSION,
+      fullFrame: true,
       ...(answer.concept ? { concept: answer.concept } : {}),
       ...(answer.storyboard && answer.storyboard.length > 0
         ? { storyboard: answer.storyboard }

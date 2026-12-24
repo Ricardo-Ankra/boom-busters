@@ -113,6 +113,7 @@ describe('graphicCodeIssue (decision 295)', () => {
         source: planned.source,
         compiled: expect.stringContaining('function Graphic()'),
         motion: 2,
+        fullFrame: true,
         title: 'Raised in one round',
         facts: [{ text: '$4bn', claimId: A }],
         words: WORDS,

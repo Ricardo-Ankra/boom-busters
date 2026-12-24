@@ -157,12 +157,14 @@ export function graphicPropsFor(
   payload: GraphicCodePayload,
   brand: BrandKitTokens,
   frame: { width: number; height: number },
+  /** Whether the film burns its captions in; a design checked on the full frame gives the band back. */
+  captionsOn = false,
 ): GraphicProps {
   return {
     brand: graphicBrand(brand),
     words: payload.words,
     durationMs: payload.durationMs,
-    safeArea: safeInsets(frame),
+    safeArea: safeInsets(frame, { captions: captionsOn || payload.fullFrame !== true }),
     logos: Object.fromEntries(
       Object.entries(payload.logos).map(([entity, ref]) => [
         entity,

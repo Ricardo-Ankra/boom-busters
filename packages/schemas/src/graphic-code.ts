@@ -66,6 +66,12 @@ export const GraphicCodeSchema = z.object({
    */
   motion: z.number().int().positive().optional(),
   /**
+   * The design was checked with the 16:9 caption band given back to it
+   * (decision 572). Absent on a design stored before, which was laid out
+   * clear of captions the film does not show and keeps that layout.
+   */
+  fullFrame: z.literal(true).optional(),
+  /**
    * The concept and the storyboard the designer wrote before the code
    * (decision 388); absent on a design stored before them. Kept so the board
    * can show what the graphic set out to do.

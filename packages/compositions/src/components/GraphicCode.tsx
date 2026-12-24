@@ -1,4 +1,4 @@
-import { Component, type ReactNode } from 'react'
+import { Component, createContext, useContext, type ReactNode } from 'react'
 import { AbsoluteFill, useVideoConfig } from 'remotion'
 import { GRAPHIC_CODE_VERSION } from '@boom-busters/schemas'
 import type { BrandKitTokens, GraphicCodePayload } from '@boom-busters/schemas'
@@ -12,6 +12,12 @@ import {
 } from '../lib/graphic-code'
 import { frameScale, typeStyle } from './brand'
 import { GraphicBackdrop } from './GraphicBackdrop'
+
+/**
+ * Whether the film around a graphic burns its captions in. The master says so;
+ * a graphic drawn alone, on the board or in a specimen, has none.
+ */
+export const CaptionsOnContext = createContext(false)
 
 /**
  * The designer's graphic (decision 295): the component the designer wrote,
@@ -43,6 +49,7 @@ export function GraphicCode({
   fallback?: ReactNode
 }) {
   const { width, height } = useVideoConfig()
+  const captionsOn = useContext(CaptionsOnContext)
   // Idempotent; @remotion/google-fonts handles delayRender internally.
   loadBrandFonts(brand.typography)
   const { colors } = brand
@@ -52,7 +59,7 @@ export function GraphicCode({
   if (payload.version !== GRAPHIC_CODE_VERSION) {
     reportUnknownVersion(payload.version, payload.title)
   } else {
-    const props: GraphicProps = graphicPropsFor(payload, brand, { width, height })
+    const props: GraphicProps = graphicPropsFor(payload, brand, { width, height }, captionsOn)
     // Keyed on the code, so a redesign gets a boundary that has not failed.
     content = (
       <GraphicBoundary key={payload.compiled} title={payload.title} fallback={titleCard}>

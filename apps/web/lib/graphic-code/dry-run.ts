@@ -136,6 +136,8 @@ export interface DryRunInput {
   stillMaxMs?: number
   /** Which frames the code plays in: both by default, the 9:16 alone for a Short's own design. */
   frames?: GraphicFrameSet
+  /** Lay the 16:9 frame out without a caption band (decision 572); the band is kept when absent. */
+  fullFrame?: boolean
 }
 
 export interface DryRunResult {
@@ -349,6 +351,7 @@ function markupIssue(
   samples: readonly Sample[],
   size: FrameSize,
   stillMaxMs: number,
+  fullFrame: boolean,
 ): string | null {
   const where = size.orientation === 'portrait' ? ' in portrait' : ''
   const still = longestUnchanged(samples)
@@ -359,7 +362,7 @@ function markupIssue(
   if (last && visibleText(last.markup) === '') {
     return `the last second of the graphic is empty: hold the ending${where}`
   }
-  const insets = safeInsets(size)
+  const insets = safeInsets(size, { captions: !fullFrame })
   for (const sample of samples) {
     const outside = framePlacements(sample.markup).find((placement) =>
       outsideInsets(placement.offsets, insets),
@@ -377,7 +380,12 @@ function runFrameSize(
   const rendered = renderSamples(input, size, loaded, sampleTimes(input.durationMs))
   if (rendered.issue !== null) return rendered
   return {
-    issue: markupIssue(rendered.samples, size, input.stillMaxMs ?? GRAPHIC_STILL_MAX_MS),
+    issue: markupIssue(
+      rendered.samples,
+      size,
+      input.stillMaxMs ?? GRAPHIC_STILL_MAX_MS,
+      input.fullFrame === true,
+    ),
     samples: rendered.samples,
   }
 }
@@ -395,7 +403,10 @@ function renderSamples(
   pastEnd = false,
 ): { issue: string | null; samples: Sample[] } {
   const durationInFrames = Math.max(1, Math.round((input.durationMs * GRAPHIC_FPS) / 1000))
-  const props: GraphicProps = { ...input.props, safeArea: safeInsets(size) }
+  const props: GraphicProps = {
+    ...input.props,
+    safeArea: safeInsets(size, { captions: input.fullFrame !== true }),
+  }
   const scope = oneFrameScope(size, durationInFrames, GRAPHIC_FPS)
   const frameMaxMs = input.frameMaxMs ?? GRAPHIC_FRAME_MAX_MS
   const timeoutMs = input.timeoutMs ?? GRAPHIC_DRY_RUN_MAX_MS

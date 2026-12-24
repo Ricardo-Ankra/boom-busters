@@ -72,9 +72,13 @@ export function frozenEasing(easing: typeof Easing): typeof Easing {
  * rounded insets from each edge of the frame (the margin, and the caption
  * band at the bottom). One helper for `GraphicCode`, the web server's dry run
  * and the board's still, so all three hand the code the same numbers.
+ * `captions: false` is a frame with no caption band (`safeArea`).
  */
-export function safeInsets(frame: { width: number; height: number }): GraphicProps['safeArea'] {
-  const box = safeArea(frame)
+export function safeInsets(
+  frame: { width: number; height: number },
+  options: { captions?: boolean } = {},
+): GraphicProps['safeArea'] {
+  const box = safeArea(frame, options)
   return {
     top: Math.round(box.y),
     right: Math.round(frame.width - box.x - box.w),

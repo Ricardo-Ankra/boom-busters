@@ -31,7 +31,7 @@ import type { EndCardSlotBox } from './EndCard'
 import { EndCta } from './EndCta'
 import { FollowCard } from './FollowCard'
 import { GraphicCard } from './GraphicCard'
-import { GraphicCode } from './GraphicCode'
+import { CaptionsOnContext, GraphicCode } from './GraphicCode'
 import { HeadlineCard } from './HeadlineCard'
 import { KaraokeCaptions } from './KaraokeCaptions'
 import { KenBurnsImage } from './KenBurnsImage'
@@ -133,7 +133,9 @@ export function DocumentaryMaster({ timeline }: { timeline: Timeline }) {
             // fetching at its own start frame is a visible hitch in the player.
             premountFor={fps * 3}
           >
-            <SlotView slot={slot} brand={brand} />
+            <CaptionsOnContext.Provider value={timeline.captions.style === 'karaoke'}>
+              <SlotView slot={slot} brand={brand} />
+            </CaptionsOnContext.Provider>
           </Sequence>
         ))}
       </SlotLayer>

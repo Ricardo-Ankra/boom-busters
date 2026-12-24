@@ -470,6 +470,7 @@ function inspector(
           ? { graphicGround: 'paper' as const }
           : {}),
         ...(frames === 'both' ? {} : { frames }),
+        ...(code.fullFrame ? { fullFrame: true } : {}),
         ...mode,
         timeoutMs: Math.min(INSPECT_MAX_MS, left),
       })

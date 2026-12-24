@@ -401,8 +401,10 @@ The sandbox your code runs in:
   fontFamily. Figures are set in numbers.
 - props.words: the narration, [{text, atMs}], atMs from the slot's start.
 - props.durationMs: the slot's length.
-- props.safeArea: {top, right, bottom, left}, insets in pixels for this frame size. The
-  captions sit below the bottom inset.
+- props.safeArea: {top, right, bottom, left}, insets in pixels for this frame size. In
+  16:9 it is an even margin and the whole frame inside it is yours: centre the composition
+  in it and fill it, never leaving the lower fifth empty. In 9:16 the bottom inset is deep,
+  because the platform's caption sits there.
 - props.logos: {[title]: {src, width, height}} for the marks in the Logos list, under
   their exact titles. A mark can be missing: draw it only when props.logos holds it.
 - props.data: on a chart slot, {series: [{label, unit, points: [{x, y}]}], takeaway,

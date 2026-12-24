@@ -298,6 +298,8 @@ export const GraphicCodePayloadSchema = z.object({
     }),
   ),
   claimIds: z.array(UlidSchema),
+  /** Checked on the 16:9 frame without a caption band (decision 572); absent keeps the band. */
+  fullFrame: z.literal(true).optional(),
   data: z
     .object({
       series: z.array(ChartSeriesSchema),
