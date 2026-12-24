@@ -132,12 +132,20 @@ describeDb('teaser-shot-fetcher', () => {
     await db.delete(shorts)
   })
 
-  it('a stock search replaces the free results and keeps every paid still', async () => {
+  it('a stock search replaces the free results and keeps every paid still and upload', async () => {
+    const upload: SlotCandidate = {
+      id: 'upload-abc',
+      provider: 'upload',
+      kind: 'image',
+      sourceUrl: 'upload://abc',
+      r2Key: 'boom-busters/uploads/abc.png',
+      licence: 'Uploaded by owner',
+    }
     const teaser = await insertTeaser({
       beats: [
         {
           state: { state: 'fetching', what: 'stock' },
-          candidates: [stillCandidate('fal-old'), stockCandidate('pexels-old')],
+          candidates: [stillCandidate('fal-old'), stockCandidate('pexels-old'), upload],
         },
       ],
     })
@@ -152,6 +160,7 @@ describeDb('teaser-shot-fetcher', () => {
     expect(beat.state).toBeNull()
     const ids = beat.candidates.map((candidate) => candidate.id)
     expect(ids).toContain('fal-old') // paid pixels survive
+    expect(ids).toContain('upload-abc') // the owner's own picture too (decision 562)
     expect(ids).not.toContain('pexels-old') // free results re-earned
     // The mock adapters answered for both providers.
     expect(beat.candidates.filter((candidate) => candidate.provider !== 'fal')).not.toHaveLength(0)

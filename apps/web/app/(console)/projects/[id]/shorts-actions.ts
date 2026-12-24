@@ -50,7 +50,9 @@ import { requireCompleteBible } from '@/inngest/lib/channel'
 import { callForAnswer } from '@/lib/answer'
 import { completeForProject } from '@/lib/answer-call'
 import { db } from '@/lib/db'
+import { presignPictureUpload, storePictureUpload } from '@/lib/picture-upload'
 import { narrationEndMs, overShortLength, shortLengthMessage } from '@/lib/short-length'
+import { slotFromTeaserCandidate } from '@/lib/teaser-fetch'
 import { inngest } from '@/inngest/client'
 import { events } from '@/inngest/events'
 
@@ -437,6 +439,17 @@ export async function assembleTeaser(shortId: string): Promise<ActionResult> {
 }
 
 /**
+ * Whether the runner is still at work on a beat. The cooldown is the escape
+ * hatch for a runner that died without a trace, since a record with no
+ * timestamp predates the guard and may retry (decision 234).
+ */
+function beatFetching(state: TeaserFetchState | null | undefined): boolean {
+  if (state?.state !== 'fetching') return false
+  const startedAt = state.startedAt ? Date.parse(state.startedAt) : Number.NaN
+  return Number.isFinite(startedAt) && Date.now() - startedAt < TEASER_FETCH_COOLDOWN_MS
+}
+
+/**
  * Ask for one beat's new material or a fetched pick (decision 231): mark the
  * beat as fetching so the studio shows words immediately, then hand the op to
  * the teaser-shot-fetcher. Stock searches and ingests are free; a still
@@ -469,16 +482,11 @@ async function requestTeaserFetch(
   const stored = beats[beatIndex] ?? { state: null, candidates: [] }
 
   // One request per beat at a time (decision 234). A beat already fetching
-  // refuses a second ask rather than double-spending or double-writing; the
-  // cooldown is the escape hatch for a runner that died without a trace,
-  // since a record with no timestamp predates the guard and may retry.
-  if (stored.state?.state === 'fetching') {
-    const startedAt = stored.state.startedAt ? Date.parse(stored.state.startedAt) : Number.NaN
-    if (Number.isFinite(startedAt) && Date.now() - startedAt < TEASER_FETCH_COOLDOWN_MS) {
-      return {
-        ok: false,
-        error: `Beat ${beatIndex + 1} is already fetching. Its results land in a moment.`,
-      }
+  // refuses a second ask rather than double-spending or double-writing.
+  if (beatFetching(stored.state)) {
+    return {
+      ok: false,
+      error: `Beat ${beatIndex + 1} is already fetching. Its results land in a moment.`,
     }
   }
 
@@ -565,6 +573,105 @@ export async function pickFetchedTeaserShot(
     return { ok: false, error: 'Unknown beat.' }
   }
   return requestTeaserFetch(shortId, beatIndex, { op: 'ingest', candidateId })
+}
+
+// ---------------------------------------------------------------------------
+// The owner's own picture (decision 562)
+// ---------------------------------------------------------------------------
+
+/** The teaser, when the beat is one of its stored script's. */
+async function uploadBeat(
+  shortId: string,
+  beatIndex: number,
+): Promise<{ short: NonNullable<Awaited<ReturnType<typeof loadShort>>> } | { error: string }> {
+  const short = await loadShort(shortId)
+  if (!short) return { error: 'Unknown Short' }
+  if (short.kind !== 'teaser') return { error: 'Only a teaser has beats to upload for.' }
+  const script = TeaserScriptRecordSchema.safeParse(short.teaserScript)
+  if (
+    !Number.isInteger(beatIndex) ||
+    !script.success ||
+    script.data.paragraphs[beatIndex] === undefined
+  ) {
+    return { error: 'There is no such beat. Save the script first.' }
+  }
+  return { short }
+}
+
+/** Upload a picture for one beat, step one: a presigned PUT (see `lib/picture-upload`). */
+export async function createTeaserUpload(
+  shortId: string,
+  beatIndex: number,
+  file: { fileType: string; fileSize: number; contentHash: string },
+): Promise<ActionResult & { url?: string }> {
+  await requireOwner()
+  const target = await uploadBeat(shortId, beatIndex)
+  if ('error' in target) return { ok: false, error: target.error }
+  return presignPictureUpload(target.short.projectId, file)
+}
+
+/**
+ * Upload a picture for one beat, step two: the stored picture joins the
+ * beat's new-shot strip as an upload and becomes the beat's shot, as a pick
+ * does. Refused while the runner is at work on the beat, which would write
+ * the beat's strip over it. Free: the cut changes at Assemble & render.
+ */
+export async function finaliseTeaserUpload(
+  shortId: string,
+  beatIndex: number,
+  file: {
+    fileType: string
+    fileName: string
+    contentHash: string
+    width?: number
+    height?: number
+  },
+): Promise<ActionResult> {
+  await requireOwner()
+  const target = await uploadBeat(shortId, beatIndex)
+  if ('error' in target) return { ok: false, error: target.error }
+  const fetchingRefusal = {
+    ok: false,
+    error: `Beat ${beatIndex + 1} is fetching. Upload again once its results land.`,
+  }
+  const before = TeaserFetchesRecordSchema.safeParse(target.short.teaserFetches)
+  if (before.success && beatFetching(before.data.beats[beatIndex]?.state)) return fetchingRefusal
+
+  const stored = await storePictureUpload(target.short.projectId, file)
+  if (!stored.ok) return stored
+  const { candidate } = stored
+  const slot = slotFromTeaserCandidate(candidate, { mocked: mockProvidersEnabled() })
+  if (!slot) return { ok: false, error: 'That picture could not become a timeline shot.' }
+
+  // Read again just before writing, as the runner's own writes do: the
+  // storage round trip is the slow part, and a fetch may have started.
+  const fresh = await getShort(db, shortId)
+  if (!fresh) return { ok: false, error: 'Unknown Short' }
+  const fetches = TeaserFetchesRecordSchema.safeParse(fresh.teaserFetches)
+  const beats = fetches.success ? [...fetches.data.beats] : []
+  while (beats.length <= beatIndex) beats.push(null)
+  const beat = beats[beatIndex] ?? { state: null, candidates: [] }
+  if (beatFetching(beat.state)) return fetchingRefusal
+  // The same file again replaces its own entry; the strip keeps its newest 40.
+  const candidates = [
+    ...beat.candidates.filter((entry) => entry.id !== candidate.id),
+    candidate,
+  ].slice(-40)
+  beats[beatIndex] = { ...beat, candidates }
+
+  const shots = TeaserShotsRecordSchema.safeParse(fresh.teaserShots)
+  const choices = shots.success ? [...shots.data.choices] : []
+  while (choices.length <= beatIndex) choices.push(null)
+  choices[beatIndex] = slot
+
+  const fetchRecord: TeaserFetchesRecord = { beats }
+  const shotRecord: TeaserShotsRecord = { choices }
+  await updateShort(db, shortId, {
+    teaserFetches: fetchRecord as unknown as Record<string, unknown>,
+    teaserShots: shotRecord as unknown as Record<string, unknown>,
+  })
+  revalidatePath(`/projects/${fresh.projectId}`)
+  return { ok: true }
 }
 
 /**

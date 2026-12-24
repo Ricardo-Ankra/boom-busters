@@ -9,9 +9,9 @@ import { ConfirmButton } from '@/components/confirm-button'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
-import { readImageSize, toUploadableImage } from '@/lib/client-image'
 import type { PointStudioModel, PointStudioShot } from '@/lib/point-studio-model'
 import { formatRuntime, overShortLength } from '@/lib/short-length'
+import { PICTURE_ACCEPT, uploadPictureFile } from '@/lib/upload-picture-file'
 import type { ShortCardModel } from '@/lib/shorts-review'
 import {
   assemblePoint,
@@ -28,7 +28,6 @@ import {
   savePointShot,
   tightenPointScript,
 } from './point-studio-actions'
-import type { ActionResult } from './point-studio-actions'
 import { useAction } from './project-controls'
 import { ShortRewrite } from './short-rewrite'
 
@@ -502,70 +501,6 @@ export function PointStudio({
   )
 }
 
-/** Repeated server-side: a big file fails here, before it uploads. */
-const UPLOAD_MAX_BYTES = 8 * 1024 * 1024
-
-const TYPE_BY_EXTENSION: Record<string, string> = {
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  webp: 'image/webp',
-}
-
-/**
- * The owner's own picture for one shot (decision 560): presign, PUT straight
- * to R2, then finalise, which puts it in the shot. An AVIF becomes a JPEG
- * first, as on the long form's board. A browser that reports no type for a
- * plain PNG or JPEG still has the file's name to go by.
- */
-async function uploadShotPicture(
-  shortId: string,
-  shotIndex: number,
-  picked: File,
-): Promise<ActionResult> {
-  const ready = await toUploadableImage(picked)
-  if (!ready.ok) return ready
-  const file = ready.file
-  const fileType =
-    file.type || TYPE_BY_EXTENSION[file.name.split('.').pop()?.toLowerCase() ?? ''] || ''
-  if (file.size > UPLOAD_MAX_BYTES) {
-    return { ok: false, error: `That file is over the ${UPLOAD_MAX_BYTES / 1024 / 1024} MB limit.` }
-  }
-
-  // The Uint8Array view matters: digest() rejects an ArrayBuffer from
-  // another realm (jsdom in tests), and a fresh view is always local.
-  const bytes = new Uint8Array(await file.arrayBuffer())
-  const digest = await crypto.subtle.digest('SHA-256', bytes)
-  const contentHash = Array.from(new Uint8Array(digest))
-    .map((byte) => byte.toString(16).padStart(2, '0'))
-    .join('')
-
-  const created = await createPointUpload(shortId, shotIndex, {
-    fileType,
-    fileSize: file.size,
-    contentHash,
-  })
-  if (!created.ok || !created.url) return created
-
-  const put = await fetch(created.url, {
-    method: 'PUT',
-    body: file,
-    headers: { 'Content-Type': fileType },
-  })
-  if (!put.ok) {
-    return { ok: false, error: `Storage refused the upload (${put.status}). Try again.` }
-  }
-
-  const size = await readImageSize(file)
-  return finalisePointUpload(shortId, shotIndex, {
-    fileType,
-    fileName: file.name,
-    contentHash,
-    width: size.width,
-    height: size.height,
-  })
-}
-
 /** One shot: its picture, its time, Swap, Upload, crop and motion. */
 function ShotRow({
   shortId,
@@ -678,7 +613,7 @@ function ShotRow({
         <input
           ref={fileRef}
           type="file"
-          accept="image/png,image/jpeg,image/webp,image/avif,.avif"
+          accept={PICTURE_ACCEPT}
           className="hidden"
           aria-label={`Shot ${n} picture file`}
           onChange={(event) => {
@@ -686,7 +621,11 @@ function ShotRow({
             event.target.value = ''
             if (!file) return
             void act(
-              () => uploadShotPicture(shortId, shot.index, file),
+              () =>
+                uploadPictureFile(file, {
+                  create: (meta) => createPointUpload(shortId, shot.index, meta),
+                  finalise: (meta) => finalisePointUpload(shortId, shot.index, meta),
+                }),
               `Uploaded. Shot ${n} shows it now`,
               'upload',
             )
