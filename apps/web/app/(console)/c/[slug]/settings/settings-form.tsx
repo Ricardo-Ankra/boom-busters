@@ -5,6 +5,7 @@ import {
   type ChannelCharacter,
   type GradePreset,
   imageLookOf,
+  MAX_DAILY_UPLOAD_BUDGET,
   type Settings,
   type SettingsPatch,
 } from '@boom-busters/schemas'
@@ -826,11 +827,13 @@ function PublishingTab({ settings, saving, commit }: TabProps) {
               void commit({ publish: { ...next.publish } }, next)
             }}
           >
-            {[1, 2, 3, 4, 5, 6].map((count) => (
-              <option key={count} value={count}>
-                {count}
-              </option>
-            ))}
+            {Array.from({ length: MAX_DAILY_UPLOAD_BUDGET }, (_, index) => index + 1).map(
+              (count) => (
+                <option key={count} value={count}>
+                  {count}
+                </option>
+              ),
+            )}
           </Select>
         </CardContent>
       </Card>

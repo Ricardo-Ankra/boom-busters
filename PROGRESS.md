@@ -17167,3 +17167,30 @@ dev server (13 s sign-in and project open, 7 s reload) during the removal.
 `the cast` block now has 90 s, as `the invented cast` block has 120 s.
 
 **Ships with the Vercel deploy.** No migration, no stack deploy.
+
+## The daily upload budget runs from 1 to 25 (decision 566)
+
+On 2026-12-24 four Stability AI Shorts scheduled between 15:20 and 15:26 UTC
+did not upload. Each publish run passed its preflight, found 6 upload starts
+already in the quota day against a budget of 6, sent "Upload queued for
+tomorrow" and went to sleep until the next Pacific quota day. The owner asked
+for a budget that can be any number from 1 to 25.
+
+- [x] `MAX_DAILY_UPLOAD_BUDGET = 25` in `packages/schemas/src/settings.ts`;
+      `dailyUploadBudget` accepts 1 to 25. The default stays 6, so a channel
+      keeps its stored value until the owner changes it.
+- [x] Settings, Publishing: the "Uploads per quota day" dropdown offers 1 to
+      `MAX_DAILY_UPLOAD_BUDGET`.
+- [x] Tests: the schema accepts 1 to 25 and refuses 0, 26 and 2.5; the
+      Publishing tab offers 1 to 25 and saves 25.
+
+**Decisions made**
+
+- 25 is safe against YouTube's quota: `videos.insert` has cost about 100
+  units since December 2025, so 25 uploads are about 2,500 of the 10,000 a
+  day, with room for thumbnails and the analytics cron.
+- A run already asleep on the old budget does not wake when the budget
+  rises. Scheduling the same Short again re-sends `publish/requested`, and
+  the runner's per-target singleton (`mode: 'cancel'`) cancels the sleeper.
+
+**Ships with the Vercel deploy.** No migration, no stack deploy.

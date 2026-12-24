@@ -151,6 +151,34 @@ describe('the daily upload budget (decision 302)', () => {
     )
   })
 
+  it('offers every budget from 1 to 25 and saves 25 (decision 566)', async () => {
+    const user = userEvent.setup()
+    render(
+      <SettingsForm
+        channelId="01J00000000000000000000001"
+        channelSlug="first"
+        channel={FIXTURE_CHANNEL_VIEW}
+        initialSettings={structuredClone(DEFAULT_SETTINGS)}
+        modelOptions={modelOptions()}
+      />,
+    )
+    await user.click(screen.getByRole('tab', { name: 'Publishing' }))
+
+    const budget = screen.getByLabelText('Uploads per quota day') as HTMLSelectElement
+    expect(Array.from(budget.options, (option) => option.value)).toEqual(
+      Array.from({ length: 25 }, (_, index) => String(index + 1)),
+    )
+
+    await user.selectOptions(budget, '25')
+
+    expect(saveSettings).toHaveBeenCalledWith(
+      '01J00000000000000000000001',
+      expect.objectContaining({
+        publish: expect.objectContaining({ dailyUploadBudget: 25 }),
+      }),
+    )
+  })
+
   it('defaults to six', () => {
     expect(DEFAULT_SETTINGS.publish.dailyUploadBudget).toBe(6)
   })

@@ -639,6 +639,9 @@ export const ScheduleSlotSchema = z.object({
 })
 export type ScheduleSlot = z.infer<typeof ScheduleSlotSchema>
 
+/** The most upload starts a channel may allow per quota day (decision 566). */
+export const MAX_DAILY_UPLOAD_BUDGET = 25
+
 export const PublishSettingsSchema = z.object({
   defaultScheduleSlots: z.array(ScheduleSlotSchema).max(21),
   /**
@@ -650,9 +653,10 @@ export const PublishSettingsSchema = z.object({
   /**
    * Upload starts per Pacific quota day. Sized when videos.insert cost 1600
    * units against the 10k/day default; it has cost about 100 since December
-   * 2025, so six is the app's own pacing, not the quota's (decision 302).
+   * 2025, so the budget is the app's own pacing, not the quota's (decision
+   * 302). Up to 25 (decision 566): 25 uploads are about 2,500 units.
    */
-  dailyUploadBudget: z.number().int().min(1).max(6).default(6),
+  dailyUploadBudget: z.number().int().min(1).max(MAX_DAILY_UPLOAD_BUDGET).default(6),
 })
 
 // ---------------------------------------------------------------------------

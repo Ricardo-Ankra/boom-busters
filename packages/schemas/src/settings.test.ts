@@ -15,6 +15,7 @@ import {
   LLM_PROVIDERS,
   PROVIDERS,
   LLM_TASKS,
+  MAX_DAILY_UPLOAD_BUDGET,
   ModelPricesSchema,
   ModelRoutingSchema,
   SettingsPatchSchema,
@@ -346,6 +347,22 @@ describe('SettingsPatchSchema carries no defaults', () => {
   it('still validates the fields it carries', () => {
     expect(SettingsPatchSchema.safeParse({ tts: { stability: 'shouty' } }).success).toBe(false)
     expect(SettingsPatchSchema.safeParse({ render: { concurrency: 99 } }).success).toBe(false)
+  })
+})
+
+describe('the daily upload budget runs from 1 to 25 (decision 566)', () => {
+  const budget = (dailyUploadBudget: number) =>
+    SettingsPatchSchema.safeParse({ publish: { dailyUploadBudget } }).success
+
+  it('accepts every whole number from 1 to 25', () => {
+    for (let count = 1; count <= 25; count += 1) expect(budget(count)).toBe(true)
+    expect(MAX_DAILY_UPLOAD_BUDGET).toBe(25)
+  })
+
+  it('refuses 0, 26 and fractions', () => {
+    expect(budget(0)).toBe(false)
+    expect(budget(26)).toBe(false)
+    expect(budget(2.5)).toBe(false)
   })
 })
 
