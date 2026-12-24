@@ -192,7 +192,7 @@ describeDb('the title actions', () => {
     await updateWorkspace(db, DEFAULT_WORKSPACE_SETTINGS)
   })
 
-  it('suggests eight candidates for a master and a Short', async () => {
+  it('suggests eight candidates for a master and three for a Short', async () => {
     await withWorld({}, async (world) => {
       expect(await suggestTitles('master', world.projectId)).toEqual({ ok: true })
       const master = await listTitleCandidates(db, world.recordId)
@@ -202,8 +202,10 @@ describeDb('the title actions', () => {
       const { short, record } = await makeShort(world)
       expect(await suggestTitles('short', short.id)).toEqual({ ok: true })
       const candidates = await listTitleCandidates(db, record.id)
-      expect(candidates).toHaveLength(8)
-      expect(candidates.map((row) => row.text).sort()).toEqual(mockTitleOptions('Nine days').sort())
+      expect(candidates).toHaveLength(3)
+      expect(candidates.map((row) => row.text).sort()).toEqual(
+        mockTitleOptions('Nine days', 3).sort(),
+      )
     })
   })
 
@@ -549,20 +551,26 @@ describeDb('the title actions', () => {
     })
   })
 
-  it("a Short's titles are scored as a Short, on a press only (decision 564)", async () => {
+  it("a Short's three titles are scored as a Short when they are written", async () => {
     await withWorld({}, async (world) => {
       const { short, record } = await makeShort(world)
-      // A fresh set is not scored without a press: a film has several Shorts.
       expect(await suggestTitles('short', short.id)).toEqual({ ok: true })
-      expect(await scored(record.id)).toHaveLength(0)
-      expect(await credits(world)).toHaveLength(0)
+      expect(await scored(record.id)).toHaveLength(3)
+      expect(await credits(world)).toHaveLength(3)
+      expect(await scoreAllTitles('short', short.id)).toEqual({
+        ok: false,
+        error: 'Every title is already scored.',
+      })
 
-      const [first, ...rest] = await listTitleCandidates(db, record.id)
-      expect(await scoreTitle(first!.id)).toEqual({ ok: true })
-      expect(await scoreAllTitles('short', short.id)).toEqual({ ok: true })
-      expect(await scored(record.id)).toHaveLength(1 + rest.length)
+      // The owner's own title is scored on a press, as before.
+      expect(await addTitle('short', short.id, 'Typed for the Short')).toEqual({ ok: true })
+      const typed = (await listTitleCandidates(db, record.id)).find(
+        (row) => row.text === 'Typed for the Short',
+      )
+      expect(await scoreTitle(typed!.id)).toEqual({ ok: true })
+      expect(await scored(record.id)).toHaveLength(4)
       const rows = await credits(world)
-      expect(rows).toHaveLength(1 + rest.length)
+      expect(rows).toHaveLength(4)
       // VidIQ is asked for a Shorts score, not a long-form one.
       expect(rows.every((row) => (row.args as { type?: string }).type === 'short')).toBe(true)
       expect(rows.every((row) => row.purpose === 'title-score')).toBe(true)
@@ -585,7 +593,8 @@ describeDb('the title actions', () => {
       expect(await scoreAllTitles('short', short.id)).toEqual(onYoutube)
       const [first] = await listTitleCandidates(db, record.id)
       expect(await scoreTitle(first!.id)).toEqual(onYoutube)
-      expect(await credits(world)).toHaveLength(0)
+      // Only the three bought when the titles were written.
+      expect(await credits(world)).toHaveLength(3)
     })
   })
 
@@ -623,6 +632,16 @@ describeDb('the title actions', () => {
       expect(await suggestTitles('master', world.projectId)).toEqual({ ok: true })
       expect(await listTitleCandidates(db, world.recordId)).toHaveLength(8)
       expect(await scored(world.recordId)).toHaveLength(0)
+      expect(await credits(world)).toHaveLength(0)
+    })
+  })
+
+  it('suggesting titles for a Short with no brief buys no score', async () => {
+    await withWorld({ brief: false }, async (world) => {
+      const { short, record } = await makeShort(world)
+      expect(await suggestTitles('short', short.id)).toEqual({ ok: true })
+      expect(await listTitleCandidates(db, record.id)).toHaveLength(3)
+      expect(await scored(record.id)).toHaveLength(0)
       expect(await credits(world)).toHaveLength(0)
     })
   })

@@ -183,6 +183,7 @@ function model(overrides: Partial<PublishModel> = {}): PublishModel {
     hasSearchBrief: false,
     titleScoreCredits: 5,
     tagScoreCredits: 5,
+    shortTitleCount: 3,
     // Friday 15:00 UTC long-form, Saturday 16:00 UTC Short — the defaults.
     slots: [
       { kind: 'longform', weekday: 5, timeUtc: '15:00' },
@@ -309,9 +310,7 @@ describe("the Publish card is the master's panel and the Short's editor", () => 
     expect(screen.queryByRole('heading', { name: '1 Titles' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Test kit' })).not.toBeInTheDocument()
     expect(screen.getByRole('textbox', { name: 'Title' })).toBeInTheDocument()
-    expect(
-      screen.getByRole('button', { name: /Generate 8 title options \(mock\)/ }),
-    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Generate 3 titles \(mock\)/ })).toBeInTheDocument()
   })
 
   it("a draft project opens on the master's four sections", () => {

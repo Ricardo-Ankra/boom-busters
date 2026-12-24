@@ -162,6 +162,7 @@ function model(over: Partial<PublishModel> = {}): PublishModel {
     hasSearchBrief: true,
     titleScoreCredits: 5,
     tagScoreCredits: 5,
+    shortTitleCount: 3,
     slots: [],
     apiAuditPassed: false,
     dailyUploadBudget: 4,

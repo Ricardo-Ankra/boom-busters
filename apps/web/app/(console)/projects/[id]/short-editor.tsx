@@ -154,11 +154,15 @@ export function ShortEditor({
             label={
               <>
                 <Sparkles aria-hidden className="h-4 w-4" />
-                Generate 8 title options
+                Generate {model.shortTitleCount} titles
               </>
             }
             confirmLabel="Generate"
-            consequence="One small model call, a fraction of a cent against the metadata task's budget."
+            consequence={
+              model.hasSearchBrief
+                ? `One small model call, a fraction of a cent, then VidIQ scores the ${model.shortTitleCount} titles as a Short at ${model.titleScoreCredits} credits each (about ${model.shortTitleCount * model.titleScoreCredits}), against this month's cap. It replaces the suggestions you have not used.`
+                : "One small model call, a fraction of a cent against the metadata task's budget. It replaces the suggestions you have not used."
+            }
             confirmVariant="primary"
             busy={pressed === 'titles'}
             disabled={busy || closed}
@@ -172,7 +176,7 @@ export function ShortEditor({
             onClick={() => void suggest()}
           >
             <Sparkles aria-hidden className="h-4 w-4" />
-            Generate 8 title options (mock)
+            Generate {model.shortTitleCount} titles (mock)
           </Button>
         )}
 

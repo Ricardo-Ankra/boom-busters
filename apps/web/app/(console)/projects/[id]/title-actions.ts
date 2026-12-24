@@ -135,9 +135,10 @@ async function scoreCandidates(
 }
 
 /**
- * A new batch of search titles (the model's eight, or mock mode's), written
- * into the candidates. A master with a search brief and a VidIQ key has the
- * first three new ones that miss no required slot scored, as it always was.
+ * A new batch of search titles (the model's eight for a master, three for a
+ * Short, or mock mode's), written into the candidates. With a search brief
+ * and a VidIQ key, a master has the first three new ones that miss no
+ * required slot scored, as it always was, and a Short has all three scored.
  */
 export async function suggestTitles(targetType: string, targetId: string): Promise<ActionResult> {
   await requireOwner()
@@ -159,15 +160,16 @@ export async function suggestTitles(targetType: string, targetId: string): Promi
       : `${dropped} suggested ${dropped === 1 ? 'title was' : 'titles were'} left out: 24 titles at most.`
 
   const { frame } = drafted
-  const eligible =
-    type === 'master' && project.searchBrief
-      ? inserted
+  const eligible = !project.searchBrief
+    ? []
+    : type === 'short'
+      ? inserted.slice(0, TITLES_SCORED_UP_FRONT)
+      : inserted
           .filter(
             (candidate) =>
               !frame || missingTitleSlots(candidate.text, frame.slots, frame.values).length === 0,
           )
           .slice(0, TITLES_SCORED_UP_FRONT)
-      : []
   if (eligible.length > 0) {
     await scoreCandidates(target, eligible, { skipWithoutKey: true, lead })
   } else {

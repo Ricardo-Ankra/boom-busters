@@ -15,7 +15,9 @@ import {
   parseDescriptionAnswer,
   parseTitleOptions,
   SHORT_NARRATION_MAX,
+  SHORT_TITLE_OPTION_COUNT,
   TITLE_OPTION_COUNT,
+  titleOptionCount,
 } from './metadata'
 import type { Note, Repair } from './repair'
 import type { SearchBrief } from '@boom-busters/schemas'
@@ -42,6 +44,22 @@ describe('buildTitlesRequest', () => {
   it('is a metadata task asking for exactly the option count', () => {
     expect(request.task).toBe('metadata')
     expect(request.system).toContain(`exactly ${TITLE_OPTION_COUNT} strings`)
+  })
+
+  it('asks for three titles for a Short and eight for a master', () => {
+    expect(titleOptionCount('master')).toBe(TITLE_OPTION_COUNT)
+    expect(titleOptionCount('short')).toBe(3)
+    const short = buildTitlesRequest({
+      bible: FIRST_CHANNEL_IN_USE,
+      channelName: 'Boom & Busters',
+      caseTitle: 'Wirecard',
+      hook: 'hook',
+      target: 'short',
+      workingTitle: 'title',
+      shortText: 'The auditors asked for the bank statements and the bank said no.',
+    })
+    expect(short.system).toContain(`exactly ${SHORT_TITLE_OPTION_COUNT} strings`)
+    expect(short.system).not.toContain(`exactly ${TITLE_OPTION_COUNT} strings`)
   })
 
   it('carries the case, the working title and the hook', () => {
@@ -462,6 +480,11 @@ describe('parseTitleOptions', () => {
     )
     expect(() => parseTitleOptions('no json here at all')).toThrow(ValidationError)
   })
+
+  it('keeps at most the cap it is given, after dropping unusable ones', () => {
+    const text = JSON.stringify({ titles: ['x'.repeat(200), 'One', 'Two', 'Three', 'Four'] })
+    expect(parseTitleOptions(text, 3)).toEqual(['One', 'Two', 'Three'])
+  })
 })
 
 describe('mockTitleOptions', () => {
@@ -473,6 +496,12 @@ describe('mockTitleOptions', () => {
       expect(title.startsWith('[mock]')).toBe(true)
       expect(title.length).toBeLessThanOrEqual(100)
     }
+  })
+
+  it("gives a Short's three as the first three of the same list", () => {
+    const three = mockTitleOptions('Wirecard', 3)
+    expect(three).toHaveLength(3)
+    expect(three).toEqual(mockTitleOptions('Wirecard').slice(0, 3))
   })
 })
 

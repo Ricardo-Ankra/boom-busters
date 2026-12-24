@@ -115,7 +115,7 @@ The auditors never visited the bank. They took a scan on trust.",
 about corporate collapses, cons and meltdowns. Sober, specific, curiosity-driven —
 never clickbait that the video cannot pay off, never ALL CAPS, no emoji.
 
-Return JSON: {"titles": ["...", ...]} — exactly 8 strings.
+Return JSON: {"titles": ["...", ...]} — exactly 3 strings.
 
 Rules:
 - Every figure, date and name in a title must appear in the claim list below.

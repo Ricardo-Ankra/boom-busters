@@ -131,6 +131,7 @@ const model: PublishModel = {
   hasSearchBrief: false,
   titleScoreCredits: 5,
   tagScoreCredits: 5,
+  shortTitleCount: 3,
   slots: [],
   apiAuditPassed: false,
   dailyUploadBudget: 4,
@@ -186,20 +187,29 @@ describe('ShortEditor', () => {
     expect(screen.getByText('18/100')).toBeInTheDocument()
   })
 
-  it('Generate 8 title options (mock) calls suggestTitles for the Short', async () => {
+  it('Generate 3 titles (mock) calls suggestTitles for the Short', async () => {
     const user = userEvent.setup()
     renderEditor()
-    await user.click(screen.getByRole('button', { name: 'Generate 8 title options (mock)' }))
+    await user.click(screen.getByRole('button', { name: 'Generate 3 titles (mock)' }))
     expect(suggestTitles).toHaveBeenCalledWith('short', SHORT)
   })
 
-  it('Generate 8 title options asks first when live', async () => {
+  it('Generate 3 titles asks first when live', async () => {
     const user = userEvent.setup()
     renderEditor({ live: true })
-    await user.click(screen.getByRole('button', { name: 'Generate 8 title options' }))
+    await user.click(screen.getByRole('button', { name: 'Generate 3 titles' }))
     expect(suggestTitles).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: 'Generate' }))
     expect(suggestTitles).toHaveBeenCalledWith('short', SHORT)
+  })
+
+  it('Generate 3 titles names the VidIQ spend before it is confirmed, when there is a brief', async () => {
+    const user = userEvent.setup()
+    renderEditor({ live: true, model: { hasSearchBrief: true, titleScoreCredits: 5 } })
+    await user.click(screen.getByRole('button', { name: 'Generate 3 titles' }))
+    expect(
+      screen.getByText(/VidIQ scores the 3 titles as a Short at 5 credits each \(about 15\)/),
+    ).toBeInTheDocument()
   })
 
   it('carries the description editor, saving without a title', async () => {
