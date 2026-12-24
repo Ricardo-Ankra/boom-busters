@@ -189,6 +189,7 @@ function model(overrides: Partial<PublishModel> = {}): PublishModel {
       { kind: 'longform', weekday: 5, timeUtc: '15:00' },
       { kind: 'short', weekday: 6, timeUtc: '16:00' },
     ],
+    channelTaken: [],
     apiAuditPassed: false,
     dailyUploadBudget: 4,
     uploadsToday: 1,
@@ -548,6 +549,58 @@ describe('PublishScreen', () => {
     }
   })
 
+  /** The first future instant of a weekly UTC slot, the way the grid materialises it. */
+  function nextSlotAt(weekday: number, hour: number): Date {
+    const now = new Date()
+    for (let day = 0; day < 14; day += 1) {
+      const at = new Date(
+        Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + day, hour),
+      )
+      if (at.getUTCDay() === weekday && at.getTime() > now.getTime()) return at
+    }
+    throw new Error('no slot in two weeks')
+  }
+
+  it('shows a slot another project holds as taken, and offers nothing there (decision 568)', async () => {
+    const user = userEvent.setup()
+    const first = nextSlotAt(5, 15)
+    renderScreen({
+      channelTaken: [
+        {
+          iso: first.toISOString(),
+          targetType: 'master',
+          projectTitle: 'Project B',
+          label: 'Project B',
+        },
+      ],
+    })
+
+    expect(screen.getByText('Taken by Project B')).toBeInTheDocument()
+    // The earliest button left is a later long-form slot, never the taken one.
+    const buttons = screen.queryAllByRole('button', { name: 'Schedule here' })
+    if (buttons.length > 0) {
+      await user.click(buttons[0]!)
+      expect(schedulePublish.mock.calls[0]?.[2]).not.toBe(first.toISOString())
+    }
+  })
+
+  it("names another project's Short in the slot it holds", () => {
+    renderScreen({
+      items: [shortItem()],
+      channelTaken: [
+        {
+          iso: nextSlotAt(6, 16).toISOString(),
+          targetType: 'short',
+          projectTitle: 'Saylor',
+          label: 'He bought at the top',
+        },
+      ],
+    })
+
+    expect(screen.getByText('Taken by Saylor')).toBeInTheDocument()
+    expect(screen.getByText('He bought at the top')).toBeInTheDocument()
+  })
+
   it('each card says which video it is: the full video, the teaser, an excerpt', () => {
     renderScreen({
       items: [
@@ -807,6 +860,28 @@ describe('PublishScreen', () => {
       target: { value: '2001-01-01T00:00' },
     })
     expect(screen.getByText('Pick a moment ahead of now.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Schedule at this time' })).toBeDisabled()
+    expect(schedulePublish).not.toHaveBeenCalled()
+  })
+
+  it('a custom time another project holds is refused in words, not a call', () => {
+    renderScreen({
+      channelTaken: [
+        {
+          iso: new Date('2035-06-15T09:30').toISOString(),
+          targetType: 'short',
+          projectTitle: 'Saylor',
+          label: 'He bought at the top',
+        },
+      ],
+    })
+
+    fireEvent.change(screen.getByLabelText(/custom time/i), {
+      target: { value: '2035-06-15T09:30' },
+    })
+    expect(
+      screen.getByText(/Saylor already has a video going out at this moment/),
+    ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Schedule at this time' })).toBeDisabled()
     expect(schedulePublish).not.toHaveBeenCalled()
   })

@@ -200,6 +200,9 @@ export function PublishScreen({
       .filter((item) => item.record?.publishAtIso && item.record.status !== 'failed')
       .map((item) => [item.record!.publishAtIso!, item]),
   )
+  // Moments other projects on the channel hold (decision 568): one channel,
+  // one video per moment, so these slots offer nothing here.
+  const takenElsewhere = new Map(model.channelTaken.map((taken) => [taken.iso, taken]))
 
   // `press` names the button that fired, for the spinner; the grid slots use
   // their iso, the custom-time control its own name.
@@ -498,7 +501,8 @@ export function PublishScreen({
           <CardTitle className="text-[14px]">Schedule</CardTitle>
           <p className="text-[12px] text-[var(--color-text-muted)]">
             The next two weeks of your default slots (Settings → Publishing), shown in your
-            timezone. Select an item, then press its slot — or drag the card onto one.
+            timezone. Select an item, then press its slot — or drag the card onto one. A slot
+            another project on this channel holds shows as taken.
           </p>
         </CardHeader>
         <CardContent>
@@ -520,6 +524,7 @@ export function PublishScreen({
                 </p>
                 {day.slots.map((slot) => {
                   const occupant = scheduledAt.get(slot.iso)
+                  const elsewhere = occupant ? undefined : takenElsewhere.get(slot.iso)
                   const fits = selected !== null && slotKindFor(selected) === slot.kind
                   // A slot occupied by the SELECTED draft still offers its
                   // button: a runner refusal (or a failed event send) leaves
@@ -527,24 +532,27 @@ export function PublishScreen({
                   // is how the upload is asked for again once it is fixed.
                   const offerable =
                     (!occupant || occupant === selected) &&
+                    !elsewhere &&
                     selected !== null &&
                     fits &&
                     schedulable(selected)
                   // The already-on-YouTube counterpart: an empty slot offers
                   // to MOVE the selected scheduled item here. Its own current
                   // slot offers nothing — there is nowhere to move to.
-                  const moveOfferable = !occupant && selected !== null && fits && movable(selected)
+                  const moveOfferable =
+                    !occupant && !elsewhere && selected !== null && fits && movable(selected)
                   return (
                     <div
                       key={slot.iso}
                       onDragOver={(event) => {
-                        if (!occupant) event.preventDefault()
+                        if (!occupant && !elsewhere) event.preventDefault()
                       }}
                       onDrop={(event) => {
                         event.preventDefault()
                         const dropped = event.dataTransfer.getData('text/boom-busters-item')
                         const item = model.items.find((candidate) => keyOf(candidate) === dropped)
-                        if (!item || occupant || slotKindFor(item) !== slot.kind) return
+                        if (!item || occupant || elsewhere || slotKindFor(item) !== slot.kind)
+                          return
                         if (schedulable(item)) void schedule(item, slot.iso)
                         else if (movable(item)) void move(item, slot.iso)
                       }}
@@ -563,6 +571,18 @@ export function PublishScreen({
                         <p className="truncate text-[12px] text-[var(--color-success)]">
                           {occupant.record?.title ?? occupant.label}
                         </p>
+                      ) : null}
+                      {elsewhere ? (
+                        <>
+                          <p className="truncate text-[12px] text-[var(--color-text-secondary)]">
+                            Taken by {elsewhere.projectTitle}
+                          </p>
+                          {elsewhere.targetType === 'short' ? (
+                            <p className="truncate text-[11px] text-[var(--color-text-muted)]">
+                              {elsewhere.label}
+                            </p>
+                          ) : null}
+                        </>
                       ) : null}
                       {offerable ? (
                         <Button
@@ -584,7 +604,7 @@ export function PublishScreen({
                         >
                           Move here
                         </Button>
-                      ) : !occupant ? (
+                      ) : !occupant && !elsewhere ? (
                         <p className="text-[11px] text-[var(--color-text-muted)]">
                           {selected === null
                             ? 'Select an item above'
@@ -619,6 +639,7 @@ export function PublishScreen({
             {(() => {
               const at = customTime ? new Date(customTime) : null
               const valid = at !== null && !Number.isNaN(at.getTime()) && at.getTime() > Date.now()
+              const takenThere = valid ? takenElsewhere.get(at!.toISOString()) : undefined
               const mode =
                 selected === null
                   ? null
@@ -632,7 +653,7 @@ export function PublishScreen({
                   <Button
                     variant="outline"
                     busy={pressed === 'custom-time'}
-                    disabled={!valid || mode === null || busy}
+                    disabled={!valid || takenThere !== undefined || mode === null || busy}
                     onClick={() => {
                       if (!valid || mode === null || selected === null) return
                       const iso = at!.toISOString()
@@ -647,6 +668,11 @@ export function PublishScreen({
                   {selected === null ? (
                     <p className="text-[11px] text-[var(--color-text-muted)]">
                       Select an item above first.
+                    </p>
+                  ) : takenThere ? (
+                    <p className="text-[11px] text-[var(--color-text-muted)]">
+                      {takenThere.projectTitle} already has a video going out at this moment. Pick
+                      another time.
                     </p>
                   ) : suggestedIso && customTime === toLocalInput(new Date(suggestedIso)) ? (
                     <p className="text-[11px] text-[var(--color-text-muted)]">
