@@ -113,9 +113,17 @@ export type ProjectControl =
   /**
    * Nothing is running and a human has to start it. `stage` is the stage the
    * button runs, when it is not the one the project is on: an approved script
-   * offers Generate voice (decision 558).
+   * offers Generate voice (decision 558). `rerunLabel`, when set, is a second
+   * button that runs the project's current stage again instead: an approved
+   * script can still be re-drafted before any voice is bought (decision 567).
    */
-  | { kind: 'restart'; label: string; message: string; stage?: ProjectStage }
+  | {
+      kind: 'restart'
+      label: string
+      message: string
+      stage?: ProjectStage
+      rerunLabel?: string
+    }
   /**
    * Nothing is running and this stage cannot be restarted. When the block is
    * a missing upstream artefact, `prerequisite` names the stage whose re-run
@@ -312,15 +320,27 @@ export function projectControl(
       // An approved script waits for the owner (decision 558): narration is the
       // first stage that spends per paragraph, and a re-drafted script used to
       // buy a fresh voiceover every time it was approved.
+      // Re-drafting stays open until then (decision 567): the message used to
+      // say "re-draft it first" with no button that did it.
       if (project.stage === 'script' && inputs.hasScript) {
-        return {
-          kind: 'restart',
-          label: 'Generate voice',
-          stage: 'voice',
-          message:
-            'Script approved. The voiceover is not made until you press Generate voice, so ' +
-            'read it through or re-draft it first if you want to.',
-        }
+        return restartable
+          ? {
+              kind: 'restart',
+              label: 'Generate voice',
+              stage: 'voice',
+              rerunLabel: 'Run the script stage again',
+              message:
+                'Script approved. The voiceover is not made until you press Generate voice, so ' +
+                'read it through first. To re-draft it, press Run the script stage again.',
+            }
+          : {
+              kind: 'restart',
+              label: 'Generate voice',
+              stage: 'voice',
+              message:
+                'Script approved. The voiceover is not made until you press Generate voice, so ' +
+                'read it through first.',
+            }
       }
       return { kind: 'working', message: 'Approved. The next stage starts on its own.' }
 

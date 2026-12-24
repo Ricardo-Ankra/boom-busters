@@ -398,6 +398,36 @@ describe('projectControl', () => {
     })
   })
 
+  it('offers a script re-draft beside Generate voice on an approved script (decision 567)', () => {
+    const control = projectControl(project('script', 'approved'), false, {
+      hasDossier: true,
+      hasScript: true,
+      hasMaster: false,
+      hasShorts: false,
+      now: NOW,
+    })
+    expect(control).toMatchObject({
+      kind: 'restart',
+      stage: 'voice',
+      rerunLabel: 'Run the script stage again',
+    })
+    expect(control).toMatchObject({
+      message: expect.stringContaining('Run the script stage again'),
+    })
+  })
+
+  it('offers no script re-draft on an approved script without a dossier', () => {
+    const control = projectControl(project('script', 'approved'), false, {
+      hasDossier: false,
+      hasScript: true,
+      hasMaster: false,
+      hasShorts: false,
+      now: NOW,
+    })
+    expect(control).toMatchObject({ kind: 'restart', stage: 'voice' })
+    expect(control).not.toHaveProperty('rerunLabel')
+  })
+
   it('offers Generate voice only while no run is live', () => {
     expect(
       projectControl(project('script', 'approved'), true, {
