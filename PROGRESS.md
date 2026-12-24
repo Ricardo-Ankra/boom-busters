@@ -17394,3 +17394,44 @@ reason. Not proved on a paid run: the trim (decision 569) still catches
 whatever comes back framed.
 
 **Ships with the Vercel deploy.** No migration, no stack deploy.
+
+## A numbered chapter card with a picture from the chapter (decision 572)
+
+Owner request, 2026-12-24: the chapter cards on Human Psychology Explained are
+plain beside its motion graphics, and could be bolder and numbered. Two designs
+were rendered on the "Why You Instantly Dislike Some People" timeline and the
+owner chose B.
+
+- [x] `brandKit.look.chapterCardVariant` takes `picture`, set on the Brand Kit
+      tab (**Chapter card**). `full` stays the default, so no channel changes
+      until its owner picks it.
+- [x] `PictureCard`: a 230 px number, the title in bold with a highlighter over
+      its last two words, a tick per card, and a still behind a torn edge. The
+      picture sits above the words on a tall frame. The highlighter is only as
+      strong as keeps the words on it at 4.5:1.
+- [x] `cardTitleLayout` breaks the title into the fewest lines that keep the
+      type big, so the cards of one film match in size.
+- [x] The compiler writes `pictureCard` (number, total, still) on each
+      `chapterCard` overlay in place of the exemplar's code. The number counts
+      cards, not chapters: the opening has no card, so the first card says 1.
+      `props.index` still counts chapters, for the preview.
+- [x] `chapterCardPictures` picks the still: the one whose brief calls it the
+      chapter's key image, else the longest-held, and the chapter's first only
+      when it is alone, since that one plays straight after the card. A chapter
+      with no still gets the number and the title.
+- [x] Preview and broker both resolve the picture; a preview that cannot drops
+      the picture and keeps the card.
+- [x] Checked on that film's own timeline: all seven cards through
+      `DocumentaryMaster`.
+
+Decisions made: this brings numbers back for this card only (decision 457 took
+them off the others). The still is cropped at its centre. sharp's
+attention crop was tried on the film's seven key images and dropped: it framed
+one better and cut the protagonist in half on another. A card shows whatever
+the key image shows, so a faulty still is faulty twice until it is redrawn.
+
+**Ships with the Vercel deploy, `deploy:stacks boom-busters-broker` (the
+timeline schema) and `deploy:remotion` (the card).** Pick the card on a channel
+only after all three: the old broker refuses a timeline whose variant is
+`picture`. Cards are written at assembly, so a film already assembled keeps its
+old ones until it is assembled again. No migration.
