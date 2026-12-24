@@ -10,6 +10,16 @@ import type { ImageLook } from '@boom-busters/schemas'
 export const PHOTOGRAPH_LINE =
   "An available-light documentary photograph: light from the scene's own sources, surfaces showing ordinary daily use, people caught candid and mid-moment, never posing or acting for the camera."
 
+/**
+ * The opening line of every still and plate prompt (decision 571): the model
+ * now and then mounts a painted picture like a print, white paper round a
+ * black rule. Said first, because the opening of a prompt wins (decision
+ * 275's live runs), and said positively, because a fixed line that names a
+ * thing gets it drawn (decision 287). `trimDrawnFrame` still cuts off any
+ * frame that comes back (decision 569).
+ */
+export const FULL_BLEED_LINE = 'A full-bleed image: the scene runs to all four edges of the frame.'
+
 /** Plates and sheets are rooms without people. */
 export const PLATE_PHOTOGRAPH_LINE =
   "An available-light documentary photograph: light from the room's own sources, surfaces showing ordinary daily use."

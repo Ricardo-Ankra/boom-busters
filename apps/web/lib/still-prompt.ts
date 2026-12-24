@@ -15,7 +15,13 @@
 
 import { stripBannedWordsFor } from '@boom-busters/providers'
 import type { ReferenceLimits } from '@boom-busters/providers'
-import { plateLine, portraitLine, sceneLine, TEASER_COMPOSITION } from './photograph-lines'
+import {
+  FULL_BLEED_LINE,
+  plateLine,
+  portraitLine,
+  sceneLine,
+  TEASER_COMPOSITION,
+} from './photograph-lines'
 import {
   depictedMembers,
   MAX_CHARACTER_REFERENCES,
@@ -439,6 +445,8 @@ export function assembleStillPrompt(input: StillPromptInput): string {
   )
   const styleSentence = style ? STYLE_PICTURE_SENTENCE : ''
   return [
+    // A character sheet is a reference, never a frame in the film (decision 571).
+    portrait ? '' : FULL_BLEED_LINE,
     kind === 'plate' || portrait ? '' : framingLead(input.camera, input.shotSize, look),
     camera ?? '',
     stripBannedWordsFor(sceneOf(input.scene), look.medium),
