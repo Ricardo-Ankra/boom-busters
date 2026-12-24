@@ -16,6 +16,7 @@ import type {
   CardCode,
   ChapterMarking,
   ChartBrief,
+  ClipSound,
   GraphicCodePayload,
   GraphicScene,
   HeadlinePayload,
@@ -33,7 +34,7 @@ import { anchorSlots, anchorWordRanges } from './anchor'
 import type { ParagraphSpan } from './anchor'
 import { buildDuckingCurve, DEFAULT_RISE_THRESHOLD_MS } from './ducking'
 import { chapterCuePoints } from './music'
-import { holdShortfallMs, planReadingPauses } from './reading-hold'
+import { CLIP_BREATH_MS, planClipPauses, holdShortfallMs, planReadingPauses } from './reading-hold'
 import type { ReadingHoldReport } from './reading-hold'
 
 /**
@@ -86,6 +87,10 @@ export interface CompileSlot {
     previewR2Key?: string
     width?: number
     height?: number
+    /** A clip's heard stretch: the narration stops for it after the slot's last word (decision 572). */
+    sound?: ClipSound
+    credit?: string
+    commentary?: true
   }
   chart?: Pick<
     ChartBrief,
@@ -401,6 +406,14 @@ export function compileTimelineWithReport(input: CompileInput): {
     chapterBreaks,
     withinChapterCapMs: DEFAULT_RISE_THRESHOLD_MS - pauseMs - 1,
   })
+  // A clip with sound stops the narration the same way (decision 572).
+  const clips = planClipPauses({
+    slots: anchoredSlots,
+    ranges,
+    words: input.captions.words,
+    spans,
+  })
+  pauses.push(...clips)
   for (const pause of pauses) {
     const existing = breakpoints.findIndex((breakpoint) => breakpoint.oldStartMs === pause.cutMs)
     let from = existing
@@ -488,8 +501,12 @@ export function compileTimelineWithReport(input: CompileInput): {
       ...(slot.media.externalUrl !== undefined ? { externalUrl: slot.media.externalUrl } : {}),
       ...(slot.media.previewR2Key !== undefined ? { previewR2Key: slot.media.previewR2Key } : {}),
     }
+    const note = {
+      ...(slot.media.credit !== undefined ? { credit: slot.media.credit } : {}),
+      ...(slot.media.commentary ? { commentary: true as const } : {}),
+    }
     if (slot.media.kind === 'video') {
-      return { ...base, payload: { kind: 'video' as const, src, muted: true as const } }
+      return { ...base, payload: { kind: 'video' as const, src, muted: true as const, ...note } }
     }
     return {
       ...base,
@@ -498,9 +515,11 @@ export function compileTimelineWithReport(input: CompileInput): {
         src,
         ...(slot.media.width !== undefined ? { width: slot.media.width } : {}),
         ...(slot.media.height !== undefined ? { height: slot.media.height } : {}),
+        ...note,
       },
     }
   })
+  const clipSlots = clips.map((clip) => ({ clip, slot: slots[clip.slotIndex]! }))
 
   /**
    * Close the seams: a shot holds the screen until the next shot's words
@@ -582,12 +601,27 @@ export function compileTimelineWithReport(input: CompileInput): {
     }
   }
 
+  // Each heard clip on its slot's own clock, once every start has settled. The
+  // picture leads into the heard stretch, so the words land on moving lips.
+  const heardSpans: { startMs: number; durationMs: number }[] = []
+  for (const { clip, slot } of clipSlots) {
+    if (slot.payload.kind !== 'video') continue
+    const startMs = clip.cutMs + shiftAt(clip.cutMs - 1) + CLIP_BREATH_MS
+    const atMs = startMs - slot.startMs
+    slot.payload = {
+      ...slot.payload,
+      trimStartMs: Math.max(0, clip.sound.fromMs - atMs),
+      heard: { atMs, ...clip.sound },
+    }
+    heardSpans.push({ startMs, durationMs: clip.sound.durationMs })
+  }
+
   const music = input.music
     ? {
         r2Key: input.music.r2Key,
         ...(input.music.durationMs ? { durationMs: input.music.durationMs } : {}),
         gainDb: input.brand.music.bedGainDb,
-        duckingCurve: buildDuckingCurve(narration, {
+        duckingCurve: buildDuckingCurve([...narration, ...heardSpans], {
           bedGainDb: input.brand.music.bedGainDb,
           duckDepthDb: input.brand.music.duckDepthDb,
         }),

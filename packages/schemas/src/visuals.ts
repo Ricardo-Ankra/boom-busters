@@ -8,6 +8,7 @@ import {
   type PlannedGraphicScene,
 } from './graphics'
 import { UlidSchema } from './ids'
+import { ClipSoundSchema, FootageRightsSchema } from './footage'
 import { GraphicCodeSchema } from './graphic-code'
 import { logoForEntity, type LogoIndex } from './logos'
 import type { OpeningPace } from './formats'
@@ -498,6 +499,10 @@ export const SlotCandidateSchema = z.object({
   reusedFrom: z
     .object({ slotId: UlidSchema, depicts: z.array(z.string().min(1)).optional() })
     .optional(),
+  /** Whose footage an upload is (decision 572); approval waits for it. Uploads only. */
+  rights: FootageRightsSchema.optional(),
+  /** The stretch of an uploaded clip the film plays with its own sound (decision 572). */
+  sound: ClipSoundSchema.optional(),
 })
 export type SlotCandidate = z.infer<typeof SlotCandidateSchema>
 

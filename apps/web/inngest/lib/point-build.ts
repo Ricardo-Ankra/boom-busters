@@ -56,6 +56,7 @@ import type {
 import {
   checkShortRules,
   compileShortMaster,
+  isCommentary,
   layoutPointNarration,
   masterChapterIds,
   pacePointShots,
@@ -149,7 +150,8 @@ export function planLibrary(
 ): { entries: PlanLibraryEntry[]; slots: TimelineSlot[] } {
   const chapterIds = masterChapterIds(master)
   const segments = [...master.narration].sort((a, b) => a.startMs - b.startMs)
-  const slots = [...master.slots]
+  // Footage the film only discusses never travels into a Short (decision 572).
+  const slots = master.slots.filter((slot) => !isCommentary(slot))
 
   const entries = slots.map((slot, ref): PlanLibraryEntry => {
     const segment =

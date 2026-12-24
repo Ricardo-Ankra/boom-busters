@@ -26,7 +26,7 @@ import {
 import { SHORT_RULES } from '@boom-busters/schemas'
 import type { CompileInput, CompileSlot } from './compile'
 import type { GraphicCodePayload } from '@boom-busters/schemas'
-import { DEFAULT_RISE_THRESHOLD_MS } from './ducking'
+import { DEFAULT_RISE_THRESHOLD_MS, gainAt } from './ducking'
 import { compileShortTimeline } from './short'
 import { offsetCaptions, snapToScript } from './snap'
 
@@ -1107,5 +1107,133 @@ describe('brand look graphicGround', () => {
     })
     expect(paper.success).toBe(true)
     expect(paper.data?.brand.look.graphicGround).toBe('paper')
+  })
+})
+
+/** A clip that is heard (decision 572): the narrator stops, the person speaks, the narrator goes on. */
+describe('a clip with its own sound', () => {
+  const sound = { fromMs: 20_000, durationMs: 6_000, subtitle: 'We are not a French Google.' }
+  const withClip = (over: Partial<CompileSlot> = {}): CompileInput => {
+    const input = goldenInput()
+    const [first, ...rest] = input.slots
+    return {
+      ...input,
+      chapterMarking: 'none',
+      slots: [
+        {
+          ...first!,
+          coversText: 'By June, the auditors could not find the money.',
+          media: {
+            kind: 'video',
+            r2Key: 'boom-busters/uploads/clip.mp4',
+            sound,
+            credit: 'Source: France 2',
+            commentary: true,
+          },
+          ...over,
+        },
+        ...rest,
+      ],
+    }
+  }
+  const pieces = (timeline: ReturnType<typeof compileTimeline>) => timeline.narration
+
+  it('stops the narration after the sentence the shot covers and starts it again after the clip', () => {
+    const silent = compileTimeline(withClip({ media: { kind: 'video', r2Key: 'a.mp4' } }))
+    const heard = compileTimeline(withClip())
+    const [slot] = heard.slots
+    if (slot?.payload.kind !== 'video' || !slot.payload.heard) throw new Error('no heard clip')
+    const speaks = slot.startMs + slot.payload.heard.atMs
+    const first = pieces(heard)[0]!
+    const second = pieces(heard)[1]!
+    expect(speaks).toBe(first.startMs + first.durationMs + 300)
+    expect(second.startMs).toBeGreaterThanOrEqual(speaks + 6_000 + 300)
+    // Everything after it moves by the clip and its two breaths, and nothing else.
+    expect(second.startMs - pieces(silent)[1]!.startMs).toBe(6_600)
+    // The shot holds the screen for the whole clip.
+    expect(slot.startMs + slot.durationMs).toBeGreaterThanOrEqual(speaks + 6_000)
+    expect(slot.payload.credit).toBe('Source: France 2')
+  })
+
+  it('leads the picture into the heard stretch, so it is one unbroken shot', () => {
+    const [slot] = compileTimeline(withClip()).slots
+    if (slot?.payload.kind !== 'video' || !slot.payload.heard) throw new Error('no heard clip')
+    expect(slot.payload.trimStartMs! + slot.payload.heard.atMs).toBe(slot.payload.heard.fromMs)
+    expect(slot.payload.heard.subtitle).toBe(sound.subtitle)
+  })
+
+  it('cuts inside a paragraph too, with the take picking up where it stopped', () => {
+    const input = withClip({ coversText: 'By June,' })
+    const timeline = compileTimeline({
+      ...input,
+      slots: [
+        input.slots[0]!,
+        {
+          type: 'stock',
+          startMs: 2_000,
+          durationMs: 6_000,
+          coversText: 'the auditors could not find the money.',
+          transition: 'cut',
+          motion: { kind: 'static' },
+          media: { kind: 'video', r2Key: 'b.mp4' },
+        },
+        ...input.slots.slice(1),
+      ],
+    })
+    const [one, two] = pieces(timeline)
+    expect(two!.paragraphIndex).toBe(one!.paragraphIndex)
+    expect(two!.trimStartMs).toBe(one!.durationMs)
+    expect(two!.startMs - (one!.startMs + one!.durationMs)).toBe(6_600)
+  })
+
+  it('keeps the music down while the clip speaks', () => {
+    const timeline = compileTimeline(withClip())
+    const [slot] = timeline.slots
+    if (slot?.payload.kind !== 'video' || !slot.payload.heard) throw new Error('no heard clip')
+    const middle = slot.startMs + slot.payload.heard.atMs + 3_000
+    const { duckDepthDb, bedGainDb } = timeline.brand.music
+    expect(gainAt(timeline.music!.duckingCurve, middle)).toBe(bedGainDb + duckDepthDb)
+  })
+
+  it('stays silent when the next shot would cut away before the narrator has finished', () => {
+    const input = withClip()
+    const timeline = compileTimeline({
+      ...input,
+      slots: [
+        { ...input.slots[0]! },
+        {
+          type: 'stock',
+          startMs: 2_000,
+          durationMs: 6_000,
+          coversText: 'could not find the money.',
+          transition: 'cut',
+          motion: { kind: 'static' },
+          media: { kind: 'video', r2Key: 'b.mp4' },
+        },
+        ...input.slots.slice(1),
+      ],
+    })
+    expect(timeline.slots[0]!.payload).not.toHaveProperty('heard')
+  })
+
+  it('goes into a Short of a minute at most, because a claim blocks a longer one', () => {
+    const master = compileTimeline(withClip())
+    const segmentRef = { chapterId: CHAPTER_ONE, fromParagraph: 0, toParagraph: 0 }
+    expect(() =>
+      compileShortTimeline({ master, segmentRef, ending: 'loop', music: null }),
+    ).not.toThrow()
+    const long = compileTimeline({
+      ...withClip(),
+      paragraphs: withClip().paragraphs.map((p, i) => (i === 1 ? { ...p, durationMs: 70_000 } : p)),
+      slots: [withClip().slots[0]!],
+    })
+    expect(() =>
+      compileShortTimeline({
+        master: long,
+        segmentRef: { ...segmentRef, toParagraph: 1 },
+        ending: 'loop',
+        music: null,
+      }),
+    ).toThrow(/somebody else owns/)
   })
 })

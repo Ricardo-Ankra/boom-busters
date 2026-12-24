@@ -5,10 +5,12 @@ import { mediaCrossOrigin } from '../lib/cross-origin'
 import { mediaEngine } from '../lib/media-engine'
 import { cropPosition, msToFrames } from '../lib/motion'
 
+const CLIP_FADE_MS = 80
+
 /**
- * A stock video slot. Always muted BY TYPE upstream (the timeline schema
- * pins `muted: true`) — narration and music own the mix; a clip's own audio
- * never plays. `OffthreadVideo` extracts frames server-side during renders,
+ * A video slot, silent under narration (the timeline schema pins
+ * `muted: true`): narration and music own the mix there. A clip is heard only
+ * where `ClipShot` plays its `heard` stretch. `OffthreadVideo` extracts frames server-side during renders,
  * always from the full-quality `src`; in the player, `@remotion/media`'s
  * `<Video>` paints WebCodecs frames onto a canvas in exact timeline sync
  * (see `mediaEngine`), and it decodes `previewSrc` — the small proxy
@@ -20,21 +22,36 @@ export function StockClip({
   previewSrc,
   trimStartMs,
   crop,
+  heardFrames,
 }: {
   src: string
   previewSrc?: string
   trimStartMs?: number
   crop?: CropFocus
+  /**
+   * Play the clip's own sound, for this many frames (decision 572). Only
+   * `ClipShot` asks, and only where the compiler stopped the narration.
+   */
+  heardFrames?: number
 }) {
   const { fps } = useVideoConfig()
   const trimBefore = msToFrames(trimStartMs ?? 0, fps)
+  const fade = Math.max(1, msToFrames(CLIP_FADE_MS, fps))
+  // Eased at both ends, so a cut inside a room's noise never clicks.
+  const sound =
+    heardFrames === undefined
+      ? { muted: true }
+      : {
+          volume: (frame: number) =>
+            Math.max(0, Math.min(1, (frame + 1) / fade, (heardFrames - frame) / fade)),
+        }
   return (
     <AbsoluteFill style={{ overflow: 'hidden' }}>
       {mediaEngine() === 'core-tags' ? (
         <OffthreadVideo
           src={src}
           crossOrigin={mediaCrossOrigin()}
-          muted
+          {...sound}
           startFrom={trimBefore}
           style={{
             width: '100%',
@@ -45,8 +62,8 @@ export function StockClip({
         />
       ) : (
         <Video
-          src={previewSrc ?? src}
-          muted
+          src={heardFrames === undefined ? (previewSrc ?? src) : src}
+          {...sound}
           trimBefore={trimBefore}
           objectFit="cover"
           style={{ width: '100%', height: '100%', objectPosition: cropPosition(crop) }}

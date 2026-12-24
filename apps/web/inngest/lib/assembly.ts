@@ -4,6 +4,7 @@ import {
   articleIsRenderable,
   articleSourceLabel,
   emphasisFits,
+  footageCredit,
   latestTakes,
   ShotBriefSchema,
   splitParagraphs,
@@ -12,6 +13,8 @@ import type {
   ArticleMetadata,
   BrandKitTokens,
   Caption,
+  ClipSound,
+  FootageRights,
   GraphicCode,
   GraphicCodePayload,
   SocialPostRecord,
@@ -190,6 +193,8 @@ interface ChosenCandidate {
   sourceUrl: string
   width?: number
   height?: number
+  rights?: FootageRights
+  sound?: ClipSound
 }
 
 function chosenCandidate(row: AssemblySlotRow): ChosenCandidate | null {
@@ -529,6 +534,7 @@ export function slotPlan(input: {
       continue
     }
 
+    const credit = footageCredit(candidate.rights)
     slots.push({
       ...base,
       type: brief.type,
@@ -539,6 +545,9 @@ export function slotPlan(input: {
         ...(candidate.previewR2Key !== undefined ? { previewR2Key: candidate.previewR2Key } : {}),
         ...(candidate.width !== undefined ? { width: candidate.width } : {}),
         ...(candidate.height !== undefined ? { height: candidate.height } : {}),
+        ...(candidate.kind === 'video' && candidate.sound ? { sound: candidate.sound } : {}),
+        ...(credit ? { credit } : {}),
+        ...(candidate.rights?.basis === 'commentary' ? { commentary: true as const } : {}),
       },
     })
   }

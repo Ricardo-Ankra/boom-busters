@@ -165,9 +165,18 @@ export const TimelineMotionSchema = z.discriminatedUnion('kind', [
 ])
 export type TimelineMotion = z.infer<typeof TimelineMotionSchema>
 
+/** What the screen and the Shorts need to know about footage somebody else made (decision 572). */
+const footageNote = {
+  /** Printed small over the shot: "Source: France 2". */
+  credit: z.string().min(1).max(100).optional(),
+  /** Shown because the film discusses it. Shorts never lift it. */
+  commentary: z.literal(true).optional(),
+}
+
 export const ImagePayloadSchema = z.object({
   kind: z.literal('image'),
   src: MediaRefSchema,
+  ...footageNote,
   width: z.number().int().positive().optional(),
   height: z.number().int().positive().optional(),
 })
@@ -177,8 +186,23 @@ export const VideoPayloadSchema = z.object({
   src: MediaRefSchema,
   /** Offset into the source clip where playback starts. */
   trimStartMs: z.number().int().min(0).optional(),
-  /** Clip audio is never used — narration and music own the mix. */
+  /** The clip under narration is silent: narration and music own the mix there. */
   muted: z.literal(true),
+  /**
+   * The one stretch that is heard (decision 572). The compiler has stopped the
+   * narration for it and ducked the music under it.
+   */
+  heard: z
+    .object({
+      /** From the slot's start. */
+      atMs: z.number().int().min(0),
+      durationMs: z.number().int().positive(),
+      /** Where in the source it begins. */
+      fromMs: z.number().int().min(0),
+      subtitle: z.string().min(1).optional(),
+    })
+    .optional(),
+  ...footageNote,
 })
 
 /** Chart data is embedded, with the claims it came from — auditable forever. */
