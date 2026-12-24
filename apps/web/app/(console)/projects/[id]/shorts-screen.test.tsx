@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Notice } from '@boom-busters/schemas'
@@ -34,7 +34,11 @@ const fetchTeaserShotOptions = vi.fn()
 const generateTeaserStill = vi.fn()
 const pickFetchedTeaserShot = vi.fn()
 const rewriteTeaserScript = vi.fn()
+const createTeaserUpload = vi.fn()
+const finaliseTeaserUpload = vi.fn()
 vi.mock('./shorts-actions', () => ({
+  createTeaserUpload: (...args: unknown[]) => createTeaserUpload(...args),
+  finaliseTeaserUpload: (...args: unknown[]) => finaliseTeaserUpload(...args),
   updateShortDetails: (...args: unknown[]) => updateShortDetails(...args),
   setShortEnding: (...args: unknown[]) => setShortEnding(...args),
   setShortCaptions: (...args: unknown[]) => setShortCaptions(...args),
@@ -129,6 +133,8 @@ beforeEach(() => {
   fetchTeaserShotOptions.mockResolvedValue({ ok: true })
   generateTeaserStill.mockResolvedValue({ ok: true })
   pickFetchedTeaserShot.mockResolvedValue({ ok: true })
+  createTeaserUpload.mockResolvedValue({ ok: true, url: 'https://r2.example/put' })
+  finaliseTeaserUpload.mockResolvedValue({ ok: true })
   vi.stubGlobal('fetch', vi.fn(pollFetch))
 })
 
@@ -777,6 +783,40 @@ describe('ShortsScreen', () => {
     expect(screen.queryByLabelText('Beat 1 stock search')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Fetch stock options/ })).not.toBeInTheDocument()
     expect(screen.getByLabelText('Beat 1 still prompt')).toBeInTheDocument()
+  })
+
+  it('uploads a picture for a beat, straight to storage, and makes it the beat’s shot (decision 561)', async () => {
+    const user = userEvent.setup()
+    // The render poll stays unavailable; the upload's PUT is answered.
+    vi.mocked(fetch).mockImplementation(async (_url, init) =>
+      init?.method === 'PUT' ? new Response(null, { status: 200 }) : pollFetch(),
+    )
+    renderScreen([teaserCard({ id: '01HQ00000000000000000000T1' })])
+    await user.click(screen.getByRole('button', { name: 'Open the teaser studio' }))
+
+    expect(screen.getByRole('button', { name: 'Upload a picture for beat 1' })).toBeInTheDocument()
+    const file = new File([new Uint8Array([1, 2, 3, 4])], 'vault.png', { type: 'image/png' })
+    await user.upload(screen.getByLabelText('Beat 1 picture file'), file)
+
+    await waitFor(() =>
+      expect(finaliseTeaserUpload).toHaveBeenCalledWith(
+        '01HQ00000000000000000000T1',
+        0,
+        expect.objectContaining({ fileType: 'image/png', fileName: 'vault.png' }),
+      ),
+    )
+    expect(createTeaserUpload).toHaveBeenCalledWith(
+      '01HQ00000000000000000000T1',
+      0,
+      expect.objectContaining({ fileType: 'image/png', fileSize: 4 }),
+    )
+    expect(fetch).toHaveBeenCalledWith(
+      'https://r2.example/put',
+      expect.objectContaining({ method: 'PUT', body: file }),
+    )
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith({ title: 'Uploaded. Beat 1 uses it now' }),
+    )
   })
 
   it('fetching stock options sends the edited query, not the beat text', async () => {

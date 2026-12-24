@@ -2,16 +2,19 @@
 
 import * as React from 'react'
 import { useRouter } from 'next/navigation'
-import { ImagePlus, Loader2, Save, Search, X } from 'lucide-react'
+import { ImagePlus, Loader2, Save, Search, Upload, X } from 'lucide-react'
 import { ConfirmButton } from '@/components/confirm-button'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import type { Medium } from '@boom-busters/schemas'
 import type { ShortCardModel, TeaserBeatProp } from '@/lib/shorts-review'
+import { PICTURE_ACCEPT, uploadPictureFile } from '@/lib/upload-picture-file'
 import {
   assembleTeaser,
+  createTeaserUpload,
   fetchTeaserShotOptions,
+  finaliseTeaserUpload,
   generateTeaserStill,
   pickFetchedTeaserShot,
   rebuildTeaser,
@@ -358,8 +361,8 @@ function BeatWorkbench({
 
 /**
  * The beat's new material (decision 231): a free stock search with an
- * editable query, a paid still generation with an editable prompt, and the
- * strip of what came back. A fetched option whose bytes are settled is
+ * editable query, a paid still generation with an editable prompt, the
+ * owner's own picture (decision 561), and the strip of what came back. A fetched option whose bytes are settled is
  * picked like any board shot; live stock is ingested first, so its pick
  * shows "preparing" words until the runner has the bytes.
  */
@@ -386,13 +389,14 @@ function NewShots({
   // and this component's own action round trip (decision 240). Both hold the
   // controls; only the second draws a spinner on the pressed control.
   const busy = beat.fetchState?.state === 'fetching' || acting
+  const fileRef = React.useRef<HTMLInputElement | null>(null)
 
   return (
     <div className="flex flex-col gap-1.5">
       {beat.fetched.length > 0 ? (
         <>
           <span className="text-[12px] text-[var(--color-text-secondary)]">
-            New shots fetched for this beat
+            New shots fetched or uploaded for this beat
           </span>
           <div className="flex flex-wrap items-center gap-2">
             {beat.fetched.map((option) => (
@@ -465,11 +469,44 @@ function NewShots({
         </p>
       ) : null}
 
-      <div>
+      <div className="flex flex-wrap items-center gap-2">
         <Button variant="ghost" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
           <ImagePlus aria-hidden className="h-4 w-4" />
           {open ? 'Hide the new-shot tools' : 'Fetch new shots for this beat'}
         </Button>
+        {/* The owner's own picture (decision 561): free, and it becomes the
+            beat's shot at once, as a pick does. */}
+        <Button
+          variant="outline"
+          aria-label={`Upload a picture for beat ${index + 1}`}
+          busy={pressed === 'upload'}
+          disabled={busy}
+          onClick={() => fileRef.current?.click()}
+        >
+          <Upload aria-hidden className="h-4 w-4" />
+          Upload a picture
+        </Button>
+        <input
+          ref={fileRef}
+          type="file"
+          accept={PICTURE_ACCEPT}
+          className="hidden"
+          aria-label={`Beat ${index + 1} picture file`}
+          onChange={(event) => {
+            const file = event.target.files?.[0]
+            event.target.value = ''
+            if (!file) return
+            void act(
+              () =>
+                uploadPictureFile(file, {
+                  create: (meta) => createTeaserUpload(shortId, index, meta),
+                  finalise: (meta) => finaliseTeaserUpload(shortId, index, meta),
+                }),
+              `Uploaded. Beat ${index + 1} uses it now`,
+              'upload',
+            )
+          }}
+        />
       </div>
 
       {open ? (
