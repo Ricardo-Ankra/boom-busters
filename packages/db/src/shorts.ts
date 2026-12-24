@@ -2,7 +2,7 @@ import { and, asc, desc, eq, inArray, isNotNull, ne, or, sql } from 'drizzle-orm
 import type { Database } from './client'
 import { scripts, shorts } from './schema'
 import type { ShortRow } from './schema'
-import { POINT_WORK } from '@boom-busters/schemas'
+import { POINT_POOL_MAX, POINT_WORK } from '@boom-busters/schemas'
 import type {
   PointFetchesRecord,
   PointPlanRecord,
@@ -287,6 +287,10 @@ export async function releasePointWork(db: Database, id: string, what: PointWork
  * (false is returned and nothing changes). The pool is touched candidate by
  * candidate: the work state and any candidate added meanwhile are left as they
  * stand.
+ *
+ * `added` is a picture new to the pool (the owner's upload): it goes on the
+ * end, replacing any candidate with its id, and the oldest others drop so the
+ * pool stays within `POINT_POOL_MAX`. A Short with no pool yet gets one.
  */
 export async function savePointShotChoice(
   db: Database,
@@ -295,11 +299,15 @@ export async function savePointShotChoice(
     expectedPlan: unknown
     plan: PointPlanRecord
     settled?: { id: string } & Record<string, unknown>
+    added?: { id: string } & Record<string, unknown>
   },
 ): Promise<boolean> {
-  const pool = input.settled
-    ? sql`coalesce(jsonb_set(${shorts.pointFetches}, '{candidates}', coalesce((select jsonb_agg(case when t.c ->> 'id' = ${input.settled.id} then ${JSON.stringify(input.settled)}::jsonb else t.c end order by t.o) from jsonb_array_elements(${shorts.pointFetches} -> 'candidates') with ordinality as t(c, o)), '[]'::jsonb)), ${shorts.pointFetches})`
-    : sql`${shorts.pointFetches}`
+  const current = sql`coalesce(${shorts.pointFetches}, '{"candidates":[],"state":null}'::jsonb)`
+  const pool = input.added
+    ? sql`jsonb_set(${current}, '{candidates}', coalesce((select jsonb_agg(k.c order by k.o) from (select t.c, t.o from jsonb_array_elements(coalesce(${current} -> 'candidates', '[]'::jsonb)) with ordinality as t(c, o) where t.c ->> 'id' is distinct from ${input.added.id} order by t.o desc limit ${POINT_POOL_MAX - 1}) as k), '[]'::jsonb) || jsonb_build_array(${JSON.stringify(input.added)}::jsonb))`
+    : input.settled
+      ? sql`coalesce(jsonb_set(${shorts.pointFetches}, '{candidates}', coalesce((select jsonb_agg(case when t.c ->> 'id' = ${input.settled.id} then ${JSON.stringify(input.settled)}::jsonb else t.c end order by t.o) from jsonb_array_elements(${shorts.pointFetches} -> 'candidates') with ordinality as t(c, o)), '[]'::jsonb)), ${shorts.pointFetches})`
+      : sql`${shorts.pointFetches}`
   const rows = await db
     .update(shorts)
     .set({ pointPlan: input.plan, pointFetches: pool, updatedAt: new Date() })
