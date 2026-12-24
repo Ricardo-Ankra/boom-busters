@@ -17284,3 +17284,53 @@ same moment.
       slot, Short label, custom time); db `targetId`.
 
 **Ships with the Vercel deploy.** No migration, no stack deploy.
+
+## A frame the model draws round a picture is cut off (decision 569)
+
+The owner sent a painted boardroom still that came back mounted like a
+print: an even 13 px of white paper on all four sides of a 1344x756 picture,
+then a 4 px black rule, then the scene. Even on every side means the model
+drew it; no crop of ours did. No set, sheet or still prompt ever asked for a
+picture that runs to its edges, and nothing after generation looked. Sets
+had a second route: the contact sheet asks for "thin white borders", which
+invites each panel to be drawn as a framed print, and the cutter keeps any
+rule a panel sits inside (it stops at the first line that is not white
+across the whole sheet) and any strip where one gutter ran wider than its
+neighbour. That plate then went on to every still of the set as a framed
+reference.
+
+- [x] `apps/web/lib/picture-frame.ts`: `trimDrawnFrame` finds the frame from
+      line means: paper is a whole row or column averaging 240 or more with
+      no pixel under 200; a rule is a run of at most 12 lines averaging 80 or
+      less within three blended lines of the paper. It cuts two lines past
+      the frame, crops back to the picture's own shape, centred, scales back
+      to its own size and keeps its format (JPEG stays JPEG), so the asset
+      row's width and height stay true.
+- [x] A still is trimmed only when paper runs along all four edges, at least
+      two lines deep and no deeper than 6% of the side: a pale sky or a white
+      wall reaches one or two edges, and deeper white is a blank or a
+      vignette. A cut panel is trimmed on any side that shows paper or a
+      rule, since every one of its edges was a gutter or the sheet's edge.
+- [x] Unreadable bytes come back untrimmed: the picture is paid for, and an
+      untrimmed one beats a failed step.
+- [x] Wired into `storeGeneratedStills` (the one door every still, plate and
+      occupied view is stored through, batch or not) before the content
+      hash, and into `splitContactSheet` after each panel is cut and before
+      it is resized.
+- [x] Tests: picture-frame unit tests (mount with and without a rule, JPEG,
+      a full-bleed picture, white on some edges only, white too deep,
+      unreadable bytes, panel strip on one side, panel rule, clean panel);
+      contact-sheet (four ruled panels come back without their rules);
+      visual-assets (a framed still is stored trimmed at its own size). The
+      owner's own picture, run through the trim, came back with scene on all
+      four edges.
+
+Decisions made: trim rather than re-prompt. A prompt line asking for a
+full-bleed picture can only be proved with paid runs, and trailing prompt
+lines lose to the opening prose and the plates (memory: image prompts lead
+with framing); the trim is free, deterministic and catches every frame that
+does come back. Pictures already stored keep their frames: regenerate a
+still or rebuild a set to replace one. The sheet prompt keeps its white
+gutters, which the cutter needs to find the cut.
+
+**Ships with the Vercel deploy.** No migration, no stack deploy.
