@@ -67,6 +67,14 @@ export function bannedWordsFor(medium: Medium): readonly string[] {
 }
 
 /**
+ * How a painted film shows a memory (decision 573). The rule names no example
+ * on purpose: the line it replaced offered "a memory glowing on the ceiling",
+ * and the planner copied it, so one film drew six people as ghosts in windows.
+ */
+export const WHOLE_MEMORY_RULE =
+  'A memory, or a scene someone imagines, is painted as that moment itself: it fills the whole frame, in the place it happens, with its own light and time of day, and everyone in it is solid. The narration says it is remembered, so the prompt describes the moment and never calls it a memory. The person thinking back is a different still. Never put it inside another scene (in a window, a mirror, a screen, a picture frame or the air), and never paint a person faint, glowing, see-through or as a reflection, unless the sentence is about a reflection.'
+
+/**
  * direction-craft.md for a painted channel. Every source sits in both cast
  * modes' text (the people pass runs first and leaves these lines alone).
  * Left as they are, on purpose: the lines about cast reference photographs of
@@ -95,7 +103,7 @@ export const CRAFT_PAINTING_SWAPS: readonly Swap[] = [
   ],
   [
     'One photographable moment. Not a montage, not a concept, not "the fall',
-    'One paintable moment. An inner state may be shown as ONE visual metaphor inside the scene (a memory glowing on the ceiling, a remembered stage in a frame on the wall), never a collage or a split frame. Not a concept, not "the fall',
+    `One paintable moment. ${WHOLE_MEMORY_RULE} An inner state may be shown as ONE visual metaphor made from the scene's own solid things, its light or the distance between people, never a collage or a split frame. Not a concept, not "the fall`,
   ],
   [
     'Nothing is added to make a frame look lived in: the house\n  photograph already asks for real use and wear.',
