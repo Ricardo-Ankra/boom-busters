@@ -17,8 +17,8 @@ export const CAP_REACHED = 'credit cap'
 /** The spend path's cap refusal, exported for the run to catch and record as a skip. */
 export { VidiqCapReached as CapReached }
 
-/** What a purchase is for, as the ledger names it. */
-export type EvidencePurpose = 'case-research' | 'demand-recheck'
+/** What a purchase is for, as the ledger names it; 'tag-score' is the Publish screen's Score tags (decision 563). */
+export type EvidencePurpose = 'case-research' | 'demand-recheck' | 'tag-score'
 
 const PURPOSE = 'case-research' as const
 const FIELD_MAX = 10

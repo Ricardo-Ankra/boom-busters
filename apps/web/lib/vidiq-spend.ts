@@ -96,6 +96,7 @@ export interface VidiqSpendInput {
     | 'keyword-measure'
     | 'search-report'
     | 'search-space'
+    | 'tag-score'
     | 'title-score'
   /** The VidIQ tool the call uses, as the ledger names it. */
   tool: string

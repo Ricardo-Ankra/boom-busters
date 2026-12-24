@@ -26,6 +26,7 @@ import {
   updatePublishRecord,
 } from '@boom-busters/db'
 import type { PublishRecordRow } from '@boom-busters/db'
+import type { SearchBrief, TagScore } from '@boom-busters/schemas'
 import {
   benchLocked,
   CHAPTER_GLOSS_MAX,
@@ -40,6 +41,8 @@ import {
   PublishDraftSchema,
   PublishMetadataSchema,
   setBeingPlanned,
+  spokenWordSet,
+  stripNarrationMarkup,
   tagBudgetMessage,
   UlidSchema,
   YOUTUBE_TAGS_MAX_CHARS,
@@ -64,6 +67,8 @@ import { shortNarration } from '@/lib/title-drafting'
 import { pillarOf } from '@/lib/pillar'
 import { testRunningReason } from '@/lib/test-running'
 import { searchTags } from '@/lib/search-tags'
+import { orderShortTags } from '@/lib/short-tags'
+import { scoreTagList } from '@/lib/tag-scoring'
 import { readThumbnailUpload } from '@/lib/thumbnail-upload-file'
 import { deleteObject, putObject, R2_PREFIX, storageConfigured } from '@/lib/storage'
 import { THUMB_LIMIT } from '@/lib/thumbnail-rules'
@@ -208,6 +213,26 @@ function joinTags(kept: readonly string[], written: readonly string[]): string[]
 }
 
 /**
+ * A tag's VidIQ overall score, for a Short's film-wide tags (decision 563):
+ * the owner's Score tags reading first, else the brief's own measure of the
+ * keyword, else none.
+ */
+function tagScoreOf(
+  brief: SearchBrief | null,
+  scored: Readonly<Record<string, TagScore>>,
+): (tag: string) => number | null {
+  const measured = new Map<string, number | null>()
+  for (const row of brief ? [brief.targetKeyword, ...brief.secondaryKeywords] : []) {
+    if (row) measured.set(row.keyword.trim().toLowerCase(), row.overall)
+  }
+  return (tag) => {
+    const key = tag.trim().toLowerCase()
+    const own = Object.hasOwn(scored, key) ? scored[key]!.overall : null
+    return own ?? measured.get(key) ?? null
+  }
+}
+
+/**
  * The search description (decision 303): the opening, a gloss per chapter,
  * three hashtags and tags, written from the claim list and the film itself,
  * never from the pitch title. One metadata-tier call; mock mode answers
@@ -299,7 +324,8 @@ export async function generateDescription(
   const stored = PublishDraftSchema.safeParse(record.metadata)
   // The channel's tags, then the format's and pillar's keywords, then the brief's
   // own go after the owner's and before the model's (spec 6.7, 7.5). A Short keeps
-  // the owner's, the brief's and the model's alone.
+  // the owner's, the brief's and the model's alone, in the Short's own order
+  // (decision 563): what it names first, the film-wide phrases last and fewest.
   const fromBrief = brief ? searchTags(brief, cast, type === 'master' ? channelKeywords : []) : []
   const channelFirst =
     type === 'master' ? channelTagsWithin(bible.channelTags) : { kept: [], dropped: [] }
@@ -307,11 +333,20 @@ export async function generateDescription(
     ...channelFirst.kept,
     ...(type === 'master' ? channelKeywords : []),
   ])
-  const tags = joinTags(stored.success ? stored.data.tags : [], [
-    ...channelCandidates,
-    ...fromBrief,
-    ...answer.tags,
-  ])
+  const kept = stored.success ? stored.data.tags : []
+  const tags =
+    type === 'short'
+      ? orderShortTags({
+          spoken: spokenWordSet(stripNarrationMarkup(shortText ?? '')),
+          kept,
+          written: answer.tags,
+          fromBrief,
+          briefBefore: new Set(
+            (stored.success ? stored.data.searchTags : []).map((tag) => tag.toLowerCase()),
+          ),
+          scoreOf: tagScoreOf(brief, stored.success ? stored.data.tagScores : {}),
+        }).tags
+      : joinTags(kept, [...channelCandidates, ...fromBrief, ...answer.tags])
   const inTags = new Set(tags.map((tag) => tag.toLowerCase()))
   // Only the channel, format and pillar tags that made the list are marked as the channel's.
   const channelTags = channelCandidates.filter((tag) => inTags.has(tag.toLowerCase()))
@@ -352,6 +387,40 @@ export async function generateDescription(
   await mergeDraft(record, patch)
   revalidatePath(`/projects/${projectId}`)
   return { ok: true }
+}
+
+/**
+ * Score tags (decision 563): VidIQ measures each saved tag that has no score
+ * yet, on the owner's press only, through the monthly cap and the ledger. A
+ * failure part-way keeps what was bought and says why, as title scoring does.
+ */
+export async function scoreTags(targetType: string, targetId: string): Promise<ActionResult> {
+  await requireOwner()
+  const invalid = parseTarget(targetType, targetId)
+  if (invalid) return invalid
+  const type = targetType as 'master' | 'short'
+  const projectId = await projectIdOf(type, targetId)
+  if (!projectId) return { ok: false, error: 'Unknown target' }
+
+  const record = await ensurePublishRecord(db, type, targetId)
+  const blocked = editableReason(record)
+  if (blocked) return { ok: false, error: blocked }
+
+  const stored = PublishDraftSchema.safeParse(record.metadata)
+  const draft = stored.success ? stored.data : PublishDraftSchema.parse({})
+  if (draft.tags.length === 0) return { ok: false, error: 'There are no saved tags to score.' }
+  // Own keys only: a tag spelt like an Object method ("constructor") is not scored by inheritance.
+  const unscored = draft.tags.filter((tag) => !Object.hasOwn(draft.tagScores, tag.toLowerCase()))
+  if (unscored.length === 0) return { ok: false, error: 'Every tag is already scored.' }
+
+  const channel = await channelForProject(db, projectId)
+  const scored = await scoreTagList({ channelId: channel.channelId, projectId, tags: unscored })
+  await mergeDraft(record, {
+    tagScores: { ...draft.tagScores, ...scored.scores },
+    tagScoreNote: scored.note,
+  })
+  revalidatePath(`/projects/${projectId}`)
+  return scored.note === '' ? { ok: true } : { ok: false, error: scored.note }
 }
 
 // ---------------------------------------------------------------------------

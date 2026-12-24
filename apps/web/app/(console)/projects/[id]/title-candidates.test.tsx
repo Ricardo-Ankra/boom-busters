@@ -110,6 +110,8 @@ function record(over: Partial<PublishRecordProp> = {}): PublishRecordProp {
     searchTags: [],
     channelTags: [],
     channelTagsDropped: [],
+    tagScores: {},
+    tagScoreNote: '',
     thumbs: [],
     thumbnails: [],
     titles: [
@@ -142,6 +144,7 @@ function item(over: Partial<PublishRecordProp> = {}): PublishItemModel {
     studioUrl: null,
     styleReferencesLeftOut: null,
     relatedLinkChecked: null,
+    spokenText: null,
     record: record(over),
   }
 }
@@ -158,6 +161,7 @@ function model(over: Partial<PublishModel> = {}): PublishModel {
     footer: '',
     hasSearchBrief: true,
     titleScoreCredits: 5,
+    tagScoreCredits: 5,
     slots: [],
     apiAuditPassed: false,
     dailyUploadBudget: 4,

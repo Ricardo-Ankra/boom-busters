@@ -7,6 +7,8 @@ import {
   composeDescription,
   formatTimestamp,
   splitHashtags,
+  spokenWordSet,
+  tagNamedIn,
   YOUTUBE_TAGS_MAX_CHARS,
   youtubeTagChars,
 } from '@boom-busters/schemas'
@@ -14,8 +16,9 @@ import { ConfirmButton } from '@/components/confirm-button'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import type { TagScore } from '@boom-busters/schemas'
 import type { PublishItemModel, PublishModel } from '@/lib/publish-review'
-import { generateDescription, savePublishDraft } from './publish-actions'
+import { generateDescription, savePublishDraft, scoreTags } from './publish-actions'
 import { useAction } from './project-controls'
 
 /**
@@ -67,9 +70,16 @@ export function DescriptionEditor({
   const tagList = splitTags(tags)
   const tagChars = youtubeTagChars(tagList)
   const fromVidiq = new Set((record?.searchTags ?? []).map((tag) => tag.toLowerCase()))
-  const markedTags = tagList.filter((tag) => fromVidiq.has(tag.toLowerCase()))
   const fromChannel = new Set((record?.channelTags ?? []).map((tag) => tag.toLowerCase()))
-  const channelMarked = tagList.filter((tag) => fromChannel.has(tag.toLowerCase()))
+  const tagScores = record?.tagScores ?? {}
+  // What the Short says, for the tags it names (decision 563); null on the master.
+  const spoken = React.useMemo(
+    () => (item.spokenText ? spokenWordSet(item.spokenText) : null),
+    [item.spokenText],
+  )
+  // Only saved tags are scored: the field may hold words the draft does not.
+  const savedTags = record?.tags ?? []
+  const unscored = savedTags.filter((tag) => !Object.hasOwn(tagScores, tag.toLowerCase())).length
 
   const preview = composeDescription({
     body,
@@ -106,6 +116,10 @@ export function DescriptionEditor({
       'Search description written',
       'description',
     )
+
+  const score = () =>
+    act(() => scoreTags(item.targetType, item.targetId), 'Tags scored', 'score-tags')
+  const scoreEstimate = unscored * model.tagScoreCredits
 
   return (
     <section className="flex flex-col gap-3" aria-label="Description and tags">
@@ -212,30 +226,52 @@ export function DescriptionEditor({
             before you schedule.
           </p>
         ) : null}
-        {markedTags.length > 0 ? (
-          <ul className="flex flex-wrap gap-1.5" aria-label="Tags that came from VidIQ">
-            {markedTags.map((tag) => (
-              <li key={tag}>
-                <Badge tone="muted">
-                  {tag}
-                  <span>from VidIQ</span>
-                </Badge>
-              </li>
-            ))}
-          </ul>
+        {tagList.length > 0 ? (
+          <TagCheck
+            tags={tagList}
+            spoken={spoken}
+            fromVidiq={fromVidiq}
+            fromChannel={fromChannel}
+            scores={tagScores}
+          />
         ) : null}
-        {channelMarked.length > 0 ? (
-          <ul className="flex flex-wrap gap-1.5" aria-label="Tags that came from the channel">
-            {channelMarked.map((tag) => (
-              <li key={tag}>
-                <Badge tone="muted">
-                  {tag}
-                  <span>Channel</span>
-                </Badge>
-              </li>
-            ))}
-          </ul>
-        ) : null}
+        {/* Score tags (decision 563): on the owner's press only, saved tags without a score. */}
+        <div className="flex flex-col gap-1">
+          {live ? (
+            <ConfirmButton
+              label={`Score tags with VidIQ (about ${scoreEstimate} credits)`}
+              confirmLabel="Score them"
+              consequence={`VidIQ measures ${unscored} saved tag${unscored === 1 ? '' : 's'} at ${model.tagScoreCredits} credits each, against this month's cap.`}
+              confirmVariant="primary"
+              busy={pressed === 'score-tags'}
+              disabled={busy || disabled || dirty || unscored === 0}
+              onConfirm={score}
+            />
+          ) : (
+            <Button
+              variant="outline"
+              busy={pressed === 'score-tags'}
+              disabled={busy || disabled || dirty || unscored === 0}
+              onClick={() => void score()}
+            >
+              Score tags with VidIQ (mock)
+            </Button>
+          )}
+          <p className="text-[12px] text-[var(--color-text-secondary)]">
+            {dirty
+              ? 'Save the draft first: only saved tags are scored.'
+              : savedTags.length === 0
+                ? 'No saved tags to score yet.'
+                : unscored === 0
+                  ? 'Every saved tag is scored.'
+                  : `${unscored} saved tag${unscored === 1 ? '' : 's'} not scored yet.`}
+          </p>
+          {record?.tagScoreNote ? (
+            <p role="alert" className="text-[12px] text-[var(--color-warning)]">
+              {record.tagScoreNote}
+            </p>
+          ) : null}
+        </div>
         {(record?.channelTagsDropped ?? []).length > 0 ? (
           <p className="text-[12px] text-[var(--color-text-secondary)]">
             Left out to keep room: {(record?.channelTagsDropped ?? []).join(', ')}
@@ -295,5 +331,75 @@ export function DescriptionEditor({
         ) : null}
       </div>
     </section>
+  )
+}
+
+/** VidIQ's numbers for one tag, in words; "not scored" before Score tags reached it. */
+function scoreWords(score: TagScore | undefined): string {
+  if (!score) return 'not scored'
+  if (score.overall === null && score.volume === null && score.competition === null) {
+    return 'VidIQ has no data'
+  }
+  const part = (label: string, value: number | null) =>
+    value === null ? null : `${label} ${Math.round(value)}`
+  return [
+    part('VidIQ', score.overall),
+    part('volume', score.volume),
+    part('competition', score.competition),
+  ]
+    .filter((text): text is string => text !== null)
+    .join(' · ')
+}
+
+/** A tag's overall score as a tone: the label carries the meaning, the tone the accent. */
+function scoreTone(score: TagScore | undefined): 'success' | 'warning' | 'muted' | 'neutral' {
+  if (!score || score.overall === null) return 'muted'
+  if (score.overall >= 60) return 'success'
+  if (score.overall < 30) return 'warning'
+  return 'neutral'
+}
+
+/**
+ * Each tag in the field, as typed: whether the Short names it (a Short only),
+ * where it came from, and VidIQ's reading of it (decision 563).
+ */
+function TagCheck({
+  tags,
+  spoken,
+  fromVidiq,
+  fromChannel,
+  scores,
+}: {
+  tags: string[]
+  spoken: ReadonlySet<string> | null
+  fromVidiq: ReadonlySet<string>
+  fromChannel: ReadonlySet<string>
+  scores: Record<string, TagScore>
+}) {
+  return (
+    <ul className="flex flex-col gap-1" aria-label="Tag check">
+      {tags.map((tag) => {
+        const key = tag.toLowerCase()
+        const score = Object.hasOwn(scores, key) ? scores[key] : undefined
+        return (
+          <li
+            key={key}
+            className="flex flex-wrap items-center gap-1.5 text-[12px] text-[var(--color-text-primary)]"
+          >
+            <span>{tag}</span>
+            {spoken ? (
+              tagNamedIn(tag, spoken) ? (
+                <Badge tone="success">In this Short</Badge>
+              ) : (
+                <Badge tone="muted">Film-wide</Badge>
+              )
+            ) : null}
+            {fromChannel.has(key) ? <Badge tone="muted">Channel</Badge> : null}
+            {fromVidiq.has(key) ? <Badge tone="muted">from VidIQ</Badge> : null}
+            <Badge tone={scoreTone(score)}>{scoreWords(score)}</Badge>
+          </li>
+        )
+      })}
+    </ul>
   )
 }

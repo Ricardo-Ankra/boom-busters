@@ -118,6 +118,8 @@ function record(over: Partial<PublishRecordProp> = {}): PublishRecordProp {
     searchTags: [],
     channelTags: [],
     channelTagsDropped: [],
+    tagScores: {},
+    tagScoreNote: '',
     thumbs: [],
     thumbnails: [pack()],
     titles: [],
@@ -147,6 +149,7 @@ function item(over: Partial<PublishItemModel> = {}): PublishItemModel {
     studioUrl: null,
     styleReferencesLeftOut: null,
     relatedLinkChecked: null,
+    spokenText: null,
     record: record(),
     ...over,
   }

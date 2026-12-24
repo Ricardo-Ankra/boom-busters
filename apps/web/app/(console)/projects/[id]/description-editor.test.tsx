@@ -1,5 +1,5 @@
 import { PUBLISH_DISCLAIMER } from '@boom-busters/schemas'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PublishItemModel, PublishModel, PublishRecordProp } from '@/lib/publish-review'
@@ -11,9 +11,11 @@ vi.mock('../actions', () => ({ approveGate: vi.fn(), stopProject: vi.fn() }))
 
 const savePublishDraft = vi.fn()
 const generateDescription = vi.fn()
+const scoreTags = vi.fn()
 vi.mock('./publish-actions', () => ({
   savePublishDraft: (...args: unknown[]) => savePublishDraft(...args),
   generateDescription: (...args: unknown[]) => generateDescription(...args),
+  scoreTags: (...args: unknown[]) => scoreTags(...args),
 }))
 
 const refresh = vi.fn()
@@ -26,6 +28,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   savePublishDraft.mockResolvedValue({ ok: true })
   generateDescription.mockResolvedValue({ ok: true })
+  scoreTags.mockResolvedValue({ ok: true })
 })
 
 const PROJECT = '01J0000000000000000000000A'
@@ -49,6 +52,8 @@ function record(over: Partial<PublishRecordProp> = {}): PublishRecordProp {
     searchTags: [],
     channelTags: [],
     channelTagsDropped: [],
+    tagScores: {},
+    tagScoreNote: '',
     thumbs: [],
     thumbnails: [],
     titles: [],
@@ -78,6 +83,7 @@ function item(over: Partial<PublishItemModel> = {}): PublishItemModel {
     studioUrl: null,
     styleReferencesLeftOut: null,
     relatedLinkChecked: null,
+    spokenText: null,
     record: record(),
     ...over,
   }
@@ -99,6 +105,7 @@ function model(over: Partial<PublishModel> = {}): PublishModel {
     footer: '',
     hasSearchBrief: false,
     titleScoreCredits: 5,
+    tagScoreCredits: 5,
     slots: [],
     apiAuditPassed: false,
     dailyUploadBudget: 4,
@@ -178,11 +185,14 @@ describe('DescriptionEditor', () => {
           searchTags: ['wirecard'],
           channelTags: ['documentary'],
           channelTagsDropped: ['History'],
+          tagScores: {},
+          tagScoreNote: '',
         }),
       }),
     })
-    expect(screen.getByLabelText('Tags that came from VidIQ')).toHaveTextContent('from VidIQ')
-    expect(screen.getByLabelText('Tags that came from the channel')).toHaveTextContent('Channel')
+    const check = within(screen.getByRole('list', { name: 'Tag check' }))
+    expect(check.getByText('Wirecard').closest('li')).toHaveTextContent('from VidIQ')
+    expect(check.getByText('Documentary').closest('li')).toHaveTextContent('Channel')
     expect(screen.getByText(/Left out to keep room: History/)).toBeInTheDocument()
   })
 
@@ -327,13 +337,124 @@ describe('DescriptionEditor', () => {
         }),
       }),
     })
-    const marked = screen.getByRole('list', { name: 'Tags that came from VidIQ' })
-    expect(marked).toHaveTextContent('wirecard scandal')
-    expect(marked).toHaveTextContent('Markus Braun')
-    expect(marked).not.toHaveTextContent('Owner tag')
+    const check = within(screen.getByRole('list', { name: 'Tag check' }))
+    expect(check.getByText('wirecard scandal').closest('li')).toHaveTextContent('from VidIQ')
+    expect(check.getByText('Markus Braun').closest('li')).toHaveTextContent('from VidIQ')
+    expect(check.getByText('Owner tag').closest('li')).not.toHaveTextContent('from VidIQ')
     expect(screen.getAllByText('from VidIQ')).toHaveLength(2)
-    expect(screen.queryByRole('list', { name: 'Tags that came from the channel' })).toBeNull()
+    expect(screen.queryByText('Channel')).toBeNull()
     expect(screen.queryByText(/Left out to keep room/)).toBeNull()
+  })
+
+  describe('the tag check (decision 563)', () => {
+    const shortItem = (over: Partial<PublishRecordProp> = {}) =>
+      item({
+        targetType: 'short',
+        targetId: SHORT,
+        shortKind: 'excerpt',
+        spokenText: "In June 2020 Wirecard's auditors found nothing in Manila.",
+        record: record({ tags: ['wirecard auditors', 'wirecard documentary'], ...over }),
+      })
+
+    it("marks the tags a Short's narration names, and the film-wide rest", () => {
+      renderEditor({ item: shortItem() })
+      const check = within(screen.getByRole('list', { name: 'Tag check' }))
+      expect(check.getByText('wirecard auditors').closest('li')).toHaveTextContent('In this Short')
+      expect(check.getByText('wirecard documentary').closest('li')).toHaveTextContent('Film-wide')
+    })
+
+    it('follows the field as it is typed, before it is saved', async () => {
+      const user = userEvent.setup()
+      renderEditor({ item: shortItem() })
+      const field = screen.getByRole('textbox', { name: /Tags, comma-separated/ })
+      await user.type(field, ', manila')
+      const check = within(screen.getByRole('list', { name: 'Tag check' }))
+      expect(check.getByText('manila').closest('li')).toHaveTextContent('In this Short')
+    })
+
+    it('gives a master no Short marks', () => {
+      renderEditor({ item: item({ record: record({ tags: ['wirecard auditors'] }) }) })
+      expect(screen.queryByText('In this Short')).toBeNull()
+      expect(screen.queryByText('Film-wide')).toBeNull()
+    })
+
+    it("shows each tag's VidIQ numbers, and says when it is not scored or VidIQ has no data", () => {
+      renderEditor({
+        item: shortItem({
+          tags: ['wirecard auditors', 'wirecard documentary', 'manila'],
+          tagScores: {
+            'wirecard auditors': {
+              overall: 72,
+              volume: 40.4,
+              competition: 20,
+              checkedAt: '2026-12-24T10:00:00.000Z',
+            },
+            manila: {
+              overall: null,
+              volume: null,
+              competition: null,
+              checkedAt: '2026-12-24T10:00:00.000Z',
+            },
+          },
+        }),
+      })
+      const check = within(screen.getByRole('list', { name: 'Tag check' }))
+      expect(check.getByText('wirecard auditors').closest('li')).toHaveTextContent(
+        'VidIQ 72 · volume 40 · competition 20',
+      )
+      expect(check.getByText('wirecard documentary').closest('li')).toHaveTextContent('not scored')
+      expect(check.getByText('manila').closest('li')).toHaveTextContent('VidIQ has no data')
+    })
+
+    it('Score tags (mock) scores the saved tags on a press', async () => {
+      const user = userEvent.setup()
+      renderEditor({ item: shortItem() })
+      expect(screen.getByText('2 saved tags not scored yet.')).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Score tags with VidIQ (mock)' }))
+      expect(scoreTags).toHaveBeenCalledWith('short', SHORT)
+    })
+
+    it('asks first when live, with the credits it will cost', async () => {
+      const user = userEvent.setup()
+      renderEditor({ item: shortItem(), live: true })
+      await user.click(
+        screen.getByRole('button', { name: 'Score tags with VidIQ (about 10 credits)' }),
+      )
+      expect(scoreTags).not.toHaveBeenCalled()
+      expect(screen.getByText(/VidIQ measures 2 saved tags at 5 credits each/)).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Score them' }))
+      expect(scoreTags).toHaveBeenCalledWith('short', SHORT)
+    })
+
+    it('waits for unsaved tags to be saved, and stops when every tag is scored', async () => {
+      const user = userEvent.setup()
+      const { unmount } = renderEditor({ item: shortItem() })
+      await user.type(screen.getByRole('textbox', { name: /Tags, comma-separated/ }), ', more')
+      expect(screen.getByRole('button', { name: 'Score tags with VidIQ (mock)' })).toBeDisabled()
+      expect(screen.getByText('Save the draft first: only saved tags are scored.')).toBeVisible()
+      unmount()
+
+      const score = {
+        overall: 50,
+        volume: 50,
+        competition: 50,
+        checkedAt: '2026-12-24T10:00:00.000Z',
+      }
+      renderEditor({
+        item: shortItem({
+          tagScores: { 'wirecard auditors': score, 'wirecard documentary': score },
+        }),
+      })
+      expect(screen.getByRole('button', { name: 'Score tags with VidIQ (mock)' })).toBeDisabled()
+      expect(screen.getByText('Every saved tag is scored.')).toBeVisible()
+    })
+
+    it('shows why the last run stopped', () => {
+      renderEditor({
+        item: shortItem({ tagScoreNote: 'VidIQ did not score the tags: the cap is reached' }),
+      })
+      expect(screen.getByRole('alert')).toHaveTextContent('the cap is reached')
+    })
   })
 
   it('makes every field and button inert when disabled', () => {
