@@ -43,7 +43,7 @@ const FUNCTION_ID = 'teaser-shot-fetcher'
 /** How many stock results a beat's strip keeps per search. */
 export const TEASER_STOCK_KEPT = 12
 
-/** What a stock re-search keeps: bought stills and the owner's uploads (decision 561). */
+/** What a stock re-search keeps: bought stills and the owner's uploads (decision 562). */
 function keptOnReSearch(candidate: SlotCandidate): boolean {
   return (
     candidate.provider === 'fal' ||

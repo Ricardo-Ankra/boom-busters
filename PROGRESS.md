@@ -16956,7 +16956,7 @@ Decisions made:
 
 **Ships with the Vercel deploy.** No migration, no stack deploy.
 
-## Upload a picture for a teaser's beat (decision 561)
+## Upload a picture for a teaser's beat (decision 562)
 
 Owner request, 2026-12-24: the teaser studio should take an upload too, as
 the point Short studio does since decision 560.

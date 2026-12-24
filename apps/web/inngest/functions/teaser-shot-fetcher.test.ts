@@ -160,7 +160,7 @@ describeDb('teaser-shot-fetcher', () => {
     expect(beat.state).toBeNull()
     const ids = beat.candidates.map((candidate) => candidate.id)
     expect(ids).toContain('fal-old') // paid pixels survive
-    expect(ids).toContain('upload-abc') // the owner's own picture too (decision 561)
+    expect(ids).toContain('upload-abc') // the owner's own picture too (decision 562)
     expect(ids).not.toContain('pexels-old') // free results re-earned
     // The mock adapters answered for both providers.
     expect(beat.candidates.filter((candidate) => candidate.provider !== 'fal')).not.toHaveLength(0)

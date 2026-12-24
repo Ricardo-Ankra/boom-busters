@@ -2,7 +2,7 @@ import { readImageSize, toUploadableImage } from '@/lib/client-image'
 
 /**
  * The owner's own picture for a point Short's shot (decision 560) or a
- * teaser's beat (decision 561), browser side: presign, PUT straight to R2,
+ * teaser's beat (decision 562), browser side: presign, PUT straight to R2,
  * then finalise. The two steps are the studio's own server actions, so each
  * checks its own Short; this helper only moves the bytes. An AVIF becomes a
  * JPEG first, as on the long form's board, and a browser that reports no type

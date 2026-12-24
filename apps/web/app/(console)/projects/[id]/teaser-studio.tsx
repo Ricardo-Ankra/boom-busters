@@ -362,7 +362,7 @@ function BeatWorkbench({
 /**
  * The beat's new material (decision 231): a free stock search with an
  * editable query, a paid still generation with an editable prompt, the
- * owner's own picture (decision 561), and the strip of what came back. A fetched option whose bytes are settled is
+ * owner's own picture (decision 562), and the strip of what came back. A fetched option whose bytes are settled is
  * picked like any board shot; live stock is ingested first, so its pick
  * shows "preparing" words until the runner has the bytes.
  */
@@ -474,7 +474,7 @@ function NewShots({
           <ImagePlus aria-hidden className="h-4 w-4" />
           {open ? 'Hide the new-shot tools' : 'Fetch new shots for this beat'}
         </Button>
-        {/* The owner's own picture (decision 561): free, and it becomes the
+        {/* The owner's own picture (decision 562): free, and it becomes the
             beat's shot at once, as a pick does. */}
         <Button
           variant="outline"

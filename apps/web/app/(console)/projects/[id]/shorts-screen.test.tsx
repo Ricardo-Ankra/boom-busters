@@ -785,7 +785,7 @@ describe('ShortsScreen', () => {
     expect(screen.getByLabelText('Beat 1 still prompt')).toBeInTheDocument()
   })
 
-  it('uploads a picture for a beat, straight to storage, and makes it the beat’s shot (decision 561)', async () => {
+  it('uploads a picture for a beat, straight to storage, and makes it the beat’s shot (decision 562)', async () => {
     const user = userEvent.setup()
     // The render poll stays unavailable; the upload's PUT is answered.
     vi.mocked(fetch).mockImplementation(async (_url, init) =>

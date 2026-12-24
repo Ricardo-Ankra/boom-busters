@@ -6,7 +6,7 @@ import { deleteObject, headObject, presignPut, R2_PREFIX, storageConfigured } fr
 
 /**
  * The owner's own picture for a point Short's shot (decision 560) or a
- * teaser's beat (decision 561), server side. The bytes go from the browser to
+ * teaser's beat (decision 562), server side. The bytes go from the browser to
  * R2 on a presigned PUT and never through a server action (decision 213's
  * shape: Vercel refuses bodies over about 4.5 MB). The key is the long form's
  * own upload key, so one file is one object and one asset across a film and

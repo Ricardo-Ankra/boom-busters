@@ -389,7 +389,7 @@ describeDb('rewriteTeaserScript (decision 478)', () => {
   })
 })
 
-describeDb('teaser picture upload (decision 561)', () => {
+describeDb('teaser picture upload (decision 562)', () => {
   const HASH = 'cd'.repeat(32)
   const KEY = `boom-busters/uploads/${FIXTURE_PROJECT_ID}/${HASH}.png`
   const file = { fileType: 'image/png', fileName: 'ledger.png', contentHash: HASH }

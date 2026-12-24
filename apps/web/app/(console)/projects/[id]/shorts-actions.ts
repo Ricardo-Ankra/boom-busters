@@ -576,7 +576,7 @@ export async function pickFetchedTeaserShot(
 }
 
 // ---------------------------------------------------------------------------
-// The owner's own picture (decision 561)
+// The owner's own picture (decision 562)
 // ---------------------------------------------------------------------------
 
 /** The teaser, when the beat is one of its stored script's. */
