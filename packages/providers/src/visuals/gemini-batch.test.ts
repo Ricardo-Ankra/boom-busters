@@ -65,19 +65,19 @@ function streamOf(chunks: string[]): Response {
 }
 
 describe('supportsStillBatch', () => {
-  it('is true for the three catalogued Gemini image models and their families, false for fal', () => {
+  it('is true for the batch-tested Gemini image models and their families, false for fal', () => {
     for (const id of GEMINI_BATCH_MODELS) expect(supportsStillBatch(id)).toBe(true)
     expect(supportsStillBatch('gemini-3.1-flash-image')).toBe(true)
     expect(supportsStillBatch('fal-ai/flux/dev')).toBe(false)
     expect(supportsStillBatch('fal-ai/nano-banana')).toBe(false)
   })
 
-  it('is false for the three models decisions 551 and 552 added (ruling R14)', () => {
-    for (const id of [
-      'gemini-nano-banana-3',
-      'gemini-nano-banana-2.1',
-      'gemini-3.1-flash-lite-image',
-    ]) {
+  it('batches Nano Banana 3, which a live batch took on 2026-12-24 (decision 570)', () => {
+    expect(supportsStillBatch('gemini-nano-banana-3')).toBe(true)
+  })
+
+  it('is false for the models no batch has been tried on (ruling R14)', () => {
+    for (const id of ['gemini-nano-banana-2.1', 'gemini-3.1-flash-lite-image']) {
       expect(supportsStillBatch(id)).toBe(false)
     }
   })

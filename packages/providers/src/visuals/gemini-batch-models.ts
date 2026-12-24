@@ -12,12 +12,18 @@ export const GEMINI_BATCH_PRICE_FACTOR = 0.5
 /**
  * The image models `batchGenerateContent` accepted at create time. Kept in a
  * module of its own that imports nothing from the adapters, so `gemini.ts` and
- * `gemini-batch.ts` can both read it without an import cycle.
+ * `gemini-batch.ts` can both read it without an import cycle. Nano Banana 3
+ * was added after a live batch on 2026-12-24 (decision 570): a plain still and
+ * one carrying a labelled style picture, both built by `geminiStillBody` at
+ * 1K. Its id matches neither family pattern, so it has to be named here.
+ * Nano Banana 2.1 and 3.1 Flash Lite Image stay out until a batch of theirs
+ * is tried.
  */
 export const GEMINI_BATCH_MODELS: readonly string[] = [
   'gemini-3.1-flash-image',
   'gemini-2.5-flash-image',
   'gemini-3-pro-image',
+  'gemini-nano-banana-3',
 ]
 
 /**
