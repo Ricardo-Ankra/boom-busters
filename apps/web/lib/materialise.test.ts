@@ -66,6 +66,26 @@ describe('materialiseForPreview', () => {
     expect(result.dropped).toEqual({ narration: 0, slots: 0, music: false })
   })
 
+  it("resolves a chapter card's picture, and drops only the picture when it cannot (decision 572)", async () => {
+    const card = (r2Key: string): Timeline['overlays'][number] => ({
+      kind: 'chapterCard',
+      startMs: 1000,
+      durationMs: 3400,
+      props: { index: 2, title: 'The collapse' },
+      pictureCard: { number: 1, total: 2, src: { r2Key } },
+    })
+    const result = await materialiseForPreview(
+      canonical({ overlays: [card('boom-busters/stills/b.png'), card('mock://still/b.png')] }),
+      { origin: ORIGIN, presign: (key) => Promise.resolve(`https://r2.example.com/${key}`) },
+    )
+    expect(result.timeline.overlays[0]).toMatchObject({
+      pictureCard: { src: { url: 'https://r2.example.com/boom-busters/stills/b.png' } },
+    })
+    expect(result.timeline.overlays[1]).toMatchObject({ pictureCard: { number: 1, total: 2 } })
+    expect(result.timeline.overlays[1]).not.toHaveProperty('pictureCard.src')
+    expect(result.dropped).toEqual({ narration: 0, slots: 0, music: false })
+  })
+
   it('passes stable external URLs through and leaves chart/map slots alone', async () => {
     const chartSlot: Timeline['slots'][number] = {
       type: 'chart',

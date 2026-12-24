@@ -545,6 +545,54 @@ export function slotPlan(input: {
   return { slots, skipped }
 }
 
+/** How the planner marks the shot a chapter builds to, in the brief's own prose. */
+const KEY_IMAGE = /\bkey image\b/i
+
+/**
+ * The still each chapter's card shows (decision 572), by chapter id: the
+ * chapter's key image when its brief says it is that, else its longest-held
+ * still. The chapter's first still comes last, because it plays straight after
+ * the card and the same picture twice in a row reads as a stutter. A chapter
+ * with no still of ours in storage gets no entry, and its card is the number
+ * and the title.
+ */
+export function chapterCardPictures(input: {
+  /** In film order. */
+  slots: (AssemblySlotRow & { chapterId: string })[]
+  assetsById: ReadonlyMap<string, { r2Key: string }>
+  unusable?: Record<string, string>
+}): Record<string, { r2Key: string }> {
+  const stills = new Map<string, { r2Key: string; key: boolean; durationMs: number }[]>()
+  for (const row of input.slots) {
+    if (row.type !== 'still' || row.status !== 'resolved') continue
+    if (input.unusable?.[row.id] !== undefined) continue
+    const candidate = chosenCandidate(row)
+    if (candidate?.kind !== 'image') continue
+    const asset = row.chosenAssetId ? input.assetsById.get(row.chosenAssetId) : undefined
+    const r2Key = asset?.r2Key ?? candidate.r2Key
+    if (r2Key === undefined) continue
+    const description = row.brief['description']
+    const list = stills.get(row.chapterId) ?? []
+    list.push({
+      r2Key,
+      key: typeof description === 'string' && KEY_IMAGE.test(description),
+      durationMs: row.durationMs,
+    })
+    stills.set(row.chapterId, list)
+  }
+
+  const pictures: Record<string, { r2Key: string }> = {}
+  for (const [chapterId, list] of stills) {
+    const [first, ...later] = list
+    const chosen =
+      list.find((still) => still.key) ??
+      later.toSorted((a, b) => b.durationMs - a.durationMs)[0] ??
+      first
+    if (chosen) pictures[chapterId] = { r2Key: chosen.r2Key }
+  }
+  return pictures
+}
+
 // ---------------------------------------------------------------------------
 // Music
 // ---------------------------------------------------------------------------

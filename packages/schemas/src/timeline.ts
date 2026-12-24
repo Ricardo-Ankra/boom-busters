@@ -390,6 +390,19 @@ export const CardCodeSchema = z.object({
 })
 export type CardCode = z.infer<typeof CardCodeSchema>
 
+/**
+ * What the `picture` chapter card draws beside its title (decision 572).
+ * `number` counts the film's cards, not its chapters: the opening chapter has
+ * no card, so the first card a viewer sees says 1. `src` is a still from the
+ * chapter; without one the card is the number and the title alone.
+ */
+export const PictureCardSchema = z.object({
+  number: z.number().int().min(1),
+  total: z.number().int().min(1),
+  src: MediaRefSchema.optional(),
+})
+export type PictureCard = z.infer<typeof PictureCardSchema>
+
 export const OverlaySchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('lowerThird'),
@@ -403,6 +416,8 @@ export const OverlaySchema = z.discriminatedUnion('kind', [
     durationMs: z.number().int().positive(),
     props: z.object({ index: z.number().int().min(1), title: z.string().min(1) }),
     code: CardCodeSchema.optional(),
+    /** Present means the picture card draws this overlay, never `code`. */
+    pictureCard: PictureCardSchema.optional(),
   }),
   /** The film's title, shown once after the opening (`chapterMarking: 'title'`). */
   z.object({
@@ -576,6 +591,15 @@ export function canonicalTimelineIssues(timeline: Timeline): string[] {
       if (slot.payload.media?.previewUrl !== undefined) {
         issues.push(`slots.${index}.payload.media.previewUrl`)
       }
+    }
+  })
+  timeline.overlays.forEach((overlay, index) => {
+    if (overlay.kind !== 'chapterCard') return
+    if (overlay.pictureCard?.src?.url !== undefined) {
+      issues.push(`overlays.${index}.pictureCard.src.url`)
+    }
+    if (overlay.pictureCard?.src?.previewUrl !== undefined) {
+      issues.push(`overlays.${index}.pictureCard.src.previewUrl`)
     }
   })
   return issues

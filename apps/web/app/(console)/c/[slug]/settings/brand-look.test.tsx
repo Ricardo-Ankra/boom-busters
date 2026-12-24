@@ -243,6 +243,22 @@ describe('the Photographic look card (decision 287)', () => {
     )
   })
 
+  it('offers the numbered picture card on the Brand Kit tab and saves the choice (decision 572)', async () => {
+    const user = userEvent.setup()
+    await openBrandKitTab()
+    const card = screen.getByLabelText('Chapter card')
+    expect((card as HTMLSelectElement).value).toBe('full')
+    await user.selectOptions(card, 'picture')
+    expect(saveSettings).toHaveBeenCalledWith(
+      '01J00000000000000000000001',
+      expect.objectContaining({
+        brandKit: expect.objectContaining({
+          look: expect.objectContaining({ chapterCardVariant: 'picture' }),
+        }),
+      }),
+    )
+  })
+
   it('a Brand Kit change carries no thumbnail setting', async () => {
     const user = userEvent.setup()
     await openBrandKitTab()

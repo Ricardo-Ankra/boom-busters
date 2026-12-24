@@ -44,7 +44,12 @@ vi.mock('remotion', () => ({
 }))
 vi.mock('@boom-busters/compositions', () => ({
   GraphicCode: () => <div data-testid="graphic-code" />,
-  CardOverlay: ({ title }: { title: string }) => <div data-testid="card-overlay">{title}</div>,
+  CardOverlay: ({ title, pictureCard }: { title: string; pictureCard?: { number: number } }) => (
+    <div data-testid="card-overlay">
+      {pictureCard ? `numbered ${pictureCard.number} ` : ''}
+      {title}
+    </div>
+  ),
   KaraokeCaptions: () => null,
   loadBrandFonts: () => Promise.resolve(),
 }))
@@ -86,6 +91,18 @@ describe('BrandSpecimenPanel', () => {
     expect(screen.getAllByTestId('card-overlay')).toHaveLength(1)
     expect(screen.getByTestId('card-overlay')).toHaveTextContent(SPECIMEN_CARD_TITLE)
     expect(screen.getAllByTestId('graphic-code')).toHaveLength(1)
+  })
+
+  it('plays the numbered card when the look asks for it (decision 572)', () => {
+    const picture = structuredClone(settings())
+    picture.brandKit.look.chapterCardVariant = 'picture'
+    render(<BrandSpecimenPanel settings={picture} reel={REEL} />)
+    expect(screen.getByTestId('card-overlay')).toHaveTextContent(
+      `numbered 1 ${SPECIMEN_CARD_TITLE}`,
+    )
+    expect(
+      screen.getByText("Chapter card · number, title and a picture from each film's chapter"),
+    ).toBeInTheDocument()
   })
 
   it('adds the captions beat in portrait', () => {

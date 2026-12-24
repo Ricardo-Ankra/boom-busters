@@ -463,7 +463,12 @@ export const BrandLookSchema = z.object({
   grainPreset: z.enum(['none', 'subtle', 'film', 'heavy']).default('subtle'),
   gradePreset: z.enum(GRADE_PRESETS).optional(),
   lowerThirdVariant: z.enum(['bar', 'stack', 'minimal']).default('bar'),
-  chapterCardVariant: z.enum(['full', 'corner', 'minimal']).default('full'),
+  /**
+   * `picture` (decision 572) is the number, a bold title and a picture from the
+   * chapter. The others draw the channel's card exemplar, and choose the plain
+   * card it falls back to.
+   */
+  chapterCardVariant: z.enum(['full', 'corner', 'minimal', 'picture']).default('full'),
   /** How a film marks its chapters unless its format chooses otherwise. */
   chapterMarking: z.enum(CHAPTER_MARKINGS).default('cards'),
 })

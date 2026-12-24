@@ -6,6 +6,8 @@ import type { CardCode } from '@boom-busters/schemas'
 import { GRAPHIC_CODE_VERSION } from '@boom-busters/schemas'
 import { FIXTURE_BRAND } from '../fixtures/timeline'
 import { CardOverlay } from './CardOverlay'
+import { contrast } from './brand'
+import { highlighterAlpha } from './PictureCard'
 
 /** Stubbed clock, as in GraphicCode.test.tsx: the frame is the test's to set. */
 const clock = vi.hoisted(() => ({ frame: 0 }))
@@ -14,6 +16,8 @@ vi.mock('remotion', async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, unknown>
   return {
     ...actual,
+    // The real one reads the clock from Remotion's own context.
+    Img: (props: { src: string }) => <img src={props.src} alt="" />,
     useCurrentFrame: () => clock.frame,
     useVideoConfig: () => ({ fps: 30, width: 1920, height: 1080, durationInFrames: 120 }),
   }
@@ -102,6 +106,55 @@ describe('CardOverlay', () => {
     expect(host.textContent).toBe('The Card Title')
     // TitledCard's `full` variant draws an accent rule above the title; GraphicTitleCard does not.
     expect(host.innerHTML).toContain(`height: ${4 * (1080 / 1080)}px`)
+  })
+
+  it('draws the picture card instead of card code, with its number and ticks (decision 572)', async () => {
+    clock.frame = 80
+    const host = await mount(
+      <CardOverlay
+        title="The Card Title"
+        code={WORDS_CODE}
+        pictureCard={{
+          number: 2,
+          total: 5,
+          src: { r2Key: 'boom-busters/stills/a.png', url: 'https://signed.example/a.png' },
+        }}
+        brand={FIXTURE_BRAND}
+        durationInFrames={120}
+      />,
+    )
+    expect(host.textContent).toBe('2The Card Title')
+    expect(host.querySelector('img')?.getAttribute('src')).toBe('https://signed.example/a.png')
+    expect(host.querySelectorAll('[style*="width: 54px"]')).toHaveLength(5)
+  })
+
+  it('draws the number and the title when the picture has no address', async () => {
+    clock.frame = 80
+    const host = await mount(
+      <CardOverlay
+        title="The Card Title"
+        pictureCard={{ number: 1, total: 3, src: { r2Key: 'boom-busters/stills/a.png' } }}
+        brand={FIXTURE_BRAND}
+        durationInFrames={120}
+      />,
+    )
+    expect(host.textContent).toBe('1The Card Title')
+    expect(host.querySelector('img')).toBeNull()
+  })
+
+  it('keeps the words on the highlighter readable on a dark and a light channel', () => {
+    for (const [ground, accent, ink] of [
+      ['#ecdcc0', '#b8561f', '#2b2119'],
+      ['#0d1017', '#e8b26a', '#f4f1ea'],
+    ] as const) {
+      const alpha = highlighterAlpha(ground, accent, ink)
+      const part = (hex: string, i: number) => parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16)
+      const mixed = [0, 1, 2]
+        .map((i) => Math.round(part(ground, i) * (1 - alpha) + part(accent, i) * alpha))
+        .map((channel) => channel.toString(16).padStart(2, '0'))
+        .join('')
+      expect(contrast(ink, `#${mixed}`)).toBeGreaterThanOrEqual(4.5)
+    }
   })
 
   it('fades a code card out over its last 700 ms', async () => {

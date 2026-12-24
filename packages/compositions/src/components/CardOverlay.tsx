@@ -1,11 +1,17 @@
 import { AbsoluteFill, useCurrentFrame, useVideoConfig } from 'remotion'
-import type { BrandKitTokens, CardCode } from '@boom-busters/schemas'
+import type {
+  BrandKitTokens,
+  CardCode,
+  PictureCard as PictureCardProps,
+} from '@boom-busters/schemas'
 import { easeInOut } from '../lib/motion'
 import { FADE_MS, TitledCard } from './ChapterCard'
 import { GraphicCode } from './GraphicCode'
+import { PictureCard } from './PictureCard'
 
 /**
- * A chapter or title card overlay. Without `code` it is today's `TitledCard`.
+ * A chapter or title card overlay. With `pictureCard` it is the number, title
+ * and picture (decision 572), whatever `code` came with it. Without `code` it is today's `TitledCard`.
  * With `code` it plays the exemplar the designer wrote for the card, through
  * the same sandbox as a graphic slot, and falls back to `TitledCard` (not the
  * graphic's plain title) if that code throws or its version is unknown.
@@ -17,16 +23,28 @@ import { GraphicCode } from './GraphicCode'
 export function CardOverlay({
   title,
   code,
+  pictureCard,
   brand,
   durationInFrames,
 }: {
   title: string
   code?: CardCode
+  pictureCard?: PictureCardProps
   brand: BrandKitTokens
   durationInFrames: number
 }) {
   const frame = useCurrentFrame()
   const { fps } = useVideoConfig()
+  if (pictureCard !== undefined) {
+    return (
+      <PictureCard
+        title={title}
+        card={pictureCard}
+        brand={brand}
+        durationInFrames={durationInFrames}
+      />
+    )
+  }
   const titled = <TitledCard title={title} brand={brand} durationInFrames={durationInFrames} />
   if (code === undefined) return titled
 

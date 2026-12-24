@@ -8,6 +8,7 @@ import {
 import { DEFAULT_SETTINGS, resolveBrandKit } from '@boom-busters/schemas'
 import {
   assembleCaptions,
+  chapterCardPictures,
   evenlySpacedWords,
   narrationPlan,
   pickMusicBed,
@@ -1034,5 +1035,80 @@ describe('readingHoldSummary', () => {
   })
   it('says nothing for a compile result stored before the report existed', () => {
     expect(readingHoldSummary(undefined, undefined)).toBe('')
+  })
+})
+
+describe('chapterCardPictures (decision 572)', () => {
+  function still(
+    id: string,
+    over: Partial<AssemblySlotRow & { chapterId: string }> & { description?: string } = {},
+  ): AssemblySlotRow & { chapterId: string } {
+    const { description = 'A quiet room.', ...rest } = over
+    return {
+      id,
+      chapterId: CHAPTER_A,
+      type: 'still',
+      status: 'resolved',
+      brief: { type: 'still', description },
+      candidates: [{ kind: 'image', sourceUrl: '', r2Key: `stills/${id}.png`, chosen: true }],
+      chosenAssetId: null,
+      startMs: 0,
+      durationMs: 5000,
+      ...rest,
+    }
+  }
+  const pictures = (
+    slots: (AssemblySlotRow & { chapterId: string })[],
+    unusable?: Record<string, string>,
+  ) => chapterCardPictures({ slots, assetsById: new Map(), ...(unusable ? { unusable } : {}) })
+
+  it("takes the chapter's key image, chapter by chapter", () => {
+    expect(
+      pictures([
+        still('a1'),
+        still('a2', { durationMs: 9000 }),
+        still('a3', { description: "The chapter's key image. Ricardo looks up." }),
+        still('b1', { chapterId: CHAPTER_B }),
+      ]),
+    ).toEqual({
+      [CHAPTER_A]: { r2Key: 'stills/a3.png' },
+      [CHAPTER_B]: { r2Key: 'stills/b1.png' },
+    })
+  })
+
+  it('without one takes the longest-held still, never the first while there is another', () => {
+    expect(
+      pictures([
+        still('a1', { durationMs: 12_000 }),
+        still('a2', { durationMs: 4000 }),
+        still('a3', { durationMs: 7000 }),
+      ]),
+    ).toEqual({ [CHAPTER_A]: { r2Key: 'stills/a3.png' } })
+  })
+
+  it('passes over a key image that has no picture of ours', () => {
+    const key = "The chapter's key image."
+    expect(
+      pictures(
+        [
+          still('a1', { description: key, status: 'placeholder' }),
+          still('a2', { description: key, candidates: [] }),
+          still('a3', { description: key }),
+          still('a4', { type: 'archival', description: key }),
+          still('a5'),
+        ],
+        { a3: 'download refused' },
+      ),
+    ).toEqual({ [CHAPTER_A]: { r2Key: 'stills/a5.png' } })
+    expect(pictures([still('a1', { type: 'chart' })])).toEqual({})
+  })
+
+  it('prefers the stored asset to the candidate', () => {
+    expect(
+      chapterCardPictures({
+        slots: [still('a1', { chosenAssetId: 'asset-1' })],
+        assetsById: new Map([['asset-1', { r2Key: 'assets/one.png' }]]),
+      }),
+    ).toEqual({ [CHAPTER_A]: { r2Key: 'assets/one.png' } })
   })
 })
