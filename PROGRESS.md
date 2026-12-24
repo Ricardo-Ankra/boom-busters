@@ -17435,3 +17435,36 @@ timeline schema) and `deploy:remotion` (the card).** Pick the card on a channel
 only after all three: the old broker refuses a timeline whose variant is
 `picture`. Cards are written at assembly, so a film already assembled keeps its
 old ones until it is assembled again. No migration.
+
+## Publish sends what the owner sees, and can update YouTube (decision 573)
+
+Owner request, 2026-12-25, after an audit of the Publish stage. Design:
+`docs/superpowers/specs/2026-12-25-publish-fixes-update-on-youtube-design.md`.
+
+- [x] `composeUploadText` composes the description and tags from the draft for
+      the schedule action, the publish-runner and the YouTube update. The runner
+      used to send the text composed at scheduling.
+- [x] After waiting for the quota day the runner reads the record again: title,
+      text, slot, render and thumbnail. This closes decision 484 (x).
+- [x] An upload made for a slot carries `slotted` on `publish/requested`. Once
+      the slot has passed it is refused with a notification, because YouTube
+      publishes at once on a past `publishAt`. When the wait would outlast the
+      slot, the owner is told straight away and nothing is queued.
+- [x] A Short needs its own description to be scheduled, published, retried or
+      updated. Its field no longer starts with the film's opening.
+- [x] "Write a search description" replaces the tags it wrote before
+      (`writtenTags`) and keeps the owner's.
+- [x] Retry upload passes the guards Schedule does, and composes afresh.
+- [x] **Update on YouTube** on a scheduled or live item: the description, chapter
+      notes, hashtags and tags are editable again; the button shows YouTube's
+      text beside the app's and a second press replaces it.
+
+Decisions made: only the description and tags are sent, so the 2026-11-28 rule
+that the app never changes a live title or thumbnail stands. The write is
+refused when YouTube's text or the draft changed after the comparison, and while
+a Test & Compare runs. On drafts written before this, only the brief's and the
+channel's tags are recognised as written; the model's cannot be told from the
+owner's, so they stay until removed by hand. Not proved against the real YouTube
+API: every YouTube call in the tests is mocked.
+
+**Ships with the Vercel deploy.** No migration, no stack deploy.
