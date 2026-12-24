@@ -174,4 +174,45 @@ describe('splitContactSheet', () => {
       .toBuffer()
     expect(await splitContactSheet(boundary)).toBeNull()
   })
+  // Decision 569: asked for white gutters, the model can draw each panel as a
+  // framed print, its own black rule inside the gutter. The cut stops at the
+  // rule, so without the trim every plate of the set carried a frame.
+  it('cuts off a rule each panel was drawn inside', async () => {
+    const pw = 392
+    const ph = 217
+    const ruled = (shade: number) =>
+      sharp({
+        create: {
+          width: pw - 8,
+          height: ph - 8,
+          channels: 3,
+          background: { r: shade, g: shade, b: shade },
+        },
+      })
+        .extend({ top: 4, bottom: 4, left: 4, right: 4, background: { r: 20, g: 20, b: 20 } })
+        .png()
+        .toBuffer()
+    const tiles = await Promise.all([ruled(120), ruled(140), ruled(160), ruled(180)])
+    const framed = await sharp({
+      create: { width: 800, height: 450, channels: 3, background: { r: 255, g: 255, b: 255 } },
+    })
+      .composite([
+        { input: tiles[0]!, left: 4, top: 4 },
+        { input: tiles[1]!, left: 404, top: 4 },
+        { input: tiles[2]!, left: 4, top: 229 },
+        { input: tiles[3]!, left: 404, top: 229 },
+      ])
+      .png()
+      .toBuffer()
+    const panels = await splitContactSheet(framed)
+    expect(panels).toHaveLength(4)
+    for (const [at, panel] of panels!.entries()) {
+      const { data } = await sharp(panel.bytes)
+        .greyscale()
+        .raw()
+        .toBuffer({ resolveWithObject: true })
+      // The corner is the panel's own shade, not the rule's 20.
+      expect(data[0]).toBe(120 + 20 * at)
+    }
+  })
 })

@@ -1,5 +1,6 @@
 import sharp from 'sharp'
 import type { SetPlateDirection } from '@boom-busters/schemas'
+import { trimDrawnFrame } from './picture-frame'
 
 /**
  * Cutting a set's contact sheet into its four views (decision 275). The
@@ -113,8 +114,14 @@ export async function splitContactSheet(input: Buffer): Promise<SheetPanel[] | n
 
   return Promise.all(
     boxes.map(async (box) => {
-      const { data: bytes, info: panel } = await sharp(input)
+      const cut = await sharp(input)
         .extract({ left: box.left, top: box.top, width: box.width, height: box.height })
+        .png()
+        .toBuffer()
+      // A rule the panel was drawn inside, or white where one gutter ran
+      // wider than its neighbour, is cut off before it becomes a plate (decision 569).
+      const clean = (await trimDrawnFrame(cut, { panel: true })) ?? cut
+      const { data: bytes, info: panel } = await sharp(clean)
         .resize({
           width: PANEL_LONG_SIDE,
           height: PANEL_LONG_SIDE,

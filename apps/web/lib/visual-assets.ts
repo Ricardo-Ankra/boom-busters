@@ -87,6 +87,7 @@ import { styleLeftOut, styleLeftOutNote } from '@/lib/style-left-out'
 import { routeStyleWarnings } from '@/lib/style-routes'
 import type { StillKind } from '@/lib/still-prompt'
 import { getObjectBytes, presignGet, putObject, stillKey, storageConfigured } from '@/lib/storage'
+import { trimDrawnFrame } from './picture-frame'
 
 export { referenceBudgets, routeForBrief } from '@/lib/still-prompt'
 
@@ -1120,6 +1121,9 @@ export async function storeGeneratedStills(
         }
         bytes = Buffer.from(await response.arrayBuffer())
       }
+      // A white mount and rule the model drew round the picture are cut off
+      // here, the one door every still and plate is stored through (decision 569).
+      bytes = (await trimDrawnFrame(bytes)) ?? bytes
       const contentHash = createHash('sha256').update(bytes).digest('hex')
       const { key } = await putObject(scope.storeKey(contentHash), bytes, contentType)
 

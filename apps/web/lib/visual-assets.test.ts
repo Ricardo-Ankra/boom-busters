@@ -47,6 +47,7 @@ import type {
   StillRoute,
 } from '@boom-busters/schemas'
 import { createHash } from 'node:crypto'
+import sharp from 'sharp'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { listLedger } from '@boom-busters/cost'
 import { eq } from 'drizzle-orm'
@@ -1601,6 +1602,44 @@ References attached: 1 photograph of Emad Mostaque.`
           put.mockRestore()
           for (const data of [jpeg, bare]) {
             const hash = createHash('sha256').update(Buffer.from(data, 'base64')).digest('hex')
+            await db.delete(assets).where(eq(assets.contentHash, hash))
+          }
+        }
+      })
+
+      it('cuts a drawn frame off before it stores the bytes (decision 569)', async () => {
+        const scope = await stillScopeForProject(FIXTURE_PROJECT_ID)
+        const prepared = { ...(await prepareStill(still, scope)), mocked: false }
+        const put = vi.spyOn(storage, 'putObject').mockResolvedValue({ key: 'stills/test-key' })
+        // A scene mounted on white paper all round, the way the model mounts one.
+        const framed = await sharp({
+          create: { width: 640, height: 360, channels: 3, background: { r: 150, g: 120, b: 90 } },
+        })
+          .extend({ top: 8, bottom: 8, left: 8, right: 8, background: '#ffffff' })
+          .png()
+          .toBuffer()
+        let stored: Buffer | undefined
+        try {
+          await storeGeneratedStills(
+            prepared,
+            [
+              {
+                url: `data:image/png;base64,${framed.toString('base64')}`,
+                width: 656,
+                height: 376,
+              },
+            ],
+            scope,
+          )
+          stored = put.mock.calls[0]?.[1] as Buffer
+          const { data, info } = await sharp(stored).raw().toBuffer({ resolveWithObject: true })
+          expect([info.width, info.height]).toEqual([656, 376])
+          // The corner is the scene now, not the paper.
+          expect([data[0], data[1], data[2]]).toEqual([150, 120, 90])
+        } finally {
+          put.mockRestore()
+          if (stored) {
+            const hash = createHash('sha256').update(stored).digest('hex')
             await db.delete(assets).where(eq(assets.contentHash, hash))
           }
         }
