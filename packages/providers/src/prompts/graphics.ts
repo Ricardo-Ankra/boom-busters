@@ -142,7 +142,21 @@ export interface GraphicDesignInput {
   motion?: MotionIdentity
   /** A painted film, or one on the house paper ground: its graphics are told. Absent adds nothing. */
   painted?: PaintedGraphics
+  /** The film tells a plot (`filmIsDocumentary`): its graphics never retype the narrator (decision 572). */
+  documentary?: boolean
 }
+
+/**
+ * Added after the seven rules for a documentary (decision 572). On the
+ * Mistral film a drawn shot in three was the narrator's sentence set in type
+ * as it was spoken, which shows the viewer nothing they are not hearing.
+ */
+const DOCUMENTARY_GRAPHIC_RULES = `
+8. Add, never repeat. The viewer hears the sentence, so do not set it in type. Words on
+   screen are labels, names, units and figures, a few at a time, and no line prints more
+   than five of the narrator's words in a row. What the viewer looks at is the
+   comparison, the mechanism or the change itself, drawn. The one exception is a real
+   quotation the narrator credits to a person: set the person's words, with their name.`
 
 /** A millisecond count as the prompt says it: "1.5 seconds", "6 seconds", "900 ms". */
 const secondsWord = (ms: number) => {
@@ -322,6 +336,7 @@ const systemTemplate = (
   frame: GraphicFrame = 'film',
   numbers = motionNumbers(motion),
   painted?: PaintedGraphics,
+  documentary = false,
 ): string => `You write ONE motion graphic for a documentary about [[example:direction-premise]], as a React
 component. The narration is recorded; your graphic plays over it ${PLAYS_IN[frame]}, and it lands the beat the narrator is speaking.
 
@@ -452,7 +467,7 @@ ${FRAMES_RULE[frame]}
    Pad a full-frame layer by the insets, place anything absolutely positioned at or
    inside them, and bring an entrance in with opacity, scale or transform, never from
    outside the insets. Only a Remotion.AbsoluteFill spans the whole frame. The camera push is a scale about an anchor, and it carries a word near an edge outward as it grows: with the camera push at its full scale, keep every word inside props.safeArea, or anchor the push at the nearest edge, at every frame, the last one included.
-7. No overlap. No two pieces of text sit in the same place at once: give each its own place, or let the first go, so that one leaves before the next lands.
+7. No overlap. No two pieces of text sit in the same place at once: give each its own place, or let the first go, so that one leaves before the next lands.${documentary ? DOCUMENTARY_GRAPHIC_RULES : ''}
 The code is run at every 250 ms of the slot ${RUN_IN[frame]} before it is kept: a frame
 that throws, or takes more than 2 seconds, is refused. The last second shows the
 finished graphic, with words or figures on screen.
@@ -552,6 +567,7 @@ export function buildGraphicRequest(input: GraphicDesignInput): LLMTaskRequest {
         input.frame ?? 'film',
         undefined,
         input.painted,
+        input.documentary,
       ),
       input.bible,
     ),

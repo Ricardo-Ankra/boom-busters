@@ -67,14 +67,46 @@ export const GRAPHIC_INTENT_SHAPE = `{"type": "graphic", "coversText", "descript
    "intent": what the graphic must get across, in one or two sentences,
    "intentRefs": [claim numbers the beat rests on]}`
 
-export const GRAPHIC_INTENT_RULES = `A "graphic" is for any beat a motion designer could illustrate: a figure, a comparison, a
+/** What the intent rules open with, and what a documentary's say instead. */
+const ANY_BEAT = `A "graphic" is for any beat a motion designer could illustrate: a figure, a comparison, a
   timeline of dated moments, a diagram of who did what to whom, a flow or cycle of steps, a
   list, a contrast of two ideas, a simple diagram that illustrates what the narration describes,
-  or the narration's own words set as kinetic type. A graphic needs no number and no claim.
+  or the narration's own words set as kinetic type. A graphic needs no number and no claim.`
+const EARNED_BEAT = `A "graphic" is for a beat a drawing explains better than a picture could: a comparison, a
+  timeline of dated moments, a diagram of who did what to whom, a flow or cycle of steps, a
+  contrast of two ideas. A graphic needs no number and no claim.`
+
+const graphicIntentRules = (beat: string): string => `${beat}
   You do not design it: a designer writes it afterwards from your "intent" (what the viewer
   must take away, not how it looks) and the claims you list in "intentRefs".
   "intentRefs" lists at most ${GRAPHIC_INTENT_REFS_MAX} claim numbers: the claims the beat rests on, most important
   first, and is empty when the beat rests on none. "intent" is at most ${GRAPHIC_INTENT_MAX} characters.`
+
+export const GRAPHIC_INTENT_RULES = graphicIntentRules(ANY_BEAT)
+
+/** The share of a documentary's narration its drawn shots should carry, and the most (decision 572). */
+export const DRAWN_SHARE_AIM = 0.2
+export const DRAWN_SHARE_MAX = 1 / 3
+
+/**
+ * A documentary's rules for what is on screen (decision 572). The review of
+ * the Mistral film found the pictures repeating the narrator: drawn shots took
+ * more than a third of it, many of them the spoken sentence set in type, and
+ * the same few rooms came back all film.
+ */
+const DOCUMENTARY_PICTURE_RULES = `- A drawn shot ("chart", "map" or "graphic") earns its place only when it compares things, explains how something works, or reveals a turn the sentence alone cannot show.
+  Together they carry about a fifth of the chapter's narration and never more than a third of it.
+  One figure said in passing, a name, a date, a price or a product version is not a drawing: put it under a picture of the person or the place it is about.
+- Never plan a graphic that sets the narrator's own sentence in type: the viewer is already hearing it. State in "intent" what the picture adds to the sentence. If it adds nothing, plan a picture instead.
+- "map" only where a distance or a route is the point, at most one in a chapter. Each label is the place name alone, with no note in brackets and no description after a comma. Places so close that they would land on one spot are one location.
+- The people carry the film. Where the sentence is about what someone did, said or decided, show that person doing it, or the place it happened. An empty office, a generic city or a screen of code says nothing about them.
+- Do not repeat yourself. In one chapter no set carries more than three shots, no prop, screen or background carries more than two, and no two stock slots search for the same thing. When the story returns to a room, come back at a new distance with something changed in it.
+- A new thought gets a new picture. Keep a shot past eight seconds only when something in it is still developing: a chart building, a route being drawn, a person we need to stay with.
+- For "stock", describe the action so a moving clip answers it before a photograph does.`
+
+/** The pre-documentary line: a chart or a map before another stock shot. */
+const PREFER_DRAWN = `- Prefer "chart" wherever the narration cites numbers and "map" wherever it
+  moves between places — these carry the story better than another stock shot.`
 
 /**
  * The planner's own line between a graphic and a chart (decision 470). The
@@ -425,6 +457,8 @@ export function buildShotListRequest(input: {
   protagonist?: string
   /** The format's shot hold, a multiplier on the minimums; absent means 1. */
   shotHold?: number
+  /** The film tells a plot (`filmIsDocumentary`): its picture rules are sent (decision 572). */
+  documentary?: boolean
   /** The format's fast opening; absent or null means the film is planned at one pace. */
   opening?: OpeningPace | null
   /** Narration seconds of every earlier chapter of the film: where this chapter starts on the clock. */
@@ -487,8 +521,7 @@ ${minShotRule(input.shotHold, fast.size > 0 ? (input.opening ?? null) : null)}
 - Each brief is a full creative direction, not a keyword: subject, composition,
   era, mood and lighting in "description". "coversText" quotes
   the sentence(s) the slot plays under, EXACTLY as written.
-- Prefer "chart" wherever the narration cites numbers and "map" wherever it
-  moves between places — these carry the story better than another stock shot.
+${input.documentary ? DOCUMENTARY_PICTURE_RULES : PREFER_DRAWN}
 - "chart" is the strictest type: every value in "series" must appear in the
   claim list below, verbatim — never estimate, interpolate or invent a number.
   "dataRefs" lists the claim NUMBERS (e.g. [3, 7]) the values come from. If the
@@ -526,7 +559,7 @@ ${peopleRules(input.bible, input.protagonist)}${GROUP_FRAMING_RULE(MAX_CHARACTER
 - "social" puts a REAL post from X on screen as a card. Use a social shot where the narration quotes or refers to a post on X that a claim cites.
   Cite the claim NUMBER marked X POST in the list above; any other claim has no post behind it.
   Never write the post's words, the account's name, its handle or the date: the app reads them from the post.
-- ${GRAPHIC_INTENT_RULES}
+- ${input.documentary ? graphicIntentRules(EARNED_BEAT) : GRAPHIC_INTENT_RULES}
   ${GRAPHIC_NOT_A_CHART}
 - Narration may contain bracketed tags — [pause], [sighs]. They are direction
   for the narrator, not content; never plan a visual around one and never quote

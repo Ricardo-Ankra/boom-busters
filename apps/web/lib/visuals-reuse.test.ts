@@ -2,8 +2,11 @@ import type { SlotCandidate } from '@boom-busters/schemas'
 import { describe, expect, it } from 'vitest'
 import {
   describeGap,
+  picturesInUse,
+  repeatedShotWarnings,
   reuseView,
   sharedShotWarnings,
+  stockInOrder,
   timecode,
   type ReusableRow,
 } from './visuals-reuse'
@@ -86,5 +89,44 @@ describe('timecode and describeGap', () => {
     expect(timecode(200_000)).toBe('3:20')
     expect(describeGap(12_000, 0)).toBe('12 s earlier')
     expect(describeGap(0, 200_000)).toBe('3 min 20 s later')
+  })
+})
+
+describe('stockInOrder (decision 572)', () => {
+  it('offers a picture the film already shows last, whatever it scored', () => {
+    const inUse = picturesInUse([
+      { candidates: [candidate('seen', { chosen: true }), candidate('b')] },
+    ])
+    const ordered = stockInOrder(
+      [candidate('seen', { score: 95 }), candidate('b', { score: 40 })],
+      inUse,
+    )
+    expect(ordered.map((entry) => entry.id)).toEqual(['b', 'seen'])
+  })
+
+  it('puts a clip ahead of a photograph that scores close to it, and not a far better one', () => {
+    const clip = candidate('clip', { kind: 'video', score: 70 })
+    const order = (photo: number) =>
+      stockInOrder([candidate('photo', { score: photo }), clip], new Set()).map((entry) => entry.id)
+    expect(order(78)).toEqual(['clip', 'photo'])
+    expect(order(90)).toEqual(['photo', 'clip'])
+  })
+})
+
+describe('repeatedShotWarnings (decision 572)', () => {
+  const holding = (id: string, startMs: number, extra: Partial<ReusableRow> = {}) =>
+    row(id, startMs, { candidates: [candidate('pic', { chosen: true })], ...extra })
+
+  it('names every place one picture plays, minutes apart', () => {
+    expect(
+      repeatedShotWarnings([holding('A', 0), holding('B', 200_000), holding('C', 400_000)]),
+    ).toEqual(['one picture plays 3 times, at 0:00, 3:20 and 6:40; swap all but one'])
+  })
+
+  it('says nothing about a shot the producer linked, or one already noted as under a minute apart', () => {
+    expect(
+      repeatedShotWarnings([holding('A', 0), holding('B', 200_000, { reuseOfSlotId: 'A' })]),
+    ).toEqual([])
+    expect(repeatedShotWarnings([holding('A', 0), holding('B', 30_000)])).toEqual([])
   })
 })

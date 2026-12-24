@@ -100,6 +100,7 @@ import {
 } from './visual-assets'
 import {
   reuseView,
+  repeatedShotWarnings,
   sharedShotWarnings,
   timecode,
   type ReusableRow,
@@ -1511,6 +1512,7 @@ export async function visualsReviewModel(
           (member) => `${member.name} has no portrait yet, so stills of this character will vary.`,
         ),
       ...sharedShotWarnings(reusable),
+      ...repeatedShotWarnings(reusable),
       // A chapter the plan left with no shot at all (2026-12-17).
       ...emptyChapters,
       // Shots running well under the body pace; a note, never a blocker.

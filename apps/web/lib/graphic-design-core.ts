@@ -343,7 +343,7 @@ function designInput(
     redesign?: boolean
     /** The exemplar to show: given, used as is (null for none); absent, the house one for the slot's technique. */
     exemplar?: Exemplar | null
-  } & Pick<FramesOptions, 'brand' | 'brandLook'> &
+  } & Pick<FramesOptions, 'brand' | 'brandLook' | 'documentary'> &
     ShortDesignOptions,
 ): {
   base: GraphicDesignInput
@@ -397,6 +397,7 @@ function designInput(
     ...(options.redesign && brief.code ? { current: currentDesign(brief.code) } : {}),
     ...(options.guidance ? { guidance: options.guidance } : {}),
     ...(painted ? { painted } : {}),
+    ...(options.documentary ? { documentary: true } : {}),
   }
   return { base, checkSlot: { brief, durationMs: slot.durationMs, words } }
 }
@@ -417,6 +418,8 @@ interface FramesOptions {
    * is painted. A flat ground when absent.
    */
   brandLook?: { graphicGround?: GraphicGround }
+  /** The film tells a plot (`filmIsDocumentary`): the designer is told never to retype the narrator. */
+  documentary?: boolean
   /**
    * Told each refusal, review outcome, skip and failure, one line each, so the
    * app's logs say what the designer did (decision 389's follow-up).

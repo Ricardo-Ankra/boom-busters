@@ -51,6 +51,7 @@ import {
   DirectorsBookSchema,
   findingContext,
   keepGraphicDesign,
+  filmIsDocumentary,
   openingPaceOf,
   resolvePlannedBrief,
   ShotBriefSchema,
@@ -571,7 +572,14 @@ export async function planChapterSlots(input: {
               }
             : {}),
         }),
-      { ...input, bible, shotHold, opening, bodyShotSeconds },
+      {
+        ...input,
+        bible,
+        shotHold,
+        opening,
+        bodyShotSeconds,
+        documentary: filmIsDocumentary(frozen.format.intent, bible.bible),
+      },
     )
     if (!planned) return { rows: [], rejected: 0, dropped: [] }
     dropped = planned.dropped

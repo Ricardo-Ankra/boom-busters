@@ -58,6 +58,61 @@ function chosenKey(row: ReusableRow): string | null {
   return chosen.assetId ?? `${chosen.provider}:${chosen.id}`
 }
 
+/** The provider's own id for a picture, the same whether or not we hold its bytes yet. */
+const providerKey = (candidate: Pick<SlotCandidate, 'provider' | 'id'>): string =>
+  `${candidate.provider}:${candidate.id}`
+
+/** The pictures the film's slots already show, for a new stock search to keep off (decision 572). */
+export function picturesInUse(
+  rows: readonly { candidates: readonly SlotCandidate[] }[],
+): Set<string> {
+  return new Set(
+    rows.flatMap((row) => row.candidates.filter((c) => c.chosen === true).map(providerKey)),
+  )
+}
+
+/** How far below a photograph a moving clip may score and still be shown first. */
+export const CLIP_SCORE_EDGE = 10
+
+/**
+ * Scored stock in the order the board offers it (decision 572): a picture the
+ * film already shows goes last, and a moving clip goes ahead of a photograph
+ * that scores no more than `CLIP_SCORE_EDGE` better. Nothing is dropped, so
+ * the producer can still pick a repeat on purpose.
+ */
+export function stockInOrder(
+  candidates: readonly SlotCandidate[],
+  inUse: ReadonlySet<string>,
+): SlotCandidate[] {
+  const rank = (candidate: SlotCandidate): number =>
+    (candidate.score ?? -1) + (candidate.kind === 'video' ? CLIP_SCORE_EDGE : 0)
+  return candidates
+    .map((candidate) => ({ candidate, used: inUse.has(providerKey(candidate)) }))
+    .sort((a, b) => Number(a.used) - Number(b.used) || rank(b.candidate) - rank(a.candidate))
+    .map(({ candidate }) => candidate)
+}
+
+/**
+ * One picture on two slots nobody linked, more than a minute apart (nearer is
+ * `sharedShotWarnings`'s note). A linked slot is the producer's own choice.
+ */
+export function repeatedShotWarnings(rows: readonly ReusableRow[]): string[] {
+  const plays = new Map<string, number[]>()
+  for (const row of rows) {
+    if (row.reuseOfSlotId) continue
+    const key = chosenKey(row)
+    if (key !== null) plays.set(key, [...(plays.get(key) ?? []), row.startMs])
+  }
+  return [...plays.values()].flatMap((times) => {
+    const sorted = [...times].sort((a, b) => a - b)
+    if (sorted.length < 2 || sorted.at(-1)! - sorted[0]! < CLOSE_REUSE_MS) return []
+    const said = sorted.map(timecode)
+    return [
+      `one picture plays ${sorted.length} times, at ${said.slice(0, -1).join(', ')} and ${said.at(-1)}; swap ${sorted.length === 2 ? 'one of them' : 'all but one'}`,
+    ]
+  })
+}
+
 /** "the same shot plays at 3:10 and 3:40": two slots holding one picture within a minute. */
 export function sharedShotWarnings(rows: readonly ReusableRow[]): string[] {
   const warnings: string[] = []

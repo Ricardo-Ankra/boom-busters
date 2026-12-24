@@ -917,6 +917,18 @@ export function filmExplains(
 }
 
 /**
+ * Whether a film is a documentary in the channel's sense (decision 572): it
+ * tells a plot, so it neither calms nor explains. Its writing, shot plan and
+ * graphics carry rules the other two do not.
+ */
+export function filmIsDocumentary(
+  intent: 'tension' | 'calm' | undefined,
+  bible: { researchProfile?: string } | undefined,
+): boolean {
+  return intent !== 'calm' && !filmExplains(intent, bible)
+}
+
+/**
  * The opening shape the code checks read, from the format and the bible the
  * film runs under. One builder, so every lint call judges a film that explains
  * as one (decision 555).

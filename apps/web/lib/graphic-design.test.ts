@@ -49,6 +49,7 @@ vi.mock('@boom-busters/db', async (importOriginal) => {
         motion: { ...schemas.DEFAULT_MOTION_IDENTITY, ...motionSetting },
       },
       ...schemas.FIRST_CHANNEL_IN_USE,
+      format: schemas.defaultFormat(),
     }),
     // The channel's approved exemplar version for a technique (spec 8.3): none unless a test
     // sets one, and only for the technique the row belongs to, as the real query answers.

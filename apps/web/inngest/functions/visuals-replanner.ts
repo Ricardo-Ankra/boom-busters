@@ -12,6 +12,7 @@ import type { NewShotSlot } from '@boom-busters/db'
 import {
   BudgetExceededError,
   mayBecomeStill,
+  filmIsDocumentary,
   openingPaceOf,
   parseEventData,
   repairTargets,
@@ -263,6 +264,7 @@ export const visualsReplanner = inngest.createFunction(
               shotHold: setup.shotHold,
               opening: openingPaceOf(frozen.format),
               bodyShotSeconds: frozen.format.bodyShotSeconds,
+              documentary: filmIsDocumentary(frozen.format.intent, bible.bible),
             })
             if (!request) return { ok: true as const, rewritten: [], kept: [] }
             try {

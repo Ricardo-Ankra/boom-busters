@@ -1586,3 +1586,33 @@ describe('the protagonist in the shot list', () => {
     expect(system).not.toContain('addresses or describes the viewer')
   })
 })
+
+describe('a documentary shot plan (decision 572)', () => {
+  const plain = buildShotListRequest(baseRequest()).system
+  const documentary = buildShotListRequest({ ...baseRequest(), documentary: true }).system
+
+  it('makes a drawn shot earn its place and caps their share', () => {
+    expect(documentary).toContain('earns its place only when it compares things')
+    expect(documentary).toContain("about a fifth of the chapter's narration")
+    expect(documentary).toContain(
+      "Never plan a graphic that sets the narrator's own sentence in type",
+    )
+    expect(documentary).not.toContain('Prefer "chart" wherever the narration cites numbers')
+    expect(documentary).not.toContain("the narration's own words set as kinetic type")
+    // The parts every plan shares still reach it.
+    expect(documentary).toContain('"intentRefs" lists at most 6 claim numbers')
+    expect(documentary).toContain(GRAPHIC_NOT_A_CHART)
+  })
+
+  it('limits repeats and keeps map labels to place names', () => {
+    expect(documentary).toContain('no set carries more than three shots')
+    expect(documentary).toContain('Each label is the place name alone')
+    expect(documentary).toContain('A new thought gets a new picture.')
+  })
+
+  it('leaves every other film as it was', () => {
+    expect(plain).toContain('Prefer "chart" wherever the narration cites numbers')
+    expect(plain).toContain(GRAPHIC_INTENT_RULES)
+    expect(plain).not.toContain('earns its place only when it compares things')
+  })
+})

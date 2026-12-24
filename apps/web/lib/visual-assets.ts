@@ -9,6 +9,7 @@ import {
   getWorkspace,
   listCastMembers,
   listProjectSets,
+  listShotSlots,
   logoById,
   upsertAssetByHash,
   visualCredentials,
@@ -20,6 +21,7 @@ import {
   resolveBrandKit,
   PLATE_GENERATIONS,
   setForBrief,
+  SlotCandidateSchema,
   STILL_GENERATIONS,
   ValidationError,
 } from '@boom-busters/schemas'
@@ -88,6 +90,7 @@ import { routeStyleWarnings } from '@/lib/style-routes'
 import type { StillKind } from '@/lib/still-prompt'
 import { getObjectBytes, presignGet, putObject, stillKey, storageConfigured } from '@/lib/storage'
 import { trimDrawnFrame } from './picture-frame'
+import { picturesInUse, stockInOrder } from './visuals-reuse'
 
 export { referenceBudgets, routeForBrief } from '@/lib/still-prompt'
 
@@ -1315,7 +1318,15 @@ export async function resolveSlotBrief(input: {
         await fetchStockCandidates(brief),
         projectId,
       )
-      return withChoice(candidates)
+      // Read after the scoring, so the slots fetched meanwhile count too.
+      const slots = await listShotSlots(db, projectId)
+      const inUse = picturesInUse(
+        slots.map((slot) => {
+          const held = SlotCandidateSchema.array().safeParse(slot.candidates)
+          return { candidates: held.success ? held.data : [] }
+        }),
+      )
+      return withChoice(stockInOrder(candidates, inUse))
     }
 
     case 'archival': {

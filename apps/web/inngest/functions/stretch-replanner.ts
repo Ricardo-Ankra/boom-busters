@@ -15,6 +15,7 @@ import {
 import {
   BudgetExceededError,
   newId,
+  filmIsDocumentary,
   openingPaceOf,
   parseEventData,
   serialiseError,
@@ -224,6 +225,7 @@ export const stretchReplanner = inngest.createFunction(
             shotHold: setup.shotHold,
             opening,
             bodyShotSeconds: frozen.format.bodyShotSeconds,
+            documentary: filmIsDocumentary(frozen.format.intent, bible.bible),
             stretch: cut.stretch,
             before: cut.before,
             after: cut.after,

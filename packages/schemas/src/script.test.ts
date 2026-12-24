@@ -12,6 +12,7 @@ import {
   endsOnQuestion,
   estimateRuntimeSec,
   filmExplains,
+  filmIsDocumentary,
   openingShapeOf,
   withoutViewerPlan,
   openingBudget,
@@ -936,5 +937,14 @@ describe('craftWarning', () => {
   it('keeps a short message whole', () => {
     const warning = craftWarning({ sentence: 'S.', problem: 'It recaps.', fix: 'Cut it.' })
     expect(warning.message).toBe('It recaps. Instead: Cut it.')
+  })
+})
+
+describe('filmIsDocumentary (decision 572)', () => {
+  it('is a tension film that tells a plot, never a calm one or one that explains', () => {
+    expect(filmIsDocumentary('tension', { researchProfile: 'investigation' })).toBe(true)
+    expect(filmIsDocumentary(undefined, undefined)).toBe(true)
+    expect(filmIsDocumentary('calm', { researchProfile: 'investigation' })).toBe(false)
+    expect(filmIsDocumentary('tension', { researchProfile: 'science' })).toBe(false)
   })
 })
