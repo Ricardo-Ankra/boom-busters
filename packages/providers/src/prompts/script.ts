@@ -22,6 +22,7 @@ import {
   chapterTargetWords,
   claimCarriesPost,
   countWords,
+  filmIsDocumentary,
   openingBudget,
   readingTarget,
   researchProfileOf,
@@ -1248,7 +1249,7 @@ Aim for about ${targetWords} words. Up to a quarter more is fine where the chapt
       // not change between chapters.
       {
         role: 'user',
-        content: `Case: ${input.caseTitle}\n\nClaims:\n${claimList(input.claims)}\n\nScenes:\n${sceneList(input.scenes ?? [])}`,
+        content: `Case: ${input.caseTitle}\n\nClaims:\n${claimList(input.claims)}\n\nScenes:\n${sceneList(input.scenes ?? [], filmIsDocumentary(input.intent, input.bible.bible))}`,
       },
       { role: 'user', content: `${storylines}Full outline:\n${outlineSummary}` },
       { role: 'user', content: scriptSoFar(input.previousChapters, input.bible) },
@@ -1367,7 +1368,7 @@ ${scriptRules(input.bible)}`.replace(/\n{3,}/g, '\n\n'),
     messages: [
       {
         role: 'user',
-        content: `Claims:\n${claimListWithQuotes(input.claims)}\n\nScenes:\n${sceneList(input.scenes ?? [])}`,
+        content: `Claims:\n${claimListWithQuotes(input.claims)}\n\nScenes:\n${sceneList(input.scenes ?? [], filmIsDocumentary(input.intent, input.bible.bible))}`,
       },
       { role: 'user', content: `Chapter "${input.chapterTitle}":\n\n${input.contentMd}` },
     ],
@@ -1810,7 +1811,7 @@ Return the whole paragraph rewritten. Do not repeat any text from outside it.`,
     messages: [
       {
         role: 'user',
-        content: `Claims:\n${claimList(input.claims)}\n\nScenes:\n${sceneList(input.scenes ?? [])}`,
+        content: `Claims:\n${claimList(input.claims)}\n\nScenes:\n${sceneList(input.scenes ?? [], filmIsDocumentary(input.intent, input.bible.bible))}`,
       },
       {
         role: 'user',

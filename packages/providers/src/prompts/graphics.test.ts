@@ -884,6 +884,12 @@ describe('a documentary graphic (decision 573)', () => {
     expect(rules).toContain('8. Add, never repeat.')
     expect(rules).toContain("no line prints more than five of the narrator's words in a row")
     expect(rules).toContain('9. Open drawn.')
-    expect(buildGraphicRequest(input({})).system).not.toContain('Add, never repeat')
+    expect(rules).toContain('never leaving the lower fifth empty')
+    expect(rules).not.toContain('entering as they are spoken')
+    const other = buildGraphicRequest(input({})).system
+    expect(other).not.toContain('Add, never repeat')
+    expect(other).not.toContain('lower fifth')
+    expect(other).toContain('The\n  captions sit below the bottom inset.')
+    expect(other).toContain('entering as they are spoken')
   })
 })

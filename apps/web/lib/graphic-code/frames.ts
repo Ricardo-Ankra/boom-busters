@@ -91,6 +91,8 @@ export interface FramesInput {
   frames?: GraphicFrameSet
   /** The 16:9 frame has no caption band (decision 573), as the design's `fullFrame` says. */
   fullFrame?: boolean
+  /** Tell the critic when the 16:9 frame opens nearly empty (decision 573); it is measured either way. */
+  openDrawn?: boolean
   /** Photograph the review's moments. */
   shots: boolean
   /**
@@ -677,7 +679,11 @@ async function inspectWith(
       if (ink >= EMPTY_FRAME_INK) break
       result.emptyMs = atMs
     }
-    if ((result.emptyMs ?? 0) >= GRAPHIC_EMPTY_OPENING_MS && size.orientation === 'landscape') {
+    if (
+      input.openDrawn &&
+      size.orientation === 'landscape' &&
+      (result.emptyMs ?? 0) >= GRAPHIC_EMPTY_OPENING_MS
+    ) {
       note(
         `the 16:9 frame is still nearly empty at ${(result.emptyMs! / 1000).toFixed(1)} s; draw the subject from the first frame`,
       )

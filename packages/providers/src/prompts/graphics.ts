@@ -161,6 +161,21 @@ const DOCUMENTARY_GRAPHIC_RULES = `
    second, and the build goes on from there. One small line of type on an empty ground
    for a second or more is a black screen to the viewer.`
 
+/** What the insets mean where the 16:9 frame has a caption band, and where it has none (decision 573). */
+const SAFE_AREA_BAND = `The
+  captions sit below the bottom inset.`
+const SAFE_AREA_FULL = `In
+  16:9 it is an even margin and the whole frame inside it is yours: centre the composition
+  in it and fill it, never leaving the lower fifth empty. In 9:16 the bottom inset is deep,
+  because the platform's caption sits there.`
+
+/** How type behaves: the narrator's words as they land, or, for a documentary, labels only. */
+const KINETIC_TYPE = `- Kinetic type, not paragraphs: a few words at a time, big, entering as they are spoken.
+  A line can build word by word.`
+const LABEL_TYPE = `- Type labels the drawing, it is not the script: a name, a unit or a figure, big, entering
+  with the thing it names. Where the example sets its sentence in type, take its motion and
+  leave its words.`
+
 /** A millisecond count as the prompt says it: "1.5 seconds", "6 seconds", "900 ms". */
 const secondsWord = (ms: number) => {
   const s = ms / 1000
@@ -419,10 +434,7 @@ The sandbox your code runs in:
   fontFamily. Figures are set in numbers.
 - props.words: the narration, [{text, atMs}], atMs from the slot's start.
 - props.durationMs: the slot's length.
-- props.safeArea: {top, right, bottom, left}, insets in pixels for this frame size. In
-  16:9 it is an even margin and the whole frame inside it is yours: centre the composition
-  in it and fill it, never leaving the lower fifth empty. In 9:16 the bottom inset is deep,
-  because the platform's caption sits there.
+- props.safeArea: {top, right, bottom, left}, insets in pixels for this frame size. ${documentary ? SAFE_AREA_FULL : SAFE_AREA_BAND}
 - props.logos: {[title]: {src, width, height}} for the marks in the Logos list, under
   their exact titles. A mark can be missing: draw it only when props.logos holds it.
 - props.data: on a chart slot, {series: [{label, unit, points: [{x, y}]}], takeaway,
@@ -487,8 +499,7 @@ Craft. You are a motion designer, not a slide builder: the graphic is one idea t
 - A hook in the first half second: something on screen and moving before the first word
   lands, and it is part of the concept (the rule the figure will stand on, the mark the
   quote will open with), not decoration.
-- Kinetic type, not paragraphs: a few words at a time, big, entering as they are spoken.
-  A line can build word by word.
+${documentary ? LABEL_TYPE : KINETIC_TYPE}
 - One dominant idea with secondary detail: one thing is biggest, and the rest supports it.
 - Motion keyed to the spoken words: each new thing said gets its own change, whether an
   entrance, a highlight, a bar growing or a line drawing across.

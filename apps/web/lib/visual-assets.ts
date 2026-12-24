@@ -18,6 +18,7 @@ import {
   applyScores,
   imageLookOf,
   articleIsRenderable,
+  filmIsDocumentary,
   resolveBrandKit,
   PLATE_GENERATIONS,
   setForBrief,
@@ -1318,6 +1319,8 @@ export async function resolveSlotBrief(input: {
         await fetchStockCandidates(brief),
         projectId,
       )
+      const { format, bible } = await channelForProject(db, projectId)
+      if (!filmIsDocumentary(format.intent, bible)) return withChoice(candidates)
       // Read after the scoring, so the slots fetched meanwhile count too.
       const slots = await listShotSlots(db, projectId)
       const inUse = picturesInUse(

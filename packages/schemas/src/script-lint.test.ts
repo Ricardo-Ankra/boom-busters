@@ -600,8 +600,8 @@ describe('scriptLint the opening question', () => {
 describe('scriptLint spoken sources', () => {
   const lint = (contentMd: string, opening?: Parameters<typeof scriptLint>[4]) =>
     scriptLint([{ index: 1, contentMd }], noTarget, 0, undefined, opening)
-  const nameless = (contentMd: string) =>
-    lint(contentMd)
+  const nameless = (contentMd: string, opening?: Parameters<typeof scriptLint>[4]) =>
+    lint(contentMd, opening)
       .filter((f) => f.warning.message === NAMELESS_SOURCE)
       .map((f) => f.warning.sentence)
 
@@ -613,7 +613,11 @@ describe('scriptLint spoken sources', () => {
       'Sources say the board was split.',
       'It was sold for less, according to press coverage.',
     ]
-    expect(nameless(`The office was quiet. ${flagged.join(' ')}`)).toEqual(flagged)
+    const text = `The office was quiet. ${flagged.join(' ')}`
+    expect(nameless(text)).toEqual(flagged)
+    // Those writers are given another rule, so nothing is held against them.
+    expect(nameless(text, { explains: true })).toEqual([])
+    expect(nameless(text, { intent: 'calm' })).toEqual([])
   })
 
   it('leaves a named source, and a report that is a thing, alone', () => {
@@ -632,12 +636,13 @@ describe('scriptLint spoken sources', () => {
     ).toEqual([])
   })
 
-  it('says when a chapter leans on "according to", and never in an explaining film', () => {
+  it('says when a chapter leans on "according to", and only in a documentary', () => {
     const text = `It fell, according to Kong. ${filler(60)}. It rose, according to Fortune. ${filler(60)}.`
     const over = (opening?: Parameters<typeof scriptLint>[4]) =>
       lint(text, opening).filter((f) => f.warning.message.includes('Keep it for accusations'))
     expect(over().map((f) => f.warning.sentence)).toEqual(['It rose, according to Fortune.'])
     expect(over({ explains: true })).toEqual([])
+    expect(over({ intent: 'calm' })).toEqual([])
     expect(
       lint(`It fell, according to Kong. ${filler(60)}.`).some((f) =>
         f.warning.message.includes('Keep it for accusations'),

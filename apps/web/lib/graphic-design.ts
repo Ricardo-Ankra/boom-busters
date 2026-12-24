@@ -118,6 +118,7 @@ export async function designGraphic(
   // an earlier step's memoised copy. The gate sits before the mock branch.
   const channel = await channelForProject(db, context.projectId)
   const inUse = requireCompleteBible(channel)
+  const documentary = filmIsDocumentary(channel.format.intent, inUse.bible)
   if (mockProvidersEnabled()) {
     // The fixture component (decision 295), through the same scan, compile,
     // dry run and facts as a real answer, so the runners, the retyper and the
@@ -139,6 +140,7 @@ export async function designGraphic(
       {
         motion: resolveMotionIdentity(channel.settings),
         ...(options.frame === 'short' ? { frames: frameSetOf(options.frame) } : {}),
+        ...(documentary ? { fullFrame: true } : {}),
       },
     )
     return 'code' in checked
@@ -152,7 +154,7 @@ export async function designGraphic(
   return designGraphicWith(ledgered(context.projectId, inUse.channelId), context, slot, {
     ...options,
     bible: inUse,
-    documentary: filmIsDocumentary(channel.format.intent, inUse.bible),
+    documentary,
     motion,
     exemplar: await channelExemplarFor(
       inUse.channelId,

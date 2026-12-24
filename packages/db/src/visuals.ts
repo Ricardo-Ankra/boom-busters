@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { and, asc, eq, gte, inArray, isNotNull, ne, notInArray, sql } from 'drizzle-orm'
+import { and, asc, eq, gte, inArray, isNotNull, notInArray, sql } from 'drizzle-orm'
 import { rightsGaps, uploadLacksRights } from '@boom-busters/schemas'
 import type {
   ClipSound,
@@ -719,12 +719,20 @@ export async function saveUploadDetails(
   details: UploadDetails,
 ): Promise<ShotSlotRow | undefined> {
   return db.transaction(async (tx) => {
-    const [slot] = await tx
-      .select()
+    const [found] = await tx
+      .select({ projectId: shotSlots.projectId })
       .from(shotSlots)
       .where(eq(shotSlots.id, slotId))
-      .limit(1)
+    if (!found) return undefined
+    // The film's slots are locked in one go and in one order, so two saves from
+    // two tabs queue instead of each holding what the other waits for.
+    const slots = await tx
+      .select()
+      .from(shotSlots)
+      .where(eq(shotSlots.projectId, found.projectId))
+      .orderBy(asc(shotSlots.id))
       .for('update')
+    const slot = slots.find((row) => row.id === slotId)
     if (!slot) return undefined
     const own = slot.candidates as unknown as SlotCandidate[]
     if (!own.some((entry) => entry.id === candidateId && entry.provider === 'upload')) {
@@ -743,12 +751,8 @@ export async function saveUploadDetails(
       return row
     }
 
-    const others = await tx
-      .select()
-      .from(shotSlots)
-      .where(and(eq(shotSlots.projectId, slot.projectId), ne(shotSlots.id, slotId)))
-      .for('update')
-    for (const other of others) {
+    for (const other of slots) {
+      if (other.id === slotId) continue
       const held = other.candidates as unknown as SlotCandidate[]
       const follows = (entry: SlotCandidate) =>
         entry.id === candidateId &&

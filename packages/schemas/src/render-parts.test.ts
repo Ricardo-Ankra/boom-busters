@@ -322,6 +322,27 @@ describe('withoutHeldFrames (decision 573)', () => {
     ])
   })
 
+  it('lets a heard clip hold its first frame while the narrator finishes, and no longer', () => {
+    const clip = (fromMs: number, trimStartMs: number) =>
+      ({
+        overlays: [],
+        slots: [
+          {
+            startMs: 5_000,
+            durationMs: 12_000,
+            payload: {
+              kind: 'video',
+              trimStartMs,
+              heard: { atMs: 4_000, durationMs: 6_000, fromMs },
+            },
+          },
+        ],
+      }) as unknown as Timeline
+    // 1 s of source before the words, 4 s of narration to cover: it waits 3 s.
+    expect(heldSpans(clip(1_000, 0))).toEqual([{ startMs: 5_000, endMs: 8_000 }])
+    expect(heldSpans(clip(20_000, 16_000))).toEqual([])
+  })
+
   it('passes a film whose only freezes are its own stills, graphics and cards', () => {
     const issues = [freeze(200, 4_900), freeze(8_100, 1_800), freeze(13_000, 5_200)]
     expect(withoutHeldFrames(report(issues), heldSpans(timeline))).toEqual(report([]))

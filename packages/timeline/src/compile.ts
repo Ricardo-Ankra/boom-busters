@@ -34,6 +34,7 @@ import type {
 import { anchorSlots, anchorWordRanges } from './anchor'
 import type { ParagraphSpan } from './anchor'
 import { buildDuckingCurve, DEFAULT_RISE_THRESHOLD_MS } from './ducking'
+import { heardSpans } from './footage'
 import { chapterCuePoints } from './music'
 import { CLIP_BREATH_MS, planClipPauses, holdShortfallMs, planReadingPauses } from './reading-hold'
 import type { ReadingHoldReport } from './reading-hold'
@@ -622,7 +623,6 @@ export function compileTimelineWithReport(input: CompileInput): {
 
   // Each heard clip on its slot's own clock, once every start has settled. The
   // picture leads into the heard stretch, so the words land on moving lips.
-  const heardSpans: { startMs: number; durationMs: number }[] = []
   for (const { clip, slot } of clipSlots) {
     if (slot.payload.kind !== 'video') continue
     const startMs = clip.cutMs + shiftAt(clip.cutMs - 1) + CLIP_BREATH_MS
@@ -632,7 +632,6 @@ export function compileTimelineWithReport(input: CompileInput): {
       trimStartMs: Math.max(0, clip.sound.fromMs - atMs),
       heard: { atMs, ...clip.sound },
     }
-    heardSpans.push({ startMs, durationMs: clip.sound.durationMs })
   }
 
   const music = input.music
@@ -640,7 +639,7 @@ export function compileTimelineWithReport(input: CompileInput): {
         r2Key: input.music.r2Key,
         ...(input.music.durationMs ? { durationMs: input.music.durationMs } : {}),
         gainDb: input.brand.music.bedGainDb,
-        duckingCurve: buildDuckingCurve([...narration, ...heardSpans], {
+        duckingCurve: buildDuckingCurve([...narration, ...heardSpans(slots)], {
           bedGainDb: input.brand.music.bedGainDb,
           duckDepthDb: input.brand.music.duckDepthDb,
         }),

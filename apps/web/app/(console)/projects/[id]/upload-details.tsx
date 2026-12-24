@@ -31,14 +31,7 @@ function knownLink(candidate: SlotCandidate): string {
 
 const seconds = (ms: number) => String(Math.round(ms / 100) / 10)
 
-export function UploadDetails({
-  slotId,
-  projectId,
-  candidate,
-  busy,
-  pressed = null,
-  act,
-}: {
+interface UploadDetailsProps {
   slotId: string
   projectId: string
   candidate: SlotCandidate
@@ -51,10 +44,53 @@ export function UploadDetails({
     success: string,
     press?: string,
   ) => Promise<ActionResult>
-}) {
-  const id = React.useId()
+}
+
+/** A reused clip is heard once, where it was first shown. */
+const canBeHeard = (candidate: SlotCandidate) =>
+  candidate.kind === 'video' && candidate.reusedFrom === undefined
+
+export function UploadDetails(props: UploadDetailsProps) {
+  const { candidate, busy } = props
   const complete = rightsGaps(candidate.rights).length === 0
   const [editing, setEditing] = React.useState(false)
+
+  // The form is mounted afresh each time, so it always opens on what is stored:
+  // the answer may have come from another card that shows the same file.
+  if (!complete || editing) {
+    return <DetailsForm {...props} complete={complete} onDone={() => setEditing(false)} />
+  }
+  return (
+    <div
+      className="flex flex-wrap items-center gap-2 text-[12px] text-[var(--color-text-secondary)]"
+      role="group"
+      aria-label="Footage details"
+    >
+      <span>
+        {RIGHTS_LABELS[candidate.rights!.basis]}
+        {candidate.rights!.owner ? ` · ${candidate.rights!.owner}` : ''}
+        {candidate.sound
+          ? ` · heard for ${seconds(candidate.sound.durationMs)} s from ${seconds(candidate.sound.fromMs)} s`
+          : ''}
+      </span>
+      <Button variant="ghost" disabled={busy} onClick={() => setEditing(true)}>
+        {canBeHeard(candidate) ? 'Edit source and sound' : 'Edit source'}
+      </Button>
+    </div>
+  )
+}
+
+function DetailsForm({
+  slotId,
+  projectId,
+  candidate,
+  busy,
+  pressed = null,
+  act,
+  complete,
+  onDone,
+}: UploadDetailsProps & { complete: boolean; onDone: () => void }) {
+  const id = React.useId()
   const [basis, setBasis] = React.useState<RightsBasis | ''>(candidate.rights?.basis ?? '')
   const [link, setLink] = React.useState(candidate.rights?.sourceUrl ?? knownLink(candidate))
   const [owner, setOwner] = React.useState(candidate.rights?.owner ?? '')
@@ -66,29 +102,10 @@ export function UploadDetails({
   )
   const [subtitle, setSubtitle] = React.useState(candidate.sound?.subtitle ?? '')
 
-  // A reused clip is heard once, where it was first shown.
-  const canBeHeard = candidate.kind === 'video' && candidate.reusedFrom === undefined
-
-  if (complete && !editing) {
-    return (
-      <div
-        className="flex flex-wrap items-center gap-2 text-[12px] text-[var(--color-text-secondary)]"
-        role="group"
-        aria-label="Footage details"
-      >
-        <span>
-          {RIGHTS_LABELS[candidate.rights!.basis]}
-          {candidate.rights!.owner ? ` · ${candidate.rights!.owner}` : ''}
-          {candidate.sound
-            ? ` · heard for ${seconds(candidate.sound.durationMs)} s from ${seconds(candidate.sound.fromMs)} s`
-            : ''}
-        </span>
-        <Button variant="ghost" disabled={busy} onClick={() => setEditing(true)}>
-          {canBeHeard ? 'Edit source and sound' : 'Edit source'}
-        </Button>
-      </div>
-    )
-  }
+  const soundOffered = canBeHeard(candidate)
+  // What the chosen answer asks for; a field it hides is not sent either.
+  const asksSource = basis !== '' && basis !== 'own'
+  const asksReason = basis === 'commentary'
 
   const save = () => {
     const trimmed = (value: string) => (value.trim() === '' ? undefined : value.trim())
@@ -98,12 +115,12 @@ export function UploadDetails({
         saveUploadDetailsAction(projectId, slotId, candidate.id, {
           rights: {
             basis,
-            sourceUrl: trimmed(link),
-            owner: trimmed(owner),
-            reason: trimmed(reason),
+            sourceUrl: asksSource ? trimmed(link) : undefined,
+            owner: asksSource ? trimmed(owner) : undefined,
+            reason: asksReason ? trimmed(reason) : undefined,
           },
           sound:
-            canBeHeard && heard
+            soundOffered && heard
               ? {
                   fromMs: Math.round(Number(from) * 1000),
                   durationMs: Math.round(Number(length) * 1000),
@@ -114,7 +131,7 @@ export function UploadDetails({
       'Footage details saved',
       'upload-details',
     ).then((result) => {
-      if (result.ok) setEditing(false)
+      if (result.ok) onDone()
     })
   }
 
@@ -146,7 +163,7 @@ export function UploadDetails({
           ))}
         </Select>
       </div>
-      {basis !== '' && basis !== 'own' ? (
+      {asksSource ? (
         <>
           <div className="flex flex-col gap-1">
             <Label htmlFor={`${id}-link`}>Link to the original</Label>
@@ -174,7 +191,7 @@ export function UploadDetails({
           </div>
         </>
       ) : null}
-      {basis === 'commentary' ? (
+      {asksReason ? (
         <div className="flex flex-col gap-1">
           <Label htmlFor={`${id}-reason`}>What does the narration say about it?</Label>
           <Input
@@ -190,7 +207,7 @@ export function UploadDetails({
           </p>
         </div>
       ) : null}
-      {canBeHeard ? (
+      {soundOffered ? (
         <>
           <div>
             <Button
@@ -255,7 +272,7 @@ export function UploadDetails({
           Save footage details
         </Button>
         {complete ? (
-          <Button type="button" variant="ghost" onClick={() => setEditing(false)}>
+          <Button type="button" variant="ghost" onClick={onDone}>
             Cancel
           </Button>
         ) : null}

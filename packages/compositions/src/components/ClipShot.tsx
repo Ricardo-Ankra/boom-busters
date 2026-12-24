@@ -1,5 +1,13 @@
 import type { BrandKitTokens, CropFocus, SlotPayload } from '@boom-busters/schemas'
-import { AbsoluteFill, interpolate, Sequence, useCurrentFrame, useVideoConfig } from 'remotion'
+import { clipWaitMs } from '@boom-busters/schemas'
+import {
+  AbsoluteFill,
+  Freeze,
+  interpolate,
+  Sequence,
+  useCurrentFrame,
+  useVideoConfig,
+} from 'remotion'
 import { safeArea } from '../lib/graphic'
 import { mediaUrl, msToFrames, previewMediaUrl } from '../lib/motion'
 import { frameScale, typeStyle, withAlpha } from './brand'
@@ -10,7 +18,8 @@ export type VideoPayload = Extract<SlotPayload, { kind: 'video' }>
 /**
  * A clip slot (decision 573). Most clips are silent under the narration. One
  * with a `heard` stretch plays in three parts of the same source: silent while
- * the narrator finishes the sentence, heard while the narrator waits, and
+ * the narrator finishes the sentence (on its first frame, where the source has
+ * nothing earlier to show), heard while the narrator waits, and
  * silent again for the breath before they go on.
  */
 export function ClipShot({
@@ -39,12 +48,21 @@ export function ClipShot({
     )
   }
   const from = msToFrames(heard.atMs, fps)
+  const wait = msToFrames(clipWaitMs(payload), fps)
+  const leadFromMs = Math.min(payload.trimStartMs ?? 0, heard.fromMs)
   const length = msToFrames(heard.durationMs, fps)
   return (
     <AbsoluteFill>
-      {from > 0 ? (
-        <Sequence durationInFrames={from} name="clip under narration">
-          <StockClip {...shared} trimStartMs={payload.trimStartMs ?? 0} />
+      {wait > 0 ? (
+        <Sequence durationInFrames={wait} name="clip waiting">
+          <Freeze frame={0}>
+            <StockClip {...shared} trimStartMs={leadFromMs} />
+          </Freeze>
+        </Sequence>
+      ) : null}
+      {from > wait ? (
+        <Sequence from={wait} durationInFrames={from - wait} name="clip under narration">
+          <StockClip {...shared} trimStartMs={leadFromMs} />
         </Sequence>
       ) : null}
       <Sequence from={from} durationInFrames={length} name="clip heard" premountFor={fps * 2}>

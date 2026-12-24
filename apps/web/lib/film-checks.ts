@@ -247,6 +247,48 @@ export function boardFilmNotes(input: {
   ]
 }
 
+/**
+ * Clips the board set to be heard that the compiled film plays silent. The
+ * compiler needs the shot's own words to stop after and a sentence to come
+ * back to, so a shot cut short by the next one, or on the film's last words,
+ * keeps the narrator talking over it.
+ */
+export function silencedClipNotes(
+  timeline: Timeline,
+  shots: readonly { startMs: number; candidates: readonly SlotCandidate[] }[],
+): string[] {
+  return shots.flatMap(({ startMs, candidates }) => {
+    const chosen = candidates.find((candidate) => candidate.chosen)
+    if (chosen?.sound === undefined || chosen.r2Key === undefined) return []
+    const plays = timeline.slots.filter(
+      ({ payload }) => payload.kind === 'video' && payload.src.r2Key === chosen.r2Key,
+    )
+    if (plays.some(({ payload }) => payload.kind === 'video' && payload.heard !== undefined)) {
+      return []
+    }
+    return [
+      `the clip at ${timecode(plays[0]?.startMs ?? startMs)} is set to be heard but plays silent: the next shot starts before its words end, or no sentence follows it; move it to an earlier sentence`,
+    ]
+  })
+}
+
+/** How long the film's first shot stays nearly empty, from the brief its design came from. */
+export function firstShotEmptyMs(
+  timeline: Timeline,
+  briefs: readonly (ShotBrief | null)[],
+): number {
+  const first = [...timeline.slots].sort((a, b) => a.startMs - b.startMs)[0]
+  if (first?.payload.kind !== 'graphic-code') return 0
+  const { compiled } = first.payload
+  // Matched on the design itself: a slot skipped at compile, or one redesigned
+  // since, says nothing about what this film opens on.
+  for (const brief of briefs) {
+    if (brief?.type !== 'graphic' && brief?.type !== 'chart') continue
+    if (brief.code?.compiled === compiled) return brief.code.emptyMs ?? 0
+  }
+  return 0
+}
+
 /** A picture may arrive this late and still be the film's first frame. */
 const OPENING_GAP_MS = 100
 

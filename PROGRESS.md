@@ -17508,12 +17508,26 @@ Decisions made
   owner's switch in Settings.
 - A reused clip is silent: it is heard where it was first shown.
 - One score per film stays, at the owner's word.
+- The final review found the caption-band layout, the empty-opening finding, the
+  source text beside scenes, the two spoken-source checks and the stock order
+  reaching every channel. All five are a documentary's now, and master's
+  captured graphics prompts pass unedited. The board's and Assemble's checks
+  are for every film.
+- Whoever builds a ducking curve reads the heard clips with the narration
+  (`heardSpans`): the compiler, a bed swap and a Short. A Short plays a heard
+  clip whole or silent, never part of a sentence.
+- A clip with less picture before its words than the narrator has left to say
+  waits on its first frame (`clipWaitMs`) instead of playing those seconds twice.
+- A clip set to be heard that the compiler has to keep silent is named on the
+  Assemble screen.
 
 Not built
 
 - Maps drawn by the graphics designer: the map is still the house component,
   now in the house motion.
 - Uploads made inside a Short's own studio are not asked for their rights yet.
+- A heard clip plays at the level it was uploaded at; nothing matches it to the
+  narrator.
 
 **Ships with three deploys, in this order: the broker stack, the Remotion
 site, then Vercel.** The broker bundles the timeline schema and an older one

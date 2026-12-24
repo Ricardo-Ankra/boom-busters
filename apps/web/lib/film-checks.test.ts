@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { ShotBrief, Timeline } from '@boom-busters/schemas'
+import type { ShotBrief, SlotCandidate, Timeline } from '@boom-busters/schemas'
 import { defaultFormat } from '@boom-busters/schemas'
 import {
   boardFilmNotes,
@@ -7,10 +7,12 @@ import {
   drawnShareNotes,
   drawnShotNotes,
   filmPace,
+  firstShotEmptyMs,
   heardShareNotes,
   openingFault,
   repeatedMapNotes,
   retypedShare,
+  silencedClipNotes,
   slowPaceNotes,
   timelineFilmNotes,
 } from './film-checks'
@@ -189,6 +191,63 @@ describe('the two readings', () => {
       overlays: [{ kind: 'titleCard', startMs: 0, durationMs: 900, props: { title: 'A film' } }],
     })
     expect(openingFault(titled, 0)).toBeUndefined()
+  })
+
+  it('reads the first shot of the compiled film, not the first card on the board', () => {
+    const design = (compiled: string, emptyMs?: number) =>
+      ({
+        type: 'graphic',
+        code: { compiled, ...(emptyMs ? { emptyMs } : {}) },
+      }) as unknown as ShotBrief
+    const opens = (compiled: string) =>
+      timeline(0, {
+        slots: [
+          {
+            type: 'graphic',
+            startMs: 0,
+            durationMs: 3_000,
+            payload: { kind: 'graphic-code', compiled },
+          },
+        ] as unknown as Timeline['slots'],
+      })
+    const briefs = [design('skipped', 5_000), null, design('plays', 2_000)]
+    expect(firstShotEmptyMs(opens('plays'), briefs)).toBe(2_000)
+    // Redesigned since this film was compiled: nothing is known about what plays.
+    expect(firstShotEmptyMs(opens('older'), briefs)).toBe(0)
+    expect(firstShotEmptyMs(timeline(0), briefs)).toBe(0)
+  })
+
+  it('names a clip that was set to be heard and plays silent', () => {
+    const clip = (heard: boolean) =>
+      timeline(0, {
+        slots: [
+          {
+            type: 'archival',
+            startMs: 65_000,
+            durationMs: 9_000,
+            payload: {
+              kind: 'video',
+              src: { r2Key: 'a.mp4' },
+              ...(heard ? { heard: { atMs: 0, durationMs: 5_000, fromMs: 0 } } : {}),
+            },
+          },
+        ] as unknown as Timeline['slots'],
+      })
+    const board = (sound: boolean) => [
+      {
+        startMs: 60_000,
+        candidates: [
+          {
+            chosen: true,
+            r2Key: 'a.mp4',
+            ...(sound ? { sound: { fromMs: 0, durationMs: 5_000 } } : {}),
+          },
+        ] as unknown as SlotCandidate[],
+      },
+    ]
+    expect(silencedClipNotes(clip(false), board(true))[0]).toMatch(/clip at 1:05 .*plays silent/)
+    expect(silencedClipNotes(clip(true), board(true))).toEqual([])
+    expect(silencedClipNotes(clip(false), board(false))).toEqual([])
   })
 
   it('reads heard clips and a drawn opening off the compiled film', () => {

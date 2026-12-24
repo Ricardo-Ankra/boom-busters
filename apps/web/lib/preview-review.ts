@@ -10,11 +10,12 @@ import {
   estimateRenderCostUsd,
   filmIsDocumentary,
   ShotBriefSchema,
+  SlotCandidateSchema,
   timelineDurationMs,
   TimelineSchema,
 } from '@boom-busters/schemas'
 import type { Timeline } from '@boom-busters/schemas'
-import { openingFault, timelineFilmNotes } from './film-checks'
+import { firstShotEmptyMs, openingFault, silencedClipNotes, timelineFilmNotes } from './film-checks'
 
 /**
  * What the Preview & render screen (build spec section 11.3, Gate 5a) needs
@@ -120,14 +121,17 @@ async function filmChecks(
     channelForProject(db, projectId),
     listShotSlots(db, projectId),
   ])
-  const first = ShotBriefSchema.safeParse(slots[0]?.brief)
-  const code =
-    first.success && (first.data.type === 'graphic' || first.data.type === 'chart')
-      ? first.data.code
-      : undefined
+  const briefs = slots.map((slot) => ShotBriefSchema.safeParse(slot.brief).data ?? null)
+  const shots = slots.map((slot) => ({
+    startMs: slot.startMs,
+    candidates: SlotCandidateSchema.array().safeParse(slot.candidates).data ?? [],
+  }))
   return {
-    fault: openingFault(timeline, code?.emptyMs ?? 0),
-    notes: timelineFilmNotes(timeline, format, filmIsDocumentary(format.intent, bible)),
+    fault: openingFault(timeline, firstShotEmptyMs(timeline, briefs)),
+    notes: [
+      ...silencedClipNotes(timeline, shots),
+      ...timelineFilmNotes(timeline, format, filmIsDocumentary(format.intent, bible)),
+    ],
   }
 }
 

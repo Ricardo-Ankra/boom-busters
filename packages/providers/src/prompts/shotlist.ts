@@ -83,6 +83,8 @@ const graphicIntentRules = (beat: string): string => `${beat}
   first, and is empty when the beat rests on none. "intent" is at most ${GRAPHIC_INTENT_MAX} characters.`
 
 export const GRAPHIC_INTENT_RULES = graphicIntentRules(ANY_BEAT)
+/** The same rules for a documentary, whose graphics never retype the narrator (decision 573). */
+export const DOCUMENTARY_INTENT_RULES = graphicIntentRules(EARNED_BEAT)
 
 /** The share of a documentary's narration its drawn shots should carry, and the most (decision 573). */
 export const DRAWN_SHARE_AIM = 0.2
@@ -565,7 +567,7 @@ ${peopleRules(input.bible, input.protagonist)}${GROUP_FRAMING_RULE(MAX_CHARACTER
 - "social" puts a REAL post from X on screen as a card. Use a social shot where the narration quotes or refers to a post on X that a claim cites.
   Cite the claim NUMBER marked X POST in the list above; any other claim has no post behind it.
   Never write the post's words, the account's name, its handle or the date: the app reads them from the post.
-- ${input.documentary ? graphicIntentRules(EARNED_BEAT) : GRAPHIC_INTENT_RULES}
+- ${input.documentary ? DOCUMENTARY_INTENT_RULES : GRAPHIC_INTENT_RULES}
   ${GRAPHIC_NOT_A_CHART}
 - Narration may contain bracketed tags — [pause], [sighs]. They are direction
   for the narrator, not content; never plan a visual around one and never quote

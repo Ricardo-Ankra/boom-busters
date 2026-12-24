@@ -107,13 +107,17 @@ const answer = (over: Partial<PlannedGraphicCode> = {}): PlannedGraphicCode => (
 describe('graphicCodeIssue (decision 295)', () => {
   it('keeps a count-up whose passing values flicker by, citing its claim by id', () => {
     const planned = answer()
-    expect(graphicCodeIssue(planned, CONTEXT, slot(GRAPHIC))).toEqual({
+    const kept = graphicCodeIssue(planned, CONTEXT, slot(GRAPHIC))
+    // Only a documentary's frame is laid out without a caption band (decision 573).
+    expect(graphicCodeIssue(planned, CONTEXT, slot(GRAPHIC), { fullFrame: true })).toEqual({
+      code: { ...('code' in kept ? kept.code : {}), fullFrame: true },
+    })
+    expect(kept).toEqual({
       code: {
         version: 1,
         source: planned.source,
         compiled: expect.stringContaining('function Graphic()'),
         motion: 2,
-        fullFrame: true,
         title: 'Raised in one round',
         facts: [{ text: '$4bn', claimId: A }],
         words: WORDS,

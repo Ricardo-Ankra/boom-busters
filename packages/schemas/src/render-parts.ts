@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { QcReportSchema, type LoudnormMeasurement, type QcReport } from './broker'
 import { UlidSchema } from './ids'
-import { timelineDurationMs, type Timeline } from './timeline'
+import { clipWaitMs, timelineDurationMs, type Timeline } from './timeline'
 
 /** A master up to this long renders as one piece; longer renders in parts. */
 export const RENDER_SINGLE_MAX_SEC = 1800
@@ -199,15 +199,22 @@ export interface HeldSpan {
 /**
  * Where a held frame is the film's own doing (decision 573): under a still
  * picture, a chart, a map, a graphic or a card. Moving footage is left out,
- * so a clip that runs dry and freezes is still found.
+ * so a clip that runs dry and freezes is still found, all but the first frame
+ * a heard clip waits on (`clipWaitMs`).
  */
 export function heldSpans(timeline: Timeline): HeldSpan[] {
   const cards = timeline.overlays.filter(
     (overlay) => overlay.kind === 'chapterCard' || overlay.kind === 'titleCard',
   )
-  return [...timeline.slots.filter((slot) => slot.payload.kind !== 'video'), ...cards].map(
-    ({ startMs, durationMs }) => ({ startMs, endMs: startMs + durationMs }),
-  )
+  const stills = timeline.slots.flatMap(({ startMs, durationMs, payload }) => {
+    if (payload.kind !== 'video') return [{ startMs, durationMs }]
+    const waitMs = clipWaitMs(payload)
+    return waitMs > 0 ? [{ startMs, durationMs: waitMs }] : []
+  })
+  return [...stills, ...cards].map(({ startMs, durationMs }) => ({
+    startMs,
+    endMs: startMs + durationMs,
+  }))
 }
 
 /** The scan reads a hold's edges to within a transition of the cut. */

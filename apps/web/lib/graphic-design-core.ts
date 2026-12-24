@@ -418,7 +418,10 @@ interface FramesOptions {
    * is painted. A flat ground when absent.
    */
   brandLook?: { graphicGround?: GraphicGround }
-  /** The film tells a plot (`filmIsDocumentary`): the designer is told never to retype the narrator. */
+  /**
+   * The film tells a plot (`filmIsDocumentary`): the designer is told never to
+   * retype the narrator and to open drawn, on a frame with no caption band.
+   */
   documentary?: boolean
   /**
    * Told each refusal, review outcome, skip and failure, one line each, so the
@@ -474,6 +477,7 @@ function inspector(
           : {}),
         ...(frames === 'both' ? {} : { frames }),
         ...(code.fullFrame ? { fullFrame: true } : {}),
+        ...(options.documentary ? { openDrawn: true } : {}),
         ...mode,
         timeoutMs: Math.min(INSPECT_MAX_MS, left),
       })
@@ -585,6 +589,7 @@ export async function designGraphicWith(
           const checked = graphicCodeIssue(parseGraphicCode(text, note), context, checkSlot, {
             motion: options.motion ?? DEFAULT_MOTION_IDENTITY,
             ...(frames === 'both' ? {} : { frames }),
+            ...(options.documentary ? { fullFrame: true } : {}),
           })
           if ('issue' in checked) return refuse(checked.issue)
           const inspected = await inspect(checked.code, { shots: false, measure: true })
@@ -866,6 +871,7 @@ export async function reviewGraphicWith(
       checked = graphicCodeIssue(parseGraphicCode(fixReply.text), context, checkSlot, {
         motion,
         ...(frameSet === 'both' ? {} : { frames: frameSet }),
+        ...(options.documentary ? { fullFrame: true } : {}),
       })
     } catch (error) {
       if (!(error instanceof ValidationError)) throw error

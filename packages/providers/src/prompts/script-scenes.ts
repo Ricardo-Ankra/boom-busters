@@ -66,9 +66,19 @@ export function sceneLines(dossier: {
 /** How the source text beside a scene may be used; printed only when a scene carries some. */
 export const SOURCE_TEXT_RULE = `Source text, between « and », is the source's own words. Where it prints, inside quotation marks, words a named person said or wrote, the narration may quote them: exactly as printed, in quotation marks, with the speaker named, at most about twenty words at a time. The rest of it is the journalist's sentence and is never presented as speech. Words printed in another language are paraphrased, never quoted.`
 
-/** The scenes numbered S1, S2, so a scene stays apart from a claim number. */
-export function sceneList(scenes: readonly string[]): string {
-  if (scenes.length === 0) return 'No scenes.'
+/** A scene line as it was before it carried its source text, which always ends the line. */
+const withoutSourceText = (scene: string): string => {
+  const at = scene.indexOf(SOURCE_TEXT_OPEN)
+  return at === -1 ? scene : scene.slice(0, at)
+}
+
+/**
+ * The scenes numbered S1, S2, so a scene stays apart from a claim number. Only
+ * a documentary's writer is shown the sources' own words (decision 573).
+ */
+export function sceneList(given: readonly string[], documentary = false): string {
+  if (given.length === 0) return 'No scenes.'
+  const scenes = documentary ? given : given.map(withoutSourceText)
   const list = scenes.map((scene, at) => `[S${at + 1}] ${scene}`).join('\n')
   return scenes.some((scene) => scene.includes(SOURCE_TEXT_OPEN))
     ? `${list}\n\n${SOURCE_TEXT_RULE}`

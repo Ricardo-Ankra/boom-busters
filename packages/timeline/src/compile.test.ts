@@ -27,6 +27,7 @@ import { SHORT_RULES } from '@boom-busters/schemas'
 import type { CompileInput, CompileSlot } from './compile'
 import type { GraphicCodePayload } from '@boom-busters/schemas'
 import { DEFAULT_RISE_THRESHOLD_MS, gainAt } from './ducking'
+import { swapMusicBed } from './music'
 import { compileShortTimeline } from './short'
 import { offsetCaptions, snapToScript } from './snap'
 
@@ -1244,6 +1245,41 @@ describe('a clip with its own sound', () => {
       ],
     })
     expect(timeline.slots[0]!.payload).not.toHaveProperty('heard')
+  })
+
+  it('keeps the music down under the clip when the producer picks another bed', () => {
+    const timeline = compileTimeline(withClip())
+    const swapped = swapMusicBed(timeline, { r2Key: 'boom-busters/music/other.mp3' })
+    expect(swapped.music!.duckingCurve).toEqual(timeline.music!.duckingCurve)
+  })
+
+  it('plays whole in a Short or not at all', () => {
+    const master = compileTimeline(withClip())
+    const [clip, following] = [master.slots[0]!, master.slots[1]!]
+    // The next shot usually waits for its first word, a moment into its paragraph.
+    clip.durationMs += 400
+    following.startMs += 400
+    following.durationMs -= 400
+    const excerpt = (fromParagraph: number, toParagraph: number) =>
+      compileShortTimeline({
+        master,
+        segmentRef: { chapterId: CHAPTER_ONE, fromParagraph, toParagraph },
+        ending: 'loop',
+        music: { r2Key: 'boom-busters/music/short.mp3' },
+      })
+    // The excerpt opens on the paragraph after the clip, whose tail still shows.
+    const after = master.narration.find((piece) => piece.paragraphIndex === 1)!
+    expect(clip.startMs + clip.durationMs).toBeGreaterThan(after.startMs)
+    const next = excerpt(1, 1)
+    expect(next.slots[0]!.payload).toMatchObject({ kind: 'video' })
+    expect(next.slots[0]!.payload).not.toHaveProperty('heard')
+    // The excerpt that holds both paragraphs keeps the words, and the music stays under them.
+    const both = excerpt(0, 1)
+    const [slot] = both.slots
+    if (slot?.payload.kind !== 'video' || !slot.payload.heard) throw new Error('no heard clip')
+    const { duckDepthDb, bedGainDb } = both.brand.music
+    const middle = slot.startMs + slot.payload.heard.atMs + 3_000
+    expect(gainAt(both.music!.duckingCurve, middle)).toBe(bedGainDb + duckDepthDb)
   })
 
   it('goes into a Short of a minute at most, because a claim blocks a longer one', () => {

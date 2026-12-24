@@ -110,12 +110,19 @@ describe("a scene's source text", () => {
     const lines = withQuote('"We were warned,"  she said.')
     expect(lines[0]).toContain('Source text: «"We were warned," she said.»')
     expect(lines[1]).not.toContain('Source text')
-    expect(sceneList(lines)).toContain(SOURCE_TEXT_RULE)
+    expect(sceneList(lines, true)).toContain(SOURCE_TEXT_RULE)
+    expect(sceneList(lines, true)).toContain('Source text: «')
   })
 
   it('prints nothing for a quote nobody found, and no rule without any', () => {
     expect(withQuote('"We were warned."', false)[0]).not.toContain('Source text')
-    expect(sceneList(withQuote(null))).not.toContain(SOURCE_TEXT_RULE)
+    expect(sceneList(withQuote(null), true)).not.toContain(SOURCE_TEXT_RULE)
+  })
+
+  it('shows them to a documentary only: any other film reads the lines it always read', () => {
+    expect(sceneList(withQuote('« Nous étions prévenus » and "We were warned."'))).toBe(
+      sceneList(withQuote(null)),
+    )
   })
 
   it('cuts a long one', () => {

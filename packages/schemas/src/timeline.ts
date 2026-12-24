@@ -205,6 +205,18 @@ export const VideoPayloadSchema = z.object({
   ...footageNote,
 })
 
+/**
+ * How long a heard clip waits on its first frame. The picture runs up to the
+ * heard stretch in one piece, and where the source has less before it than the
+ * narrator has left to say, it holds its first frame for the rest rather than
+ * playing the same seconds twice.
+ */
+export function clipWaitMs(payload: z.infer<typeof VideoPayloadSchema>): number {
+  if (payload.heard === undefined) return 0
+  const leadMs = Math.max(0, payload.heard.fromMs - (payload.trimStartMs ?? 0))
+  return Math.max(0, payload.heard.atMs - leadMs)
+}
+
 /** Chart data is embedded, with the claims it came from — auditable forever. */
 export const ChartPayloadSchema = z.object({
   kind: z.literal('chart'),

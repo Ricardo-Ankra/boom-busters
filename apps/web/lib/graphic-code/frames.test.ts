@@ -310,8 +310,9 @@ describe.skipIf(!(await browserAvailable()))(
     </Remotion.AbsoluteFill>
   )
 }`
-      const inspect = (from: number) =>
+      const inspect = (from: number, openDrawn = true) =>
         browserFrames().inspect({
+          ...(openDrawn ? { openDrawn: true } : {}),
           compiled: stored(panel(from)),
           props,
           durationMs: 3000,
@@ -324,6 +325,10 @@ describe.skipIf(!(await browserAvailable()))(
       expect(late.findings).toContain(
         'the 16:9 frame is still nearly empty at 1.5 s; draw the subject from the first frame',
       )
+      // Another channel's critic is not told; the board still knows.
+      const quiet = await inspect(50, false)
+      expect(quiet.emptyMs).toBe(1500)
+      expect(quiet.findings).toEqual([])
       const prompt = await inspect(0)
       expect(prompt.emptyMs).toBe(0)
       expect(prompt.findings).toEqual([])

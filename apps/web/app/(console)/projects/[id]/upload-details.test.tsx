@@ -91,6 +91,55 @@ describe('UploadDetails', () => {
     expect(screen.getByLabelText('Whose footage is this?')).toHaveValue('press')
   })
 
+  it('opens on what is stored, not on an edit that was cancelled', async () => {
+    const press = {
+      basis: 'press' as const,
+      sourceUrl: 'https://example.com/p',
+      owner: 'Mistral AI',
+    }
+    show(upload({ kind: 'video', rights: press }))
+    await userEvent.click(screen.getByRole('button', { name: 'Edit source and sound' }))
+    await userEvent.type(screen.getByLabelText('Who made it, as the film credits them'), ' x')
+    await userEvent.click(screen.getByRole('button', { name: 'Play with its own sound' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Edit source and sound' }))
+    expect(screen.getByLabelText('Who made it, as the film credits them')).toHaveValue('Mistral AI')
+    expect(screen.getByRole('button', { name: 'Play with its own sound' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    )
+  })
+
+  it('shows an answer that arrived from another card with the same file', async () => {
+    const { rerender } = show(upload())
+    const answered = upload({
+      rights: { basis: 'press', sourceUrl: 'https://example.com/p', owner: 'Mistral AI' },
+    })
+    rerender(
+      <UploadDetails slotId="s1" projectId="p1" candidate={answered} busy={false} act={act} />,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Edit source' }))
+    expect(screen.getByLabelText('Whose footage is this?')).toHaveValue('press')
+    expect(screen.getByRole('button', { name: 'Save footage details' })).toBeEnabled()
+  })
+
+  it('sends only what the chosen answer asks for', async () => {
+    show(upload())
+    const basis = screen.getByLabelText('Whose footage is this?')
+    await userEvent.selectOptions(basis, 'press')
+    await userEvent.type(screen.getByLabelText('Link to the original'), 'nonsense')
+    await userEvent.selectOptions(basis, 'own')
+    await userEvent.click(screen.getByRole('button', { name: 'Save footage details' }))
+    expect(actions.saveUploadDetailsAction).toHaveBeenCalledWith(
+      'p1',
+      's1',
+      'upload-abc',
+      expect.objectContaining({
+        rights: { basis: 'own', sourceUrl: undefined, owner: undefined, reason: undefined },
+      }),
+    )
+  })
+
   it('offers no sound on a picture or on a reused clip', () => {
     const { unmount } = show(upload())
     expect(screen.queryByRole('button', { name: 'Play with its own sound' })).toBeNull()

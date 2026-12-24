@@ -7,6 +7,7 @@ import type {
   TimelineSlot,
 } from '@boom-busters/schemas'
 import { buildDuckingCurve } from './ducking'
+import { heardSpans, withoutClipSound } from './footage'
 
 /**
  * The Short compiler (build spec section 7.2 item 7): a pure function from a
@@ -247,16 +248,23 @@ export function compileShortTimeline(input: ShortCompileInput): Timeline {
       const clipFront = Math.max(0, windowStart - slot.startMs)
       const startMs = Math.max(0, slot.startMs - windowStart)
       const endMs = Math.min(slot.startMs + slot.durationMs, windowEnd) - windowStart
+      // A window that opens or closes inside the heard stretch would play part
+      // of a sentence, so there the clip is silent (decision 573).
+      const [heard] = heardSpans([slot])
+      const cutHeard =
+        heard !== undefined &&
+        (heard.startMs < windowStart || heard.startMs + heard.durationMs > windowEnd)
+      const kept = cutHeard ? withoutClipSound(slot.payload) : slot.payload
       const payload =
-        slot.payload.kind === 'video' && clipFront > 0
+        kept.kind === 'video' && clipFront > 0
           ? {
-              ...slot.payload,
-              trimStartMs: (slot.payload.trimStartMs ?? 0) + clipFront,
-              ...(slot.payload.heard
-                ? { heard: { ...slot.payload.heard, atMs: slot.payload.heard.atMs - clipFront } }
+              ...kept,
+              trimStartMs: (kept.trimStartMs ?? 0) + clipFront,
+              ...(kept.heard
+                ? { heard: { ...kept.heard, atMs: kept.heard.atMs - clipFront } }
                 : {}),
             }
-          : slot.payload
+          : kept
       return { ...slot, startMs, durationMs: endMs - startMs, payload }
     })
 
@@ -323,7 +331,7 @@ export function compileShortTimeline(input: ShortCompileInput): Timeline {
     ? {
         r2Key: input.music.r2Key,
         gainDb: master.brand.music.bedGainDb,
-        duckingCurve: buildDuckingCurve(narration, {
+        duckingCurve: buildDuckingCurve([...narration, ...heardSpans(slots)], {
           bedGainDb: master.brand.music.bedGainDb,
           duckDepthDb: master.brand.music.duckDepthDb,
         }),

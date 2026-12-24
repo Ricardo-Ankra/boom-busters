@@ -261,7 +261,8 @@ export const ATTRIBUTION_WORDS = 200
 
 /**
  * Too many spoken sources in one chapter, pinned to the first past the budget.
- * An explaining film is left out: who ran a study is part of the finding.
+ * Neither check reads a calm or an explaining film: who ran a study is part of
+ * the finding, and those writers are given another rule.
  */
 function attributionBudget(contentMd: string, sentences: readonly string[]): Found {
   const limit = Math.ceil(countWords(contentMd) / ATTRIBUTION_WORDS)
@@ -494,8 +495,11 @@ export function scriptLint(
       rhetoricalQuestions(sentences, questionAllowance, explains && chapter.index > 0),
     )
     if (explains) push(chapter.index, recordWords(sentences))
-    push(chapter.index, namelessSources(sentences))
-    if (!explains) push(chapter.index, attributionBudget(chapter.contentMd, sentences))
+    // Only a documentary's writer is told how to attribute (decision 573).
+    if (!explains && opening?.intent !== 'calm') {
+      push(chapter.index, namelessSources(sentences))
+      push(chapter.index, attributionBudget(chapter.contentMd, sentences))
+    }
     if (chapter.index === 0 && fixedLineClosesOpening(opening)) {
       push(chapter.index, openingRunsOn(chapter.contentMd, sentences))
     }

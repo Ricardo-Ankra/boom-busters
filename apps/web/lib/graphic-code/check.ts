@@ -157,6 +157,8 @@ export function graphicCodeIssue(
     motion?: MotionIdentity
     /** The frames the design plays in: both by default, the 9:16 alone for a Short's own (decision 476). */
     frames?: GraphicFrameSet
+    /** A documentary's 16:9 frame has no caption band (decision 573): other films keep theirs. */
+    fullFrame?: boolean
   } = {},
 ): { code: GraphicCode } | { issue: string } {
   const motion = options.motion ?? DEFAULT_MOTION_IDENTITY
@@ -172,7 +174,7 @@ export function graphicCodeIssue(
     durationMs: slot.durationMs,
     props: dryRunProps(context, slot),
     stillMaxMs: motion.stillMaxMs,
-    fullFrame: true,
+    ...(options.fullFrame ? { fullFrame: true } : {}),
     ...(options.frames ? { frames: options.frames } : {}),
   }
   const orientations = frameSizesFor(options.frames).map((size) => size.orientation)
@@ -245,7 +247,7 @@ export function graphicCodeIssue(
       words: slot.words.map((word) => ({ text: word.text, atMs: word.atMs })),
       durationMs: slot.durationMs,
       motion: MOTION_VERSION,
-      fullFrame: true,
+      ...(options.fullFrame ? { fullFrame: true as const } : {}),
       ...(answer.concept ? { concept: answer.concept } : {}),
       ...(answer.storyboard && answer.storyboard.length > 0
         ? { storyboard: answer.storyboard }
