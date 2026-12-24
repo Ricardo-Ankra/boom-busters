@@ -175,6 +175,8 @@ export async function earliestScheduledPointShort(
 export interface ScheduledPublishItem {
   id: string
   targetType: PublishRecordRow['targetType']
+  /** The project for a master, the Short for a Short. */
+  targetId: string
   projectId: string
   projectTitle: string
   /** The project's title for a master, the Short card's title for a Short. */
@@ -232,6 +234,7 @@ export async function scheduledPublishItems(
     ...masters.map((row) => ({
       id: row.record.id,
       targetType: row.record.targetType,
+      targetId: row.record.targetId,
       projectId: row.record.targetId,
       projectTitle: row.projectTitle,
       label: row.projectTitle,
@@ -242,6 +245,7 @@ export async function scheduledPublishItems(
     ...shortRows.map((row) => ({
       id: row.record.id,
       targetType: row.record.targetType,
+      targetId: row.record.targetId,
       projectId: row.projectId,
       projectTitle: titleOf.get(row.projectId) ?? row.projectId,
       label: row.label,

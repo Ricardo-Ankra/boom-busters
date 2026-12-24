@@ -160,8 +160,12 @@ suite('publish bookkeeping', () => {
     // master's is the project's, and both carry the project for the deep link.
     expect(items.map((item) => item.label)).toEqual(['The nine-day collapse', fixtureProject.title])
     expect(items.map((item) => item.projectId)).toEqual([FIXTURE_PROJECT_ID, FIXTURE_PROJECT_ID])
-    expect(items[0]).toMatchObject({ targetType: 'short', status: 'live' })
-    expect(items[1]).toMatchObject({ targetType: 'master', status: 'scheduled' })
+    expect(items[0]).toMatchObject({ targetType: 'short', status: 'live', targetId: slotted!.id })
+    expect(items[1]).toMatchObject({
+      targetType: 'master',
+      status: 'scheduled',
+      targetId: FIXTURE_PROJECT_ID,
+    })
   })
 
   it('countUploadsSince counts starts in the window, failures included', async () => {
