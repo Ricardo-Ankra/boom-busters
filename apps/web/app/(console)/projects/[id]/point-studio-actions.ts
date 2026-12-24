@@ -14,7 +14,6 @@ import {
   savePointShotChoice,
   settlePointWork,
   updateShort,
-  upsertAssetByHash,
 } from '@boom-busters/db'
 import type { ShortRow } from '@boom-busters/db'
 import {
@@ -39,7 +38,6 @@ import {
   PointVoiceRecordSchema,
   pointScriptIssues,
   serialiseError,
-  SlotCandidateSchema,
   TimelineSchema,
   TimelineSlotSchema,
   UlidSchema,
@@ -72,7 +70,7 @@ import {
 } from '@/inngest/lib/point-build'
 import { pointWorkPending, pointWorkStaleBefore } from '@/lib/point-studio-model'
 import { ingestCandidateBytes } from '@/lib/stock-ingest'
-import { deleteObject, headObject, presignPut, R2_PREFIX, storageConfigured } from '@/lib/storage'
+import { presignPictureUpload, storePictureUpload } from '@/lib/picture-upload'
 import { slotFromTeaserCandidate, teaserCandidateReady } from '@/lib/teaser-fetch'
 import {
   fetchStockCandidates,
@@ -558,82 +556,35 @@ function planWithChoice(
 // The owner's own picture (decision 560)
 // ---------------------------------------------------------------------------
 
-/** What a Short's shot takes from the owner's disk: a 9:16 frame is a picture. Not exported: a 'use server' module may only export async functions. */
-const UPLOAD_TYPES: Record<string, string> = {
-  'image/png': 'png',
-  'image/jpeg': 'jpg',
-  'image/webp': 'webp',
-}
-
-/** The long form's Upload own limit, repeated in the studio so a big file fails before it uploads. */
-const UPLOAD_MAX_BYTES = 8 * 1024 * 1024
-
-interface UploadTarget {
-  short: ShortRow
-  plan: PointPlanRecord
-  key: string
-}
-
-/**
- * Everything both upload steps check before touching storage: the Short, the
- * shot, the file's type and fingerprint, and a bucket to put it in. The key is
- * the long form's own upload key, so the same file uploaded twice is one
- * object and one asset.
- */
-async function uploadTarget(
+/** The point Short and its plan, when the shot is one of the plan's. */
+async function uploadShot(
   shortId: string,
   shotIndex: number,
-  fileType: string,
-  contentHash: string,
-): Promise<UploadTarget | { error: string }> {
+): Promise<{ short: ShortRow; plan: PointPlanRecord } | { error: string }> {
   const loaded = await loadPoint(shortId)
   if ('error' in loaded) return { error: loaded.error }
-  const { short } = loaded
-  const plan = PointPlanRecordSchema.safeParse(short.pointPlan)
+  const plan = PointPlanRecordSchema.safeParse(loaded.short.pointPlan)
   if (!plan.success) return { error: 'This Short has no shot plan yet. Re-plan first.' }
   if (!Number.isInteger(shotIndex) || shotIndex < 0 || shotIndex >= plan.data.shots.length) {
     return { error: 'Unknown shot.' }
   }
-  const extension = UPLOAD_TYPES[fileType]
-  if (!extension) return { error: 'Only PNG, JPEG or WebP images can be uploaded for a shot.' }
-  if (!/^[0-9a-f]{64}$/.test(contentHash)) {
-    return { error: 'The file could not be fingerprinted. Try choosing it again.' }
-  }
-  if (!storageConfigured()) {
-    return { error: 'Uploads need R2 configured: there is nowhere to store the file.' }
-  }
-  return {
-    short,
-    plan: plan.data,
-    key: `${R2_PREFIX}/uploads/${short.projectId}/${contentHash}.${extension}`,
-  }
+  return { short: loaded.short, plan: plan.data }
 }
 
-/**
- * Upload a picture for one shot, step one: a presigned PUT, so the bytes go
- * from the browser to R2 and never through a server action (decision 213's
- * shape; Vercel refuses bodies over about 4.5 MB).
- */
+/** Upload a picture for one shot, step one: a presigned PUT (see `lib/picture-upload`). */
 export async function createPointUpload(
   shortId: string,
   shotIndex: number,
   file: { fileType: string; fileSize: number; contentHash: string },
 ): Promise<ActionResult & { url?: string }> {
   await requireOwner()
-  const target = await uploadTarget(shortId, shotIndex, file.fileType, file.contentHash)
+  const target = await uploadShot(shortId, shotIndex)
   if ('error' in target) return { ok: false, error: target.error }
-  if (!Number.isFinite(file.fileSize) || file.fileSize <= 0) {
-    return { ok: false, error: 'That file looks empty.' }
-  }
-  if (file.fileSize > UPLOAD_MAX_BYTES) {
-    return { ok: false, error: `That file is over the ${UPLOAD_MAX_BYTES / 1024 / 1024} MB limit.` }
-  }
-  return { ok: true, url: await presignPut(target.key, file.fileType) }
+  return presignPictureUpload(target.short.projectId, file)
 }
 
 /**
- * Upload a picture for one shot, step two: check the object landed at a legal
- * size, record it as an asset, and put it in the shot. The picture joins the
+ * Upload a picture for one shot, step two: the stored picture joins the
  * Short's pool as an upload and the shot takes it, keeping its crop and
  * motion, in one conditional write (as a pick does), so a re-plan that landed
  * meanwhile is never overwritten. Free: nothing is bought, and the cut changes
@@ -651,41 +602,15 @@ export async function finalisePointUpload(
   },
 ): Promise<ActionResult> {
   await requireOwner()
-  const target = await uploadTarget(shortId, shotIndex, file.fileType, file.contentHash)
+  const target = await uploadShot(shortId, shotIndex)
   if ('error' in target) return { ok: false, error: target.error }
-  const { short, plan, key } = target
+  const { short, plan } = target
   const running = workInFlight(short)
   if (running) return { ok: false, error: busyMessage(running) }
 
-  const head = await headObject(key)
-  if (!head) return { ok: false, error: 'The upload never arrived in storage. Try again.' }
-  if (head.size > UPLOAD_MAX_BYTES) {
-    await deleteObject(key)
-    return { ok: false, error: `That file is over the ${UPLOAD_MAX_BYTES / 1024 / 1024} MB limit.` }
-  }
-
-  const dims = {
-    ...(file.width && file.width > 0 ? { width: Math.round(file.width) } : {}),
-    ...(file.height && file.height > 0 ? { height: Math.round(file.height) } : {}),
-  }
-  const asset = await upsertAssetByHash(db, {
-    kind: 'image',
-    r2Key: key,
-    licence: 'Uploaded by owner',
-    contentHash: file.contentHash,
-    ...dims,
-  })
-  const candidate = SlotCandidateSchema.parse({
-    id: `upload-${file.contentHash.slice(0, 12)}`,
-    provider: 'upload',
-    kind: 'image',
-    sourceUrl: `upload://${file.contentHash}`,
-    assetId: asset.id,
-    r2Key: key,
-    licence: asset.licence,
-    summary: file.fileName.slice(0, 200) || 'Uploaded picture',
-    ...dims,
-  })
+  const stored = await storePictureUpload(short.projectId, file)
+  if (!stored.ok) return stored
+  const { candidate } = stored
   const slot = slotFromTeaserCandidate(candidate, { mocked: mockProvidersEnabled() })
   if (!slot) return { ok: false, error: 'That picture could not become a timeline shot.' }
 
