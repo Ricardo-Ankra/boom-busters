@@ -265,7 +265,7 @@ describeDb('publishModel search brief fields', () => {
   })
 })
 
-describeDb('publishModel tag check fields (decision 563)', () => {
+describeDb('publishModel tag check fields (decision 564)', () => {
   it("carries a Short's spoken words, the tag scores and the note, and the tag price", async () => {
     await seed(db)
     await db.delete(publishRecords)

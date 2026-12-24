@@ -28,7 +28,7 @@ import { scoreTitleList } from '@/lib/title-scoring'
 /**
  * The Publish card's title candidates: the titles a video may carry. Master
  * and Short records both have them, and both are scored on the owner's press
- * (a Short's since decision 563, as a Short; only a master's fresh set is
+ * (a Short's since decision 564, as a Short; only a master's fresh set is
  * scored without a press). A master
  * is refused only while it uploads (a title may still be added to a video that
  * is live). A title in the line-up is changed or removed through the db
@@ -119,7 +119,7 @@ async function scoreCandidates(
     channelId: channel.channelId,
     projectId: target.projectId,
     titles: candidates.map((candidate) => candidate.text),
-    // A Short is scored as a Short (decision 563): VidIQ reads a Shorts title differently.
+    // A Short is scored as a Short (decision 564): VidIQ reads a Shorts title differently.
     type: target.type === 'short' ? 'short' : 'long',
     ...(options.skipWithoutKey ? { skipWithoutKey: true } : {}),
   })

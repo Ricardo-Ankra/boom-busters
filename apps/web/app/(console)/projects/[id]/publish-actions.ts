@@ -213,7 +213,7 @@ function joinTags(kept: readonly string[], written: readonly string[]): string[]
 }
 
 /**
- * A tag's VidIQ overall score, for a Short's film-wide tags (decision 563):
+ * A tag's VidIQ overall score, for a Short's film-wide tags (decision 564):
  * the owner's Score tags reading first, else the brief's own measure of the
  * keyword, else none.
  */
@@ -325,7 +325,7 @@ export async function generateDescription(
   // The channel's tags, then the format's and pillar's keywords, then the brief's
   // own go after the owner's and before the model's (spec 6.7, 7.5). A Short keeps
   // the owner's, the brief's and the model's alone, in the Short's own order
-  // (decision 563): what it names first, the film-wide phrases last and fewest.
+  // (decision 564): what it names first, the film-wide phrases last and fewest.
   const fromBrief = brief ? searchTags(brief, cast, type === 'master' ? channelKeywords : []) : []
   const channelFirst =
     type === 'master' ? channelTagsWithin(bible.channelTags) : { kept: [], dropped: [] }
@@ -390,7 +390,7 @@ export async function generateDescription(
 }
 
 /**
- * Score tags (decision 563): VidIQ measures each saved tag that has no score
+ * Score tags (decision 564): VidIQ measures each saved tag that has no score
  * yet, on the owner's press only, through the monthly cap and the ledger. A
  * failure part-way keeps what was bought and says why, as title scoring does.
  */

@@ -339,7 +339,7 @@ const SHORT_TEXT =
   'The company called it a lie, and the regulator agreed.'
 /**
  * Over a chapter's 600-character excerpt cut and under a Short's (decision
- * 563), with a narration tag that is stripped.
+ * 564), with a narration tag that is stripped.
  */
 const LONG_NARRATION =
   'The money was meant to sit in two trust accounts in Manila. [long pause] ' +

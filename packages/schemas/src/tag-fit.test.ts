@@ -5,7 +5,7 @@ const SHORT = spokenWordSet(
   "In June 2020 Wirecard's auditors could not find €1.9 billion. The scandal took Markus Braun's company down in days.",
 )
 
-describe('tagNamedIn (decision 563)', () => {
+describe('tagNamedIn (decision 564)', () => {
   it('is true when every meaningful word of the tag is spoken', () => {
     expect(tagNamedIn('wirecard scandal', SHORT)).toBe(true)
     expect(tagNamedIn('Markus Braun', SHORT)).toBe(true)

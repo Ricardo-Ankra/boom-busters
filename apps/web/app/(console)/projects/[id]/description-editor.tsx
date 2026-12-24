@@ -72,7 +72,7 @@ export function DescriptionEditor({
   const fromVidiq = new Set((record?.searchTags ?? []).map((tag) => tag.toLowerCase()))
   const fromChannel = new Set((record?.channelTags ?? []).map((tag) => tag.toLowerCase()))
   const tagScores = record?.tagScores ?? {}
-  // What the Short says, for the tags it names (decision 563); null on the master.
+  // What the Short says, for the tags it names (decision 564); null on the master.
   const spoken = React.useMemo(
     () => (item.spokenText ? spokenWordSet(item.spokenText) : null),
     [item.spokenText],
@@ -235,7 +235,7 @@ export function DescriptionEditor({
             scores={tagScores}
           />
         ) : null}
-        {/* Score tags (decision 563): on the owner's press only, saved tags without a score. */}
+        {/* Score tags (decision 564): on the owner's press only, saved tags without a score. */}
         <div className="flex flex-col gap-1">
           {live ? (
             <ConfirmButton
@@ -361,7 +361,7 @@ function scoreTone(score: TagScore | undefined): 'success' | 'warning' | 'muted'
 
 /**
  * Each tag in the field, as typed: whether the Short names it (a Short only),
- * where it came from, and VidIQ's reading of it (decision 563).
+ * where it came from, and VidIQ's reading of it (decision 564).
  */
 function TagCheck({
   tags,

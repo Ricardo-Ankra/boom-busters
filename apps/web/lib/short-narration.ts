@@ -3,7 +3,7 @@ import { splitParagraphs, TeaserScriptSchema } from '@boom-busters/schemas'
 /**
  * What a Short says: a teaser's own beats, an excerpt's paragraphs of the
  * script. Pure, so the title writer, the description writer and the Publish
- * screen's tag check (decision 563) read the same words. `textOf` maps a
+ * screen's tag check (decision 564) read the same words. `textOf` maps a
  * chapter id to the latest script's chapter text.
  */
 export function narrationOfShort(

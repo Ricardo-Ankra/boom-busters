@@ -17,7 +17,7 @@ import { scoreAllTitles, suggestTitles } from './title-actions'
 /**
  * A Short's editor: its title and the candidates it was offered, its
  * description, and the plain upload strip. A Short has no line-up; its titles
- * are scored by VidIQ as a Short on the owner's press (decision 563).
+ * are scored by VidIQ as a Short on the owner's press (decision 564).
  */
 export function ShortEditor({
   item,

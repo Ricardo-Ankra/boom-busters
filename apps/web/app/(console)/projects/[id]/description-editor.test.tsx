@@ -346,7 +346,7 @@ describe('DescriptionEditor', () => {
     expect(screen.queryByText(/Left out to keep room/)).toBeNull()
   })
 
-  describe('the tag check (decision 563)', () => {
+  describe('the tag check (decision 564)', () => {
     const shortItem = (over: Partial<PublishRecordProp> = {}) =>
       item({
         targetType: 'short',

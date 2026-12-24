@@ -212,7 +212,7 @@ describe('buildDescriptionRequest (decision 303)', () => {
   })
 
   /**
-   * Decision 563: a 45 to 60 second Short runs past 600 characters, and the
+   * Decision 564: a 45 to 60 second Short runs past 600 characters, and the
    * old cut fell on its payoff. A Short is read whole up to SHORT_NARRATION_MAX;
    * a chapter keeps its 600-character excerpt.
    */

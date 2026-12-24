@@ -287,7 +287,7 @@ describe('ShortEditor', () => {
     expect(removeThumbnail).toHaveBeenCalledWith('short', SHORT, 'boom-busters/thumbs/p/a.png')
   })
 
-  describe("a Short's title scores (decision 563)", () => {
+  describe("a Short's title scores (decision 564)", () => {
     const scoredOptions = () =>
       record({
         titles: [

@@ -549,7 +549,7 @@ describeDb('the title actions', () => {
     })
   })
 
-  it("a Short's titles are scored as a Short, on a press only (decision 563)", async () => {
+  it("a Short's titles are scored as a Short, on a press only (decision 564)", async () => {
     await withWorld({}, async (world) => {
       const { short, record } = await makeShort(world)
       // A fresh set is not scored without a press: a film has several Shorts.

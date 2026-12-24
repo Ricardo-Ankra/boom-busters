@@ -1,5 +1,5 @@
 /**
- * Whether a tag is about what a Short says (decision 563). A Short's tag list
+ * Whether a tag is about what a Short says (decision 564). A Short's tag list
  * mixes its own words with the whole film's search phrases; the Publish screen
  * marks the first kind, and "Write a search description" puts them first.
  *

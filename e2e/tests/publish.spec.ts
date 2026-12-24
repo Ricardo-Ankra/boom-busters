@@ -187,7 +187,7 @@ test.describe('the publish flow', () => {
     }
   })
 
-  test("a Short's tags: the tag check marks them, and Score tags reads them on a press (decision 563)", async ({
+  test("a Short's tags: the tag check marks them, and Score tags reads them on a press (decision 564)", async ({
     page,
   }) => {
     const saved = await readShortTitleState()

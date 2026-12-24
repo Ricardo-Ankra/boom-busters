@@ -36,7 +36,7 @@ export const HASHTAGS_MAX = 3
 export const HASHTAG_MAX = 60
 
 /**
- * One tag as VidIQ measured it (decision 563): its overall score, search
+ * One tag as VidIQ measured it (decision 564): its overall score, search
  * volume and competition, each 0 to 100 as VidIQ gives them, and when.
  */
 export const TagScoreSchema = z.object({
@@ -89,7 +89,7 @@ export const PublishDraftSchema = z.object({
   /** The channel's own tags left out to keep the tag list inside YouTube's limit. */
   channelTagsDropped: z.array(z.string()).default([]),
   /**
-   * VidIQ's reading of each tag that was scored (decision 563), keyed by the
+   * VidIQ's reading of each tag that was scored (decision 564), keyed by the
    * tag lower-cased. Kept when a tag leaves the list, so putting it back does
    * not buy it again. All three numbers null: VidIQ had no data for the tag.
    */

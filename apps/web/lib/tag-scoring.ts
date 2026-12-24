@@ -6,7 +6,7 @@ import { measureKeyword } from '@/lib/case-evidence'
 import { checkVidiqBudget } from '@/lib/vidiq-spend'
 
 /**
- * Score tags (decision 563): VidIQ's own reading of each tag, its overall
+ * Score tags (decision 564): VidIQ's own reading of each tag, its overall
  * score, search volume and competition, bought one tag at a time through
  * `measureKeyword` (ledger purpose 'tag-score') after one budget check for
  * the lot. Only ever on the owner's press. Never throws: a refusal or a

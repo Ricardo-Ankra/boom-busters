@@ -17040,7 +17040,7 @@ Decisions made:
 
 **Ships with the Vercel deploy.** No migration, no stack deploy.
 
-## A Short's tags checked against the Short and scored by VidIQ (decision 563)
+## A Short's tags checked against the Short and scored by VidIQ (decision 564)
 
 Owner request, 2026-12-24: do a Short's titles and description use VidIQ and
 the Short itself, and can the tags show which suit the Short and score well

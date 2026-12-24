@@ -1,7 +1,7 @@
 import { tagNamedIn, YOUTUBE_TAGS_MAX_CHARS, youtubeTagChars } from '@boom-busters/schemas'
 
 /**
- * A Short's tag list (decision 563). The film's search brief brings the whole
+ * A Short's tag list (decision 564). The film's search brief brings the whole
  * film's search phrases, and they used to go first, so YouTube's 500
  * characters were spent before the Short's own tags were reached. Now:
  *

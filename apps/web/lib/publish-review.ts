@@ -149,14 +149,14 @@ export interface PublishRecordProp {
   channelTags: string[]
   /** The channel tags left out to keep the list inside YouTube's limit. */
   channelTagsDropped: string[]
-  /** VidIQ's reading of each scored tag, keyed by the tag lower-cased (decision 563). */
+  /** VidIQ's reading of each scored tag, keyed by the tag lower-cased (decision 564). */
   tagScores: Record<string, TagScore>
   /** Why the last Score tags run stopped or scored only some; empty when it did not fail. */
   tagScoreNote: string
   thumbs: { key: string; url: string | null }[]
   /** A master's thumbnails, in position order; empty for a Short. */
   thumbnails: ThumbnailProp[]
-  /** The title candidates, in the order they were made; a Short's are scored as a Short (decision 563). */
+  /** The title candidates, in the order they were made; a Short's are scored as a Short (decision 564). */
   titles: TitleCandidateProp[]
   /** A master's line-up; null for a Short. */
   lineUp: LineUpProp | null
@@ -194,7 +194,7 @@ export interface PublishItemModel {
   relatedLinkChecked: boolean | null
   /**
    * What a Short says, on one line, for the tag check that marks the tags it
-   * names (decision 563). Null for the master; empty when it cannot be read.
+   * names (decision 564). Null for the master; empty when it cannot be read.
    */
   spokenText: string | null
   record: PublishRecordProp | null
@@ -429,7 +429,7 @@ export interface PublishModel {
   hasSearchBrief: boolean
   /** What VidIQ charges to score one title, for the Score all estimate. */
   titleScoreCredits: number
-  /** What VidIQ charges to score one tag, for the Score tags estimate (decision 563). */
+  /** What VidIQ charges to score one tag, for the Score tags estimate (decision 564). */
   tagScoreCredits: number
   slots: ScheduleSlot[]
   apiAuditPassed: boolean
@@ -830,7 +830,7 @@ export async function publishModel(
     format: channel.format,
   })
   const current = { hook, scriptVersion: scriptSources.scriptVersion }
-  // Each chapter's text, for what a Short says (the tag check, decision 563).
+  // Each chapter's text, for what a Short says (the tag check, decision 564).
   const textOf = new Map(scriptSources.chapters.map((chapter) => [chapter.id, chapter.contentMd]))
 
   // --- Items ---------------------------------------------------------------
@@ -941,7 +941,7 @@ export async function publishModel(
     })
   }
 
-  // A Short has no line-up; its title candidates carry their scores (decision 563).
+  // A Short has no line-up; its title candidates carry their scores (decision 564).
   const shortRecordProp = async (row: PublishRecordRow) => {
     const [thumbs, candidates] = await Promise.all([
       thumbsFor(row),

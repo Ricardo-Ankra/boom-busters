@@ -44,7 +44,7 @@ const TITLE_MAX_CHARS = 100
 const NARRATION_EXCERPT_MAX = 600
 
 /**
- * How much of a Short a metadata writer reads (decision 563): all of it, in
+ * How much of a Short a metadata writer reads (decision 564): all of it, in
  * practice. A 45 to 60 second Short runs past 600 characters, and the cut fell
  * on its payoff; this is about three minutes of narration, YouTube's longest Short.
  */

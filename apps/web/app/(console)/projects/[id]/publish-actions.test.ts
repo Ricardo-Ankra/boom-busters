@@ -1021,7 +1021,7 @@ describeDb('the search brief in titles, description and tags', () => {
     })
   })
 
-  describe("a Short's tags (decision 563)", () => {
+  describe("a Short's tags (decision 564)", () => {
     const scoredKeyword = (word: string, overall: number) => ({ ...keyword(word), overall })
     const SHORT_BRIEF: SearchBrief = {
       ...BRIEF,
@@ -1578,7 +1578,7 @@ describeDb('requestLinkCommentAction (decision 538)', () => {
 })
 
 /**
- * Score tags (decision 563): VidIQ measures each saved tag without a score, on
+ * Score tags (decision 564): VidIQ measures each saved tag without a score, on
  * the owner's press, through the cap and the ledger (mock client here, so no
  * credit is spent; each call is still a ledger row).
  */

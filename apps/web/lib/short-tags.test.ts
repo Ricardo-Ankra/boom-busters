@@ -13,7 +13,7 @@ const scores: Record<string, number> = {
 }
 const scoreOf = (tag: string): number | null => scores[tag.toLowerCase()] ?? null
 
-describe('orderShortTags (decision 563)', () => {
+describe('orderShortTags (decision 564)', () => {
   it('puts the tags the Short names first, its own next, and the film-wide ones last by score', () => {
     const { tags, leftOut } = orderShortTags({
       spoken,
