@@ -17435,3 +17435,34 @@ timeline schema) and `deploy:remotion` (the card).** Pick the card on a channel
 only after all three: the old broker refuses a timeline whose variant is
 `picture`. Cards are written at assembly, so a film already assembled keeps its
 old ones until it is assembled again. No migration.
+
+## A painted film draws a memory as its own scene (decision 573)
+
+Owner report, 2026-12-24: on "Why You Instantly Dislike Some People" memories
+came back as a reflection in a mirror or a half-transparent person. The
+planner had asked for them. The painted channels' "One paintable moment" line
+offered "a memory glowing on the ceiling" and "a remembered stage in a frame
+on the wall" as examples, and six stills copied them.
+
+- [x] `WHOLE_MEMORY_RULE` replaces the two examples: a remembered or imagined
+      moment is its own shot, filling the frame, in the place it happens, with
+      everybody solid. The Director's Book, shot list, rebrief and redirect
+      prompts all read it through the craft document.
+- [x] The Shorts planner does not read the craft, so a painted channel's Shorts
+      plan carries the same rule, for film frames and new pictures alike.
+- [x] `craftFindings` has a `ghost` finding for stills and hero shots on a
+      painted film: a glowing or see-through memory, a named person's
+      reflection, a scene shown in glass. It is repaired once after planning,
+      and shows on the board after that. A shot whose own narration talks
+      about a mirror may show one.
+- [x] Photograph channels are unchanged: same prompts, no `ghost` finding.
+- [x] Checked on that film's 107 stills: it flags 42, 63, 79, 91, 110, 128 and
+      132, which are the six memories and the raters mirrored in a TV, and no
+      other still.
+
+Decisions made: the finding overrules the director's book. That film's book
+asks for a reflection as chapter 7's key image, and a planner told two things
+would keep the picture it was given first. Not proved on a paid plan yet.
+
+**Ships with the Vercel deploy.** No migration, no stack deploy. A film
+already planned keeps its shots until they are drafted again.
