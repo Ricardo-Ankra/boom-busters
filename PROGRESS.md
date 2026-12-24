@@ -17039,3 +17039,24 @@ Decisions made:
   Shorts.
 
 **Ships with the Vercel deploy.** No migration, no stack deploy.
+
+## Cast and Sets cards on the Visuals stage only (decision 563)
+
+Owner request, 2026-12-24: the Cast and Sets cards belong on the Visuals
+stage, not on every stage after the dossier.
+
+- [x] The project page shows the Cast and Sets cards only while the Visuals
+      stage is on screen, whatever stage the project is on. Their data (cast
+      photos, set plates, the restore lists, the plate and view estimates)
+      loads only then too, since nothing else on the page reads it.
+- [x] Tests: a new e2e test sees both cards on Visuals and neither on the
+      same project's Script stage; the invented-cast e2e seed moves from
+      the script stage to visuals.
+
+Decisions made:
+
+- **By the stage on screen, not the project's stage.** A producer looking
+  back at the script of a film already on visuals sees the script alone;
+  going back to Visuals brings the cards back.
+
+**Ships with the Vercel deploy.** No migration, no stack deploy.

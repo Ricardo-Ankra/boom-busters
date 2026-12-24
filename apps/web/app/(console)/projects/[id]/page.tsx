@@ -157,9 +157,11 @@ export default async function ProjectPage({
   ])
   const newerBible = latestBible.version > channel.bibleVersion
 
-  // The cast (decision 253) is on screen from the script stage onward, in
-  // every phase: the faces outlive the Direction card that names them.
-  const showCast = project.stage !== 'dossier'
+  // The cast (decision 253) and the sets are on screen only while the Visuals
+  // stage is (decision 563): the pictures are the only work that uses them,
+  // and on every other stage the two cards pushed that stage's own screen
+  // down. Nothing else reads them, so they load only then.
+  const showCast = viewing === 'visuals'
   const cast = showCast ? await listCastMembers(db, project.id) : []
   const castPhotoUrls: Record<string, string> = {}
   if (showCast && storageConfigured()) {

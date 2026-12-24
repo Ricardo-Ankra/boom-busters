@@ -31,6 +31,21 @@ test.beforeEach(async ({ page }) => {
 })
 
 test.describe('the cast', () => {
+  test('shows the Cast and Sets cards on the Visuals stage only (decision 563)', async ({
+    page,
+  }) => {
+    await expect(page.getByLabel('Cast', { exact: true })).toBeVisible({ timeout: 30_000 })
+    await expect(page.locator('div[aria-label="Sets"]')).toBeVisible()
+
+    const project = new URL(page.url()).pathname
+    await page.goto(`${project}?stage=script`)
+    await expect(page.getByRole('link', { name: /Script/, current: 'page' })).toBeVisible({
+      timeout: 30_000,
+    })
+    await expect(page.getByLabel('Cast', { exact: true })).toHaveCount(0)
+    await expect(page.locator('div[aria-label="Sets"]')).toHaveCount(0)
+  })
+
   test('adds a person, saves an identity string by hand, and keeps it across a reload', async ({
     page,
   }) => {
@@ -137,8 +152,9 @@ async function seedInventedCast(): Promise<void> {
       title: 'Invented cast film (E2E)',
     })
     inventedProjectId = project.id
+    // The Cast card shows only on the Visuals stage (decision 563).
     await setProjectStage(connection.db, project.id, {
-      stage: 'script',
+      stage: 'visuals',
       stageStatus: 'awaiting_review',
     })
     await insertCastMember(connection.db, {
