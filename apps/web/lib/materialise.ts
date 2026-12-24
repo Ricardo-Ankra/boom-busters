@@ -80,6 +80,16 @@ export async function materialiseForPreview(
     if (url !== null) timeline.brand.look.logoUrl = url
   }
 
+  // A chapter card's picture (decision 572). Optional, so one that will not
+  // resolve leaves a card of its number and title, and counts as nothing lost.
+  for (const overlay of timeline.overlays) {
+    if (overlay.kind !== 'chapterCard' || !overlay.pictureCard?.src) continue
+    const { src, ...rest } = overlay.pictureCard
+    const url =
+      src.r2Key !== undefined ? await resolveKey(src.r2Key, deps) : (src.externalUrl ?? null)
+    overlay.pictureCard = url === null ? rest : { ...rest, src: { ...src, url } }
+  }
+
   const slots: Timeline['slots'] = []
   for (const slot of timeline.slots) {
     // Drawn cards carry their own content: a chart's series, a map's

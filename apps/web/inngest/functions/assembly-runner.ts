@@ -46,6 +46,7 @@ import { events } from '../events'
 import { closeReviewGate, markStageFailed, openReviewGate, type GateContext } from '../lib/gates'
 import {
   assembleCaptions,
+  chapterCardPictures,
   evenlySpacedWords,
   narrationPlan,
   pickMusicBed,
@@ -485,6 +486,11 @@ export const assemblyRunner = inngest.createFunction(
             ...(cards.chapter ? { chapter: cards.chapter } : {}),
             ...(cards.title ? { title: cards.title } : {}),
           },
+          chapterPictures: chapterCardPictures({
+            slots: slotsWithBytes,
+            assetsById: new Map(setup.assets),
+            unusable,
+          }),
           // The film ends on the channel's follow card (decision 482).
           ...(setup.brand.identity?.name
             ? { closingCard: { channelName: setup.brand.identity.name } }

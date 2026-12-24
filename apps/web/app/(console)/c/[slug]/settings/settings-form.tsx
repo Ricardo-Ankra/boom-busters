@@ -582,7 +582,10 @@ function BrandKitTab({
     void commit({ brandKit: { ...next.brandKit } }, next)
   }
 
-  const setLook = <K extends 'gradePreset' | 'grainPreset' | 'chapterMarking' | 'graphicGround'>(
+  const setLook = <
+    K extends
+      'gradePreset' | 'grainPreset' | 'chapterMarking' | 'chapterCardVariant' | 'graphicGround',
+  >(
     key: K,
     value: Settings['brandKit']['look'][K],
   ) => {
@@ -719,6 +722,21 @@ function BrandKitTab({
               <option value="cards">A card at every chapter after the opening</option>
               <option value="title">The film&apos;s title once, after the opening</option>
               <option value="none">No cards</option>
+            </Select>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="look-chapter-card">Chapter card</Label>
+            <Select
+              id="look-chapter-card"
+              aria-label="Chapter card"
+              value={settings.brandKit.look.chapterCardVariant === 'picture' ? 'picture' : 'full'}
+              disabled={saving}
+              onChange={(event) =>
+                setLook('chapterCardVariant', event.target.value as 'full' | 'picture')
+              }
+            >
+              <option value="full">The channel&apos;s chapter card design</option>
+              <option value="picture">A number, a bold title and a picture from the chapter</option>
             </Select>
           </div>
         </CardContent>
