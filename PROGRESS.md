@@ -17168,6 +17168,31 @@ dev server (13 s sign-in and project open, 7 s reload) during the removal.
 
 **Ships with the Vercel deploy.** No migration, no stack deploy.
 
+**Fix (2026-12-24): a point Short's titles came from the film.** The owner
+saw a Short's titles written about the long form and shown with no score.
+`narrationOfShort` read a teaser's script and treated every other Short as an
+excerpt, but a point Short (playbook) keeps its words in `point_script` and
+its `segmentRef` points at the placeholder `POINT_CHAPTER_ID`, never a film
+chapter. So it returned nothing, and the title writer fell back to the
+film's opening hook and central question, without the Short-only rule. The
+description writer and the tag check read the same function. It now reads a
+point Short's paragraph texts (leniently: the words only, not the full
+`PointScriptSchema`). Tested in `lib/short-narration.test.ts`.
+
+The missing scores: a Short's automatic scoring skipped silently in two
+cases, no search brief on the case or no VidIQ key. A Short now says which
+on the card: the no-brief sentence `scoreTitle` already used, or VidIQ's
+missing-key error, because a Short no longer skips quietly without a key. A
+master keeps its quiet skip.
+
+Production read (2026-12-24, read-only, with the owner's permission): the
+four Shorts given titles that afternoon were all point Shorts on the
+Stability AI film, `segment_ref` at the placeholder chapter, and the same
+film-wide titles ("Raised $101 Million ... founder quit") recurred across
+them. The Stability AI project has no search brief; a VidIQ key is stored.
+So the titles came from the film because of the narration bug, and were not
+scored because of the brief gate (decision 381), which the card now states.
+
 ## The daily upload budget runs from 1 to 25 (decision 566)
 
 On 2026-12-24 four Stability AI Shorts scheduled between 15:20 and 15:26 UTC

@@ -170,10 +170,15 @@ export async function suggestTitles(targetType: string, targetId: string): Promi
               !frame || missingTitleSlots(candidate.text, frame.slots, frame.values).length === 0,
           )
           .slice(0, TITLES_SCORED_UP_FRONT)
+  // A Short's titles are scored without a press (decision 565), so when they
+  // cannot be, the Short says why: no brief, or (below) no VidIQ key. A
+  // master keeps its quiet skip; its Score all says the same on a press.
+  const skipped = type === 'short' && !project.searchBrief ? NO_BRIEF : ''
   if (eligible.length > 0) {
-    await scoreCandidates(target, eligible, { skipWithoutKey: true, lead })
+    await scoreCandidates(target, eligible, { skipWithoutKey: type === 'master', lead })
   } else {
-    await mergePublishMetadata(db, record.id, { titleScoreNote: lead })
+    const note = [lead, skipped].filter((part) => part !== '').join(' ')
+    await mergePublishMetadata(db, record.id, { titleScoreNote: note })
   }
   revalidatePath(`/projects/${projectId}`)
   return { ok: true }

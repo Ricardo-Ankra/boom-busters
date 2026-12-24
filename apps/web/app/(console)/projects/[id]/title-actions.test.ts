@@ -636,13 +636,21 @@ describeDb('the title actions', () => {
     })
   })
 
-  it('suggesting titles for a Short with no brief buys no score', async () => {
+  it('suggesting titles for a Short with no brief buys no score and says why', async () => {
     await withWorld({ brief: false }, async (world) => {
       const { short, record } = await makeShort(world)
       expect(await suggestTitles('short', short.id)).toEqual({ ok: true })
       expect(await listTitleCandidates(db, record.id)).toHaveLength(3)
       expect(await scored(record.id)).toHaveLength(0)
       expect(await credits(world)).toHaveLength(0)
+      // A Short's titles are scored without a press, so a skip is said, not silent.
+      const stored = (await getPublishRecord(db, 'short', short.id))?.metadata as Record<
+        string,
+        unknown
+      >
+      expect(stored['titleScoreNote']).toBe(
+        'This project has no search brief, so its titles are not scored.',
+      )
     })
   })
 
