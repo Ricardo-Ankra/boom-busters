@@ -6,6 +6,7 @@ import {
   mockProvidersEnabled,
   mockTitleOptions,
   parseTitleOptions,
+  titleOptionCount,
 } from '@boom-busters/providers'
 import { db } from '@/lib/db'
 import { callForAnswer } from '@/lib/answer'
@@ -38,7 +39,10 @@ type Project = NonNullable<Awaited<ReturnType<typeof getProject>>>
 type Gate = Extract<Awaited<ReturnType<typeof completeFrozenBible>>, { ok: true }>
 type Frame = Awaited<ReturnType<typeof titleFrameFor>>
 
-/** The eight titles the model (or mock mode) writes, with the frame and bible they were written for. */
+/**
+ * The titles the model (or mock mode) writes, with the frame and bible they
+ * were written for: eight for a master, three for a Short.
+ */
 export async function draftTitles(input: {
   type: 'master' | 'short'
   targetId: string
@@ -60,7 +64,12 @@ export async function draftTitles(input: {
   const frame = type === 'master' ? await titleFrameFor(projectId, project, frozen) : null
 
   if (mockProvidersEnabled()) {
-    return { ok: true, titles: mockTitleOptions(workingTitle), frame, frozen }
+    return {
+      ok: true,
+      titles: mockTitleOptions(workingTitle, titleOptionCount(type)),
+      frame,
+      frozen,
+    }
   }
   const [{ hook }, grounding, sources] = await Promise.all([
     descriptionIngredients(db, projectId),
@@ -96,7 +105,8 @@ export async function draftTitles(input: {
         ...(frame ? { titleFrame: { pattern: frame.pattern, required: frame.required } } : {}),
         intent: frozen.format.intent,
       }),
-      parse: (text) => parseTitleOptions(text),
+      // A Short keeps three even if the model writes more: each one is scored.
+      parse: (text) => parseTitleOptions(text, type === 'short' ? titleOptionCount(type) : 10),
       complete: completeForProject(projectId, { estimateOutputTokens: 500 }),
     })
     if (!answer.ok) {

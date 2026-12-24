@@ -66,6 +66,7 @@ import type {
   TitleSlotValues,
 } from '@boom-busters/schemas'
 import { VIDIQ_CREDIT_COST } from '@boom-busters/providers/vidiq'
+import { SHORT_TITLE_OPTION_COUNT } from '@boom-busters/providers/prompts'
 import type { DemandNowModel } from './demand-now'
 import { z } from 'zod'
 import { toLineUpProps } from './line-up-model'
@@ -431,6 +432,8 @@ export interface PublishModel {
   titleScoreCredits: number
   /** What VidIQ charges to score one tag, for the Score tags estimate (decision 564). */
   tagScoreCredits: number
+  /** How many titles a Short's Generate writes, each scored when there is a search brief. */
+  shortTitleCount: number
   slots: ScheduleSlot[]
   apiAuditPassed: boolean
   dailyUploadBudget: number
@@ -458,6 +461,7 @@ export function emptyPublishModel(): PublishModel {
     hasSearchBrief: false,
     titleScoreCredits: VIDIQ_CREDIT_COST.scoreTitle,
     tagScoreCredits: VIDIQ_CREDIT_COST.keywordResearch,
+    shortTitleCount: SHORT_TITLE_OPTION_COUNT,
     slots: [],
     apiAuditPassed: false,
     dailyUploadBudget: 0,
@@ -1106,6 +1110,7 @@ export async function publishModel(
     hasSearchBrief: project.searchBrief !== null,
     titleScoreCredits: VIDIQ_CREDIT_COST.scoreTitle,
     tagScoreCredits: VIDIQ_CREDIT_COST.keywordResearch,
+    shortTitleCount: SHORT_TITLE_OPTION_COUNT,
     slots: settings.publish.defaultScheduleSlots,
     apiAuditPassed: settings.publish.apiAuditPassed,
     dailyUploadBudget: settings.publish.dailyUploadBudget,

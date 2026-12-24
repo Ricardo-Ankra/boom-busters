@@ -69,7 +69,7 @@ async function restoreShortTitleState(saved: ShortTitleState): Promise<void> {
       await sql`
         update publish_records set metadata = ${JSON.stringify(saved.record.metadata)}::text::jsonb
         where target_type = 'short' and target_id = ${saved.shortId}`
-      // "Generate 8 title options" adds candidate rows; take away the new ones.
+      // "Generate 3 titles" adds candidate rows; take away the new ones.
       // (A record that did not exist is deleted above and its candidates go
       // with it: title_candidates.publish_record_id cascades.)
       await sql`
@@ -159,7 +159,7 @@ test.describe('the publish flow', () => {
 
       // Mock mode: one click, no confirm, no spend. The toast says the action
       // finished; the radios then arrive with the refresh (or our reload).
-      await page.getByRole('button', { name: /generate 8 title options \(mock\)/i }).click()
+      await page.getByRole('button', { name: /generate 3 titles \(mock\)/i }).click()
       await expect(page.getByText(/titles generated/i).first()).toBeVisible()
 
       const option = page.getByRole('radio', { name: /\[mock\].*the whole story/i })

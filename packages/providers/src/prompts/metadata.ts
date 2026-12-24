@@ -37,6 +37,18 @@ import type { LLMTaskRequest } from '../llm/types'
 /** How many candidates the screen asks for. Spec: "the 8-10 generated options". */
 export const TITLE_OPTION_COUNT = 8
 
+/**
+ * A Short's titles: three about the Short itself, every one scored by VidIQ
+ * when the case has a search brief. Eight was a list to wade through for a
+ * clip with one idea in it.
+ */
+export const SHORT_TITLE_OPTION_COUNT = 3
+
+/** How many titles the writer is asked for, and the parser keeps, for a target. */
+export function titleOptionCount(target: 'master' | 'short'): number {
+  return target === 'short' ? SHORT_TITLE_OPTION_COUNT : TITLE_OPTION_COUNT
+}
+
 /** YouTube truncates at 100; anything longer would publish less than shown. */
 const TITLE_MAX_CHARS = 100
 
@@ -278,7 +290,7 @@ export function buildTitlesRequest(input: {
   /** The format's intent; absent or 'tension' is the documentary playbook. */
   intent?: 'tension' | 'calm'
 }): LLMTaskRequest {
-  const shape = `Return JSON: {"titles": ["...", ...]} — exactly ${TITLE_OPTION_COUNT} strings.`
+  const shape = `Return JSON: {"titles": ["...", ...]} — exactly ${titleOptionCount(input.target)} strings.`
   const clip =
     input.target === 'short' && input.shortText
       ? spokenExcerpt(input.shortText, SHORT_NARRATION_MAX)
@@ -541,7 +553,7 @@ const TitlesEnvelopeSchema = z.object({
  * dropped, not retried at full price — but an answer with nothing usable in
  * it throws, so the retry buys a genuinely fresh set.
  */
-export function parseTitleOptions(text: string): string[] {
+export function parseTitleOptions(text: string, max = 10): string[] {
   const envelope = parseJsonCompletion(text, TitlesEnvelopeSchema, 'title options')
 
   const seen = new Set<string>()
@@ -558,7 +570,7 @@ export function parseTitleOptions(text: string): string[] {
     if (seen.has(key)) continue
     seen.add(key)
     titles.push(title)
-    if (titles.length === 10) break
+    if (titles.length === max) break
   }
 
   if (titles.length === 0) {
@@ -581,10 +593,13 @@ export function parseTitleOptions(text: string): string[] {
  * looks real gets pasted somewhere real). Deterministic — a pure function of
  * the working title — and varied enough to exercise the radio list.
  */
-export function mockTitleOptions(workingTitle: string): string[] {
+export function mockTitleOptions(
+  workingTitle: string,
+  count: number = TITLE_OPTION_COUNT,
+): string[] {
   // Cut so the longest template stays inside the 100-character title limit.
   const stem = workingTitle.trim().slice(0, 48) || 'Untitled'
-  return [
+  const all = [
     `[mock] ${stem} — the whole story`,
     `[mock] How ${stem} actually happened`,
     `[mock] ${stem}: nine days from record high to nothing`,
@@ -594,4 +609,5 @@ export function mockTitleOptions(workingTitle: string): string[] {
     `[mock] Why nobody stopped ${stem}`,
     `[mock] ${stem}: the warning signs were public`,
   ]
+  return all.slice(0, count)
 }

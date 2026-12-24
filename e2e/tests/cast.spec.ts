@@ -31,6 +31,11 @@ test.beforeEach(async ({ page }) => {
 })
 
 test.describe('the cast', () => {
+  // The default 30 s is less than the sign-in and openProject (up to 30 s on
+  // its own) plus an add, a save, a reload and a removal on a cold dev
+  // server: the removal ran out of time with the row already saved.
+  test.setTimeout(90_000)
+
   test('shows the Cast and Sets cards on the Visuals stage only (decision 563)', async ({
     page,
   }) => {
