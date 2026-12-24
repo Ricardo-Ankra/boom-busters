@@ -2,19 +2,22 @@
 
 import * as React from 'react'
 import { useRouter } from 'next/navigation'
-import { Loader2, PenLine, RefreshCw, Save, Search, X } from 'lucide-react'
+import { ImagePlus, Loader2, PenLine, RefreshCw, Save, Search, X } from 'lucide-react'
 import { SHORT_PHASE_WINDOWS, SHORT_RULES, cropObjectPosition } from '@boom-busters/schemas'
 import type { CropFocus, PointShotMotion, ShortPhase } from '@boom-busters/schemas'
 import { ConfirmButton } from '@/components/confirm-button'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import { readImageSize, toUploadableImage } from '@/lib/client-image'
 import type { PointStudioModel, PointStudioShot } from '@/lib/point-studio-model'
 import { formatRuntime, overShortLength } from '@/lib/short-length'
 import type { ShortCardModel } from '@/lib/shorts-review'
 import {
   assemblePoint,
+  createPointUpload,
   fetchPointShotOptions,
+  finalisePointUpload,
   generatePointStill,
   rebuildPointFromScript,
   redesignPointGraphic,
@@ -25,6 +28,7 @@ import {
   savePointShot,
   tightenPointScript,
 } from './point-studio-actions'
+import type { ActionResult } from './point-studio-actions'
 import { useAction } from './project-controls'
 import { ShortRewrite } from './short-rewrite'
 
@@ -498,7 +502,71 @@ export function PointStudio({
   )
 }
 
-/** One shot: its picture, its time, Swap, crop and motion. */
+/** Repeated server-side: a big file fails here, before it uploads. */
+const UPLOAD_MAX_BYTES = 8 * 1024 * 1024
+
+const TYPE_BY_EXTENSION: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  webp: 'image/webp',
+}
+
+/**
+ * The owner's own picture for one shot (decision 560): presign, PUT straight
+ * to R2, then finalise, which puts it in the shot. An AVIF becomes a JPEG
+ * first, as on the long form's board. A browser that reports no type for a
+ * plain PNG or JPEG still has the file's name to go by.
+ */
+async function uploadShotPicture(
+  shortId: string,
+  shotIndex: number,
+  picked: File,
+): Promise<ActionResult> {
+  const ready = await toUploadableImage(picked)
+  if (!ready.ok) return ready
+  const file = ready.file
+  const fileType =
+    file.type || TYPE_BY_EXTENSION[file.name.split('.').pop()?.toLowerCase() ?? ''] || ''
+  if (file.size > UPLOAD_MAX_BYTES) {
+    return { ok: false, error: `That file is over the ${UPLOAD_MAX_BYTES / 1024 / 1024} MB limit.` }
+  }
+
+  // The Uint8Array view matters: digest() rejects an ArrayBuffer from
+  // another realm (jsdom in tests), and a fresh view is always local.
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  const digest = await crypto.subtle.digest('SHA-256', bytes)
+  const contentHash = Array.from(new Uint8Array(digest))
+    .map((byte) => byte.toString(16).padStart(2, '0'))
+    .join('')
+
+  const created = await createPointUpload(shortId, shotIndex, {
+    fileType,
+    fileSize: file.size,
+    contentHash,
+  })
+  if (!created.ok || !created.url) return created
+
+  const put = await fetch(created.url, {
+    method: 'PUT',
+    body: file,
+    headers: { 'Content-Type': fileType },
+  })
+  if (!put.ok) {
+    return { ok: false, error: `Storage refused the upload (${put.status}). Try again.` }
+  }
+
+  const size = await readImageSize(file)
+  return finalisePointUpload(shortId, shotIndex, {
+    fileType,
+    fileName: file.name,
+    contentHash,
+    width: size.width,
+    height: size.height,
+  })
+}
+
+/** One shot: its picture, its time, Swap, Upload, crop and motion. */
 function ShotRow({
   shortId,
   shot,
@@ -522,6 +590,7 @@ function ShotRow({
   const [steer, setSteer] = React.useState('')
   // The crop a pointer or focus rests on, framed in the preview before it is saved.
   const [hoverCrop, setHoverCrop] = React.useState<CropFocus | null>(null)
+  const fileRef = React.useRef<HTMLInputElement | null>(null)
   const busy = busyOutside || acting
   const n = shot.index + 1
   const graphic = shot.type === 'graphic'
@@ -594,6 +663,35 @@ function ShotRow({
           <RefreshCw aria-hidden className="h-4 w-4" />
           {open ? 'Hide the swap options' : 'Swap'}
         </Button>
+        {/* The owner's own picture (decision 560): free, and it goes straight
+            into the shot, as Upload own does on the long form's board. */}
+        <Button
+          variant="outline"
+          aria-label={`Upload a picture for shot ${n}`}
+          busy={pressed === 'upload'}
+          disabled={busy}
+          onClick={() => fileRef.current?.click()}
+        >
+          <ImagePlus aria-hidden className="h-4 w-4" />
+          Upload a picture
+        </Button>
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/png,image/jpeg,image/webp,image/avif,.avif"
+          className="hidden"
+          aria-label={`Shot ${n} picture file`}
+          onChange={(event) => {
+            const file = event.target.files?.[0]
+            event.target.value = ''
+            if (!file) return
+            void act(
+              () => uploadShotPicture(shortId, shot.index, file),
+              `Uploaded. Shot ${n} shows it now`,
+              'upload',
+            )
+          }}
+        />
         {/* A designed graphic can be drawn again for this Short (decision 546). */}
         {graphic && shot.pendingGraphic ? (
           <span className="text-[12px] text-[var(--color-text-muted)]">
@@ -798,7 +896,7 @@ function ShotRow({
           {studio.fetched.length > 0 ? (
             <>
               <span className="text-[12px] text-[var(--color-text-secondary)]">
-                Shot {n}: pick from the pictures fetched for this Short
+                Shot {n}: pick from the pictures fetched or uploaded for this Short
               </span>
               <div className="flex max-h-[220px] flex-wrap items-center gap-2 overflow-y-auto">
                 {studio.fetched.map((option) => (
