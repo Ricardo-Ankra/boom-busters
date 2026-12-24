@@ -161,6 +161,39 @@ describe('buildCraftCheckRequest', () => {
     }
   })
 
+  /**
+   * Decision 561: the next first-impressions draft opened seven returns on
+   * "Think of / Go back to / Now back to that Monday meeting", each restating
+   * "you'd decided he was arrogant"; it read "point two zero" and "point four
+   * one" with no scale, and set up eight results with "you'd expect".
+   */
+  it('flags repeated return openers, an unscaled correlation and a worn set-up in a science film only', () => {
+    const science = buildCraftCheckRequest({
+      ...checkInput,
+      bible: {
+        ...FIRST_CHANNEL_IN_USE,
+        bible: { ...FIRST_CHANNEL_IN_USE.bible, researchProfile: 'science' },
+      },
+    })
+    const items = [
+      'a return that announces itself ("back to", "go back to", "think of", "picture", "remember" before the scene), or opens with the same first words as a return in the script so far',
+      'a return that says the scene or the verdict again in the long form an earlier return already used',
+      'a correlation figure said aloud when the script so far has not given the scale in plain words (one a perfect match, zero no match at all)',
+      'a later correlation given as a bare decimal, or as a label such as "strongly" or "low correlation"',
+      'a result set up with "you\'d expect", "you\'d think" or "you\'d guess" when the script so far and this chapter have already used that set-up twice',
+    ]
+    for (const item of items) expect(science.system).toContain(`- ${item}`)
+    // A short verdict after the first return is not a fault.
+    expect(science.system).toContain('a short form of the verdict that keeps its object')
+    // The fix may say the scale: it adds no fact.
+    expect(science.system).toContain(
+      'A fix to a correlation may add the plain sentence of its scale (one would be a perfect match, zero no match at all)',
+    )
+    const plot = buildCraftCheckRequest(checkInput)
+    for (const item of items) expect(plot.system).not.toContain(`- ${item}`)
+    expect(plot.system).not.toContain('A fix to a correlation may add')
+  })
+
   it('runs on the scripting route with thinking room', () => {
     const request = buildCraftCheckRequest(checkInput)
     expect(request.task).toBe('scripting')

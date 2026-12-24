@@ -2556,6 +2556,11 @@ describe('a film that explains brings each finding home to the viewer (decision 
         'what the finding means for that moment, naming what the viewer concluded there: You decided about him before he finished his first sentence.',
       )
       expect(second).toContain('in two to four sentences')
+      // Decision 561: every return opened "Think of that Monday meeting" and restated the verdict.
+      expect(second).toContain(
+        'Never announce the return ("back to", "think of"), and begin it differently from every earlier return in the script so far.',
+      )
+      expect(second).toContain('a short form of the verdict that keeps its object')
       expect(second).toContain(
         '- The research does not cover part of the title: No study here covers why you click with some people. Never say so in this chapter: the close says it once.',
       )
@@ -2753,6 +2758,22 @@ describe('a film that explains brings each finding home to the viewer (decision 
         }).system
       const line =
         "Never unsourced either: the viewer's own everyday scene, told in the second person."
+      expect(check(science)).toContain(line)
+      expect(check(FIRST_CHANNEL_IN_USE)).not.toContain(line)
+      expect(check(science, 'calm')).not.toContain(line)
+    })
+
+    /** Decision 561: "one would be a perfect match" is how a figure reads, not a claim. */
+    it("never calls a correlation's scale unsourced in an explaining film", () => {
+      const check = (bible: BibleInUse, intent?: 'calm') =>
+        buildSelfCheckRequest({
+          bible,
+          chapterTitle: 'The face',
+          contentMd: 'You sit down. He smiles.',
+          claims,
+          ...(intent ? { intent } : {}),
+        }).system
+      const line = 'Never unsourced either: the scale a correlation runs on, said in plain words'
       expect(check(science)).toContain(line)
       expect(check(FIRST_CHANNEL_IN_USE)).not.toContain(line)
       expect(check(science, 'calm')).not.toContain(line)

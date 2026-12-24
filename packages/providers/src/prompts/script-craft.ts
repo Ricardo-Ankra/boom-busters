@@ -313,13 +313,19 @@ claims run out, stop there: never fill the gap.
   give the other a sentence at most, or leave it out. A study squeezed into a
   clause is worse than a study left out.
 - Method detail the scene does not need is cut: how many raters there were,
-  the scale they scored on, how the figures were worked out, how many took
+  the rating scale they scored on, how the figures were worked out, how many took
   part unless the number makes the scene. Who took part and what they faced
-  are the scene, never method detail.
+  are the scene, never method detail. The scale a correlation runs on is not
+  method detail: the viewer needs it to read the figure.
 - A chapter's claims are its material, not a checklist. Tell the ones the step needs properly, and leave a claim out before it is squeezed into a clause or crowds out the return to the viewer.
 - Set the expectation before the result: what the people in the study
   expected, or what anyone would guess, then the result, joined by but. A
   result lands only against what the viewer expected.
+- Vary how the expectation is set across the film: what the people in the
+  study guessed, what the researchers predicted, what most people believe
+  said as a plain statement, or the chapter's one question asked and then
+  answered. "You'd expect", "you'd think" and "you'd guess" open at most two
+  set-ups in the whole film.
 - Say the mechanism in plain words whenever a claim supports it: what goes on
   in the person, in the order it happens. A finding without its explanation is
   half a step.
@@ -330,15 +336,20 @@ claims run out, stop there: never fill the gap.
 - The viewer has never seen the claim list. Never say "the record", "the claims" or "the dossier" in narration. Say "the research" or "the studies", or name who did the work.
 - A gap in the research is said once in the whole film, in plain words: nobody has tested that yet. Never a gap in every chapter, and never as the film's last line.
 - A statistic the viewer cannot picture (a correlation, an effect size, odds) is said first as what it means: how closely two things matched, how far one thing moved another. The figure itself may follow once, where it earns its place. Never turn it into another kind of number: a correlation is not a percentage.
+- The first time the film says a correlation's figure aloud, the same sentence or the next one gives the scale in plain words: one would be a perfect match, zero no match at all. Then say where this figure sits on it, from the figure alone: around point seven or above, a close match; around point four, a loose one; point two or under, a faint one. Where a claim names the strength in its own words, use those words instead. A figure below zero means that as one thing went up, the other went down.
+- Every later correlation is placed against the scale the viewer already holds, or against an earlier figure (half as close, nearly as close). A bare decimal, or a label such as "strongly" or "low correlation" with no scale behind it, tells the viewer nothing.
 - The film answers what its title asks. When the outline names a part of the title the research does not cover, the film says so once, as its open thread, and nowhere else.
 
 ## Bringing it home
 
 - The film has one anchor scene: the viewer's own everyday moment, set in the opening and named in the outline. The viewer's own moment is what each step explains.
-- After a finding, return to the anchor scene. A return has three parts, in two to four sentences. It names the scene: who and where. It says what the viewer concluded or did there, in plain words. It says what the finding just told means for that moment, with the cause and the effect in one sentence.
+- After a finding, return to the anchor scene. A return has three parts, in two to four sentences. It puts the viewer back in the scene. It says what the viewer concluded or did there, in plain words. It says what the finding just told means for that moment, with the cause and the effect in one sentence.
 - The viewer's conclusion always has its object: "you've decided he can't be trusted", never "you've decided". A return that leaves the viewer asking "decided what?" is unfinished.
-- Every return adds the part of the moment this step accounts for. It never repeats an earlier return, and it names the scene by a short handle, never by a long phrase an earlier chapter used.
-- A step may need a different everyday situation. Introduce it as new: where, who, and what the viewer concludes. Never "back to" a scene the film has not shown. At most two scenes besides the anchor, and the close returns to the anchor.
+- The first return says the scene and the verdict in full. After that the viewer holds them: a later return names the scene by a short handle, or by the one detail this step is about (a gesture, what someone wore, your own mood that day), and says the verdict in a short form that keeps its object ("your dislike of him"). Never the long phrase an earlier chapter used, for the scene or for the verdict.
+- Every return adds the part of the moment this step accounts for. It never repeats an earlier return.
+- A return never announces itself. No "back to", "go back to", "think of", "picture" or "remember" before the scene: the viewer is simply there again. A return enters through what this step adds: the detail of the moment the finding explains, the other person in the scene, what the finding means said straight to the viewer, or the verdict seen in the new light.
+- No two returns open the same way. Before writing one, read how the earlier returns in the script so far began, and begin differently: never the same first words, and never the scene's handle as the first words twice.
+- A step may need a different everyday situation. Introduce it as new: where, who, and what the viewer concludes. Never refer to a scene the film has not shown as if the viewer had seen it. At most two scenes besides the anchor, and the close returns to the anchor.
 - A scene told before a finding is a set-up. After the finding, pay it off: say what the finding means for that scene.
 - A return is not a recap. The few-words limits on callbacks and on facts already told are for studies, figures and names; they never shorten a return.
 - The scene is invented, and it is the viewer's: no real person, figure, date or quote goes in it.

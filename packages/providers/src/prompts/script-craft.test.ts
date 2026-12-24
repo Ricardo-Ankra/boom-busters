@@ -247,7 +247,7 @@ describe('SCRIPT_CRAFT_SCIENCE', () => {
       'The film has one anchor scene',
       'A return has three parts, in two to four sentences.',
       '"you\'ve decided he can\'t be trusted", never "you\'ve decided"',
-      'Never "back to" a scene the film has not shown.',
+      'Never refer to a scene the film has not shown as if the viewer had seen it.',
       'A return is not a recap.',
       'no real person, figure, date or quote goes in it',
     ]) {
@@ -255,6 +255,29 @@ describe('SCRIPT_CRAFT_SCIENCE', () => {
     }
     expect(SCRIPT_CRAFT).not.toContain('## Bringing it home')
     expect(SCRIPT_CRAFT_CALM).not.toContain('## Bringing it home')
+  })
+
+  /**
+   * Decision 561: seven returns in one film opened "Think of / Go back to that
+   * Monday meeting", each restating the full verdict; two correlations were
+   * read with no scale; eight results were set up with "you'd expect".
+   */
+  it('varies how returns open, scales a correlation once and rations "you\'d expect"', () => {
+    for (const phrase of [
+      'The first return says the scene and the verdict in full.',
+      'A return never announces itself.',
+      'No "back to", "go back to", "think of", "picture" or "remember" before the scene',
+      'No two returns open the same way.',
+      'gives the scale in plain words: one would be a perfect match, zero no match at all.',
+      'around point seven or above, a close match; around point four, a loose one; point two or under, a faint one.',
+      'Every later correlation is placed against the scale the viewer already holds',
+      'The scale a correlation runs on is not',
+      '"You\'d expect", "you\'d think" and "you\'d guess" open at most two',
+    ]) {
+      expect(SCRIPT_CRAFT_SCIENCE).toContain(phrase)
+    }
+    expect(SCRIPT_CRAFT_SCIENCE).not.toContain('Never "back to" a scene')
+    expect(SCRIPT_CRAFT).not.toContain('No two returns open the same way.')
   })
 
   it("speaks in the viewer's words: no record, a gap said once, a statistic said as what it means", () => {
