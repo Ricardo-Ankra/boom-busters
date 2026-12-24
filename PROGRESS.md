@@ -17129,3 +17129,41 @@ Decisions made:
 
 **Ships with the Vercel deploy.** No migration (the draft is jsonb), no
 stack deploy.
+
+## A Short gets three titles, scored by VidIQ as they are written (decision 565)
+
+The owner asked for three titles about the Short itself instead of eight, each
+scored by VidIQ without a press. This reverses decision 564's "no automatic
+Short title scoring" for titles only; tags are still scored on a press.
+
+- [x] `SHORT_TITLE_OPTION_COUNT = 3` and `titleOptionCount(target)` in
+      `packages/providers/src/prompts/metadata.ts`: a Short's request asks for
+      exactly 3 strings, a master's still 8. `parseTitleOptions` takes a cap,
+      and a Short keeps at most 3 even when the model writes more. The
+      Short-only rule from decision 564 (titles about what the Short says)
+      is unchanged.
+- [x] Mock mode writes the first three of the same mock list for a Short.
+- [x] `suggestTitles` scores all three of a Short's new titles as a Short when
+      the case has a search brief (`skipWithoutKey`, as for a master). A
+      master is unchanged: its first three that miss no required slot.
+- [x] The Short editor's button reads "Generate 3 titles" (count from
+      `PublishModel.shortTitleCount`), and with a brief its confirmation
+      names the VidIQ spend: 3 titles at 5 credits each, about 15.
+- [x] Tests: title-actions (three written and scored as a Short, none bought
+      without a brief, the owner's own title still scored on a press),
+      metadata (count, cap, mock), short-editor (label, confirmation),
+      fixtures. Lift fixtures and the titles snapshot changed only in
+      "exactly 8 strings" to "exactly 3 strings" for the Short cases.
+
+**Decisions made**
+
+- A Short's titles are scored on Generate, with the spend shown in the
+  confirmation, since every press now costs about 15 VidIQ credits.
+
+**Cast e2e budget (2026-12-24).** The cast spec's "identity string kept
+across a reload" test was not losing the string: the database held it and
+the reloaded field showed it. The test ran out of the default 30 s on a cold
+dev server (13 s sign-in and project open, 7 s reload) during the removal.
+`the cast` block now has 90 s, as `the invented cast` block has 120 s.
+
+**Ships with the Vercel deploy.** No migration, no stack deploy.
