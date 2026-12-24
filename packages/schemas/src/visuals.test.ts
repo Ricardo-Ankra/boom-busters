@@ -35,7 +35,7 @@ import {
   visualsApprovalBlockedReason,
   visualsCoverage,
 } from './visuals'
-import type { ChartBrief, DesignableBrief, GraphicBrief, SlotRef } from './visuals'
+import type { ChartBrief, DesignableBrief, GraphicBrief, SlotCandidate, SlotRef } from './visuals'
 import type { GraphicCode } from './graphic-code'
 
 const CLAIM_A = '01HQ00000000000000000000AA'

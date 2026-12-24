@@ -1610,6 +1610,12 @@ describe('a documentary shot plan (decision 572)', () => {
     expect(documentary).toContain('A new thought gets a new picture.')
   })
 
+  it('opens on a person or a place, and finds where one can be heard', () => {
+    expect(documentary).toContain("The film's very first shot is a person or a place")
+    expect(documentary).toContain('Let a person be heard.')
+    expect(plain).not.toContain('Let a person be heard.')
+  })
+
   it('leaves every other film as it was', () => {
     expect(plain).toContain('Prefer "chart" wherever the narration cites numbers')
     expect(plain).toContain(GRAPHIC_INTENT_RULES)

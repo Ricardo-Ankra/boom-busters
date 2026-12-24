@@ -156,7 +156,10 @@ const DOCUMENTARY_GRAPHIC_RULES = `
    screen are labels, names, units and figures, a few at a time, and no line prints more
    than five of the narrator's words in a row. What the viewer looks at is the
    comparison, the mechanism or the change itself, drawn. The one exception is a real
-   quotation the narrator credits to a person: set the person's words, with their name.`
+   quotation the narrator credits to a person: set the person's words, with their name.
+9. Open drawn. The subject of the graphic is on screen, large, within its first half
+   second, and the build goes on from there. One small line of type on an empty ground
+   for a second or more is a black screen to the viewer.`
 
 /** A millisecond count as the prompt says it: "1.5 seconds", "6 seconds", "900 ms". */
 const secondsWord = (ms: number) => {

@@ -366,7 +366,7 @@ export type TimelineSlotType = (typeof TIMELINE_SLOT_TYPES)[number]
  */
 export const SLOT_PAYLOAD_KINDS: Record<TimelineSlotType, readonly SlotPayload['kind'][]> = {
   stock: ['image', 'video'],
-  archival: ['image'],
+  archival: ['image', 'video'],
   still: ['image'],
   upload: ['image'],
   chart: ['chart', 'graphic-code'],

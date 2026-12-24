@@ -24,6 +24,7 @@ import {
   shotSlotStatuses,
   updateRender,
 } from '@boom-busters/db'
+import { renderFault } from '@/lib/preview-review'
 import { voiceGateBlockedReason } from '@/lib/voice-review'
 import type { ProjectStage } from '@boom-busters/db'
 import {
@@ -492,6 +493,13 @@ export async function approveGate(
       options?.acknowledgePlaceholders,
     )
     if (blocked) return { ok: false, error: blocked }
+  }
+
+  // A film that opens on black is not rendered (decision 572); every other
+  // finding on that screen is the producer's to accept.
+  if (parsedStage.data === 'preview') {
+    const fault = await renderFault(db, projectId)
+    if (fault) return { ok: false, error: fault }
   }
 
   const sent = await send(

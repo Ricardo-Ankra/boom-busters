@@ -592,7 +592,7 @@ export async function designGraphicWith(
             nearMiss = { code: checked.code, issue: inspected.layoutIssue }
             return refuse(inspected.layoutIssue)
           }
-          return checked.code
+          return withOpening(checked.code, inspected)
         } catch (error) {
           if (error instanceof ValidationError) lastRefusal = error.message
           throw error
@@ -702,6 +702,11 @@ export async function photographForCritic(
     options.motion.stillMaxMs,
   )
   return { photographed, metrics }
+}
+
+/** The design with how long it opens empty, as the browser saw it (decision 572), for the board. */
+function withOpening(code: GraphicCode, inspected: FramesResult | null): GraphicCode {
+  return inspected?.emptyMs ? { ...code, emptyMs: inspected.emptyMs } : code
 }
 
 /** The producer's steer for the fix: the redesign's own steer first, then the critic's fixes in order. */
@@ -871,7 +876,10 @@ export async function reviewGraphicWith(
     if (inspected === null) return kept('the fix could not be checked in the browser')
     if (inspected.layoutIssue) return kept(`the fix was refused: ${inspected.layoutIssue}`)
     options.log?.('review revised the design')
-    return { outcome: 'revised', code: { ...checked.code, review: 'revised', critique: report } }
+    return {
+      outcome: 'revised',
+      code: { ...withOpening(checked.code, inspected), review: 'revised', critique: report },
+    }
   } catch (error) {
     // The critic is still being written on the bridge (decision 514): not a failed review.
     if (error instanceof BridgeAnswerPending) throw error

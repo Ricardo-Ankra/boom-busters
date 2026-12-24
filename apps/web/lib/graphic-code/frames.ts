@@ -2,6 +2,7 @@ import { safeInsets } from '@boom-busters/compositions/graphic-code-pure'
 import { paperHtml } from '@boom-busters/compositions/paper-layers'
 import type { GraphicProps } from '@boom-busters/compositions/graphic-code-pure'
 import { GRAPHIC_TEXT_MIN_PX } from '@boom-busters/providers'
+import { GRAPHIC_EMPTY_OPENING_MS } from '@boom-busters/schemas'
 import type { Browser, Page } from 'playwright-core'
 import {
   closeOrKill,
@@ -18,6 +19,7 @@ import {
   type FrameSize,
   type GraphicFrameSet,
 } from './dry-run'
+import { EMPTY_FRAME_INK, inkShare, openingMoments } from './ink'
 import { contrastRatio, fontsHref } from './page-pure'
 import { SHEET_WIDTH, sheetDocument, type SheetTile } from './sheet-document'
 
@@ -127,6 +129,11 @@ export interface FramesResult {
   dense: FrameShot[]
   /** The contact sheet of each orientation's dense shots, a JPEG in base64. */
   sheets: Partial<Record<FrameSize['orientation'], string>>
+  /**
+   * The last opening moment at which the 16:9 frame was still nearly empty
+   * (decision 572): 0 when it filled at once, absent when it was not looked at.
+   */
+  emptyMs?: number
 }
 
 /** What the designer is handed: the real browser in the app, a stub in its tests. */
@@ -641,6 +648,10 @@ async function inspectWith(
   // Phase one: the rest moments, in each frame size the design plays in.
   for (const size of sizes) {
     const rest = [...new Set([...measured, ...wanted[size.orientation]])].sort((a, b) => a - b)
+    const opening =
+      size.orientation === 'landscape' && input.measure !== false
+        ? openingMoments(input.durationMs)
+        : []
     const markup = graphicMarkupAt(
       {
         compiled: input.compiled,
@@ -649,12 +660,28 @@ async function inspectWith(
         ...(input.fullFrame ? { fullFrame: true } : {}),
       },
       size,
-      [...new Set([...rest, ...dense])].sort((a, b) => a - b),
+      [...new Set([...rest, ...dense, ...opening])].sort((a, b) => a - b),
     )
     if (markup.issue !== null) return { ...done(), layoutIssue: markup.issue }
     const samples = new Map(markup.samples.map((sample) => [sample.atMs, sample]))
     rendered.set(size.orientation, samples)
     await showFrame(size)
+    // Stops at the first moment something fills the frame, so a design that
+    // opens well costs one picture.
+    for (const atMs of opening) {
+      const sample = samples.get(atMs)
+      if (!sample) continue
+      await showMoment(page, sample.markup)
+      const ink = await inkShare(await page.screenshot({ type: 'jpeg', quality: 60 }))
+      result.emptyMs ??= 0
+      if (ink >= EMPTY_FRAME_INK) break
+      result.emptyMs = atMs
+    }
+    if ((result.emptyMs ?? 0) >= GRAPHIC_EMPTY_OPENING_MS && size.orientation === 'landscape') {
+      note(
+        `the 16:9 frame is still nearly empty at ${(result.emptyMs! / 1000).toFixed(1)} s; draw the subject from the first frame`,
+      )
+    }
     for (const atMs of rest) {
       const sample = samples.get(atMs)
       if (!sample) continue

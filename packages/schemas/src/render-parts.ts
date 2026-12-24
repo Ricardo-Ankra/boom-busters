@@ -190,6 +190,49 @@ export function withoutClosingCardFindings(
     : { ...report, issues, passed: issues.length === 0 }
 }
 
+/** A stretch of the film that may hold still: one picture, card or drawing on screen. */
+export interface HeldSpan {
+  startMs: number
+  endMs: number
+}
+
+/**
+ * Where a held frame is the film's own doing (decision 572): under a still
+ * picture, a chart, a map, a graphic or a card. Moving footage is left out,
+ * so a clip that runs dry and freezes is still found.
+ */
+export function heldSpans(timeline: Timeline): HeldSpan[] {
+  const cards = timeline.overlays.filter(
+    (overlay) => overlay.kind === 'chapterCard' || overlay.kind === 'titleCard',
+  )
+  return [...timeline.slots.filter((slot) => slot.payload.kind !== 'video'), ...cards].map(
+    ({ startMs, durationMs }) => ({ startMs, endMs: startMs + durationMs }),
+  )
+}
+
+/** The scan reads a hold's edges to within a transition of the cut. */
+const HELD_EDGE_MS = 600
+
+/**
+ * A QC report without the holds the film asked for (decision 572), so a pass
+ * means something: 41 frozen stills buried the one clip that really stuck. A
+ * freeze goes only when one held shot contains it; one that runs across a cut
+ * is the render's fault and stays, as do silence, black and loudness.
+ */
+export function withoutHeldFrames(report: QcReport, spans: readonly HeldSpan[] | null): QcReport {
+  if (spans === null || spans.length === 0) return report
+  const issues = report.issues.filter((issue) => {
+    if (issue.kind !== 'glitch') return true
+    const endMs = issue.atMs + (issue.durationMs ?? 0)
+    return !spans.some(
+      (span) => issue.atMs >= span.startMs - HELD_EDGE_MS && endMs <= span.endMs + HELD_EDGE_MS,
+    )
+  })
+  return issues.length === report.issues.length
+    ? report
+    : { ...report, issues, passed: issues.length === 0 }
+}
+
 function partFrames(part: RenderPart): number {
   return part.frameRange[1] - part.frameRange[0] + 1
 }

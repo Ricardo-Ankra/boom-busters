@@ -883,6 +883,7 @@ describe('a documentary graphic (decision 572)', () => {
     const rules = buildGraphicRequest(input({ documentary: true })).system.replace(/\s+/g, ' ')
     expect(rules).toContain('8. Add, never repeat.')
     expect(rules).toContain("no line prints more than five of the narrator's words in a row")
+    expect(rules).toContain('9. Open drawn.')
     expect(buildGraphicRequest(input({})).system).not.toContain('Add, never repeat')
   })
 })

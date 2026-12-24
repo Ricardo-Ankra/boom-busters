@@ -885,6 +885,20 @@ describe('designGraphicWith (the model call is injected)', () => {
     }
   })
 
+  it('stores how long the design opens nearly empty, and nothing when it fills at once (decision 572)', async () => {
+    const design = async (emptyMs: number) => {
+      const complete = vi.fn().mockResolvedValue(answer('$4bn'))
+      inspect.mockResolvedValueOnce(framed({ emptyMs }))
+      const result = await designGraphicWith(complete, CONTEXT, SLOT, {
+        bible: FIRST_CHANNEL_IN_USE,
+        frames: { inspect },
+      })
+      return (result as { ok: true; code: GraphicCode }).code
+    }
+    expect((await design(2000)).emptyMs).toBe(2000)
+    expect(await design(0)).not.toHaveProperty('emptyMs')
+  })
+
   it('a chart with no points still reaches the request, as a bar chart (decision 305)', async () => {
     const providers = await import('@boom-busters/providers')
     const empty: ChartBrief = {
@@ -1506,7 +1520,7 @@ describe('reviewGraphic, the critic in a step of its own (decision 389, spec 202
 
   it('applies the three fixes as the steer of one designer call and takes a revision that passes', async () => {
     const slot = await stored()
-    inspect.mockResolvedValueOnce(photographed()).mockResolvedValueOnce(framed({}))
+    inspect.mockResolvedValueOnce(photographed()).mockResolvedValueOnce(framed({ emptyMs: 500 }))
     const revised = { ...planned('$4bn'), title: 'Four billion, one round' }
     callLlm
       .mockResolvedValueOnce(report({ keep: false, fixes: FIXES }))
@@ -1514,7 +1528,12 @@ describe('reviewGraphic, the critic in a step of its own (decision 389, spec 202
     const result = await reviewGraphic(CONTEXT, slot, { guidance: 'Slower.' })
     expect(result).toMatchObject({
       outcome: 'revised',
-      code: { title: 'Four billion, one round', review: 'revised', critique: { keep: false } },
+      code: {
+        title: 'Four billion, one round',
+        review: 'revised',
+        critique: { keep: false },
+        emptyMs: 500,
+      },
     })
     const [fix, fixOptions] = callLlm.mock.calls[1]!
     expect(fix.task).toBe('graphics')

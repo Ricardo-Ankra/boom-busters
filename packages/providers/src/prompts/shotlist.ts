@@ -99,10 +99,16 @@ const DOCUMENTARY_PICTURE_RULES = `- A drawn shot ("chart", "map" or "graphic") 
   One figure said in passing, a name, a date, a price or a product version is not a drawing: put it under a picture of the person or the place it is about.
 - Never plan a graphic that sets the narrator's own sentence in type: the viewer is already hearing it. State in "intent" what the picture adds to the sentence. If it adds nothing, plan a picture instead.
 - "map" only where a distance or a route is the point, at most one in a chapter. Each label is the place name alone, with no note in brackets and no description after a comma. Places so close that they would land on one spot are one location.
+- The film's very first shot is a person or a place, never a chart, a map or a graphic: those build from an empty frame.
 - The people carry the film. Where the sentence is about what someone did, said or decided, show that person doing it, or the place it happened. An empty office, a generic city or a screen of code says nothing about them.
 - Do not repeat yourself. In one chapter no set carries more than three shots, no prop, screen or background carries more than two, and no two stock slots search for the same thing. When the story returns to a room, come back at a new distance with something changed in it.
 - A new thought gets a new picture. Keep a shot past eight seconds only when something in it is still developing: a chart building, a route being drawn, a person we need to stay with.
-- For "stock", describe the action so a moving clip answers it before a photograph does.`
+- For "stock", describe the action so a moving clip answers it before a photograph does.
+- Let a person be heard. Where a sentence introduces what someone said on camera, on a stage or
+  before a committee, plan "archival" on that sentence: the producer can stop the narration there and
+  play the clip with its own sound. "mustShow" names the person, the occasion and the words to find,
+  as the claims give them. At most one in a chapter, and only for words the claims say were spoken
+  aloud, never for a written statement or a post.`
 
 /** The pre-documentary line: a chart or a map before another stock shot. */
 const PREFER_DRAWN = `- Prefer "chart" wherever the narration cites numbers and "map" wherever it

@@ -1138,6 +1138,11 @@ describe('a clip with its own sound', () => {
   }
   const pieces = (timeline: ReturnType<typeof compileTimeline>) => timeline.narration
 
+  it('compiles as a real-footage shot, where clips are uploaded', () => {
+    const [slot] = compileTimeline(withClip({ type: 'archival' })).slots
+    expect(slot).toMatchObject({ type: 'archival', payload: { kind: 'video', commentary: true } })
+  })
+
   it('stops the narration after the sentence the shot covers and starts it again after the clip', () => {
     const silent = compileTimeline(withClip({ media: { kind: 'video', r2Key: 'a.mp4' } }))
     const heard = compileTimeline(withClip())

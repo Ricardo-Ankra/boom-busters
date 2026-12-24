@@ -35,6 +35,7 @@ import {
   codeLogoLibrary,
   craftFindings,
   DirectorsBookSchema,
+  filmIsDocumentary,
   findingContext,
   JOB_STALE_MS,
   normaliseArticleUrl,
@@ -88,6 +89,7 @@ import type {
 } from '@boom-busters/schemas'
 import { anchoredTimes, timedParagraphs } from '@/inngest/lib/shot-list'
 import { bodyPaceWarnings, narrationGaps, timingFindings } from '@/inngest/lib/timing-findings'
+import { boardFilmNotes } from './film-checks'
 import { stillCatalogue, stillModelOptions } from './model-catalogue'
 import type { StillModelOption } from './model-catalogue'
 import { presignGet, storageConfigured } from './storage'
@@ -1524,6 +1526,12 @@ export async function visualsReviewModel(
         rows.map((_, at) => times[at]!),
         { bodyShotSeconds: paceFormat.bodyShotSeconds, opening: openingPaceOf(paceFormat) },
       ),
+      // What the whole film gets wrong that no card shows (decision 572).
+      ...boardFilmNotes({
+        shots: slots.map((slot, at) => ({ ...slot, candidates: reusable[at]!.candidates })),
+        format: paceFormat,
+        documentary: filmIsDocumentary(paceFormat.intent, bible),
+      }),
     ],
     repair: repairSummary(findingSlots, findings),
     articleClaims,

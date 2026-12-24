@@ -1,18 +1,24 @@
 // @vitest-environment node
 
 import {
+  ensureRun,
   FIXTURE_PROJECT_ID,
   insertTimeline,
   latestTimeline,
   renders,
   requireTestDatabase,
   seed,
+  setProjectStage,
+  setRunStatus,
   timelines,
+  truncateRunMirror,
 } from '@boom-busters/db'
 import { DEFAULT_SETTINGS, resolveBrandKit } from '@boom-busters/schemas'
 import type { Timeline } from '@boom-busters/schemas'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@/lib/db'
+import { renderFault } from '@/lib/preview-review'
+import { approveGate } from '../actions'
 import { setCaptions } from './preview-actions'
 
 /**
@@ -67,6 +73,43 @@ function master(style: Timeline['captions']['style']): Timeline {
     overlays: [],
   }
 }
+
+describeDb('renderFault (decision 572)', () => {
+  beforeEach(async () => {
+    await seed(db)
+    await db.delete(renders)
+    await db.delete(timelines)
+  })
+
+  it('refuses the master of a film that opens on black, and nothing else', async () => {
+    expect(await renderFault(db, FIXTURE_PROJECT_ID)).toBeUndefined()
+    await insertTimeline(db, { projectId: FIXTURE_PROJECT_ID, json: master('none'), s3Key: '' })
+    expect(await renderFault(db, FIXTURE_PROJECT_ID)).toBeUndefined()
+
+    const late = master('none')
+    late.slots[0]!.startMs = 1_200
+    await insertTimeline(db, { projectId: FIXTURE_PROJECT_ID, json: late, s3Key: '' })
+    expect(await renderFault(db, FIXTURE_PROJECT_ID)).toMatch(/opens on black for 1\.2 s/)
+    await setProjectStage(db, FIXTURE_PROJECT_ID, {
+      stage: 'assembly',
+      stageStatus: 'awaiting_review',
+    })
+    const runId = await ensureRun(db, {
+      inngestRunId: 'render-fault',
+      functionName: 'assembly-runner',
+      projectId: FIXTURE_PROJECT_ID,
+      stage: 'assembly',
+    })
+    await setRunStatus(db, runId, 'awaiting_gate')
+    expect(await approveGate(FIXTURE_PROJECT_ID, 'preview')).toEqual({
+      ok: false,
+      error: expect.stringMatching(/opens on black/),
+    })
+    // The fixture project is shared: hand it back with no run waiting.
+    await truncateRunMirror(db)
+    await setProjectStage(db, FIXTURE_PROJECT_ID, { stage: 'dossier', stageStatus: 'queued' })
+  })
+})
 
 describeDb('setCaptions (decision 326)', () => {
   beforeEach(async () => {
