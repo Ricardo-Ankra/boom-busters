@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, resolveBrandKit } from '@boom-busters/schemas'
+import { canonicalTimelineIssues, DEFAULT_SETTINGS, resolveBrandKit } from '@boom-busters/schemas'
 import type { MediaJob, RenderCallback, Timeline } from '@boom-busters/schemas'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { estimateRenderCostUsd, handleBrokerRequest, materialiseTimeline } from './core'
@@ -624,6 +624,25 @@ describe('materialiseTimeline', () => {
     )
     expect(copy.brand.look.logoUrl).toBe('https://signed/boom-busters/logos/abc.png')
     expect(original.brand.look.logoUrl).toBeUndefined()
+  })
+
+  it("presigns a chapter card's picture, and leaves the original canonical (decision 572)", async () => {
+    const original = canonicalTimeline()
+    original.overlays.push({
+      kind: 'chapterCard',
+      startMs: 1000,
+      durationMs: 3400,
+      props: { index: 2, title: 'The collapse' },
+      pictureCard: { number: 1, total: 3, src: { r2Key: 'boom-busters/stills/b.png' } },
+    })
+    const copy = await materialiseTimeline(original, (key) =>
+      Promise.resolve(`https://signed/${key}`),
+    )
+    expect(copy.overlays[0]).toMatchObject({
+      pictureCard: { number: 1, src: { url: 'https://signed/boom-busters/stills/b.png' } },
+    })
+    expect(canonicalTimelineIssues(original)).toEqual([])
+    expect(canonicalTimelineIssues(copy)).toContain('overlays.0.pictureCard.src.url')
   })
 
   it("presigns a graphic's logo keys, and leaves the original untouched", async () => {

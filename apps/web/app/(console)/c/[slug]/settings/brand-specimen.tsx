@@ -43,7 +43,12 @@ interface PlayablePiece {
   frames: number
   /** A chapter or film title: the render plays these through the card overlay and its exit fade. */
   card: boolean
+  /** The chapter card, which the `picture` look draws in place of the design. */
+  chapterCard: boolean
 }
+
+/** What the specimen's numbered card says; the picture is each film's own. */
+const SPECIMEN_PICTURE_CARD = { number: 1, total: 5 }
 
 const framesOf = (ms: number) => Math.max(1, Math.round((ms * FPS) / 1000))
 
@@ -76,6 +81,9 @@ function Specimen({
                   words: piece.payload.words,
                   durationMs: piece.payload.durationMs,
                 }}
+                {...(piece.chapterCard && brand.look.chapterCardVariant === 'picture'
+                  ? { pictureCard: SPECIMEN_PICTURE_CARD }
+                  : {})}
                 brand={brand}
                 durationInFrames={piece.frames}
               />
@@ -107,6 +115,7 @@ export function BrandSpecimenPanel({ settings, reel }: { settings: Settings; ree
                 payload: piece.payload,
                 frames: framesOf(piece.payload.durationMs),
                 card: isCardTechnique(piece.technique),
+                chapterCard: piece.technique === 'chapter-title',
               },
             ]
           : [],
@@ -168,9 +177,11 @@ export function BrandSpecimenPanel({ settings, reel }: { settings: Settings; ree
       <ul className="text-[12px] text-[var(--color-text-muted)]">
         {reel.map((piece) => (
           <li key={piece.technique}>
-            {piece.issue
-              ? `${piece.label} · could not compile: ${piece.issue}`
-              : `${piece.label} · ${piece.source === 'channel' ? 'channel version' : 'house design'}`}
+            {piece.technique === 'chapter-title' && brand.look.chapterCardVariant === 'picture'
+              ? `${piece.label} · number, title and a picture from each film's chapter`
+              : piece.issue
+                ? `${piece.label} · could not compile: ${piece.issue}`
+                : `${piece.label} · ${piece.source === 'channel' ? 'channel version' : 'house design'}`}
           </li>
         ))}
         {portrait ? <li>Captions (Shorts only)</li> : null}

@@ -157,6 +157,9 @@ export function DocumentaryMaster({ timeline }: { timeline: Timeline }) {
               <CardOverlay
                 title={overlay.props.title}
                 {...(overlay.code !== undefined ? { code: overlay.code } : {})}
+                {...(overlay.kind === 'chapterCard' && overlay.pictureCard !== undefined
+                  ? { pictureCard: overlay.pictureCard }
+                  : {})}
                 brand={brand}
                 durationInFrames={msToFrames(overlay.durationMs, fps)}
               />

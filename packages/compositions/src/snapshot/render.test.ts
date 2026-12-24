@@ -98,6 +98,10 @@ const CASES: SnapshotCase[] = [
   { id: 'LowerThirdBar', frame: 60, maxDiffRatio: 0.06 },
   { id: 'ChapterCardFull', frame: 40, maxDiffRatio: 0.06 },
   { id: 'TitleCardFull', frame: 40, maxDiffRatio: 0.06 },
+  // The picture card (decision 572): frame 100 is 3.3 s, every word in and the
+  // highlighter across, before the fade out at 3.8 s.
+  { id: 'ChapterCardPictureWide', frame: 100, maxDiffRatio: 0.06 },
+  { id: 'ChapterCardPictureTall', frame: 100, maxDiffRatio: 0.06 },
   { id: 'KaraokeCaptionsWide', frame: 20, maxDiffRatio: 0.06 },
   { id: 'KaraokeCaptionsTall', frame: 20, maxDiffRatio: 0.06 },
   { id: 'DocumentaryMaster', frame: 200, maxDiffRatio: 0.06 },
