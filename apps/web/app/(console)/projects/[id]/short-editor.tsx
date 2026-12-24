@@ -103,7 +103,8 @@ export function ShortEditor({
           </fieldset>
         ) : null}
 
-        {model.hasSearchBrief && unscored > 0 ? (
+        {/* A Short's titles are scored with or without a search brief (decision 565). */}
+        {unscored > 0 ? (
           live ? (
             <ConfirmButton
               label={`Score all titles (about ${unscored * model.titleScoreCredits} credits)`}
@@ -158,11 +159,7 @@ export function ShortEditor({
               </>
             }
             confirmLabel="Generate"
-            consequence={
-              model.hasSearchBrief
-                ? `One small model call, a fraction of a cent, then VidIQ scores the ${model.shortTitleCount} titles as a Short at ${model.titleScoreCredits} credits each (about ${model.shortTitleCount * model.titleScoreCredits}), against this month's cap. It replaces the suggestions you have not used.`
-                : "One small model call, a fraction of a cent against the metadata task's budget. It replaces the suggestions you have not used."
-            }
+            consequence={`One small model call, a fraction of a cent, then VidIQ scores the ${model.shortTitleCount} titles as a Short at ${model.titleScoreCredits} credits each (about ${model.shortTitleCount * model.titleScoreCredits}), against this month's cap. It replaces the suggestions you have not used.`}
             confirmVariant="primary"
             busy={pressed === 'titles'}
             disabled={busy || closed}

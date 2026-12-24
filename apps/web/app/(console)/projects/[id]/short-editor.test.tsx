@@ -203,9 +203,9 @@ describe('ShortEditor', () => {
     expect(suggestTitles).toHaveBeenCalledWith('short', SHORT)
   })
 
-  it('Generate 3 titles names the VidIQ spend before it is confirmed, when there is a brief', async () => {
+  it('Generate 3 titles names the VidIQ spend before it is confirmed, brief or not', async () => {
     const user = userEvent.setup()
-    renderEditor({ live: true, model: { hasSearchBrief: true, titleScoreCredits: 5 } })
+    renderEditor({ live: true, model: { hasSearchBrief: false, titleScoreCredits: 5 } })
     await user.click(screen.getByRole('button', { name: 'Generate 3 titles' }))
     expect(
       screen.getByText(/VidIQ scores the 3 titles as a Short at 5 credits each \(about 15\)/),
@@ -341,9 +341,12 @@ describe('ShortEditor', () => {
       expect(scoreAllTitles).toHaveBeenCalledWith('short', SHORT)
     })
 
-    it('offers no scoring without a search brief, or when every title is scored', () => {
-      const { unmount } = renderEditor()
-      expect(screen.queryByRole('button', { name: /Score all titles/ })).toBeNull()
+    it('offers Score all without a search brief (decision 565), and none when every title is scored', () => {
+      const { unmount } = renderEditor({
+        item: item({ record: scoredOptions() }),
+        model: { hasSearchBrief: false },
+      })
+      expect(screen.getByRole('button', { name: 'Score all titles (mock)' })).toBeInTheDocument()
       unmount()
       renderEditor({
         item: item({

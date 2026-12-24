@@ -38,6 +38,16 @@ import { scoreTitleList } from '@/lib/title-scoring'
 const TITLE_MAX_CHARS = 100
 const UPLOADING = 'The video is uploading. Wait for it to finish.'
 const NO_BRIEF = 'This project has no search brief, so its titles are not scored.'
+
+/**
+ * A master's titles are scored only with a search brief (decision 381). A
+ * Short's are scored without one (decision 565, owner's call 2026-12-24):
+ * VidIQ's title score reads only the title and the Short type, and playbook
+ * Shorts are often cut from films that never had a brief.
+ */
+function briefRefusal(type: 'master' | 'short', project: { searchBrief: unknown } | undefined) {
+  return type === 'master' && !project?.searchBrief ? NO_BRIEF : null
+}
 const UNKNOWN_TITLE = 'Unknown title'
 
 type Target = {
@@ -160,25 +170,23 @@ export async function suggestTitles(targetType: string, targetId: string): Promi
       : `${dropped} suggested ${dropped === 1 ? 'title was' : 'titles were'} left out: 24 titles at most.`
 
   const { frame } = drafted
-  const eligible = !project.searchBrief
-    ? []
-    : type === 'short'
+  const eligible =
+    type === 'short'
       ? inserted.slice(0, TITLES_SCORED_UP_FRONT)
-      : inserted
-          .filter(
-            (candidate) =>
-              !frame || missingTitleSlots(candidate.text, frame.slots, frame.values).length === 0,
-          )
-          .slice(0, TITLES_SCORED_UP_FRONT)
-  // A Short's titles are scored without a press (decision 565), so when they
-  // cannot be, the Short says why: no brief, or (below) no VidIQ key. A
-  // master keeps its quiet skip; its Score all says the same on a press.
-  const skipped = type === 'short' && !project.searchBrief ? NO_BRIEF : ''
+      : !project.searchBrief
+        ? []
+        : inserted
+            .filter(
+              (candidate) =>
+                !frame || missingTitleSlots(candidate.text, frame.slots, frame.values).length === 0,
+            )
+            .slice(0, TITLES_SCORED_UP_FRONT)
   if (eligible.length > 0) {
+    // A Short's titles are scored without a press (decision 565), so a
+    // missing VidIQ key is said on the card; a master keeps its quiet skip.
     await scoreCandidates(target, eligible, { skipWithoutKey: type === 'master', lead })
   } else {
-    const note = [lead, skipped].filter((part) => part !== '').join(' ')
-    await mergePublishMetadata(db, record.id, { titleScoreNote: note })
+    await mergePublishMetadata(db, record.id, { titleScoreNote: lead })
   }
   revalidatePath(`/projects/${projectId}`)
   return { ok: true }
@@ -241,9 +249,8 @@ export async function scoreTitle(titleId: string): Promise<ActionResult> {
   await requireOwner()
   const found = await resolveCandidate(titleId)
   if (!isTarget(found)) return found
-  if (!(await getProject(db, found.projectId))?.searchBrief) {
-    return { ok: false, error: NO_BRIEF }
-  }
+  const noBrief = briefRefusal(found.type, await getProject(db, found.projectId))
+  if (noBrief) return { ok: false, error: noBrief }
   const blocked = listRefusal(found.type, found.record)
   if (blocked) return { ok: false, error: blocked }
   const { candidate } = found
@@ -265,9 +272,8 @@ export async function scoreAllTitles(targetType: string, targetId: string): Prom
   await requireOwner()
   const target = await resolveTarget(targetType, targetId)
   if (!isTarget(target)) return target
-  if (!(await getProject(db, target.projectId))?.searchBrief) {
-    return { ok: false, error: NO_BRIEF }
-  }
+  const noBrief = briefRefusal(target.type, await getProject(db, target.projectId))
+  if (noBrief) return { ok: false, error: noBrief }
   const blocked = listRefusal(target.type, target.record)
   if (blocked) return { ok: false, error: blocked }
   const unscored = await unscoredTitleCandidates(db, target.record.id)
