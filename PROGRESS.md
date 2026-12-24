@@ -17039,3 +17039,66 @@ Decisions made:
   Shorts.
 
 **Ships with the Vercel deploy.** No migration, no stack deploy.
+
+## A Short's tags checked against the Short and scored by VidIQ (decision 563)
+
+Owner request, 2026-12-24: do a Short's titles and description use VidIQ and
+the Short itself, and can the tags show which suit the Short and score well
+on VidIQ? A check found the Short's own words were used but cut at 600
+characters, VidIQ reached them only through the case's search brief, Short
+titles were never scored, and the brief's film-wide tags went before the
+Short's own, so the 500-character limit cut the Short's tags first.
+
+- [x] **The whole Short is read.** The title and description writers read a
+      Short's narration up to `SHORT_NARRATION_MAX` (2,400 characters,
+      about three minutes) instead of 600; a chapter keeps its 600.
+- [x] **Short titles are scored as a Short.** `scoreTitle` and
+      `scoreAllTitles` take a Short, ask VidIQ with `type: 'short'` and
+      follow the Short's own edit rule. The Short editor shows each option's
+      score and a **Score all titles** button (with a search brief, priced,
+      confirmed when live). A fresh set is never scored without a press.
+- [x] **The tag check.** One list under the tags field, following the field
+      as typed: each tag marked **In this Short** or **Film-wide** (Shorts
+      only), **Channel** or **from VidIQ** by origin, and its VidIQ reading
+      ("VidIQ 68 · volume 66 · competition 30", "not scored", "VidIQ has no
+      data"). It replaces the two separate mark lists.
+- [x] **Score tags, on a press only.** `scoreTags` measures each saved tag
+      without a score through `measureKeyword` (research mode, US market,
+      ledger purpose `tag-score`, 5 credits a tag) after one budget check for
+      the lot. Scores are stored on the draft as `tagScores`, keyed by the
+      tag lower-cased, and kept when a tag leaves the list; a failure keeps
+      what was bought and writes `tagScoreNote`. Masters get it too: the
+      editor is shared. Disabled while the field holds unsaved tags.
+- [x] **A Short's tag order.** "Write a search description" orders a Short's
+      tags with `orderShortTags`: every tag the Short names first, then the
+      owner's and the model's other tags, then at most five film-wide brief
+      tags, best VidIQ score first (Score tags reading, else the brief's own
+      measure). A list written before is reordered the same way. A master's
+      order is unchanged.
+- [x] `tagNamedIn` (schemas): a tag is named when every meaningful word is
+      spoken, joining words, case, accents, possessives and plurals aside.
+      `narrationOfShort` is shared by the writers and the Publish model.
+- [x] Tests: the tag check rules; the excerpt length in both prompts; the
+      tag order (named, own, film-wide by score, the cap, the owner's kept,
+      the 500 limit); the actions against the database (Short titles scored
+      as a Short with ledger rows, refused once on YouTube; Score tags buys
+      each tag once, keeps scores across edits, refuses with no tags, a cap
+      that cannot cover the lot, a failure part-way, a Short on YouTube; a
+      Short's description tag order with brief and stored scores); the
+      Publish model's spoken text and scores; the editors; one e2e run of
+      Score tags in mock mode.
+
+Decisions made:
+
+- **Named means every meaningful word is spoken.** Simple and visible: the
+  owner can see why a tag is marked. A tag about the Short in other words
+  (a model's "german fintech") stays with the Short's own tags, never cut.
+- **Five film-wide tags at most on a Short**, so the Short's own words keep
+  the room; the rest are left out at the next write.
+- **Tag scores use VidIQ's keyword research in the US market**, as Demand
+  now does (decision 468), so a tag's number means the same as the case's.
+- **No automatic tag or Short title scoring**: a film has several Shorts,
+  and every score costs credits.
+
+**Ships with the Vercel deploy.** No migration (the draft is jsonb), no
+stack deploy.
