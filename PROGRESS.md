@@ -17334,3 +17334,36 @@ still or rebuild a set to replace one. The sheet prompt keeps its white
 gutters, which the cutter needs to find the cut.
 
 **Ships with the Vercel deploy.** No migration, no stack deploy.
+
+## Nano Banana 3 stills ride the batch at half price (decision 570)
+
+Owner question, 2026-12-24: is Fetch visuals buying at the half batch price?
+For three models it was (decision 553), but Human Psychology Explained routes
+its stills at Nano Banana 3 (decision 556), and `gemini-nano-banana-3` was
+outside `GEMINI_BATCH_MODELS`. Its id ends in neither `-pro-image` nor
+`-flash-image`, so no family rule caught it, and the 2026-12-21 spike had not
+tried it (ruling R14). Every still on that channel was drawn one request at a
+time at the full rate, and the estimate on the button said so.
+
+- [x] Live batch on Nano Banana 3, owner-approved, capped at $1 by
+      `LiveBudget`: two lines built by `geminiStillBody` at 1K (a plain prompt,
+      and the same prompt with a labelled drawing-style picture, as a painted
+      channel sends), sent and collected by `geminiStillBatch`. Google took
+      the create, the job succeeded in 243 s, and both lines came back as
+      16:9 JPEG images; the styled one took the swatch's palette. About $0.04
+      at the batch rate.
+- [x] `gemini-nano-banana-3` added to `GEMINI_BATCH_MODELS`. The runner's split
+      (`still-batches.ts`) and the fetch estimate (`stillBatchPrice`) both read
+      `supportsStillBatch`, so they change with the list.
+- [x] Tests: `supportsStillBatch` is true for Nano Banana 3 and still false for
+      Nano Banana 2.1 and 3.1 Flash Lite Image.
+
+Decisions made: only the model that was tried is added. Nano Banana 2.1 and
+3.1 Flash Lite Image stay instant until a batch of theirs is tried; no channel
+routes stills at them today. The price factor stays 0.5 from Google's batch
+guide; the first real Fetch visuals on the psych channel is the one to compare
+against Google's billing page.
+
+**Ships with the Vercel deploy.** No migration, no stack deploy. The split is
+the `plan-still-batches` step, so a fetch already past it keeps the split it
+made, and the next fetch on the psych channel batches.
