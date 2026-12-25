@@ -17466,3 +17466,69 @@ would keep the picture it was given first. Not proved on a paid plan yet.
 
 **Ships with the Vercel deploy.** No migration, no stack deploy. A film
 already planned keeps its shots until they are drafted again.
+
+## A real person the film never draws is never sent to the image model (decision 574)
+
+Owner request, 2026-12-25, from the review of "Why You Instantly Dislike Some
+People": three stills showed made-up faces for Ambady, Todorov and Oosterhof.
+The planner had asked for uploads. The format picker turned each archival slot
+into a still, and the still's prompt was the archival brief's own words ("a
+genuine photograph of Nalini Ambady").
+
+- [x] `withheldPeople` reads the book's archival-only people, one name each;
+      `realPersonIssue` holds a prompt that names one (full name, or the surname
+      with its capital), or that asks for a real photograph in a painted film.
+- [x] The plan: a `real-person` finding on stills and hero shots, repaired once
+      after planning and shown on the board after that.
+- [x] The format picker: the shot becomes a still that says it was not sent, with
+      Redirect the scene and Upload on the card. Nothing is fetched.
+- [x] The image call: `prepareStill` throws `RealPersonError` before it reads a
+      key or reserves money, for the film, its Shorts and the teaser. A Short
+      drops the picture and says why. Portraits, rooms and pictures already
+      bought are not checked.
+- [x] A redirect that still names the person is asked again.
+- [x] Checked on that film's 107 stills: 16, 68 and 82, and no other.
+
+Decisions made: a likeness the book allows (a photographed cast member on a
+real-cast channel) is untouched. A surname that is also a word ("Gray",
+"Counts") does not count at the start of a sentence.
+
+## An approved card design that is skipped says so (decision 575)
+
+The psych channel's approved chapter title never played: its sample has a label
+line, so the film used the plain house design. Only the gate's one-line summary
+said so.
+
+- [x] Every assembly writes a notice on the project for each approved card
+      design the film would have drawn and did not, and clears the last one.
+- [x] The Exemplars tab says it on the approved version itself, with the two ways
+      out: refine it to a title alone, or pick the picture card.
+- [x] No note for a design the film was never going to use (the picture card is
+      chosen, or the film marks its chapters another way).
+
+Decisions made: no new notice subject, which would need a migration. The line is
+a `project` notice with the id `cards`.
+
+## Graphics use the whole frame when captions are off (decision 576)
+
+Every graphic and code-drawn card sat high, over an empty strip kept for
+captions the film did not show (they start off, decision 326).
+
+- [x] `safeArea` and `safeInsets` take whether captions are on. Off, a 16:9 frame
+      keeps only its margin. A 9:16 frame is unchanged, for the platform's own
+      caption.
+- [x] `DocumentaryMaster` says which through `CaptionsOnContext`, so switching
+      captions on at the preview moves the graphics up again. The board and
+      Settings play a design as a film with captions off.
+- [x] A film design is checked, photographed and reviewed with captions off, and
+      its layout is checked once more with them on.
+- [x] Checked on that film: all 28 designs fit both ways, and 27 frames were
+      rendered before and after and looked at.
+
+Decisions made: this reaches both channels and designs already stored, since a
+design reads its room from `props.safeArea`. Headline, post and plain fallback
+cards keep their old place. A film already rendered is unchanged.
+
+**574 and 575 ship with the Vercel deploy; 576 also needs `deploy:remotion`.**
+Until then a render keeps the old place while the preview shows the new one. No
+migration and no stack deploy.
