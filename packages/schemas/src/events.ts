@@ -385,6 +385,18 @@ export const PublishRequestedSchema = z.object({
 })
 
 /**
+ * Write one film's or Short's title, description and tags (decision 579). The
+ * action claims the job on the publish record first; `requestedAt` is that
+ * claim, so a run that a newer press has replaced stops writing.
+ */
+export const PublishTextRequestedSchema = z.object({
+  ...projectRef,
+  targetType: z.enum(['master', 'short']),
+  targetId: UlidSchema,
+  requestedAt: z.string().datetime(),
+})
+
+/**
  * ONE event per render outcome, success or failure in its `result` field —
  * exactly the section 9 wording ("normalise into one Inngest event").
  *
@@ -585,6 +597,7 @@ export const EVENT_SCHEMAS = {
   'teaser/rebuild.requested': TeaserRebuildRequestedSchema,
   'teaser/shots.requested': TeaserShotsRequestedSchema,
   'publish/requested': PublishRequestedSchema,
+  'publish/text.requested': PublishTextRequestedSchema,
   'render/settled': RenderSettledSchema,
 
   'analytics/refresh.requested': AnalyticsRefreshRequestedSchema,

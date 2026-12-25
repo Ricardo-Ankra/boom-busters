@@ -1,4 +1,11 @@
 import { z } from 'zod'
+import {
+  DescriptionCheckSchema,
+  SEARCH_PHRASE_OPTIONS_MAX,
+  SearchPhraseSchema,
+  TextJobSchema,
+  TitleLeftOutSchema,
+} from './publish-text'
 
 /**
  * The publish description, composed (build spec section 9): "hook paragraph
@@ -102,6 +109,24 @@ export const PublishDraftSchema = z.object({
   tagScores: z.record(z.string(), TagScoreSchema).default({}),
   /** Why the last Score tags run stopped or scored only some; empty when it did not fail. */
   tagScoreNote: z.string().max(500).default(''),
+  // Decision 579. Each falls back when it cannot be read: one odd value here
+  // must never make the title and description beside it unreadable.
+  /** The phrase the title and description are written around. */
+  searchPhrase: SearchPhraseSchema.optional().catch(undefined),
+  /** The other measured phrases the owner may choose instead. */
+  searchPhraseOptions: z
+    .array(SearchPhraseSchema)
+    .max(SEARCH_PHRASE_OPTIONS_MAX)
+    .default([])
+    .catch([]),
+  /** Why there is no search phrase, or why it was not measured; empty when there is one. */
+  searchPhraseNote: z.string().max(500).default('').catch(''),
+  /** The titles the last run wrote and its fact check refused. */
+  titlesLeftOut: z.array(TitleLeftOutSchema).max(24).default([]).catch([]),
+  /** What the checks found in the written description. */
+  descriptionCheck: DescriptionCheckSchema.optional().catch(undefined),
+  /** The last "Write title, description and tags" run. */
+  textJob: TextJobSchema.optional().catch(undefined),
 })
 export type PublishDraft = z.infer<typeof PublishDraftSchema>
 
