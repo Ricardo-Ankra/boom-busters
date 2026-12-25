@@ -265,7 +265,7 @@ const props = {
 }
 
 /**
- * The findings without the empty opening (decision 573): these fixtures are a
+ * The findings without the empty opening (decision 574): these fixtures are a
  * few words on a bare ground, which is just what that finding is for.
  */
 const others = (result: { findings: string[] }) =>
@@ -301,7 +301,7 @@ describe.skipIf(!(await browserAvailable()))(
       expect(jpeg[1]).toBe(0xd8)
     }, 60_000)
 
-    it('says how long the 16:9 frame stays nearly empty, and tells the critic (decision 573)', async () => {
+    it('says how long the 16:9 frame stays nearly empty, and tells the critic (decision 574)', async () => {
       const panel = (from: number) => `function Graphic(props) {
   const frame = Remotion.useCurrentFrame()
   return (

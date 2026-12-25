@@ -1,6 +1,6 @@
 import type { SlotPayload, TimelineSlot } from '@boom-busters/schemas'
 
-/** Footage the film shows because it discusses it (decision 573): no Short may lift it. */
+/** Footage the film shows because it discusses it (decision 574): no Short may lift it. */
 export function isCommentary(slot: Pick<TimelineSlot, 'payload'>): boolean {
   return 'commentary' in slot.payload && slot.payload.commentary === true
 }

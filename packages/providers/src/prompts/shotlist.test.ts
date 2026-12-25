@@ -1587,7 +1587,7 @@ describe('the protagonist in the shot list', () => {
   })
 })
 
-describe('a documentary shot plan (decision 573)', () => {
+describe('a documentary shot plan (decision 574)', () => {
   const plain = buildShotListRequest(baseRequest()).system
   const documentary = buildShotListRequest({ ...baseRequest(), documentary: true }).system
 

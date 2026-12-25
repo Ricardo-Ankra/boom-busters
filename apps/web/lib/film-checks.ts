@@ -8,7 +8,7 @@ import { MAP_LABEL_MAX, mapIssues, mapLabel } from '@boom-busters/compositions/g
 import { timecode } from './visuals-reuse'
 
 /**
- * What a whole film gets wrong that no single card shows (decision 573).
+ * What a whole film gets wrong that no single card shows (decision 574).
  *
  * Read twice: on the board, where a picture can still be changed, and on the
  * Assemble screen, from the compiled timeline, before a render is paid for.

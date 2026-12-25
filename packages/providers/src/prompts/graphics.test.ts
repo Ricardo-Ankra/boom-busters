@@ -878,7 +878,7 @@ describe('the painted block (painted graphics theme)', () => {
   })
 })
 
-describe('a documentary graphic (decision 573)', () => {
+describe('a documentary graphic (decision 574)', () => {
   it('is told to add to the narration and never retype it, and no other film is', () => {
     const rules = buildGraphicRequest(input({ documentary: true })).system.replace(/\s+/g, ' ')
     expect(rules).toContain('8. Add, never repeat.')

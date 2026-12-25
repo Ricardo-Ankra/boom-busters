@@ -49,7 +49,7 @@ export interface PreviewModel {
   checks: FilmChecks
 }
 
-/** What the compiled film gets wrong before a render is paid for (decision 573). */
+/** What the compiled film gets wrong before a render is paid for (decision 574). */
 export interface FilmChecks {
   /** Why the master may not be rendered yet; undefined when it may. */
   fault: string | undefined

@@ -143,7 +143,7 @@ export function PreviewScreen({
   currentBedKey: string | null
   estimatedCostUsd: number
   estimatedDraftCostUsd: number
-  /** What the compiled film gets wrong before a render is paid for (decision 573). */
+  /** What the compiled film gets wrong before a render is paid for (decision 574). */
   checks: FilmChecks
   /** Whether a broker is configured — false means renders run locally, free. */
   live: boolean
@@ -872,7 +872,7 @@ function FileStage({
  */
 /**
  * What the compiled film gets wrong, beside the button that spends money on
- * it (decision 573). One line may block the master; the rest are judgements,
+ * it (decision 574). One line may block the master; the rest are judgements,
  * and rendering is how the producer accepts them.
  */
 function FilmChecksCard({ checks }: { checks: FilmChecks }) {

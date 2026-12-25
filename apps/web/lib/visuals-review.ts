@@ -256,7 +256,7 @@ export interface SlotView {
   candidates: SlotCandidate[]
   /** How many more were fetched than the strip shows. */
   extraCandidates: number
-  /** It shows an upload whose footage nobody has named yet (decision 573); approval waits. */
+  /** It shows an upload whose footage nobody has named yet (decision 574); approval waits. */
   rightsMissing: boolean
   /**
    * Whether the next fetch pass owes this slot work (staged-visuals design):
@@ -1526,7 +1526,7 @@ export async function visualsReviewModel(
         rows.map((_, at) => times[at]!),
         { bodyShotSeconds: paceFormat.bodyShotSeconds, opening: openingPaceOf(paceFormat) },
       ),
-      // What the whole film gets wrong that no card shows (decision 573).
+      // What the whole film gets wrong that no card shows (decision 574).
       ...boardFilmNotes({
         shots: slots.map((slot, at) => ({ ...slot, candidates: reusable[at]!.candidates })),
         format: paceFormat,

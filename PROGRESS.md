@@ -17436,7 +17436,7 @@ only after all three: the old broker refuses a timeline whose variant is
 `picture`. Cards are written at assembly, so a film already assembled keeps its
 old ones until it is assembled again. No migration.
 
-## The next film: people, evidence and pace (decision 573)
+## The next film: people, evidence and pace (decision 574)
 
 From the owner's review of the Mistral film, 2026-12-24 and 2026-12-25. The
 film itself is not touched; everything here acts on the next one. "A

@@ -16,7 +16,7 @@ import { StockClip } from './StockClip'
 export type VideoPayload = Extract<SlotPayload, { kind: 'video' }>
 
 /**
- * A clip slot (decision 573). Most clips are silent under the narration. One
+ * A clip slot (decision 574). Most clips are silent under the narration. One
  * with a `heard` stretch plays in three parts of the same source: silent while
  * the narrator finishes the sentence (on its first frame, where the source has
  * nothing earlier to show), heard while the narrator waits, and

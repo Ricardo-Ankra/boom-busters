@@ -885,7 +885,7 @@ describe('designGraphicWith (the model call is injected)', () => {
     }
   })
 
-  it('stores how long the design opens nearly empty, and nothing when it fills at once (decision 573)', async () => {
+  it('stores how long the design opens nearly empty, and nothing when it fills at once (decision 574)', async () => {
     const design = async (emptyMs: number) => {
       const complete = vi.fn().mockResolvedValue(answer('$4bn'))
       inspect.mockResolvedValueOnce(framed({ emptyMs }))

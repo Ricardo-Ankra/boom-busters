@@ -290,7 +290,7 @@ describe('withoutClosingCardFindings (decision 482)', () => {
   })
 })
 
-describe('withoutHeldFrames (decision 573)', () => {
+describe('withoutHeldFrames (decision 574)', () => {
   const timeline = {
     slots: [
       { startMs: 0, durationMs: 5_000, payload: { kind: 'image' } },

@@ -709,7 +709,7 @@ export async function photographForCritic(
   return { photographed, metrics }
 }
 
-/** The design with how long it opens empty, as the browser saw it (decision 573), for the board. */
+/** The design with how long it opens empty, as the browser saw it (decision 574), for the board. */
 function withOpening(code: GraphicCode, inspected: FramesResult | null): GraphicCode {
   return inspected?.emptyMs ? { ...code, emptyMs: inspected.emptyMs } : code
 }

@@ -171,7 +171,7 @@ describe('safeInsets', () => {
     // 9:16 also keeps clear of the Shorts interface's top bar and side buttons (decision 475).
     expect(safeInsets(TALL)).toEqual({ top: 380, right: 120, bottom: 699, left: 60 })
     // A film without burned-in captions gives a 16:9 design the whole frame inside the
-    // margin (decision 573); a Short's frame keeps clear of the platform's caption.
+    // margin (decision 574); a Short's frame keeps clear of the platform's caption.
     expect(safeInsets(WIDE, { captions: false })).toEqual({
       top: 36,
       right: 36,

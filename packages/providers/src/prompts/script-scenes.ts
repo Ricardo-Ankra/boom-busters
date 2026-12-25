@@ -74,7 +74,7 @@ const withoutSourceText = (scene: string): string => {
 
 /**
  * The scenes numbered S1, S2, so a scene stays apart from a claim number. Only
- * a documentary's writer is shown the sources' own words (decision 573).
+ * a documentary's writer is shown the sources' own words (decision 574).
  */
 export function sceneList(given: readonly string[], documentary = false): string {
   if (given.length === 0) return 'No scenes.'

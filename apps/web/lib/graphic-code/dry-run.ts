@@ -136,7 +136,7 @@ export interface DryRunInput {
   stillMaxMs?: number
   /** Which frames the code plays in: both by default, the 9:16 alone for a Short's own design. */
   frames?: GraphicFrameSet
-  /** Lay the 16:9 frame out without a caption band (decision 573); the band is kept when absent. */
+  /** Lay the 16:9 frame out without a caption band (decision 574); the band is kept when absent. */
   fullFrame?: boolean
 }
 

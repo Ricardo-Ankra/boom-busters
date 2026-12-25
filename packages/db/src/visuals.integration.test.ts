@@ -629,7 +629,7 @@ suite('shot slots', () => {
       expect(copy?.reusedFrom).toEqual({ slotId: source.id, depicts: ['Markus Braun'] })
     })
 
-    it('saves an upload’s rights on every slot that shows it, and its sound on one (decision 573)', async () => {
+    it('saves an upload’s rights on every slot that shows it, and its sound on one (decision 574)', async () => {
       const { source, dependant } = await twoSlots()
       await setSlotResolution(db, source.id, {
         candidates: [
