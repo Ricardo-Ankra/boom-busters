@@ -3,6 +3,7 @@ import type { PointScript } from '@boom-busters/schemas'
 import { describe, expect, it } from 'vitest'
 import { outputBudget } from '../llm/types'
 import { buildPointPlanRequest, mockPointPlan, parsePointPlan } from './point-plan'
+import { WHOLE_MEMORY_RULE } from './medium-swaps'
 import type { PlanLibraryEntry } from './point-plan'
 import type { Note, Repair } from './repair'
 
@@ -138,6 +139,23 @@ describe('the point plan request', () => {
     expect(painted.system).not.toContain('stock')
     expect(painted.system).toContain('{"kind": "still"}')
     expect(painted.system).toContain('"kind": "library", "ref": number} | {"kind": "still"')
+    // A Short's own stills follow the film's rule for memories, in both picture modes (decision 573).
+    expect(painted.system).toContain(`\n- ${WHOLE_MEMORY_RULE}\n`)
+    const fresh = {
+      script,
+      words,
+      library,
+      sourceChapters: [0, 1],
+      note: null,
+      pictures: 'new' as const,
+    }
+    expect(buildPointPlanRequest({ ...fresh, bible: paintedBible }).system).toContain(
+      `\n- ${WHOLE_MEMORY_RULE}\n`,
+    )
+    expect(buildPointPlanRequest({ ...fresh, bible: FIRST_CHANNEL_IN_USE }).system).not.toContain(
+      WHOLE_MEMORY_RULE,
+    )
+    expect(r.system).not.toContain(WHOLE_MEMORY_RULE)
     expect(r.system).toContain('{"kind": "stock"} is a search query')
     expect(r.system).toContain('stock and still together')
     expect(r.system).toContain('{"kind": "stock", "query": string}')

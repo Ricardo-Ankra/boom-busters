@@ -137,6 +137,7 @@ export function chapterFindingContext(input: PlanChapterInput): FindingContext {
       ...(set.occupants ? { occupants: set.occupants } : {}),
     })),
     bannedWords: bannedWordsFor(input.bible.bible.medium),
+    painted: input.bible.bible.medium === 'painting',
   })
 }
 

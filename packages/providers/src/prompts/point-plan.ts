@@ -15,6 +15,7 @@ import type {
 import { z } from 'zod'
 import { fillSlots, literalBibleText } from './bible'
 import { formatIssues, parseJsonCompletion } from './json'
+import { WHOLE_MEMORY_RULE } from './medium-swaps'
 import { ignoreRepairs } from './repair'
 import { peopleRules, referencesPrefix } from './shotlist'
 import type { Note } from './repair'
@@ -124,6 +125,7 @@ export function buildPointPlanRequest(input: {
     ? ''
     : `- {"kind": "stock"} is a search query for stock footage or a photo.
 `
+  const memoryLine = painted ? `\n- ${WHOLE_MEMORY_RULE}` : ''
   const stockSource = painted ? '' : ` | {"kind": "stock", "query": string}`
 
   return {
@@ -142,7 +144,7 @@ Reusing the library:
 
 New pictures:
 - Ask for a new one only when the library has nothing that fits the moment, and at most ${R.newImagesMax} in all, ${newPictureKinds}. Prefer the library.
-${stockLine}- {"kind": "still"} is a prompt for a generated image, which is made for a 9:16 vertical frame. Open the prompt with the framing and the main subject ("Vertical 9:16 close-up of ..."): the image model follows the opening words most. Name only what must be in the frame.
+${stockLine}- {"kind": "still"} is a prompt for a generated image, which is made for a 9:16 vertical frame. Open the prompt with the framing and the main subject ("Vertical 9:16 close-up of ..."): the image model follows the opening words most. Name only what must be in the frame.${memoryLine}
 
 Limits (the app checks them): startWord is a word number from the list below, 0 to ${last}, and each shot's startWord is greater than the one before.
 
@@ -212,7 +214,9 @@ ${pacingRules('new')}
 Pictures in this plan:
 - Nothing is reused: every still is new, made for the 9:16 vertical frame. Nothing from the full video's photographs, stills, archival pictures or footage is reused: the library below holds only code-drawn graphics and charts.
 - A library graphic is used by its number, exactly as listed. Never invent a number. Show each once.
-- {"kind": "still"} is a prompt for a generated image. Open the prompt with the framing and the main subject ("Vertical 9:16 close-up of ..."): the image model follows the opening words most. Name only what must be in the frame. "depicts" lists the cast members shown, by name exactly as written in the cast below, or [] for none. "set" is one of the listed sets, or null. Give each still a crop of "left", "centre" or "right" that keeps its subject in frame.
+- {"kind": "still"} is a prompt for a generated image. Open the prompt with the framing and the main subject ("Vertical 9:16 close-up of ..."): the image model follows the opening words most. Name only what must be in the frame. "depicts" lists the cast members shown, by name exactly as written in the cast below, or [] for none. "set" is one of the listed sets, or null. Give each still a crop of "left", "centre" or "right" that keeps its subject in frame.${
+        input.bible.bible.medium === 'painting' ? `\n- ${WHOLE_MEMORY_RULE}` : ''
+      }
 - At most ${R.newStillsMax} new stills in all.
 - A figure is a quantity the claims state: a number, percentage, ratio, fraction or count. A year, a date, an ordinal or an age used as a label is not a figure.
 - Every figure the script says is shown by a graphic, a new one or one from the library, up to ${R.newGraphicsMax} graphics in all. A new graphic is {"kind": "graphic", "idea": string, "claims": [number], "fallback": string}: "idea" says what it must get across, "claims" lists the numbers of the claims below whose figures it draws, and "fallback" is a still prompt for the same moment, used if the graphic cannot be drawn.

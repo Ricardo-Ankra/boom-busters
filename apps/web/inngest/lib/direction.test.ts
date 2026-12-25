@@ -1378,6 +1378,22 @@ describe('planFindings and set occupants', () => {
     )
   })
 
+  it('checks a painted film for ghosts, and no other (decision 573)', () => {
+    const kinds = (medium?: 'painting' | 'photograph') =>
+      planFindings({
+        rows: [
+          { brief: brief({ prompt: 'A memory of Leila glows in the glass.' }), chapterId: 'c1' },
+        ],
+        chapters: [{ id: 'c1' }],
+        direction: null,
+        sets: [{ name: 'Kitchen' }],
+        ...(medium ? { medium } : {}),
+      }).findings.map((finding) => finding.kind)
+    expect(kinds('painting')).toContain('ghost')
+    expect(kinds('photograph')).not.toContain('ghost')
+    expect(kinds()).not.toContain('ghost')
+  })
+
   it('finds nothing on a set with no occupants or a setup saved before them', () => {
     expect(run({})).not.toContain('occupants-unflagged')
   })

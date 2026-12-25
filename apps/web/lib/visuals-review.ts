@@ -1388,6 +1388,7 @@ export async function visualsReviewModel(
       cast: cast.map((member) => ({ name: member.name, photographed: member.photos.length > 0 })),
       sets,
       bannedWords: bannedWordsFor(bible.medium),
+      painted: bible.medium === 'painting',
     }),
   )
   // `slotIndex` counts the briefed slots from zero, which no card shows, so
