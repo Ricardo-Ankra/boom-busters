@@ -943,6 +943,51 @@ describeDb('the search brief in titles, description and tags', () => {
     })
   })
 
+  describe('writing again replaces the tags it wrote before (decision 575)', () => {
+    const answer = (tags: string[]) => ({
+      text: JSON.stringify({
+        body: 'How Wirecard collapsed in June 2020.',
+        chapterGlosses: [],
+        hashtags: [],
+        tags,
+      }),
+    })
+    const write = async (tags: string[]) => {
+      callLlm.mockResolvedValueOnce(answer(tags))
+      expect(await generateDescription('master', FIXTURE_PROJECT_ID)).toEqual({ ok: true })
+      return (await draft())['tags']
+    }
+    const long = (kind: string) =>
+      Array.from({ length: 15 }, (_, n) =>
+        `${kind} tag ${String(n).padStart(2, '0')} `.padEnd(30, 'x'),
+      )
+
+    it('makes room for every new tag when the last write filled the limit', async () => {
+      expect(await write(long('first'))).toEqual(long('first'))
+      expect(await write(long('second'))).toEqual(long('second'))
+    })
+
+    it("keeps the owner's tags, whether typed before the first write or after it", async () => {
+      await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)
+      await savePublishDraft('master', FIXTURE_PROJECT_ID, { tags: 'typed before' })
+      expect(await write(['old one', 'old two'])).toEqual(['typed before', 'old one', 'old two'])
+      await savePublishDraft('master', FIXTURE_PROJECT_ID, {
+        tags: 'typed before, old one, typed after',
+      })
+      expect(await write(['new one'])).toEqual(['typed before', 'typed after', 'new one'])
+    })
+
+    it('on a draft written before writes were recorded, replaces only what the brief and channel gave', async () => {
+      const record = await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)
+      await mergePublishMetadata(db, record.id, {
+        tags: ['unknown origin', 'from the brief', 'from the channel'],
+        searchTags: ['From the brief'],
+        channelTags: ['from the channel'],
+      })
+      expect(await write(['new one'])).toEqual(['unknown origin', 'new one'])
+    })
+  })
+
   /** Thirty characters, with a space, so YouTube counts thirty-two. */
   const spacedTag = (kind: string, n: number) =>
     `${kind} tag ${String(n).padStart(2, '0')} `.padEnd(30, 'x')
@@ -1199,6 +1244,21 @@ describeDb('the search brief in titles, description and tags', () => {
       expect(tags).toHaveLength(8)
       expect(tags).not.toContain('wirecard collapse')
       expect(tags).not.toContain('enron vs wirecard')
+    })
+
+    it("replaces the model's tags from the last write", async () => {
+      const short = await shortOnItsOwnChapter()
+      callLlm.mockResolvedValueOnce({ text: SHORT_ANSWER })
+      await generateDescription('short', short.id)
+      callLlm.mockResolvedValueOnce({
+        text: SHORT_ANSWER.replace('german fintech', 'missing billions'),
+      })
+      await generateDescription('short', short.id)
+      expect((await shortDraft(short.id))['tags']).toEqual([
+        'manila bank statements',
+        'Wirecard',
+        'missing billions',
+      ])
     })
 
     it("keeps the owner's own tags, after what the Short names", async () => {
@@ -1783,7 +1843,7 @@ describeDb('Score tags', () => {
     expect((await tagDraft())['tagScoreNote']).toBe('')
   })
 
-  it("scores a Short's tags, and refuses once the Short is on YouTube", async () => {
+  it("scores a Short's tags, on YouTube too, and refuses while it uploads", async () => {
     const short = await insertShort(db, {
       projectId: FIXTURE_PROJECT_ID,
       title: 'Nine days',
@@ -1797,11 +1857,16 @@ describeDb('Score tags', () => {
     expect(await ledger()).toHaveLength(1)
 
     await savePublishDraft('short', short.id, { tags: 'wirecard scandal, markus braun' })
-    await updatePublishRecord(db, record.id, { status: 'live' })
+    await updatePublishRecord(db, record.id, { status: 'uploading' })
     expect(await scoreTags('short', short.id)).toEqual({
       ok: false,
-      error: 'This item is already on YouTube — edit it in Studio.',
+      error: 'This item is uploading right now.',
     })
     expect(await ledger()).toHaveLength(1)
+
+    // Its text can be updated on YouTube, so its tags are still worth scoring.
+    await updatePublishRecord(db, record.id, { status: 'live' })
+    expect(await scoreTags('short', short.id)).toEqual({ ok: true })
+    expect(await ledger()).toHaveLength(2)
   })
 })

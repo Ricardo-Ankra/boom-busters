@@ -19,9 +19,6 @@ import {
   addUploadedThumbnail,
   channelForProject,
   scheduledPublishItems,
-  channelYoutubeConnected,
-  channelYoutubeToken,
-  recordChannelYoutubeVerify,
   resyncOnVideo,
   setProjectStage,
   updatePublishRecord,
@@ -32,7 +29,6 @@ import {
   benchLocked,
   CHAPTER_GLOSS_MAX,
   channelTagsWithin,
-  composeDescription,
   HASHTAGS_MAX,
   dropFixedParagraphs,
   normaliseHashtag,
@@ -58,8 +54,9 @@ import {
 import type { DescriptionAnswer } from '@boom-busters/providers'
 import { revalidatePath } from 'next/cache'
 import { db } from '@/lib/db'
-import { env } from '@/lib/env'
-import { movePublishAt, refreshAccessToken, YoutubeAuthError } from '@/lib/youtube'
+import { movePublishAt } from '@/lib/youtube'
+import { youtubeAccessFor } from '@/lib/youtube-access'
+import { composeUploadText } from '@/lib/upload-text'
 import { callForAnswer } from '@/lib/answer'
 import { completeForProject } from '@/lib/answer-call'
 import { descriptionIngredients } from '@/lib/publish-review'
@@ -81,6 +78,7 @@ import {
   parseTarget,
   projectIdOf,
   requireOwner,
+  textEditableReason,
 } from '@/lib/publish-action-guards'
 import type { ActionResult } from '@/lib/publish-action-guards'
 import { events } from '@/inngest/events'
@@ -162,7 +160,8 @@ export async function savePublishDraft(
   }
 
   const record = await ensurePublishRecord(db, type, targetId)
-  const blocked = editableReason(record)
+  const blocked =
+    parsed.data.title !== undefined ? editableReason(record) : textEditableReason(record)
   if (blocked) return { ok: false, error: blocked }
 
   // An opening the owner rewrote is theirs, for the script as it is now
@@ -253,7 +252,7 @@ export async function generateDescription(
   if (!projectId) return { ok: false, error: 'Unknown target' }
 
   const record = await ensurePublishRecord(db, type, targetId)
-  const blocked = editableReason(record)
+  const blocked = textEditableReason(record)
   if (blocked) return { ok: false, error: blocked }
 
   const bibleGate = await completeFrozenBible(projectId)
@@ -335,7 +334,17 @@ export async function generateDescription(
     ...channelFirst.kept,
     ...(type === 'master' ? channelKeywords : []),
   ])
-  const kept = stored.success ? stored.data.tags : []
+  // What the last write added is replaced, not kept as if the owner typed it
+  // (decision 575): kept, it filled the 500 characters and shut the new tags out.
+  const writtenBefore = new Set(
+    (stored.success
+      ? [...stored.data.writtenTags, ...stored.data.searchTags, ...stored.data.channelTags]
+      : []
+    ).map((tag) => tag.toLowerCase()),
+  )
+  const kept = (stored.success ? stored.data.tags : []).filter(
+    (tag) => !writtenBefore.has(tag.toLowerCase()),
+  )
   const tags =
     type === 'short'
       ? orderShortTags({
@@ -343,13 +352,11 @@ export async function generateDescription(
           kept,
           written: answer.tags,
           fromBrief,
-          briefBefore: new Set(
-            (stored.success ? stored.data.searchTags : []).map((tag) => tag.toLowerCase()),
-          ),
           scoreOf: tagScoreOf(brief, stored.success ? stored.data.tagScores : {}),
         }).tags
       : joinTags(kept, [...channelCandidates, ...fromBrief, ...answer.tags])
   const inTags = new Set(tags.map((tag) => tag.toLowerCase()))
+  const typed = new Set(kept.map((tag) => tag.toLowerCase()))
   // Only the channel, format and pillar tags that made the list are marked as the channel's.
   const channelTags = channelCandidates.filter((tag) => inTags.has(tag.toLowerCase()))
   const own = normaliseHashtag(bible.channelHashtag)
@@ -377,6 +384,7 @@ export async function generateDescription(
       : {}),
     hashtags,
     tags,
+    writtenTags: tags.filter((tag) => !typed.has(tag.toLowerCase())),
     searchTags: fromBrief,
     channelTags,
     channelTagsDropped: channelFirst.dropped,
@@ -405,7 +413,7 @@ export async function scoreTags(targetType: string, targetId: string): Promise<A
   if (!projectId) return { ok: false, error: 'Unknown target' }
 
   const record = await ensurePublishRecord(db, type, targetId)
-  const blocked = editableReason(record)
+  const blocked = textEditableReason(record)
   if (blocked) return { ok: false, error: blocked }
 
   const stored = PublishDraftSchema.safeParse(record.metadata)
@@ -560,6 +568,8 @@ async function requestUpload(
   projectId: string,
   publishAt: Date,
   privacyStatus: 'private' | 'public',
+  /** On a slot, and so refused by the runner once it has passed; not for "Publish now". */
+  slotted: boolean,
 ): Promise<ActionResult> {
   let workingTitle = ''
   if (type === 'master') {
@@ -634,41 +644,15 @@ async function requestUpload(
   const title = saved || workingTitle.slice(0, 100)
   if (!title) return { ok: false, error: 'Pick or write a title first.' }
 
-  const ingredients = await descriptionIngredients(db, projectId)
-  const glosses: Record<string, string> = draft.success ? draft.data.chapterGlosses : {}
-  const composed = composeDescription({
-    body: draft.success ? (draft.data.descriptionBody ?? ingredients.hook) : ingredients.hook,
-    // Chapter stamps only mean something on the full video; each carries its
-    // search gloss when one was written (decision 303).
-    chapters:
-      type === 'master'
-        ? ingredients.chapters.map((chapter) => ({ ...chapter, gloss: glosses[chapter.id] }))
-        : [],
-    sources: ingredients.sources,
-    // The bed plays under Shorts too — the licence rides on every upload.
-    musicAttribution: ingredients.musicAttribution,
-    // The channel's footer is a long-form description's; a Short's is as it was.
-    ...(type === 'master' ? { footer: ingredients.footer } : {}),
-    hashtags: draft.success ? draft.data.hashtags : [],
-    disclaimer: ingredients.disclaimer,
-  })
-
-  const tags = draft.success ? draft.data.tags : []
-  if (youtubeTagChars(tags) > YOUTUBE_TAGS_MAX_CHARS) {
-    return { ok: false, error: tagBudgetMessage(tags) }
-  }
+  const text = await composeUploadText(db, { type, projectId, metadata: record.metadata })
+  if (!text.ok) return text
   const metadata = PublishMetadataSchema.safeParse({
     title,
-    description: composed.description,
-    tags,
+    description: text.description,
+    tags: text.tags,
   })
   if (!metadata.success) {
-    return {
-      ok: false,
-      error:
-        "The composed description is over YouTube's 5000-character limit even with sources " +
-        'trimmed — shorten the opening or the chapter notes.',
-    }
+    return { ok: false, error: "The title, description or tags do not fit YouTube's limits." }
   }
 
   // The row first (status back to draft when retrying a failure), THEN the
@@ -690,7 +674,14 @@ async function requestUpload(
   })
 
   try {
-    await inngest.send(events.publishRequested.create({ projectId, targetType: type, targetId }))
+    await inngest.send(
+      events.publishRequested.create({
+        projectId,
+        targetType: type,
+        targetId,
+        ...(slotted ? { slotted } : {}),
+      }),
+    )
   } catch (error) {
     console.error('[publish] could not request the upload', error)
     return {
@@ -803,6 +794,23 @@ async function masterMoveRefusal(
   }
 }
 
+/** Every guard between a slot and its upload, shared by Schedule and Retry (decision 575). */
+async function uploadOntoSlot(
+  type: 'master' | 'short',
+  targetId: string,
+  projectId: string,
+  publishAt: Date,
+): Promise<ActionResult> {
+  const refused =
+    (await pointShortRefusal(type, targetId, projectId, publishAt)) ??
+    (await masterMoveRefusal(type, projectId, publishAt)) ??
+    (await channelClashRefusal(type, targetId, projectId, publishAt)) ??
+    (await runningTestRefusal(type, targetId))
+  if (refused) return refused
+
+  return requestUpload(type, targetId, projectId, publishAt, 'private', true)
+}
+
 export async function schedulePublish(
   targetType: string,
   targetId: string,
@@ -822,16 +830,7 @@ export async function schedulePublish(
     return { ok: false, error: 'That slot is in the past — pick one ahead of now.' }
   }
 
-  const refused =
-    (await pointShortRefusal(type, targetId, projectId, publishAt)) ??
-    (await masterMoveRefusal(type, projectId, publishAt)) ??
-    (await channelClashRefusal(type, targetId, projectId, publishAt))
-  if (refused) return refused
-
-  const running = await runningTestRefusal(type, targetId)
-  if (running) return running
-
-  return requestUpload(type, targetId, projectId, publishAt, 'private')
+  return uploadOntoSlot(type, targetId, projectId, publishAt)
 }
 
 /**
@@ -860,7 +859,7 @@ export async function publishNow(targetType: string, targetId: string): Promise<
   const privacy = settings.publish.apiAuditPassed ? 'public' : 'private'
   // `publishAt` records the intended public moment — now. The runner sees a
   // moment that is not ahead and omits it from the upload job.
-  return requestUpload(type, targetId, projectId, new Date(), privacy)
+  return requestUpload(type, targetId, projectId, new Date(), privacy, false)
 }
 
 /**
@@ -916,35 +915,13 @@ export async function reschedulePublish(
   }
 
   if (!mockProvidersEnabled()) {
-    const refreshToken = await channelYoutubeToken(db, record.channelId, env.SECRETS_ENCRYPTION_KEY)
-    if (!refreshToken) {
-      return { ok: false, error: 'YouTube is not connected — Settings → Connections.' }
-    }
-    // A token on an unverified or invalid connection may belong to another
-    // YouTube account: never move a slot with it.
-    if (!(await channelYoutubeConnected(db, record.channelId))) {
-      return {
-        ok: false,
-        error:
-          'The YouTube connection for this channel needs reconnecting. Open Settings, Connections.',
-      }
-    }
-
-    let accessToken: string
-    try {
-      accessToken = (await refreshAccessToken(refreshToken)).accessToken
-    } catch (error) {
-      if (error instanceof YoutubeAuthError && error.needsReconnect) {
-        await recordChannelYoutubeVerify(db, record.channelId, 'invalid')
-        return {
-          ok: false,
-          error: 'YouTube no longer honours the stored consent — reconnect in Settings.',
-        }
-      }
-      return { ok: false, error: 'Could not reach YouTube to move the slot. Try again.' }
-    }
-
-    const moved = await movePublishAt(accessToken, record.youtubeVideoId, publishAt.toISOString())
+    const access = await youtubeAccessFor(record.channelId)
+    if (!access.ok) return access
+    const moved = await movePublishAt(
+      access.accessToken,
+      record.youtubeVideoId,
+      publishAt.toISOString(),
+    )
     if (!moved.ok) return { ok: false, error: moved.error ?? 'YouTube refused the new moment.' }
   }
 
@@ -1031,7 +1008,11 @@ export async function unlinkPublishRecord(
   return { ok: true }
 }
 
-/** Failed → draft → re-emit. The mapped error stays visible until it works. */
+/**
+ * A failed upload again, onto the slot it holds. The slot was free and the text
+ * was right when it was scheduled, which may be days ago: it passes the same
+ * guards and is composed afresh (decision 575).
+ */
 export async function retryPublish(targetType: string, targetId: string): Promise<ActionResult> {
   await requireOwner()
   const invalid = parseTarget(targetType, targetId)
@@ -1053,16 +1034,7 @@ export async function retryPublish(targetType: string, targetId: string): Promis
     }
   }
 
-  await updatePublishRecord(db, record.id, { status: 'draft' })
-  try {
-    await inngest.send(events.publishRequested.create({ projectId, targetType: type, targetId }))
-  } catch (error) {
-    console.error('[publish] could not retry the upload', error)
-    return { ok: false, error: 'Could not reach Inngest to retry the upload.' }
-  }
-
-  revalidatePath(`/projects/${projectId}`)
-  return { ok: true }
+  return uploadOntoSlot(type, targetId, projectId, record.publishAt)
 }
 
 /**

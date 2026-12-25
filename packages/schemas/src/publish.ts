@@ -82,6 +82,12 @@ export const PublishDraftSchema = z.object({
   /** At most three, each one word; the composer normalises them. */
   hashtags: z.array(z.string().trim().max(HASHTAG_MAX)).max(HASHTAGS_MAX).default([]),
   tags: z.array(z.string().trim().min(1).max(100)).max(60).default([]),
+  /**
+   * The tags the last written description added (decision 575): the next write
+   * replaces these and keeps the rest, which are the owner's. Empty on drafts
+   * written before this existed.
+   */
+  writtenTags: z.array(z.string()).default([]),
   /** The tags assembled from the case's search brief, so the screen can mark them. */
   searchTags: z.array(z.string()).default([]),
   /** The channel, format and pillar tags that made the tag list, so the screen can mark them. */

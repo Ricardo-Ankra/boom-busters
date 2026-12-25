@@ -376,6 +376,12 @@ export const PublishRequestedSchema = z.object({
   targetType: z.enum(['master', 'short']),
   targetId: UlidSchema,
   attempt: z.number().int().min(0).optional(),
+  /**
+   * The upload was asked for on a slot, not with "Publish now" (decision 575):
+   * once that slot has passed it is refused, because YouTube publishes a video
+   * at once on a past `publishAt`. Absent on events sent before this existed.
+   */
+  slotted: z.boolean().optional(),
 })
 
 /**

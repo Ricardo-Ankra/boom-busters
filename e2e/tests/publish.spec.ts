@@ -267,6 +267,17 @@ test.describe('the publish flow', () => {
 
     // Its slots are the Short ones; the long-form cells say why they refuse.
     await expect(page.getByText('Wrong format for this slot').first()).toBeVisible()
+
+    // Decision 575: a Short never goes out with the film's description.
+    await page.getByRole('button', { name: 'Schedule here' }).first().click()
+    await expect(page.getByText(/no description of its own yet/).nth(1)).toBeVisible({
+      timeout: 15_000,
+    })
+    await page.getByRole('textbox', { name: /^Description/ }).fill('The auditors never asked.')
+    await page.getByRole('button', { name: 'Save draft' }).click()
+    await expect(page.getByText(/draft saved/i).first()).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Save draft' })).toBeHidden({ timeout: 15_000 })
+
     await page.getByRole('button', { name: 'Schedule here' }).first().click()
 
     // Wait for the action to answer — a reload mid-POST aborts it. Either
@@ -299,7 +310,7 @@ test.describe('the publish flow', () => {
 
     // Arm the scheduled item, then press an empty slot of its format. Its
     // own slot shows the title and offers nothing — nowhere to move to.
-    await page.getByRole('button', { name: 'Move the slot' }).click()
+    await page.getByRole('button', { name: 'Move the slot or edit the text' }).click()
     await page.getByRole('button', { name: 'Move here' }).first().click()
     await expect(page.getByText(/it goes public at the new time/i).first()).toBeVisible({
       timeout: 15_000,
@@ -316,6 +327,36 @@ test.describe('the publish flow', () => {
       expect(after).not.toBe(before)
       await expect(page.getByText('Scheduled', { exact: true }).first()).toBeVisible()
     }).toPass({ timeout: 30_000 })
+  })
+
+  test('Update on YouTube shows both texts, then replaces the one there (decision 575)', async ({
+    page,
+  }) => {
+    // The Short is on YouTube as far as the record says; mock mode contacts nobody.
+    await page.getByRole('button', { name: 'Move the slot or edit the text' }).click()
+    await expect(page.getByRole('textbox', { name: 'Title', exact: true })).toBeDisabled()
+    const field = page.getByRole('textbox', { name: /^Description/ })
+    await field.fill('Nobody asked where the cash sat.')
+    const update = page.getByRole('button', { name: 'Update on YouTube (mock)' })
+    await expect(update).toBeDisabled()
+    await page.getByRole('button', { name: 'Save draft' }).click()
+    await expect(update).toBeEnabled({ timeout: 15_000 })
+
+    await update.click()
+    const now = page.getByRole('region', { name: 'On YouTube now' })
+    await expect(now).toContainText('The auditors never asked.', { timeout: 15_000 })
+    await expect(page.getByRole('region', { name: 'From the app' })).toContainText(
+      'Nobody asked where the cash sat.',
+    )
+    await expectHitTargets(page)
+    await page.getByRole('button', { name: 'Replace the text on YouTube' }).click()
+    await expect(page.getByText('Text updated on YouTube').first()).toBeVisible({ timeout: 15_000 })
+    await expect(now).toBeHidden()
+
+    // A second look finds nothing left to send.
+    await expect(update).toBeEnabled({ timeout: 15_000 })
+    await update.click()
+    await expect(page.getByText('YouTube already has this text.')).toBeVisible({ timeout: 15_000 })
   })
 
   // Last in the file on purpose: after this the project has left the

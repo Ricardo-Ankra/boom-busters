@@ -18,8 +18,11 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import type { TagScore } from '@boom-busters/schemas'
 import type { PublishItemModel, PublishModel } from '@/lib/publish-review'
+import { testRunningReason } from '@/lib/test-running'
+import { hasOwnDescription, SHORT_NEEDS_DESCRIPTION } from '@/lib/video-text'
 import { generateDescription, savePublishDraft, scoreTags } from './publish-actions'
 import { useAction } from './project-controls'
+import { UpdateOnYoutube } from './update-on-youtube'
 
 /**
  * The description half of a publish card: the opening, the chapter notes
@@ -43,7 +46,7 @@ export function DescriptionEditor({
   item: PublishItemModel
   model: PublishModel
   live: boolean
-  /** The record is on YouTube or uploading: every field and button is inert. */
+  /** The upload is in flight and has read the text: every field and button is inert. */
   disabled: boolean
 }) {
   const { act, busy, pressed } = useAction()
@@ -51,7 +54,8 @@ export function DescriptionEditor({
   const isMaster = item.targetType === 'master'
   // What is stored, as the fields hold it. When the stored draft changes
   // underneath (a description was just written), the fields follow.
-  const storedBody = record?.descriptionBody ?? model.hook
+  // `model.hook` is the film's opening: a master starts from it, a Short never does.
+  const storedBody = record?.descriptionBody ?? (isMaster ? model.hook : '')
   const storedTags = (record?.tags ?? []).join(', ')
   const storedHashtags = (record?.hashtags ?? []).join(' ')
   // Glosses are stored by chapter id: one for a chapter the script no longer
@@ -110,6 +114,19 @@ export function DescriptionEditor({
         : `This opening was written before the current script; the film is now script v${model.scriptVersion}.`
       : null
 
+  const needsOwn = !isMaster && !hasOwnDescription(body, model.hook)
+
+  const onYoutube =
+    Boolean(record?.youtubeVideoId) && (record?.status === 'scheduled' || record?.status === 'live')
+  const updateBlocked = dirty
+    ? 'Save the draft first: YouTube gets the saved text.'
+    : needsOwn
+      ? SHORT_NEEDS_DESCRIPTION
+      : testRunningReason({
+          testStartedAt: record?.testStartedAtIso ? new Date(record.testStartedAtIso) : null,
+          testEndedAt: record?.testEndedAtIso ? new Date(record.testEndedAtIso) : null,
+        })
+
   const write = () =>
     act(
       () => generateDescription(item.targetType, item.targetId),
@@ -136,7 +153,7 @@ export function DescriptionEditor({
               </>
             }
             confirmLabel="Write it"
-            consequence="One small model call, a fraction of a cent. It replaces the opening, the chapter notes and the hashtags, and adds to the tags."
+            consequence="One small model call, a fraction of a cent. It replaces the opening, the chapter notes, the hashtags and the tags it wrote before. Tags you typed stay."
             confirmVariant="primary"
             busy={pressed === 'description'}
             disabled={busy || disabled}
@@ -157,14 +174,19 @@ export function DescriptionEditor({
         {staleNote ? (
           <div className="flex flex-col gap-2 rounded-[8px] border border-[var(--color-warning)]/40 p-2">
             <p className="text-[13px] text-[var(--color-warning)]">{staleNote}</p>
-            <Button
-              variant="outline"
-              disabled={busy || disabled}
-              onClick={() => setBody(model.hook)}
-            >
-              Use the current opening
-            </Button>
+            {isMaster ? (
+              <Button
+                variant="outline"
+                disabled={busy || disabled}
+                onClick={() => setBody(model.hook)}
+              >
+                Use the current opening
+              </Button>
+            ) : null}
           </div>
+        ) : null}
+        {needsOwn ? (
+          <p className="text-[13px] text-[var(--color-warning)]">{SHORT_NEEDS_DESCRIPTION}</p>
         ) : null}
 
         <label className="flex flex-col gap-1 text-[12px] text-[var(--color-text-secondary)]">
@@ -330,6 +352,17 @@ export function DescriptionEditor({
           </p>
         ) : null}
       </div>
+
+      {/* Keyed to the text: a comparison never outlives the draft it was made from. */}
+      {onYoutube ? (
+        <UpdateOnYoutube
+          key={`${preview.description}\u0000${tags}`}
+          targetType={item.targetType}
+          targetId={item.targetId}
+          live={live}
+          blockedReason={updateBlocked}
+        />
+      ) : null}
     </section>
   )
 }

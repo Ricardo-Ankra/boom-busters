@@ -21,21 +21,16 @@ export const FILM_WIDE_TAGS_MAX = 5
 export function orderShortTags(input: {
   /** The Short's spoken words, from `spokenWordSet`. */
   spoken: ReadonlySet<string>
-  /** The tags already on the draft, the owner's edits included. */
+  /** The owner's tags: the draft's, less what an earlier write added. */
   kept: readonly string[]
   /** The tags the model wrote for this Short. */
   written: readonly string[]
   /** The tags the case's search brief supplies (`searchTags`). */
   fromBrief: readonly string[]
-  /** Tags, lower-cased, that came from the brief on an earlier write; treated as the brief's. */
-  briefBefore?: ReadonlySet<string>
   /** A tag's VidIQ overall score, when one is known. */
   scoreOf: (tag: string) => number | null
 }): { tags: string[]; leftOut: string[] } {
-  const brief = new Set([
-    ...input.fromBrief.map((tag) => tag.toLowerCase()),
-    ...(input.briefBefore ?? []),
-  ])
+  const brief = new Set(input.fromBrief.map((tag) => tag.toLowerCase()))
   const seen = new Set<string>()
   const pool: string[] = []
   for (const raw of [...input.kept, ...input.written, ...input.fromBrief]) {

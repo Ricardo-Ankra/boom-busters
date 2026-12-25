@@ -2,6 +2,7 @@
 
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import type { PublishItemModel, PublishModel } from '@/lib/publish-review'
+import { textLocked } from '@/lib/video-text'
 import { DescriptionEditor } from './description-editor'
 import { LineUp } from './line-up'
 import { TestKit } from './test-kit'
@@ -49,7 +50,12 @@ export function MasterPanel({
         </section>
         <section className="flex flex-col gap-3">
           {heading(4, 'Description and tags')}
-          <DescriptionEditor item={item} model={model} live={live} disabled={phase !== 'open'} />
+          <DescriptionEditor
+            item={item}
+            model={model}
+            live={live}
+            disabled={textLocked(item.record?.status)}
+          />
         </section>
       </CardContent>
     </Card>

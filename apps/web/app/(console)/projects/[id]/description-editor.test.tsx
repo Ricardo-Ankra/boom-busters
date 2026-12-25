@@ -12,6 +12,10 @@ vi.mock('../actions', () => ({ approveGate: vi.fn(), stopProject: vi.fn() }))
 const savePublishDraft = vi.fn()
 const generateDescription = vi.fn()
 const scoreTags = vi.fn()
+vi.mock('./youtube-text-actions', () => ({
+  compareWithYoutube: vi.fn(),
+  updateOnYoutube: vi.fn(),
+}))
 vi.mock('./publish-actions', () => ({
   savePublishDraft: (...args: unknown[]) => savePublishDraft(...args),
   generateDescription: (...args: unknown[]) => generateDescription(...args),
@@ -202,6 +206,79 @@ describe('DescriptionEditor', () => {
     renderEditor()
     expect(screen.queryByRole('heading')).toBeNull()
     expect(screen.getByRole('region', { name: 'Description and tags' })).toBeInTheDocument()
+  })
+
+  describe("a Short's own description (decision 575)", () => {
+    const short = (over: Partial<PublishRecordProp> = {}) =>
+      item({
+        targetType: 'short',
+        targetId: SHORT,
+        shortKind: 'excerpt',
+        record: record(over),
+      })
+    const note = /This Short has no description of its own yet/
+
+    it("starts empty, never with the film's opening, and says one is needed", () => {
+      renderEditor({ item: short({ descriptionBody: null }) })
+      expect(screen.getByRole('textbox', { name: /^Description/ })).toHaveValue('')
+      expect(screen.getByText(note)).toBeInTheDocument()
+    })
+
+    it("says so when the saved one is the film's opening", () => {
+      renderEditor({ item: short({ descriptionBody: 'The current opening.' }) })
+      expect(screen.getByText(note)).toBeInTheDocument()
+    })
+
+    it('says nothing once it has its own', () => {
+      renderEditor({ item: short() })
+      expect(screen.queryByText(note)).toBeNull()
+    })
+
+    it("offers no way back to the film's opening on a stale one", () => {
+      renderEditor({ item: short({ bodyStale: true }) })
+      expect(screen.getByText(/the film is now script v5/)).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Use the current opening' })).toBeNull()
+    })
+
+    it("a master still starts with the film's opening", () => {
+      renderEditor({ item: item({ record: record({ descriptionBody: null }) }) })
+      expect(screen.getByRole('textbox', { name: /^Description/ })).toHaveValue(
+        'The current opening.',
+      )
+    })
+  })
+
+  describe('Update on YouTube (decision 575)', () => {
+    const button = () => screen.queryByRole('button', { name: 'Update on YouTube (mock)' })
+    const onYoutube = (over: Partial<PublishRecordProp> = {}) =>
+      item({ record: record({ status: 'live', youtubeVideoId: 'vid-1', ...over }) })
+
+    it.each(['scheduled', 'live'] as const)('is offered on a %s video', (status) => {
+      renderEditor({ item: onYoutube({ status }) })
+      expect(button()).toBeEnabled()
+    })
+
+    it.each(['draft', 'failed', 'uploading', 'uploaded'] as const)(
+      'is not offered while the item is %s',
+      (status) => {
+        renderEditor({ item: onYoutube({ status }) })
+        expect(button()).toBeNull()
+      },
+    )
+
+    it('waits for the draft to be saved', async () => {
+      const user = userEvent.setup()
+      renderEditor({ item: onYoutube() })
+      await user.type(screen.getByRole('textbox', { name: /^Description/ }), ' More.')
+      expect(button()).toBeDisabled()
+      expect(screen.getByText('Save the draft first: YouTube gets the saved text.')).toBeVisible()
+    })
+
+    it('is blocked while a Test & Compare runs', () => {
+      renderEditor({ item: onYoutube({ testStartedAtIso: '2026-12-20T10:00:00.000Z' }) })
+      expect(button()).toBeDisabled()
+      expect(screen.getByText(/A Test & Compare is running/)).toBeVisible()
+    })
   })
 
   it('a Short has no chapter notes', () => {

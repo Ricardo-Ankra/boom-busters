@@ -12,6 +12,7 @@ import {
   channelYoutubeToken,
   recordChannelYoutubeVerify,
   channelYoutubeReconnectNeeded,
+  mergePublishMetadata,
   requestLinkComment,
   updatePublishRecord,
 } from '@boom-busters/db'
@@ -39,6 +40,7 @@ import { brokerCallbackUrl, brokerConfigured, submitMediaJob } from '@/lib/broke
 import { notify } from '@/lib/notify'
 import { syntheticLikenesses } from '@/lib/publish-review'
 import { presignGet, storageConfigured } from '@/lib/storage'
+import { composeUploadText } from '@/lib/upload-text'
 import { refreshAccessToken, setThumbnail, videoProcessed, YoutubeAuthError } from '@/lib/youtube'
 import { inngest } from '../client'
 import { events } from '../events'
@@ -84,6 +86,21 @@ const UPLOAD_ROUNDS_MAX = 30
 
 /** Transient-failure re-emits stop here. */
 const MAX_ATTEMPTS = 3
+
+/** A slot this close counts as passed: YouTube publishes at once on a past `publishAt`. */
+const SLOT_MARGIN_MS = 2 * 60_000
+
+/** When uploads start again: the next Pacific quota day, plus slack for clock skew. */
+function nextQuotaDay(): Date {
+  return new Date(quotaDayStartUtc(new Date()).getTime() + 24 * 3600 * 1000 + 10 * 60 * 1000)
+}
+
+/** Whether waiting until `wakeAt` would outlast the slot. */
+function slotMissedBy(publishAtIso: string, wakeAt: Date): boolean {
+  return new Date(publishAtIso).getTime() <= wakeAt.getTime() + SLOT_MARGIN_MS
+}
+
+const utcMoment = (at: Date) => `${at.toISOString().slice(0, 16).replace('T', ' ')} UTC`
 
 /** How long the processing poll waits before declaring victory anyway. */
 const PROCESSING_POLLS = 5
@@ -156,17 +173,23 @@ export const publishRunner = inngest.createFunction(
     triggers: [events.publishRequested],
   },
   async ({ event, step }) => {
-    const { projectId, targetType, targetId, attempt } = parseEventData(
-      'publish/requested',
-      event.data,
-    )
+    const {
+      projectId,
+      targetType,
+      targetId,
+      attempt,
+      slotted: askedOnSlot,
+    } = parseEventData('publish/requested', event.data)
     const mocked = mockProvidersEnabled()
 
     // -----------------------------------------------------------------------
     // Preconditions, checked in words (spec section 7.2 item 8)
     // -----------------------------------------------------------------------
 
-    const preflight = await step.run('preflight', async () => {
+    // Read again after any wait (decision 575): the record stays editable while
+    // the run sleeps, so its text, its slot and its files may all have changed.
+    // `waited`: the owner was told it would upload, so any refusal is told too.
+    const readUpload = async ({ onSlot, waited }: { onSlot: boolean; waited: boolean }) => {
       const record = await getPublishRecord(db, targetType, targetId)
       if (!record) {
         throw new NonRetriableError('No publish record exists — the schedule action makes one.')
@@ -176,8 +199,16 @@ export const publishRunner = inngest.createFunction(
       }
 
       const channel = await channelForProject(db, projectId)
-      const refuse = async (message: string) => {
+      const refuse = async (message: string, tell = waited) => {
         await updatePublishRecord(db, record.id, { error: { message } })
+        if (tell) {
+          await notify({
+            kind: 'run-failed',
+            title: 'The upload did not run',
+            body: message,
+            href: `/projects/${projectId}?stage=publish`,
+          })
+        }
         return { ok: false as const, refusal: message, skipped: null }
       }
 
@@ -196,6 +227,15 @@ export const publishRunner = inngest.createFunction(
       if (targetType === 'master' && record.uploadedThumbKeys.length === 0) {
         return refuse('No thumbnail is uploaded yet — masters need one before upload.')
       }
+
+      // Composed from the draft now, not at scheduling: an edit made while the
+      // upload waited, or before a retry, is what goes up.
+      const text = await composeUploadText(db, {
+        type: targetType,
+        projectId,
+        metadata: record.metadata,
+      })
+      if (!text.ok) return refuse(text.error)
 
       let videoS3Key: string | undefined
       if (targetType === 'master') {
@@ -250,17 +290,27 @@ export const publishRunner = inngest.createFunction(
        * classic schedule: private with a `publishAt` YouTube flips itself.
        * A moment that is NOT ahead is a publish-now: `privacyStatus` decides
        * — 'public' goes live as soon as processing ends (post-audit), and
-       * 'private' goes up with no moment at all, because YouTube rejects a
-       * past `publishAt` and the human flips it in Studio (pre-audit).
+       * 'private' goes up with no moment at all, because YouTube publishes a
+       * video at once on a past `publishAt`; the human flips it in Studio
+       * (pre-audit). An upload made for a slot is not a publish-now: once the
+       * slot has passed it is refused and the owner picks another.
        */
-      const scheduledAhead = record.publishAt.getTime() > Date.now() + 2 * 60_000
+      const scheduledAhead = record.publishAt.getTime() > Date.now() + SLOT_MARGIN_MS
+      if (onSlot && !scheduledAhead) {
+        return refuse(
+          'Its publish time passed before the upload could start, so nothing was uploaded. Pick a new slot.',
+          true,
+        )
+      }
+      // The record keeps the text that is sent.
+      await mergePublishMetadata(db, record.id, { description: text.description })
       return {
         ok: true as const,
         refusal: null,
         skipped: null,
         recordId: record.id,
         videoS3Key,
-        metadata: metadata.data,
+        metadata: { ...metadata.data, description: text.description, tags: text.tags },
         publishAtIso: record.publishAt.toISOString(),
         privacyStatus: record.privacyStatus,
         scheduledAhead,
@@ -268,13 +318,19 @@ export const publishRunner = inngest.createFunction(
         dailyBudget: channel.settings.publish.dailyUploadBudget,
         containsSyntheticMedia,
       }
-    })
-
-    if (!preflight.ok) {
-      return preflight.skipped !== null
-        ? { targetType, targetId, outcome: 'already-handled' as const, status: preflight.skipped }
-        : { targetType, targetId, outcome: 'refused' as const, reason: preflight.refusal }
     }
+    const stopped = (read: { refusal: string | null; skipped: string | null }) =>
+      read.skipped !== null
+        ? { targetType, targetId, outcome: 'already-handled' as const, status: read.skipped }
+        : { targetType, targetId, outcome: 'refused' as const, reason: read.refusal }
+
+    const first = await step.run('preflight', () =>
+      readUpload({ onSlot: askedOnSlot === true, waited: false }),
+    )
+    if (!first.ok) return stopped(first)
+    let preflight = first
+    // An event sent before `slotted` existed: a moment ahead was a slot.
+    const slotted = askedOnSlot ?? first.scheduledAhead
 
     // -----------------------------------------------------------------------
     // The daily budget: over it, the item sleeps into the next quota day
@@ -284,14 +340,28 @@ export const publishRunner = inngest.createFunction(
       const { channelId } = await channelForProject(db, projectId)
       const started = await countUploadsSince(db, channelId, quotaDayStartUtc(new Date()))
       if (started < preflight.dailyBudget) return { ok: true as const, wakeAtIso: null }
-      // Next Pacific quota day, plus slack for clock skew.
-      const wakeAt = new Date(
-        quotaDayStartUtc(new Date()).getTime() + 24 * 3600 * 1000 + 10 * 60 * 1000,
-      )
-      return { ok: false as const, wakeAtIso: wakeAt.toISOString() }
+      return { ok: false as const, wakeAtIso: nextQuotaDay().toISOString() }
     })
 
     if (!budget.ok && budget.wakeAtIso !== null) {
+      const wakeAt = new Date(budget.wakeAtIso)
+      // Told now, while there is still time to pick a slot, and not tomorrow
+      // when it has gone (decision 575).
+      if (slotted && slotMissedBy(preflight.publishAtIso, wakeAt)) {
+        await step.run('slot-before-budget', async () => {
+          const message =
+            `The daily upload budget (${preflight.dailyBudget}) is spent, and uploads start ` +
+            `again at ${utcMoment(wakeAt)}, after this slot. Pick a later slot.`
+          await updatePublishRecord(db, preflight.recordId, { error: { message } })
+          await notify({
+            kind: 'run-failed',
+            title: 'The upload did not run',
+            body: message,
+            href: `/projects/${projectId}?stage=publish`,
+          })
+        })
+        return { targetType, targetId, outcome: 'slot-before-budget' as const }
+      }
       await step.run('note-queued', () =>
         notify({
           kind: 'heads-up',
@@ -302,7 +372,7 @@ export const publishRunner = inngest.createFunction(
           href: `/projects/${projectId}?stage=publish`,
         }),
       )
-      await step.sleepUntil('wait-quota-day', new Date(budget.wakeAtIso))
+      await step.sleepUntil('wait-quota-day', wakeAt)
       const retry = await step.run('recheck-budget', async () => {
         const { channelId } = await channelForProject(db, projectId)
         const started = await countUploadsSince(db, channelId, quotaDayStartUtc(new Date()))
@@ -326,6 +396,11 @@ export const publishRunner = inngest.createFunction(
         })
         return { targetType, targetId, outcome: 'budget-deferred' as const }
       }
+      const again = await step.run('preflight-after-wait', () =>
+        readUpload({ onSlot: slotted, waited: true }),
+      )
+      if (!again.ok) return stopped(again)
+      preflight = again
     }
 
     // -----------------------------------------------------------------------
@@ -468,8 +543,8 @@ export const publishRunner = inngest.createFunction(
             ...(language
               ? { defaultLanguage: bible.language, defaultAudioLanguage: bible.language }
               : {}),
-            // Only a private video with a moment still ahead carries `publishAt`
-            // — YouTube rejects a past one, and a public upload needs none.
+            // Only a private video with a moment still ahead carries `publishAt`:
+            // on a past one YouTube publishes at once, and a public upload needs none.
             budgetMs: UPLOAD_ROUND_BUDGET_MS,
             ...(resume ? { resume } : {}),
             ...(preflight.privacyStatus === 'private' && preflight.scheduledAhead
@@ -533,23 +608,29 @@ export const publishRunner = inngest.createFunction(
       if (action.kind === 'requeue-tomorrow' || action.kind === 'pause-queue') {
         const wakeAt =
           action.kind === 'requeue-tomorrow'
-            ? new Date(quotaDayStartUtc(new Date()).getTime() + 24 * 3600 * 1000 + 10 * 60 * 1000)
+            ? nextQuotaDay()
             : new Date(Date.now() + action.hours * 3600 * 1000)
+        // The new run would refuse the passed slot tomorrow: say it today.
+        const slotMissed = slotted && slotMissedBy(preflight.publishAtIso, wakeAt)
         await step.run('requeue-note', async () => {
+          const message = slotMissed
+            ? `YouTube takes no more uploads until ${utcMoment(wakeAt)}, after this slot. Pick a later slot.`
+            : describeYoutubeAction(action)
           await updatePublishRecord(db, preflight.recordId, {
             status: 'draft',
-            error: { message: describeYoutubeAction(action) },
+            error: { message },
           })
           await notify({
             kind: 'run-failed',
-            title: 'Upload deferred',
-            body: describeYoutubeAction(action),
+            title: slotMissed ? 'The upload did not run' : 'Upload deferred',
+            body: message,
             href: `/projects/${projectId}?stage=publish`,
           })
         })
+        if (slotMissed) return { targetType, targetId, outcome: 'slot-before-budget' as const }
         await step.sleepUntil('requeue-wait', wakeAt)
         await step.sendEvent('requeue-emit', [
-          events.publishRequested.create({ projectId, targetType, targetId }),
+          events.publishRequested.create({ projectId, targetType, targetId, slotted }),
         ])
         return { targetType, targetId, outcome: 'requeued' as const }
       }
@@ -568,6 +649,7 @@ export const publishRunner = inngest.createFunction(
             targetType,
             targetId,
             attempt: (attempt ?? 0) + 1,
+            slotted,
           }),
         ])
         return { targetType, targetId, outcome: 'retrying' as const }
