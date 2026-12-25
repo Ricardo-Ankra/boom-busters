@@ -17491,7 +17491,8 @@ genuine photograph of Nalini Ambady").
 
 Decisions made: a likeness the book allows (a photographed cast member on a
 real-cast channel) is untouched. A surname that is also a word ("Gray",
-"Counts") does not count at the start of a sentence.
+"Counts") does not count at the start of a sentence. A group ("The raters")
+holds nothing back.
 
 ## An approved card design that is skipped says so (decision 575)
 
