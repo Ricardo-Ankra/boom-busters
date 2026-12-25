@@ -37,7 +37,7 @@ import { requireVisualKeys, resolveSlotBrief } from '@/lib/visual-assets'
 import { inngest } from '../client'
 import { events } from '../events'
 import { requireCompleteBible } from '../lib/channel'
-import { optionalAnsweredSteps } from '../lib/bridge-jobs'
+import { optionalAnsweredSteps, withDesignRetries } from '../lib/bridge-jobs'
 import { budgetGateData, markSideJobFailed, slotSubject, type GateContext } from '../lib/gates'
 import {
   designableBrief,
@@ -280,8 +280,9 @@ export const slotRetyper = inngest.createFunction(
     if (targetType === 'graphic' || targetType === 'chart') {
       /**
        * One designer answer per step (decision 470, after 461): two Opus
-       * answers never fit one step's 240 s, so a first answer that earns a
-       * retry hands it back unlanded and the retry runs in a step of its own.
+       * answers never fit one step's 240 s, so an answer that earns a retry
+       * hands it back unlanded and the retry runs in a step of its own, a
+       * third and last included (decision 578).
        */
       const design =
         (
@@ -353,14 +354,9 @@ export const slotRetyper = inngest.createFunction(
         'design-graphic',
         design({ firstOnly: true }, 'design-graphic'),
       )
-      const second =
-        first.ok && 'retry' in first && first.retry
-          ? await untilAnswered(
-              run,
-              'design-graphic-retry',
-              design({ resume: first.retry }, 'design-graphic-retry'),
-            )
-          : first
+      const second = await withDesignRetries(run, first, 'design-graphic-retry', (resume, scope) =>
+        design({ resume }, scope),
+      )
       const designed =
         second.ok && 'pending' in second
           ? await step.run('design-graphic-gave-up', design({ gaveUp: true }, 'gave-up'))

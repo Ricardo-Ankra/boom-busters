@@ -386,6 +386,27 @@ describe("designShortGraphics: a Short's own graphics (decision 476)", () => {
     expect(result.changed).toBe(true)
   })
 
+  it("makes a third try at the Short's own design when the retry earned one (decision 578)", async () => {
+    const retry = { call: 'retry: refused', issue: 'first' }
+    const again = { call: 'retry: refused again', issue: 'second', earlier: 'first' }
+    designGraphic
+      .mockResolvedValueOnce({ ok: false, issue: 'first', retry })
+      .mockResolvedValueOnce({ ok: false, issue: 'second', retry: again })
+      .mockResolvedValueOnce({ ok: false, issue: 'third' })
+    const result = await designOf()
+    if (!result.ok) throw new Error('unreachable')
+    expect(designGraphic.mock.calls[2]![2]).toMatchObject({ resume: again, frame: 'short' })
+    expect(steps).toEqual([
+      'short-graphic-0',
+      'short-graphic-0-retry',
+      'short-graphic-0-retry-again',
+    ])
+    expect(result.plan.shots.find((s) => s.shortDesign)!.shortDesign).toEqual({
+      outcome: 'kept',
+      issue: 'third',
+    })
+  })
+
   it("keeps the film's design when its brief is gone from the board, asking nothing", async () => {
     listShotSlots.mockResolvedValue([])
     const result = await designOf()

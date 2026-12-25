@@ -421,6 +421,33 @@ describeDb('slot-rebriefer (mock mode)', () => {
     }
   })
 
+  it('makes a third redesign try in a step of its own when the retry earned one (decision 578)', async () => {
+    const design = await import('@/lib/graphic-design')
+    const retry = { call: 'retry: refused' as const, issue: 'first' }
+    const again = { call: 'retry: refused again' as const, issue: 'second', earlier: 'first' }
+    const spy = vi
+      .spyOn(design, 'designGraphic')
+      .mockResolvedValueOnce({ ok: false, issue: 'first', retry })
+      .mockResolvedValueOnce({ ok: false, issue: 'second', retry: again })
+    try {
+      const chartSlot = await seedSlot({ ...chartBrief, code: STORED_CODE })
+      const { result } = await engine.execute({ events: rebriefEvent(chartSlot, 'Bigger.') })
+      expect(result).toMatchObject({ outcome: 'rebriefed' })
+      expect(spy).toHaveBeenCalledTimes(3)
+      expect(spy.mock.calls[2]![2]).toEqual({
+        redesign: true,
+        guidance: 'Bigger.',
+        resume: again,
+        bridgeJobScope: expect.stringMatching(/\/redesign-retry-again$/),
+      })
+      const slot = await getShotSlot(db, chartSlot)
+      expect((slot?.brief as { code?: { title: string } }).code?.title).toMatch(/^\[mock\]/)
+      expect(slot?.retype).toBeNull()
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
   it('collects a redesign the bridge was still writing, under one job name (decision 472)', async () => {
     const design = await import('@/lib/graphic-design')
     const spy = vi

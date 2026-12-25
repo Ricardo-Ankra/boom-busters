@@ -561,6 +561,30 @@ describe('scanGraphicSource (decision 295)', () => {
     )
   })
 
+  it('lets a call name a drawn part base or link: it makes no such element (decision 578)', () => {
+    const source = graphic(
+      [
+        '  const tone = (part) => (part === "base" ? 0.4 : 1)',
+        '  const drawPart = (name, y) => <g key={name} opacity={tone(name)}><rect y={y} /></g>',
+        "  const parts = [drawPart('base', 10), drawPart('link', 20), drawPart('form', 30)]",
+      ].join('\n'),
+    ).replace('<div>Acme</div>', '<svg>{parts}</svg>')
+    expect(scan(source)).toBeNull()
+  })
+
+  it('still refuses a banned element made through a helper that takes its name (decision 578)', () => {
+    const refusal = `the code makes a iframe element, which the sandbox bans: ${PAGE}`
+    for (const helper of [
+      '  const { createElement: h } = React',
+      '  const h = React.createElement.bind(React)',
+      '  const h = (tag, props) => React.createElement(tag, props)',
+      '  const h = (Tag) => <Tag />',
+      '  const h = (kind) => React.createElement(kind.trim())',
+    ]) {
+      expect(scan(graphic(`${helper}\n  const x = h('iframe')`))).toBe(refusal)
+    }
+  })
+
   it('lets those names through where they are words, keys or members of its own', () => {
     const source = graphic(
       [

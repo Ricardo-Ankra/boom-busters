@@ -218,6 +218,58 @@ describe('designPlannedGraphics (decisions 289, 295)', () => {
     expect(result.rows[0]!.brief).not.toHaveProperty('designIssue')
   })
 
+  it('makes a third try in a step of its own when the retry earned one (decision 578)', async () => {
+    const retry = { call: 'retry: refused', issue: 'first' }
+    const again = { call: 'retry: refused again', issue: 'second', earlier: 'first' }
+    designGraphic
+      .mockResolvedValueOnce({ ok: false, issue: 'first', retry })
+      .mockResolvedValueOnce({ ok: false, issue: 'second', retry: again })
+      .mockResolvedValueOnce({ ok: true, code: CODE })
+    const ids: string[] = []
+    const result = await designPlannedGraphics(
+      async (id, fn) => {
+        ids.push(id)
+        return fn()
+      },
+      {
+        prefix: 'graphic-0',
+        rows: [graphic('a')] as never,
+        context: CONTEXT,
+        chapterTitle: 'One',
+        runId: 'run-1',
+      },
+    )
+    expect(ids).toEqual([
+      'graphic-0-0',
+      'graphic-0-0-retry',
+      'graphic-0-0-retry-again',
+      'graphic-0-0-review',
+    ])
+    expect(designGraphic.mock.calls[2]![2]).toEqual({
+      resume: again,
+      bridgeJobScope: 'run-1/graphic-0-0-retry-again',
+    })
+    expect(result).toMatchObject({ ok: true, undesigned: 0 })
+    if (!result.ok) throw new Error('unreachable')
+    expect(result.rows[0]!.brief).toMatchObject({ code: CODE })
+    expect(result.rows[0]!.brief).not.toHaveProperty('designIssue')
+  })
+
+  it("stores the third try's issue when it is refused too, and asks no fourth (decision 578)", async () => {
+    const retry = { call: 'retry: refused', issue: 'x' }
+    designGraphic.mockResolvedValue({ ok: false, issue: 'still refused', retry })
+    const result = await designPlannedGraphics(async (_id, fn) => fn(), {
+      prefix: 'graphic-0',
+      rows: [graphic('a')] as never,
+      context: CONTEXT,
+      chapterTitle: 'One',
+    })
+    expect(designGraphic).toHaveBeenCalledTimes(3)
+    expect(result).toMatchObject({ ok: true, undesigned: 1 })
+    if (!result.ok) throw new Error('unreachable')
+    expect(result.rows[0]!.brief).toMatchObject({ designIssue: 'still refused' })
+  })
+
   it("stores the retry's issue when the retry is refused too (decision 470)", async () => {
     designGraphic
       .mockResolvedValueOnce({

@@ -8,6 +8,7 @@
 
 import { BridgeAnswerPending } from '@boom-busters/schemas'
 import { NonRetriableError } from 'inngest'
+import type { AnswerRetry } from '@/lib/answer'
 
 /** A step's bridge job (decision 494): the attempt's name and when the step began. */
 export type StepBridgeJob = { scope: string; startedAt: number }
@@ -85,6 +86,37 @@ export async function untilAnswered<T>(
       waitingOn = job
       left = BRIDGE_COLLECTS_MAX
     }
+  }
+  return outcome
+}
+
+/** The retry a design step handed back, when its answer was refused and earned one. */
+function dueRetry(outcome: unknown): AnswerRetry | undefined {
+  if (typeof outcome !== 'object' || outcome === null) return undefined
+  const { ok, retry } = outcome as { ok?: unknown; retry?: AnswerRetry }
+  return ok === true ? retry : undefined
+}
+
+/**
+ * A graphic's retries, each in a step of its own with a fresh 240 s (decision
+ * 470): `<id>` makes the one the first answer earned, and `<id>-again` a
+ * third and last when that is refused too (decision 578). About a third of the
+ * drawn designs failed both of two tries, mostly for a different reason each
+ * time. `attempt` is given the retry and the step's name, which names its
+ * bridge job. A run parked on these steps before a deploy replays outcomes
+ * with no `retry`, so it goes on as it did.
+ */
+export async function withDesignRetries<T>(
+  run: StepRunner,
+  first: T,
+  id: string,
+  attempt: (retry: AnswerRetry, scope: string) => () => Promise<T>,
+): Promise<T> {
+  let outcome = first
+  for (const step of [id, `${id}-again`]) {
+    const retry = dueRetry(outcome)
+    if (!retry) break
+    outcome = await untilAnswered(run, step, attempt(retry, step))
   }
   return outcome
 }

@@ -269,6 +269,31 @@ describeDb('slot-retyper (mock mode)', () => {
     }
   })
 
+  it('makes a third try in a step of its own when the retry earned one (decision 578)', async () => {
+    const design = await import('@/lib/graphic-design')
+    const retry = { call: 'retry: refused' as const, issue: 'first' }
+    const again = { call: 'retry: refused again' as const, issue: 'second', earlier: 'first' }
+    const spy = vi
+      .spyOn(design, 'designGraphic')
+      .mockResolvedValueOnce({ ok: false, issue: 'first', retry })
+      .mockResolvedValueOnce({ ok: false, issue: 'second', retry: again })
+    try {
+      const { result } = await engine.execute({ events: retypeEvent(slotId, 'graphic') })
+      expect(result).toMatchObject({ outcome: 'retyped', targetType: 'graphic' })
+      expect(spy).toHaveBeenCalledTimes(3)
+      expect(spy.mock.calls[2]![2]).toEqual({
+        resume: again,
+        bridgeJobScope: expect.stringMatching(/\/design-graphic-retry-again$/),
+      })
+      const slot = await getShotSlot(db, slotId)
+      expect(slot?.brief).toHaveProperty('code')
+      expect(slot?.brief).not.toHaveProperty('designIssue')
+      expect(slot?.retype).toBeNull()
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
   it('collects an answer the bridge was still writing, under one job name, holding the marker (decision 472)', async () => {
     const design = await import('@/lib/graphic-design')
     const real = design.designGraphic

@@ -4,7 +4,7 @@ import { AnswerDeclined, ContentPolicyError, ValidationError } from '@boom-buste
 import { NonRetriableError } from 'inngest'
 
 /**
- * One answer, at most two calls (decision 292). A refused or cut-off answer
+ * One answer, at most two calls (decision 292; three with `thirdTry`, 578). A refused or cut-off answer
  * used to be thrown out of its Inngest step, and the function's `retries`
  * re-ran the identical request: same prompt, same budget, no word of what
  * was wrong, so the same mistake was bought again (a Director's Book redraft
@@ -27,7 +27,7 @@ import { NonRetriableError } from 'inngest'
  * sibling, where a truncated reply is always a cut-off.
  */
 
-export type AnswerCall = 'answer' | 'retry: cut off' | 'retry: refused'
+export type AnswerCall = 'answer' | 'retry: cut off' | 'retry: refused' | 'retry: refused again'
 
 export type AnswerComplete = (
   request: LLMTaskRequest,
@@ -39,16 +39,19 @@ export type AnswerComplete = (
  * `firstOnly` hands back so a caller can make it in a step of its own, and
  * what `resume` takes to make it there.
  */
-export type AnswerRetry = { call: Exclude<AnswerCall, 'answer'>; issue: string }
+export type AnswerRetry =
+  | { call: 'retry: cut off' | 'retry: refused'; issue: string }
+  /** The third and last call (decision 578), with why the answer before the refused one failed. */
+  | { call: 'retry: refused again'; issue: string; earlier: string }
 
 export type Answer<T> =
-  | { ok: true; value: T; calls: 1 | 2; repairs?: Repair[] }
+  | { ok: true; value: T; calls: 1 | 2 | 3; repairs?: Repair[] }
   | {
       ok: false
       issue: string
-      calls: 1 | 2
+      calls: 1 | 2 | 3
       declined?: true
-      /** With `firstOnly`: the retry still due, for the caller to make. */
+      /** With `firstOnly` or `thirdTry`: the retry still due, for the caller to make. */
       retry?: AnswerRetry
     }
 
@@ -100,6 +103,13 @@ type AnswerInput<T> = {
   firstOnly?: boolean
   /** Make only this retry, the first answer having been made and failed in an earlier step. */
   resume?: AnswerRetry
+  /**
+   * A resumed retry that is refused hands back one more (decision 578), which
+   * the caller makes in another step through `resume`, told both refusals so
+   * that mending the second does not bring back the first. Only through
+   * `resume`: calls made together keep to two.
+   */
+  thirdTry?: boolean
   /**
    * The most a cut-off's doubled retry may ask for; `MAX_OUTPUT_TOKENS` by
    * default. The graphics designer asks more (decision 541): its first answer
@@ -155,14 +165,21 @@ async function attempt<T>(
   }
 }
 
-function landed<T>(attempted: { value: T; repairs: Repair[] }, calls: 1 | 2): Answer<T> {
+function landed<T>(attempted: { value: T; repairs: Repair[] }, calls: 1 | 2 | 3): Answer<T> {
   return attempted.repairs.length > 0
     ? { ok: true, value: attempted.value, calls, repairs: attempted.repairs }
     : { ok: true, value: attempted.value, calls }
 }
 
-function stopped(issue: string, calls: 1 | 2, declined: boolean): Answer<never> {
+function stopped(issue: string, calls: 1 | 2 | 3, declined: boolean): Answer<never> {
   return declined ? { ok: false, issue, calls, declined: true } : { ok: false, issue, calls }
+}
+
+/** The refusal a retry is sent back with: a third call's names both (decision 578). */
+function refusalOf(due: AnswerRetry): string {
+  return due.call === 'retry: refused again'
+    ? `${due.issue}; the answer before that one was refused too: ${due.earlier}`
+    : due.issue
 }
 
 export async function callForAnswer<T>(input: AnswerInput<T>): Promise<Answer<T>> {
@@ -192,12 +209,22 @@ export async function callForAnswer<T>(input: AnswerInput<T>): Promise<Answer<T>
     due.call === 'retry: cut off'
       ? { ...input.request, maxTokens: Math.min(ceiling, input.request.maxTokens * 2) }
       : input.retryWithReason
-        ? input.retryWithReason(due.issue)
-        : withRefusal(input.request, due.issue)
+        ? input.retryWithReason(refusalOf(due))
+        : withRefusal(input.request, refusalOf(due))
 
-  const second = await attempt(input, retry, due.call)
-  if (second.ok) return landed(second, 2)
-  return stopped(second.cutOff ? cutOffIssue : second.issue, 2, second.declined)
+  const last = due.call === 'retry: refused again'
+  const calls = last ? 3 : 2
+  const retried = await attempt(input, retry, due.call)
+  if (retried.ok) return landed(retried, calls)
+  if (input.thirdTry && input.resume && !last && !retried.cutOff && !retried.final) {
+    return {
+      ok: false,
+      issue: retried.issue,
+      calls,
+      retry: { call: 'retry: refused again', issue: retried.issue, earlier: due.issue },
+    }
+  }
+  return stopped(retried.cutOff ? cutOffIssue : retried.issue, calls, retried.declined)
 }
 
 /**

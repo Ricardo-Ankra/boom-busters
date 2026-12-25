@@ -45,9 +45,8 @@ import {
   DESIGNER_SIDE_JOBS_CONCURRENCY,
   GAVE_UP_ISSUE,
   reviewStoredGraphic,
-  untilAnswered,
 } from '../lib/graphic-steps'
-import { optionalAnsweredSteps } from '../lib/bridge-jobs'
+import { optionalAnsweredSteps, withDesignRetries } from '../lib/bridge-jobs'
 import { toScriptClaim } from '@/lib/script-claim'
 
 /**
@@ -114,7 +113,8 @@ export async function rebriefReferences(projectId: string): Promise<{
  * One answer per step (decision 470, after 461): two Opus answers never fit
  * one step's 240 s, so the first answer is made with `firstOnly`, and one that
  * earns a retry hands it back, writing nothing, for `redesign-retry` to make
- * in a step of its own through `resume`.
+ * in a step of its own through `resume`, and `redesign-retry-again` after it
+ * (decision 578).
  */
 async function redesignSlot(input: {
   slotId: string
@@ -384,7 +384,7 @@ export const slotRebriefer = inngest.createFunction(
 
     // The first answer, collected over further steps while the bridge is
     // still writing it (decision 472); then the retry it earned (decision
-    // 470), the same way. A run parked on these steps before a deploy replays
+    // 470) and a third when that is refused too (decision 578), the same way. A run parked on these steps before a deploy replays
     // no `retry` and no `pending`.
     let answered: typeof first = first
     for (let n = 1; answered.ok && 'pending' in answered && n <= DESIGN_COLLECTS_MAX; n += 1) {
@@ -393,14 +393,13 @@ export const slotRebriefer = inngest.createFunction(
         redesignStep({ firstOnly: true }, 'draft-brief', answered.resolveNow),
       )
     }
-    const retried =
-      answered.ok && 'retry' in answered && answered.retry
-        ? await untilAnswered(
-            (id, fn) => step.run(id, fn) as never,
-            'redesign-retry',
-            redesignStep({ resume: answered.retry }, 'redesign-retry', answered.resolveNow),
-          )
-        : answered
+    const resolveNow = answered.ok && answered.resolveNow
+    const retried = await withDesignRetries<typeof first>(
+      (id, fn) => step.run(id, fn) as never,
+      answered,
+      'redesign-retry',
+      (resume, scope) => redesignStep({ resume }, scope, resolveNow),
+    )
     // Every collect came back still writing: the card says so, the old design stays.
     const drafted =
       retried.ok && 'pending' in retried

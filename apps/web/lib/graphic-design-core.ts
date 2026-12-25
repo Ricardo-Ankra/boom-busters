@@ -110,7 +110,11 @@ export type GraphicDesignResult =
        * 461): a paid near miss is not thrown away for want of a retry.
        */
       nearMiss?: { code: GraphicCode; issue: string }
-      /** With `firstOnly`: the retry the first answer earned, for the caller's next step (decision 461). */
+      /**
+       * The retry a refused answer earned, for the caller's next step: the
+       * first answer's with `firstOnly` (decision 461), then one more after a
+       * refused `resume` (decision 578).
+       */
       retry?: AnswerRetry
       /**
        * The bridge is still writing this call's answer (decision 472): not an
@@ -243,16 +247,17 @@ function tooLongIssue(
 ): string {
   const seconds = Math.round(GRAPHIC_DESIGN_DEADLINE_MS / 1000)
   const quoted = (refusal ?? 'no reason was kept').slice(0, REFUSAL_QUOTED_CHARS)
-  const first =
+  const third = stop.call === 'retry: refused again'
+  const failed =
     stop.call === 'retry: cut off'
       ? 'its first answer was cut off at its length limit'
-      : `its first answer was refused: ${quoted}`
+      : `its ${third ? 'second' : 'first'} answer was refused: ${quoted}`
   const detail =
     stop.call === 'answer'
       ? `no answer came back within ${seconds} s`
       : stop.started
-        ? `${first}, and the second did not come back within the ${seconds} s`
-        : `${first}, and too little of the ${seconds} s was left to ask again`
+        ? `${failed}, and the ${third ? 'third' : 'second'} did not come back within the ${seconds} s`
+        : `${failed}, and too little of the ${seconds} s was left to ask again`
   return `the designer took too long (${detail}); press Redesign to try again`
 }
 
@@ -511,7 +516,11 @@ export async function designGraphicWith(
      * deadline, through `resume`.
      */
     firstOnly?: boolean
-    /** Make only this retry: the first answer was made and failed in an earlier step. */
+    /**
+     * Make only this retry: the answer before it was made and failed in an
+     * earlier step. Refused too, it hands back a third and last one as
+     * `retry` (decision 578), for a step of its own again.
+     */
     resume?: AnswerRetry
     /**
      * Run each call as a job on the subscription bridge (decision 472): the
@@ -541,7 +550,7 @@ export async function designGraphicWith(
   /** The call the clock may stop, and the last refusal, for the "took too long" issue. */
   let latest: { call: AnswerCall; started: boolean } = { call: 'answer', started: false }
   let lastRefusal: string | undefined =
-    options.resume?.call === 'retry: refused' ? options.resume.issue : undefined
+    options.resume && options.resume.call !== 'retry: cut off' ? options.resume.issue : undefined
   const call: AnswerComplete = async (request, label) => {
     latest = { call: label, started: false }
     const remaining = deadline - Date.now()
@@ -569,11 +578,11 @@ export async function designGraphicWith(
   let nearMiss: { code: GraphicCode; issue: string } | undefined
 
   try {
-    // At most two calls (decision 292): the checks refuse a design inside the
+    // At most two calls here (decision 292): the checks refuse a design inside the
     // parse (scan, compile, dry run, facts; decision 295; then the browser's
     // layout, decision 389), so a refusal is retried once with its reason and
-    // a cut-off once at double the budget, then the design stops. A trimmed
-    // title is reported through `note` (decision 293).
+    // a cut-off once at double the budget. A resumed retry refused again hands
+    // back a third for its caller's next step (decision 578). A trimmed title is reported through `note` (decision 293).
     const answer = await callForAnswer({
       request: buildGraphicRequest(base),
       parse: async (text, note) => {
@@ -607,7 +616,7 @@ export async function designGraphicWith(
       // A cut-off asks again at double, past the shared cap (decision 541).
       maxOutputTokens: GRAPHIC_MAX_OUTPUT_TOKENS,
       ...(options.firstOnly ? { firstOnly: true } : {}),
-      ...(options.resume ? { resume: options.resume } : {}),
+      ...(options.resume ? { resume: options.resume, thirdTry: true } : {}),
     })
     if (answer.ok) return { ok: true, code: answer.value }
     return {

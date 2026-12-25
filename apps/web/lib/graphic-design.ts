@@ -108,7 +108,7 @@ export async function designGraphic(
      * caller makes the retry in a step of its own through `resume`.
      */
     firstOnly?: boolean
-    /** Only the retry an earlier step's first answer earned. */
+    /** Only the retry an earlier step's refused answer earned; a second refusal earns one more (decision 578). */
     resume?: AnswerRetry
     /** Each call as a bridge job, named for this run and step (decision 472). */
     bridgeJobScope?: string
