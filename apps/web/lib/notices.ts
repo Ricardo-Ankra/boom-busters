@@ -48,6 +48,26 @@ export async function recordNotices(
   }
 }
 
+/** The notice line for a film's cards; its own id, so another project notice is left alone. */
+export const CARD_NOTICE_ID = 'cards'
+
+/**
+ * The approved card designs this assembly skipped (decision 575), in place of
+ * the last assembly's. Best-effort, as the others.
+ */
+export async function recordCardNotes(projectId: string, notes: readonly string[]): Promise<void> {
+  const target: NoticeTarget = { projectId, subject: 'project', subjectId: CARD_NOTICE_ID }
+  try {
+    await replaceNotices(
+      db,
+      target,
+      notes.map((note) => ({ kind: 'skipped', message: `${note}.` })),
+    )
+  } catch (error) {
+    console.error('[notices] could not record a notice', target, serialiseError(error))
+  }
+}
+
 export async function recordStop(
   target: NoticeTarget,
   kind: 'stopped' | 'skipped',

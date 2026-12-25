@@ -47,6 +47,7 @@ import { BudgetGateCard } from '@/components/budget-gate-card'
 import { LiveRefresh } from '@/components/live-refresh'
 import { channelForProjectOrNotFound } from '@/lib/channel-context'
 import { Notices } from '@/components/notices'
+import { CARD_NOTICE_ID } from '@/lib/notices'
 import { PipelineRail, SEGMENT_LABELS } from '@/components/pipeline-rail'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { db } from '@/lib/db'
@@ -631,7 +632,12 @@ export default async function ProjectPage({
 
       <PipelineRail views={views} projectId={project.id} viewing={viewing} />
 
-      <Notices notices={noticesFor(notices, 'project')} />
+      <Notices
+        notices={[
+          ...noticesFor(notices, 'project'),
+          ...noticesFor(notices, 'project', CARD_NOTICE_ID),
+        ]}
+      />
 
       <StageBanner
         projectId={project.id}

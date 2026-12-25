@@ -65,6 +65,7 @@ import {
 import { codeLogoLibraryFor } from '../lib/logo-library'
 import { RESOLUTION_STEP_SLOTS } from '../lib/shot-list'
 import { cardCodesFor } from '@/lib/card-exemplars'
+import { recordCardNotes } from '@/lib/notices'
 
 /**
  * assembly-runner (build spec section 7.5).
@@ -469,7 +470,10 @@ export const assemblyRunner = inngest.createFunction(
       try {
         // Read inside this step: a run parked before the deploy replays old
         // step results, so nothing here may come from outside it.
-        const cards = await cardCodesFor(db, channelId)
+        const cards = await cardCodesFor(db, channelId, {
+          marking: setup.chapterMarking ?? 'cards',
+          pictureCards: setup.brand.look.chapterCardVariant === 'picture',
+        })
         const { timeline, readingHold } = compileTimelineWithReport({
           brand: setup.brand,
           paragraphs: setup.plan.paragraphs,
@@ -536,6 +540,9 @@ export const assemblyRunner = inngest.createFunction(
         await putObject(key, Buffer.from(JSON.stringify(compiled.timeline)), 'application/json')
       }
       await setTimelineKey(db, row.id, key)
+      // Said on the project, not only in the gate's one-line summary, and
+      // retired by the next assembly that skips nothing (decision 575).
+      await recordCardNotes(projectId, compiled.cardNotes ?? [])
       return { version: row.version, key }
     })
 

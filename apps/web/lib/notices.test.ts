@@ -6,7 +6,8 @@ const addNotices = vi.fn()
 vi.mock('@boom-busters/db', () => ({ replaceNotices, addNotice, addNotices }))
 vi.mock('@/lib/db', () => ({ db: { marker: 'db' } }))
 
-const { recordNotices, recordRepairs, recordSkip, recordStop } = await import('./notices')
+const { recordCardNotes, recordNotices, recordRepairs, recordSkip, recordStop } =
+  await import('./notices')
 
 const target = { projectId: 'P', subject: 'direction' as const, subjectId: null }
 
@@ -140,5 +141,18 @@ describe('recording notices (decision 293)', () => {
     } finally {
       spy.mockRestore()
     }
+  })
+})
+
+describe('the card designs an assembly skipped (decision 575)', () => {
+  it("replaces the last assembly's lines, and clears them when nothing was skipped", async () => {
+    replaceNotices.mockReset()
+    const cards = { projectId: 'P', subject: 'project', subjectId: 'cards' }
+    await recordCardNotes('P', ['Your design is not used'])
+    await recordCardNotes('P', [])
+    expect(replaceNotices.mock.calls).toEqual([
+      [{ marker: 'db' }, cards, [{ kind: 'skipped', message: 'Your design is not used.' }]],
+      [{ marker: 'db' }, cards, []],
+    ])
   })
 })
