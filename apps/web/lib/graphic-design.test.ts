@@ -1195,6 +1195,61 @@ describe('the layout check in the design (decision 389)', () => {
       expect(options).toMatchObject({ purpose: 'retry: refused', signal: expect.any(AbortSignal) })
     })
 
+    it('a refused resume hands back a third try with both reasons (decision 578)', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+      inspect.mockResolvedValueOnce(framed({ layoutIssue: LAYOUT, shots: [] }))
+      const refused = await designGraphicWith(
+        vi.fn().mockResolvedValue(answer('$4bn')),
+        CONTEXT,
+        SLOT,
+        {
+          bible: FIRST_CHANNEL_IN_USE,
+          frames,
+          resume: { call: 'retry: refused', issue: 'the code is 17000 characters' },
+        },
+      )
+      if (refused.ok) throw new Error('the design should be refused')
+      const retry = {
+        call: 'retry: refused again',
+        issue: LAYOUT,
+        earlier: 'the code is 17000 characters',
+      } as const
+      expect(refused.issue).toBe(LAYOUT)
+      expect(refused.retry).toEqual(retry)
+
+      const complete = vi.fn().mockResolvedValue(answer('$4bn'))
+      const third = await designGraphicWith(complete, CONTEXT, SLOT, {
+        bible: FIRST_CHANNEL_IN_USE,
+        frames,
+        resume: retry,
+      })
+      expect(third.ok).toBe(true)
+      const [request, options] = complete.mock.calls[0]!
+      expect(request.messages.at(-1).content).toContain(LAYOUT)
+      expect(request.messages.at(-1).content).toContain('the code is 17000 characters')
+      expect(options).toMatchObject({ purpose: 'retry: refused again' })
+    })
+
+    it('a third try the clock stops says it was the third (decision 578)', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(1_000_000)
+      const complete = vi.fn(async () => {
+        vi.setSystemTime(1_000_000 + GRAPHIC_DESIGN_DEADLINE_MS + 1)
+        throw new Error('This operation was aborted')
+      })
+      const result = await designGraphicWith(complete, CONTEXT, SLOT, {
+        bible: FIRST_CHANNEL_IN_USE,
+        frames,
+        resume: { call: 'retry: refused again', issue: LAYOUT, earlier: 'too long' },
+      })
+      expect(result).toEqual({
+        ok: false,
+        issue: tooLong(
+          `its second answer was refused: ${LAYOUT}, and the third did not come back within the 240 s`,
+        ),
+      })
+    })
+
     it('a resumed retry the clock stops quotes the first refusal', async () => {
       vi.useFakeTimers({ toFake: ['Date'] })
       vi.setSystemTime(1_000_000)

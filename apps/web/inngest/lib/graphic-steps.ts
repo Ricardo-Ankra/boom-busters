@@ -16,6 +16,7 @@ import {
   optionalAnsweredSteps,
   BRIDGE_COLLECTS_MAX,
   untilAnswered,
+  withDesignRetries,
   type StepBridgeJob,
   type StepRunner,
 } from './bridge-jobs'
@@ -261,18 +262,17 @@ export async function designOneGraphic(
         throw error
       }
     }
-  // The first answer, and the retry it earned in a step of its own with a
-  // fresh 240 s (decision 470, after 461): two Opus answers never fit one.
+  // The first answer, and up to two retries, each in a step of its own with
+  // a fresh 240 s (decisions 470 and 578): two Opus answers never fit one.
   // Each is collected over further steps while the bridge is still writing
   // it (decision 472). A run parked on these steps before a deploy replays
   // outcomes with neither `retry` nor `pending`, so it goes on as it did.
   let second
   try {
     const first = await untilAnswered(run, id, design({ firstOnly: true }, id))
-    second =
-      first.ok && 'retry' in first && first.retry
-        ? await untilAnswered(run, `${id}-retry`, design({ resume: first.retry }, `${id}-retry`))
-        : first
+    second = await withDesignRetries(run, first, `${id}-retry`, (resume, scope) =>
+      design({ resume }, scope),
+    )
   } catch (error) {
     if (!(error instanceof StepError)) throw error
     return {

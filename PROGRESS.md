@@ -17499,3 +17499,30 @@ owner's, so they stay until removed by hand. Not proved against the real YouTube
 API: every YouTube call in the tests is mocked.
 
 **Ships with the Vercel deploy.** No migration, no stack deploy.
+
+## A drawn graphic gets a third try, and may name a part "base" (decision 578)
+
+Owner request, 2026-12-25. Boom & Busters moved to a drawn motion style guide
+that day. In 20 live test designs, 6 failed the checks on both tries, which on
+a film leaves the slot not designed until Redesign is pressed.
+
+- [x] A design refused on its second answer earns a third and last, in a step of
+      its own (`<id>-retry-again`), for a planned graphic, a Redesign, a retype
+      and a Short's own graphic. One that passes sooner costs nothing more.
+- [x] The third call is told both refusals. A retry that hears only the last one
+      tends to bring the first back: a design refused for leaving the safe area
+      came back too long.
+- [x] A cut-off, a decline or an unanswered call earns no third try.
+- [x] The scan no longer reads `drawPart('base')` or `tone('link')` as making a
+      `<base>` or `<link>` element. It checks what `createElement` is given, and
+      any call at all only in code that can make an element from a name it is
+      handed (an alias, a `bind`, a helper).
+- [x] The ledger marks the third call `retry: refused again`, so how often it is
+      needed can be counted.
+
+Decisions made: decision 292's two calls stand everywhere else, the motion
+exemplar deriver included, which keeps its near miss as a draft instead. A run
+parked on these steps before the deploy replays outcomes with no retry and goes
+on as it did. Not proved on real answers yet: the tests drive a stubbed model.
+
+**Ships with the Vercel deploy.** No migration, no stack deploy. Both channels.

@@ -29,7 +29,7 @@ import {
 } from '@/lib/graphic-design'
 import { codePayload } from './assembly'
 import { budgetGateData } from './gates'
-import { optionalAnsweredSteps, type StepBridgeJob } from './bridge-jobs'
+import { optionalAnsweredSteps, withDesignRetries, type StepBridgeJob } from './bridge-jobs'
 import { designableBrief, untilAnswered, type StepRunner } from './graphic-steps'
 import { codeLogoLibraryFor } from './logo-library'
 import { pointParagraphAudio } from './point-build'
@@ -381,10 +381,9 @@ export async function designShortGraphics(
     let second
     try {
       first = await untilAnswered(run, id, design({ firstOnly: true }, id))
-      second =
-        first.ok && 'retry' in first && first.retry
-          ? await untilAnswered(run, `${id}-retry`, design({ resume: first.retry }, `${id}-retry`))
-          : first
+      second = await withDesignRetries(run, first, `${id}-retry`, (resume, scope) =>
+        design({ resume }, scope),
+      )
     } catch (error) {
       if (!pendingGraphic || !(error instanceof StepError)) throw error
       second = {

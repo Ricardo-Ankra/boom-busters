@@ -45,7 +45,7 @@ export interface CallOptions {
   estimateOutputTokens?: number
   /**
    * Why this call was made, when it is not the first ask: "retry: cut off" or
-   * "retry: refused" (decision 292). Written to the ledger row, so what
+   * "retry: refused" (decision 292), "retry: refused again" for a third (578). Written to the ledger row, so what
    * retries cost shows on the Costs screen.
    */
   purpose?: string

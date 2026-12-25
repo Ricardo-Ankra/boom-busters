@@ -309,6 +309,68 @@ describe('the retry in a step of its own (decision 461)', () => {
     expect(again).toHaveBeenCalledTimes(1)
   })
 
+  it('thirdTry hands back one more retry after a refused resume, with both reasons (decision 578)', async () => {
+    const second = await callForAnswer({
+      request,
+      parse,
+      complete: answers('worse'),
+      resume: { call: 'retry: refused', issue: 'bad answer: bad' },
+      thirdTry: true,
+    })
+    const retry = {
+      call: 'retry: refused again',
+      issue: 'bad answer: worse',
+      earlier: 'bad answer: bad',
+    } as const
+    expect(second).toEqual({ ok: false, issue: 'bad answer: worse', calls: 2, retry })
+
+    const complete = answers('good')
+    expect(
+      await callForAnswer({ request, parse, complete, resume: retry, thirdTry: true }),
+    ).toEqual({ ok: true, value: 'parsed', calls: 3 })
+    expect(complete.mock.calls[0]![1]).toBe('retry: refused again')
+    const asked = JSON.stringify(complete.mock.calls[0]![0])
+    expect(asked).toContain('bad answer: worse')
+    expect(asked).toContain('bad answer: bad')
+  })
+
+  it('thirdTry ends at the third answer', async () => {
+    const third = await callForAnswer({
+      request,
+      parse,
+      complete: answers('worst'),
+      resume: { call: 'retry: refused again', issue: 'b', earlier: 'a' },
+      thirdTry: true,
+    })
+    expect(third).toEqual({ ok: false, issue: 'bad answer: worst', calls: 3 })
+  })
+
+  it('thirdTry earns nothing after a cut-off, a decline, or a second answer made in the same call', async () => {
+    const resume = { call: 'retry: refused', issue: 'bad answer: bad' } as const
+    expect(
+      await callForAnswer({ request, parse, complete: answers('cut'), resume, thirdTry: true }),
+    ).toEqual({ ok: false, issue: ANSWER_CUT_OFF, calls: 2 })
+    const declines = () => {
+      throw new AnswerDeclined('no', { field: 'answer' })
+    }
+    expect(
+      await callForAnswer({
+        request,
+        parse: declines,
+        complete: answers('no'),
+        resume,
+        thirdTry: true,
+      }),
+    ).toEqual({ ok: false, issue: 'no', calls: 2, declined: true })
+    const together = answers('bad', 'worse')
+    expect(await callForAnswer({ request, parse, complete: together, thirdTry: true })).toEqual({
+      ok: false,
+      issue: 'bad answer: worse',
+      calls: 2,
+    })
+    expect(together).toHaveBeenCalledTimes(2)
+  })
+
   it('resume makes the cut-off retry at double the budget', async () => {
     const complete = answers('good')
     await callForAnswer({
