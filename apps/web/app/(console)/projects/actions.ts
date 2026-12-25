@@ -4,6 +4,7 @@ import {
   PIPELINE_STAGES,
   blockingClaims,
   cancelRunsForProject,
+  releaseTextJobs,
   releaseThumbnailWork,
   channelForProject,
   currentBible,
@@ -581,6 +582,11 @@ export async function stopProject(projectId: string, reason?: string): Promise<A
     await releaseThumbnailWork(db, projectId, 'The project was stopped.')
   } catch (error) {
     console.error('[thumbnails] could not release the stopped project', error)
+  }
+  try {
+    await releaseTextJobs(db, projectId, 'The project was stopped.')
+  } catch (error) {
+    console.error('[publish text] could not release the stopped project', error)
   }
 
   /**

@@ -132,7 +132,7 @@ describe('buildThumbnailSetRequest', () => {
       { text: 'Inside the round', score: null, scored: true },
     ]
     const sentence =
-      'Each package takes the title from this list that fits its idea best, or a new title when none fits. No two packages take the same title.'
+      'The titles already written are listed best first. Each package takes the highest title on the list that its idea can carry; write a new title only when the idea needs one. No two packages take the same title.'
     const messages = (r: { messages: { content: string }[] }) => r.messages.map((m) => m.content)
 
     it('both prompts carry the same title rules', () => {

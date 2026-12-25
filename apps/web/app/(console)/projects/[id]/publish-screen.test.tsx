@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PublishItemModel, PublishModel } from '@/lib/publish-review'
+import { EMPTY_TEXT_PROP } from '@/lib/publish-text-prop'
 import { PublishScreen } from './publish-screen'
 
 /**
@@ -63,6 +64,7 @@ vi.mock('./line-up-actions', () => ({
   recordLineUpResult: vi.fn(),
 }))
 // The master's title list and the Short's generate button call these.
+vi.mock('./text-actions', () => ({ writeVideoText: vi.fn(), chooseSearchPhrase: vi.fn() }))
 vi.mock('./title-actions', () => ({
   addTitle: vi.fn(),
   editTitle: vi.fn(),
@@ -144,6 +146,7 @@ function masterItem(overrides: Partial<PublishItemModel> = {}): PublishItemModel
     styleReferencesLeftOut: null,
     relatedLinkChecked: null,
     spokenText: null,
+    textRunCredits: 60,
     record: null,
     ...overrides,
   }
@@ -165,6 +168,7 @@ function shortItem(overrides: Partial<PublishItemModel> = {}): PublishItemModel 
     styleReferencesLeftOut: null,
     relatedLinkChecked: false,
     spokenText: null,
+    textRunCredits: 60,
     record: null,
     ...overrides,
   }
@@ -184,7 +188,6 @@ function model(overrides: Partial<PublishModel> = {}): PublishModel {
     musicAttribution: null,
     disclaimer: PUBLISH_DISCLAIMER,
     footer: '',
-    hasSearchBrief: false,
     titleScoreCredits: 5,
     tagScoreCredits: 5,
     shortTitleCount: 3,
@@ -257,6 +260,7 @@ function recordIn(
     thumbnailDismissed: [],
     thumbnailSetNote: '',
     planning: false,
+    text: EMPTY_TEXT_PROP,
     testStartedAtIso: null,
     testEndedAtIso: null,
     ...over,
@@ -664,6 +668,7 @@ describe('PublishScreen', () => {
             thumbnailDismissed: [],
             thumbnailSetNote: '',
             planning: false,
+            text: EMPTY_TEXT_PROP,
             testStartedAtIso: null,
             testEndedAtIso: null,
           },
@@ -708,6 +713,7 @@ describe('PublishScreen', () => {
             thumbnailDismissed: [],
             thumbnailSetNote: '',
             planning: false,
+            text: EMPTY_TEXT_PROP,
             testStartedAtIso: null,
             testEndedAtIso: null,
           },
@@ -755,6 +761,7 @@ describe('PublishScreen', () => {
             thumbnailDismissed: [],
             thumbnailSetNote: '',
             planning: false,
+            text: EMPTY_TEXT_PROP,
             testStartedAtIso: null,
             testEndedAtIso: null,
           },
@@ -899,6 +906,7 @@ describe('PublishScreen', () => {
         shortItem({
           relatedLinkChecked: false,
           spokenText: null,
+          textRunCredits: 60,
           record: {
             id: '01HQ00000000000000000000P1',
             status: 'scheduled',
@@ -926,6 +934,7 @@ describe('PublishScreen', () => {
             thumbnailDismissed: [],
             thumbnailSetNote: '',
             planning: false,
+            text: EMPTY_TEXT_PROP,
             testStartedAtIso: null,
             testEndedAtIso: null,
           },
@@ -994,6 +1003,7 @@ describe('PublishScreen', () => {
             thumbnailDismissed: [],
             thumbnailSetNote: '',
             planning: false,
+            text: EMPTY_TEXT_PROP,
             testStartedAtIso: null,
             testEndedAtIso: null,
           },
@@ -1045,6 +1055,7 @@ describe('PublishScreen', () => {
             thumbnailDismissed: [],
             thumbnailSetNote: '',
             planning: false,
+            text: EMPTY_TEXT_PROP,
             testStartedAtIso: null,
             testEndedAtIso: null,
           },

@@ -1,3 +1,5 @@
+import { benchLocked } from '@boom-busters/schemas'
+
 /**
  * The words a video carries on YouTube, and the rules about them (decision
  * 575). Pure, so the YouTube client, the actions, the runner and the screen
@@ -49,4 +51,20 @@ export function hasOwnDescription(body: string | null | undefined, filmHook: str
 /** An upload in flight has already read the text; before and after it, the text is open. */
 export function textLocked(status: string | undefined): boolean {
   return status === 'uploading' || status === 'uploaded'
+}
+
+/**
+ * Whether a video's title list is closed: a master's only while it uploads (a
+ * title may still be added for a test once it is live), a Short's as soon as it
+ * is on its way.
+ */
+export function titlesLocked(
+  type: 'master' | 'short',
+  record: { status: string } | undefined,
+): boolean {
+  if (!record) return false
+  // Uploading is a matter of status alone: a test's dates never lock the list.
+  return type === 'master'
+    ? benchLocked({ status: record.status, testStartedAt: null, testEndedAt: null })
+    : record.status !== 'draft' && record.status !== 'failed'
 }

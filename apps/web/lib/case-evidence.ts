@@ -1,5 +1,5 @@
 import { VIDIQ_CREDIT_COST, VidiqError } from '@boom-busters/providers/vidiq'
-import type { VidiqComment } from '@boom-busters/providers/vidiq'
+import type { VidiqComment, VidiqKeywordRow } from '@boom-busters/providers/vidiq'
 import { DEMAND_MARKET, phraseKey } from '@boom-busters/schemas'
 import type { FieldCheck, NicheTest, SearchKeyword } from '@boom-busters/schemas'
 import { spendVidiq, VidiqCapReached, withVidiqClient } from '@/lib/vidiq-spend'
@@ -17,8 +17,8 @@ export const CAP_REACHED = 'credit cap'
 /** The spend path's cap refusal, exported for the run to catch and record as a skip. */
 export { VidiqCapReached as CapReached }
 
-/** What a purchase is for, as the ledger names it; 'tag-score' is the Publish screen's Score tags (decision 564). */
-export type EvidencePurpose = 'case-research' | 'demand-recheck' | 'tag-score'
+/** What a purchase is for, as the ledger names it; 'tag-score' is the Publish screen's Score tags (decision 564), 'search-phrase' its phrase lookup (decision 579). */
+export type EvidencePurpose = 'case-research' | 'demand-recheck' | 'tag-score' | 'search-phrase'
 
 const PURPOSE = 'case-research' as const
 const FIELD_MAX = 10
@@ -86,18 +86,51 @@ export async function measureKeyword(
   const wanted = phraseKey(phrase)
   const row =
     data.find((r) => phraseKey(r.keyword) === wanted) ?? (data.length === 1 ? data[0] : undefined)
-  if (!row) return null
-  return {
-    keyword: row.keyword,
-    volume: row.volume,
-    competition: row.competition,
-    overall: row.overall,
-    estimatedMonthlySearch: row.estimatedMonthlySearch,
-    growthPct: row.growthPct,
-    market: DEMAND_MARKET,
-    marketMonthlySearch: row.countryVolume,
-    topMarkets: row.topMarkets,
-  }
+  return row ? measuredRow(row) : null
+}
+
+/** A row of a `research` call made for the demand market. */
+const measuredRow = (row: VidiqKeywordRow): SearchKeyword => ({
+  keyword: row.keyword,
+  volume: row.volume,
+  competition: row.competition,
+  overall: row.overall,
+  estimatedMonthlySearch: row.estimatedMonthlySearch,
+  growthPct: row.growthPct,
+  market: DEMAND_MARKET,
+  marketMonthlySearch: row.countryVolume,
+  topMarkets: row.topMarkets,
+})
+
+/** How many rows one phrase lookup asks for: the phrase and its related searches. */
+const RELATED_ROWS = 12
+
+/**
+ * One phrase and the searches VidIQ relates to it (decision 579): the same
+ * purchase as `measureKeyword`, with the related rows kept.
+ */
+export async function relatedKeywords(
+  phrase: string,
+  channelId: string,
+  projectId: string,
+): Promise<SearchKeyword[]> {
+  const { data } = await spendVidiq(
+    {
+      channelId,
+      projectId,
+      purpose: 'search-phrase',
+      tool: 'vidiq_keyword_research',
+      cost: VIDIQ_CREDIT_COST.keywordResearch,
+    },
+    (client) =>
+      client.keywordResearch(phrase, {
+        mode: 'research',
+        includeRelated: true,
+        limit: RELATED_ROWS,
+        country: DEMAND_MARKET,
+      }),
+  )
+  return data.map(measuredRow)
 }
 
 /** How far down a search the rank check looks. */

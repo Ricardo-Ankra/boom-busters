@@ -17596,3 +17596,51 @@ parked on these steps before the deploy replays outcomes with no retry and goes
 on as it did. Not proved on real answers yet: the tests drive a stubbed model.
 
 **Ships with the Vercel deploy.** No migration, no stack deploy. Both channels.
+
+## One press writes a video's title, description and tags (decision 579)
+
+Owner request, 2026-12-25: get the best out of VidIQ for titles and
+descriptions that are about the piece they sit on. Design, trial and plan:
+`docs/superpowers/specs/2026-12-25-vidiq-titles-descriptions-design.md`,
+`docs/superpowers/specs/2026-12-25-vidiq-titles-descriptions-probe.md` and
+`docs/superpowers/plans/2026-12-25-vidiq-titles-descriptions.md`.
+
+- [x] Every film and Short has a search phrase: from the research, from the
+      film's own phrases the Short says, or from one or two VidIQ lookups. The
+      owner can take another.
+- [x] A title is checked against the research before VidIQ scores it. Titles
+      that fail are left out, with the reason on the screen.
+- [x] A second, smaller round is written once the first is scored. The list is
+      ranked, the best three show first, and a figure the film says late is
+      noted.
+- [x] The description's first sentence says what happened in plain English. The
+      phrase, repeated titles and figures are checked in code and the rest by a
+      model call; one rewrite, then what is still wrong is shown.
+- [x] The thumbnail planner reads the ranked list, a set's new titles are
+      scored, and each variant shows its title's score.
+- [x] **Write title, description and tags** runs it all in the background
+      (`publish-text-runner`) and names the most it can cost: 60 credits for a
+      film and 25 for a Short, plus 5 for each phrase lookup.
+- [x] While a run writes, the same video cannot be saved, scored, scheduled,
+      published or updated on YouTube.
+- [x] Reviewed by a fresh reader, whose findings are fixed: a run silent for
+      fifteen minutes can never write again, a title the owner reworded is
+      theirs and is never removed, each VidIQ score is stored as it is bought,
+      related searches must hold the whole phrase, the phrase never pushes out a
+      tag the owner typed, and "700,000" matches "700 thousand".
+
+Decisions made: VidIQ's own title generator is not used. In the trial it wrote
+titles the research did not support, and they scored higher than the true ones.
+For the same reason the second round is asked for other angles and never to
+beat a score. A failed check is shown and never blocks publishing. The run's
+state lives in the publish record's draft, so there is no migration.
+
+Known limit: the model check lets some false titles through and refuses some
+good ones. In the trial it caught 15 of 16 false titles and kept 12 of 14 good
+ones, so the owner still reads the title before it goes up.
+
+An upload already queued for the next quota day goes out with the text it finds.
+A run that is still writing the description then stores nothing and says so.
+
+**Ships with the Vercel deploy.** No migration, no stack deploy. The new
+function needs the Inngest registration refreshed after the deploy.

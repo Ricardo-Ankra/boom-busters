@@ -39,8 +39,8 @@ function thumb(n: number, over: Partial<ThumbnailProp> = {}) {
   return { id: `t${n}`, hasImage: true, url: `https://img/${n}.png`, ...over } as ThumbnailProp
 }
 
-function candidate(id: string, text: string) {
-  return { id, text } as TitleCandidateProp
+function candidate(id: string, text: string, over: Partial<TitleCandidateProp> = {}) {
+  return { id, text, score: null, scored: false, ...over } as TitleCandidateProp
 }
 
 function variantOf(n: number, over: Partial<VariantProp> = {}): VariantProp {
@@ -50,6 +50,8 @@ function variantOf(n: number, over: Partial<VariantProp> = {}): VariantProp {
     thumbnailId: `t${n}`,
     titleId: `c${n}`,
     title: `Title ${n}`,
+    titleScore: null,
+    titleScored: false,
     thumbnailUrl: `https://img/${n}.png`,
     thumbnailNumber: n,
     result: null,
@@ -218,5 +220,24 @@ describe('LineUp', () => {
     expect(within(locked).getAllByText('Title 1').length).toBeGreaterThan(0)
     expect(screen.getByRole('combobox', { name: 'Title for variant 2' })).toBeInTheDocument()
     expect(screen.getAllByRole('button', { name: 'Remove' })).toHaveLength(1)
+  })
+
+  it("shows each variant's title score, and the scores beside the titles to choose from", () => {
+    const scored = item(
+      lineUp({ variants: [variantOf(1, { titleScore: 78, titleScored: true }), variantOf(2)] }),
+    )
+    scored.record!.titles = [
+      candidate('c1', 'Title 1', { scored: true, score: 78 }),
+      candidate('c2', 'Title 2'),
+    ]
+    render(<LineUp item={scored} />)
+    expect(screen.getByText('VidIQ 78')).toBeInTheDocument()
+    expect(screen.getByText('not scored')).toBeInTheDocument()
+    const chooser = screen.getByRole('combobox', { name: 'Title for variant 1' })
+    expect(
+      within(chooser)
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['Title 1 (VidIQ 78)', 'Title 2'])
   })
 })

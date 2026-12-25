@@ -27,6 +27,7 @@ import { shortsRunner } from './shorts-runner'
 import { talkingPointsRunner } from './talking-points-runner'
 import { teaserRebuildRunner } from './teaser-rebuild-runner'
 import { teaserShotFetcher } from './teaser-shot-fetcher'
+import { publishTextRunner } from './publish-text-runner'
 import { thumbnailSetRunner } from './thumbnail-set-runner'
 import { slotRefetcher } from './slot-refetcher'
 import { slotRebriefer } from './slot-rebriefer'
@@ -104,6 +105,7 @@ export const functions = [
   publishRunner,
   linkCommentRunner,
   stillBatchChecker,
+  publishTextRunner,
   thumbnailSetRunner,
 ]
 
@@ -131,6 +133,7 @@ export {
   pointShortRunner,
   pointStudioRunner,
   publishRunner,
+  publishTextRunner,
   thumbnailSetRunner,
   renderRunner,
   dossierReviser,

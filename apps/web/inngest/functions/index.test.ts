@@ -101,6 +101,10 @@ const SINGLETONS: Record<string, { key: string; mode: 'cancel' } | null> = {
   // - script-review-cancelled clears the busy mark of every cancelled review;
   //   each cancellation deserves its own pass, as cancellation-mirror's does.
   'thumbnail-set-runner': null,
+  // - publish-text-runner queues one video's requests behind each other
+  //   (`concurrency` keyed on the target): the action takes the record before it
+  //   sends, and a cancel would drop titles already paid for.
+  'publish-text-runner': null,
   'script-review-cancelled': null,
   // - link-comment-runner (decision 538) runs on a cron and an event keyed by a
   //   record; its `concurrency: [{ limit: 1 }]` queues a manual request behind a

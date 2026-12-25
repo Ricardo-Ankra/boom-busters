@@ -1,8 +1,10 @@
 import {
   headlineRepeatsTitle,
+  lateFigureMs,
   missingTitleSlots,
   onVideoVariant,
   phaseOf,
+  rankTitles,
   testType,
   thumbnailLocked,
   titleLocked,
@@ -16,6 +18,7 @@ import type {
   TitleOrigin,
   TitleSlot,
   TitleSlotValues,
+  TitleSubject,
 } from '@boom-busters/schemas'
 import type { TitleCandidateRow, ThumbnailRow, VariantRow } from '@boom-busters/db'
 import type { PublishItemModel } from './publish-review'
@@ -46,6 +49,14 @@ export interface TitleCandidateProp {
   pairedWith: number | null
   inLineUp: boolean
   locked: boolean
+  /** When its figure is first heard, if that is after 90 seconds (decision 579); null otherwise. */
+  lateFigureMs: number | null
+}
+
+/** A title's VidIQ score in words. */
+export function titleScoreLabel(title: { scored: boolean; score: number | null }): string {
+  if (!title.scored) return 'not scored'
+  return title.score === null ? 'VidIQ gave no score' : `VidIQ ${title.score}`
 }
 
 export interface VariantProp {
@@ -54,6 +65,9 @@ export interface VariantProp {
   thumbnailId: string
   titleId: string
   title: string
+  /** The title's VidIQ score; null with `titleScored` true means VidIQ gave none. */
+  titleScore: number | null
+  titleScored: boolean
   thumbnailUrl: string | null
   thumbnailNumber: number
   result: TestResult | null
@@ -83,6 +97,10 @@ export function toLineUpProps(input: {
   variants: VariantRow[]
   frame: { slots: readonly TitleSlot[]; values: TitleSlotValues } | null
   urls: ReadonlyMap<string, string>
+  /** What the titles are ranked by naming; without it they stay in the order they were made. */
+  subject?: TitleSubject
+  /** The film's narration as voiced, for when a title's figure is heard. */
+  paragraphs?: readonly { text: string; startMs: number }[]
 }): {
   titles: TitleCandidateProp[]
   lineUp: LineUpProp
@@ -97,7 +115,7 @@ export function toLineUpProps(input: {
   const slotMissesOf = (text: string): TitleSlot[] =>
     frame && text.trim() !== '' ? missingTitleSlots(text, frame.slots, frame.values) : []
 
-  const titles = candidates.map((row): TitleCandidateProp => {
+  const listed = candidates.map((row): TitleCandidateProp => {
     const paired = cards.find((card) => card.pairedTitleId === row.id)
     return {
       id: row.id,
@@ -109,12 +127,21 @@ export function toLineUpProps(input: {
       pairedWith: paired ? cardNumber.get(paired.id)! : null,
       inLineUp: variants.some((v) => v.titleId === row.id),
       locked: titleLocked(record, variants, row.id),
+      lateFigureMs: lateFigureMs(row.text, input.paragraphs ?? []),
     }
   })
+  // Best first (decision 579): what may be used is at the top, whoever wrote it.
+  const titles = input.subject
+    ? rankTitles(
+        listed.map((title) => ({ ...title, missing: title.slotMisses })),
+        input.subject,
+      ).map(({ missing: _missing, ...title }) => title)
+    : listed
 
   const onVideo = onVideoVariant(variants, record)
   const variantProps = variants.map((v): VariantProp => {
-    const title = titleById.get(v.titleId)?.text ?? ''
+    const candidate = titleById.get(v.titleId)
+    const title = candidate?.text ?? ''
     const thumbnail = thumbById.get(v.thumbnailId)
     const warnings: string[] = []
     const misses = slotMissesOf(title)
@@ -128,6 +155,8 @@ export function toLineUpProps(input: {
       thumbnailId: v.thumbnailId,
       titleId: v.titleId,
       title,
+      titleScore: candidate?.score ?? null,
+      titleScored: (candidate?.scoredAt ?? null) !== null,
       thumbnailUrl: urls.get(v.thumbnailId) ?? null,
       thumbnailNumber: cardNumber.get(v.thumbnailId) ?? 0,
       result: v.result,

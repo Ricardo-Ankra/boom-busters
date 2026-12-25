@@ -256,8 +256,17 @@ test('titles, thumbnails, the line-up and the test kit', async ({ page }) => {
     await expect(page.getByText('Titles suggested').first()).toBeVisible({ timeout: 15_000 })
     await expect(async () => {
       await page.reload()
+      // The best three first, the rest on a press (decision 579).
+      await expect(titles.getByRole('listitem')).toHaveCount(3, { timeout: 5_000 })
+      await titles.getByRole('button', { name: 'Show 5 more titles' }).click()
       await expect(titles.getByRole('listitem')).toHaveCount(8, { timeout: 5_000 })
     }).toPass({ timeout: 60_000 })
+    await expect(titles.getByRole('listitem').first().getByText('Best')).toBeVisible()
+    const scores = (await titles.getByText(/^VidIQ \d+$/).allTextContents()).map((text) =>
+      Number(text.replace('VidIQ ', '')),
+    )
+    expect(scores).toHaveLength(8)
+    expect(scores).toEqual([...scores].sort((a, b) => b - a))
 
     const typed = page.getByLabel('Add a title', { exact: true })
     await expect(async () => {
@@ -329,8 +338,9 @@ test('titles, thumbnails, the line-up and the test kit', async ({ page }) => {
     await expect(variants).toHaveCount(3, { timeout: 30_000 })
     const firstThumbnail = await lineUp.getByLabel('Thumbnail for variant 1').inputValue()
     await expect(lineUp.getByLabel('Thumbnail for variant 3')).toHaveValue(firstThumbnail)
+    // The chooser shows each title with its VidIQ score (decision 579).
     await expect(lineUp.getByLabel('Title for variant 3').locator('option:checked')).toHaveText(
-      suggestedText,
+      `${suggestedText} (VidIQ 80)`,
     )
 
     // 7. Schedule the master on a slot. The slot is written before the runner

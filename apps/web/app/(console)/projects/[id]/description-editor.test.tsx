@@ -3,6 +3,7 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PublishItemModel, PublishModel, PublishRecordProp } from '@/lib/publish-review'
+import { EMPTY_TEXT_PROP } from '@/lib/publish-text-prop'
 import { DescriptionEditor } from './description-editor'
 
 // project-controls (for useAction) drags '../actions' in, and with it
@@ -66,6 +67,7 @@ function record(over: Partial<PublishRecordProp> = {}): PublishRecordProp {
     thumbnailDismissed: [],
     thumbnailSetNote: '',
     planning: false,
+    text: EMPTY_TEXT_PROP,
     testStartedAtIso: null,
     testEndedAtIso: null,
     ...over,
@@ -88,6 +90,7 @@ function item(over: Partial<PublishItemModel> = {}): PublishItemModel {
     styleReferencesLeftOut: null,
     relatedLinkChecked: null,
     spokenText: null,
+    textRunCredits: 60,
     record: record(),
     ...over,
   }
@@ -107,7 +110,6 @@ function model(over: Partial<PublishModel> = {}): PublishModel {
     musicAttribution: null,
     disclaimer: PUBLISH_DISCLAIMER,
     footer: '',
-    hasSearchBrief: false,
     titleScoreCredits: 5,
     tagScoreCredits: 5,
     shortTitleCount: 3,
@@ -543,5 +545,44 @@ describe('DescriptionEditor', () => {
     expect(screen.getByRole('textbox', { name: /Tags, comma-separated/ })).toBeDisabled()
     expect(screen.getByRole('textbox', { name: 'Search note for The rise' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Write a search description (mock)' })).toBeDisabled()
+  })
+
+  describe('what the checks found (decision 579)', () => {
+    const checked = (problems: string[], text = 'My opening.') =>
+      item({
+        record: record({ text: { ...EMPTY_TEXT_PROP, descriptionCheck: { text, problems } } }),
+      })
+
+    it('says a description passed, or lists what is wrong', () => {
+      const first = render(
+        <DescriptionEditor item={checked([])} model={model()} live disabled={false} />,
+      )
+      expect(
+        screen.getByText(/Checked against the research: nothing wrong was found/),
+      ).toBeInTheDocument()
+      first.unmount()
+      render(
+        <DescriptionEditor
+          item={checked(['The research does not carry the figure 77.'])}
+          model={model()}
+          live
+          disabled={false}
+        />,
+      )
+      expect(screen.getByText('The research does not carry the figure 77.')).toBeInTheDocument()
+    })
+
+    it('retires the check when the words change', async () => {
+      const user = userEvent.setup()
+      render(<DescriptionEditor item={checked([])} model={model()} live disabled={false} />)
+      await user.type(screen.getByRole('textbox', { name: /^Description/ }), ' And more.')
+      expect(screen.queryByText(/nothing wrong was found/)).toBeNull()
+      expect(screen.getByText(/edited since it was checked/i)).toBeInTheDocument()
+    })
+
+    it('does not claim a check in mock mode', () => {
+      render(<DescriptionEditor item={checked([])} model={model()} live={false} disabled={false} />)
+      expect(screen.queryByText(/Checked against the research/)).toBeNull()
+    })
   })
 })

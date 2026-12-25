@@ -121,7 +121,15 @@ vi.mock('@boom-busters/db', async (importOriginal) => {
     },
   }
 })
-vi.mock('@/lib/llm', () => ({ callLlm }))
+// A written description is followed by the fact check (decision 579), which passes
+// everything here and is kept out of `callLlm`'s count: `lib/description-writing.test.ts`
+// covers it.
+vi.mock('@/lib/llm', () => ({
+  callLlm: async (request: { system: string }, meta: unknown) =>
+    request.system.startsWith('You check YouTube')
+      ? { text: '{"verdicts": [{"n": 1, "ok": true, "reason": ""}]}' }
+      : callLlm(request, meta),
+}))
 
 const describeDb = requireTestDatabase() ? describe : describe.skip
 
@@ -910,7 +918,7 @@ describeDb('the search brief in titles, description and tags', () => {
     callLlm.mockResolvedValueOnce({ text: DESCRIPTION })
     await generateDescription('master', FIXTURE_PROJECT_ID)
     const [description] = callLlm.mock.calls.map(([request]) => request as { system: string })
-    expect(description!.system).toContain('within the first 150 characters')
+    expect(description!.system).toContain('in the first 150 characters')
     expect(description!.system).toContain('"Where did the missing billion go?"')
     expect(await db.select().from(vidiqCredits)).toHaveLength(0)
   })
@@ -1125,14 +1133,13 @@ describeDb('the search brief in titles, description and tags', () => {
       ])
     })
 
-    it('asks a master to place the format and pillar keywords early in the body', async () => {
+    it('keeps the format and pillar keywords out of the prompt: they are tags (decision 579)', async () => {
       const projectId = await channelProject('')
       callLlm.mockResolvedValueOnce({ text: ANSWER })
       await generateDescription('master', projectId)
       const request = callLlm.mock.calls[0]![0] as { system: string }
-      expect(request.system).toContain(
-        'where it reads naturally: "History", "history for sleep", "empire".',
-      )
+      expect(request.system).not.toContain('history for sleep')
+      expect((await draftOf(projectId))['tags']).toContain('history for sleep')
     })
 
     it("leaves a Short's tags, hashtags and prompt as they were", async () => {
@@ -1148,9 +1155,6 @@ describeDb('the search brief in titles, description and tags', () => {
       expect(stored['tags']).toEqual(['fintech fraud', 'HISTORY FOR SLEEP'])
       expect(stored['hashtags']).toEqual(['#Wirecard', '#Fraud', '#Documentary'])
       expect(stored['channelTags']).toEqual([])
-      expect((callLlm.mock.calls[0]![0] as { system: string }).system).not.toContain(
-        'One of these also appears',
-      )
     })
   })
 
