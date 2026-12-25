@@ -41,6 +41,7 @@ import type { ShotBrief } from '@boom-busters/schemas'
 import type * as Notices from '@/lib/notices'
 import { InngestTestEngine } from '@inngest/test'
 import type * as Db from '@boom-busters/db'
+import type * as Storage from '@/lib/storage'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@/lib/db'
 import { notify } from '@/lib/notify'
@@ -69,6 +70,13 @@ vi.mock('@boom-busters/db', async (importOriginal) => {
         : frozen
     },
   }
+})
+// A portrait is bought only where it can be kept, and CI configures no bucket:
+// the portrait tests say there is one, every other test reads the environment.
+const bucket = vi.hoisted(() => ({ configured: false }))
+vi.mock('@/lib/storage', async (importOriginal) => {
+  const actual = await importOriginal<typeof Storage>()
+  return { ...actual, storageConfigured: () => bucket.configured || actual.storageConfigured() }
 })
 // The portrait provider and storage, never paid for here.
 const portraitCalls = vi.hoisted(() => ({
@@ -200,6 +208,7 @@ describeDb('visuals-replanner (mock mode)', () => {
   afterEach(() => {
     vi.unstubAllEnvs()
     frozenCastMode.value = undefined
+    bucket.configured = false
   })
 
   describe('invented cast portraits (spec section 4)', () => {
@@ -211,6 +220,7 @@ describeDb('visuals-replanner (mock mode)', () => {
         await deleteCastMember(db, member.id)
       }
       frozenCastMode.value = 'invented'
+      bucket.configured = true
     })
     afterEach(async () => {
       for (const member of await listCastMembers(db, FIXTURE_PROJECT_ID)) {
