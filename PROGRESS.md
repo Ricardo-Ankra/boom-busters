@@ -17596,3 +17596,33 @@ parked on these steps before the deploy replays outcomes with no retry and goes
 on as it did. Not proved on real answers yet: the tests drive a stubbed model.
 
 **Ships with the Vercel deploy.** No migration, no stack deploy. Both channels.
+
+## GitHub CI runs the database tests again, in parallel jobs (decision 580)
+
+Owner request, 2026-12-25. CI had not been green since 2026-09-17, so a red run
+said nothing about a branch.
+
+- [x] `turbo.json` passes `TEST_DATABASE_URL` through to the tests. Turbo drops
+      any variable it is not told about, so on CI most database suites skipped
+      and ten tests in `direction.test.ts` dialled a host that does not exist.
+- [x] A missing `TEST_DATABASE_URL` on CI is now an error, not a skip. On a
+      laptop it still skips with the same message.
+- [x] The headline card draws in Source Serif 4. Remotion's font package
+      registers that family as "Source Serif Four", every component asks for
+      "Source Serif 4", so since decision 257 the card fell back to the
+      machine's own serif: Georgia in the golden, something else on Linux, which
+      is the 9.97% difference CI reported on every run. It is now registered
+      under Google's name, and a test against the real package holds every
+      house font to the name we ask for.
+- [x] The card's two fixtures load the fonts, as `DocumentaryMaster` does.
+- [x] The one 20-minute job is now checks, package tests, four web shards and
+      browser tests, side by side, each with its own database.
+- [x] A failing package no longer stops the others (`--continue`), which is how
+      the headline failure and the database failure hid each other.
+
+Decisions made: `REGEN_GOLDEN` passes through turbo too, since the documented
+`REGEN_GOLDEN=1 pnpm test` was dropped the same way. The browser tests stay in one job,
+because the specs share one seeded database.
+
+**The font fix reaches films only with `deploy:remotion`.** The Vercel deploy
+carries it to the console's previews. No migration. Both channels.

@@ -27,7 +27,8 @@
       "dependsOn": ["^typecheck"]
     },
     "test": {
-      "cache": false
+      "cache": false,
+      "passThroughEnv": ["TEST_DATABASE_URL", "REGEN_GOLDEN"]
     }
   }
 }

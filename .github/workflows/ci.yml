@@ -25,8 +25,33 @@ env:
   SECRETS_ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
   MOCK_PROVIDERS: '1'
 
+# Side by side rather than one after another: in a single job the unit tests
+# and the browser tests together do not fit in its 20 minutes (decision 580). Each
+# job that needs a database has a container of its own, because the suites
+# truncate tables.
 jobs:
-  ci:
+  checks:
+    name: Lint, format and types
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup
+
+      # Zero-warning policy (CLAUDE.md): `pnpm lint` passes --max-warnings 0.
+      - name: Lint
+        run: pnpm lint
+
+      - name: Format check
+        run: pnpm format:check
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+  packages:
+    name: Package tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -46,25 +71,46 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v6
+      - uses: ./.github/actions/setup
 
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: pnpm
+      # Proves the checked-in migration actually applies and the seed is
+      # runnable, not just that the schema compiles.
+      - name: Migrate
+        run: pnpm db:migrate
 
-      - name: Install
-        run: pnpm install --frozen-lockfile
+      - name: Seed
+        run: pnpm db:seed
 
-      # Zero-warning policy (CLAUDE.md): `pnpm lint` passes --max-warnings 0.
-      - name: Lint
-        run: pnpm lint
+      # `--continue`: a failure in one package must not hide the others'.
+      - name: Unit and snapshot tests
+        run: pnpm test --filter='!@boom-busters/web' --continue
 
-      - name: Format check
-        run: pnpm format:check
+  web:
+    name: Web tests (${{ matrix.shard }} of 4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
 
-      - name: Typecheck
-        run: pnpm typecheck
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: boom_busters
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup
 
       # Proves the checked-in migration actually applies and the seed is
       # runnable, not just that the schema compiles.
@@ -78,7 +124,38 @@ jobs:
       # functions against the service container above. They need no Inngest
       # account: the SDK only talks to Inngest Cloud when NODE_ENV=production.
       - name: Unit, component and orchestration tests
-        run: pnpm test
+        run: pnpm --filter @boom-busters/web exec vitest run --shard=${{ matrix.shard }}/4
+
+  e2e:
+    name: Browser tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: boom_busters
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup
+
+      # Proves the checked-in migration actually applies and the seed is
+      # runnable, not just that the schema compiles.
+      - name: Migrate
+        run: pnpm db:migrate
+
+      - name: Seed
+        run: pnpm db:seed
 
       # Run from the e2e workspace rather than through `pnpm --filter ... exec`,
       # and name the headless shell explicitly: Playwright ships it as a
