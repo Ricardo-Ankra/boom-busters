@@ -30,6 +30,7 @@ import { SocialPost } from './components/SocialPost'
 import { StockClip } from './components/StockClip'
 import { SubscribeBadge } from './components/SubscribeBadge'
 import { WatermarkFixture } from './components/Watermark'
+import { loadBrandFonts } from './fonts/load'
 import {
   FIXTURE_BRAND,
   FIXTURE_CAPTION_WORDS,
@@ -56,6 +57,23 @@ import { msToFrames } from './lib/motion'
 const FPS = 30
 const WIDE = { fps: FPS, width: 1920, height: 1080 } as const
 const TALL = { fps: FPS, width: 1080, height: 1920 } as const
+
+/**
+ * The clipping in its own serif, as the film draws it. DocumentaryMaster loads
+ * the fonts there; on its own the card fell back to whatever serif the machine
+ * had, so its golden was Georgia on Windows and never matched on Linux.
+ */
+function HeadlineCardFixture({
+  payload,
+  brand,
+}: {
+  payload: HeadlinePayload
+  brand: BrandKitTokens
+}) {
+  // Idempotent; @remotion/google-fonts handles delayRender internally.
+  loadBrandFonts(brand.typography)
+  return <HeadlineCard payload={payload} brand={brand} />
+}
 
 /** A Short slot with the punch-in, rendered through the real SlotView. */
 function PunchImageFixture({ slot, brand }: { slot: TimelineSlot; brand: BrandKitTokens }) {
@@ -463,7 +481,7 @@ export function Root() {
 
       <Composition
         id="HeadlineCardWide"
-        component={HeadlineCard}
+        component={HeadlineCardFixture}
         durationInFrames={240}
         {...WIDE}
         defaultProps={{ payload: HEADLINE_CARD, brand: FIXTURE_BRAND }}
@@ -471,7 +489,7 @@ export function Root() {
 
       <Composition
         id="HeadlineCardTall"
-        component={HeadlineCard}
+        component={HeadlineCardFixture}
         durationInFrames={240}
         {...TALL}
         defaultProps={{ payload: HEADLINE_CARD, brand: FIXTURE_BRAND }}
