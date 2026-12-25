@@ -5,6 +5,7 @@ import {
   removeUnusedSearchCandidates,
   replaceSearchCandidates,
   setTitleScores,
+  unscoredTitleCandidates,
 } from '@boom-busters/db'
 import {
   buildTitlesRequest,
@@ -163,6 +164,10 @@ export async function writeTitles(
       ? { inserted: [], dropped: 0 }
       : await replaceSearchCandidates(db, recordId, passed, {
           append: round === 2 && options.replace !== true,
+          // A Short's title is saved by its words, so nothing else marks it as used.
+          ...(context.type === 'short' && context.draft.title
+            ? { keepText: context.draft.title }
+            : {}),
         })
   await mergePublishMetadata(db, recordId, {
     titlesLeftOut: [...(round === 2 ? context.draft.titlesLeftOut : []), ...leftOut].slice(
@@ -179,7 +184,7 @@ export async function writeTitles(
 }
 
 /**
- * Scores the given titles that have no score yet and stores what came back. The
+ * Scores the given titles that have no score yet and stores each as it comes. The
  * note (empty after a clean run) goes on the draft, after `lead` when there is
  * one. Returns the scoring's own note.
  */
@@ -189,27 +194,31 @@ export async function scoreTitles(
   options: { lead?: string } = {},
 ): Promise<string> {
   const wanted = new Set(ids)
-  const candidates = (await listTitleCandidates(db, context.record.id)).filter(
-    (row) => wanted.has(row.id) && row.scoredAt === null,
-  )
+  const unscored = async () =>
+    (await listTitleCandidates(db, context.record.id)).filter(
+      (row) => wanted.has(row.id) && row.scoredAt === null,
+    )
+  const holding = async (title: string) =>
+    (await unscored()).filter((row) => keyOf(row.text) === keyOf(title))
   const scored = await scoreTitleList({
     channelId: context.frozen.channelId,
     projectId: context.projectId,
-    titles: candidates.map((candidate) => candidate.text),
+    titles: (await unscored()).map((candidate) => candidate.text),
     // A Short is scored as a Short (decision 564): VidIQ reads a Shorts title differently.
     type: context.type === 'short' ? 'short' : 'long',
+    needed: async (title) => (await holding(title)).length > 0,
+    onScored: async (title, score) =>
+      setTitleScores(
+        db,
+        (await holding(title)).map((row) => ({ id: row.id, text: row.text, score })),
+        new Date(),
+      ),
   })
-  await setTitleScores(
-    db,
-    candidates.flatMap((candidate) =>
-      candidate.text in scored.scores
-        ? [{ id: candidate.id, text: candidate.text, score: scored.scores[candidate.text] ?? null }]
-        : [],
-    ),
-    new Date(),
-  )
   await mergePublishMetadata(db, context.record.id, {
-    titleScoreNote: [options.lead ?? '', scored.note].filter((part) => part !== '').join(' '),
+    titleScoreNote: [options.lead ?? '', scored.note]
+      .filter((part) => part !== '')
+      .join(' ')
+      .slice(0, 500),
   })
   return scored.note
 }
@@ -232,4 +241,8 @@ export async function trimTitles(context: TextContext): Promise<void> {
     context.record.id,
     surplus.map((row) => row.id),
   )
+  // A note about titles that have just been dropped would contradict the list.
+  if ((await unscoredTitleCandidates(db, context.record.id)).length === 0) {
+    await mergePublishMetadata(db, context.record.id, { titleScoreNote: '' })
+  }
 }

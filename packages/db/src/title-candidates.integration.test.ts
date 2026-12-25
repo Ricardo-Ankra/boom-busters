@@ -155,6 +155,8 @@ suite('title candidates', () => {
       expect(row?.text).toBe('After the edit')
       expect(row?.score).toBeNull()
       expect(row?.scoredAt).toBeNull()
+      // The words are the owner's now: no later round of suggestions may take them away.
+      expect(row?.origin).toBe('owner')
       const [kept] = await db.select().from(thumbnails).where(eq(thumbnails.id, thumb.id))
       expect(kept?.pairedTitleId).toBe(title.id)
 
@@ -180,6 +182,21 @@ suite('title candidates', () => {
       // A change of case alone is an edit of itself, not a duplicate.
       const recased = await editTitleCandidate(db, second.id, 'SECOND wording')
       expect(recased.ok).toBe(true)
+    })
+  })
+
+  it('keeps an edited suggestion, and the text it is told to keep, when a new round lands', async () => {
+    await withRecord(async (record) => {
+      const edited = await added(record.id, 'As suggested', 'search')
+      await added(record.id, 'The saved title', 'search')
+      await added(record.id, 'Not used', 'search')
+      await editTitleCandidate(db, edited.id, 'As the owner put it')
+      await replaceSearchCandidates(db, record.id, ['New one'], { keepText: 'the saved title' })
+      expect((await listTitleCandidates(db, record.id)).map((row) => row.text).sort()).toEqual([
+        'As the owner put it',
+        'New one',
+        'The saved title',
+      ])
     })
   })
 

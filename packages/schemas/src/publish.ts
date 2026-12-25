@@ -63,7 +63,7 @@ export type TagScore = z.infer<typeof TagScoreSchema>
 export const PublishDraftSchema = z.object({
   title: z.string().trim().max(100).optional(),
   /** Why the last scoring run kept no scores (a cap, a refused key); empty when it did not fail. */
-  titleScoreNote: z.string().max(500).default(''),
+  titleScoreNote: z.string().max(500).default('').catch(''),
   /** What the last thumbnail set run did or why it made none (dropped packages, an unusable plan); empty when every place was filled. */
   thumbnailSetNote: z.string().max(500).default(''),
   /**

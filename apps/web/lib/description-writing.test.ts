@@ -5,6 +5,7 @@ import {
   getPublishRecord,
   mergePublishMetadata,
   requireTestDatabase,
+  updatePublishRecord,
 } from '@boom-busters/db'
 import { PublishDraftSchema } from '@boom-busters/schemas'
 import type { SearchPhrase } from '@boom-busters/schemas'
@@ -143,6 +144,45 @@ describeDb('writing a description (decision 579)', () => {
       const result = await writeDescription(await film(world))
       expect(result).toMatchObject({ ok: true, problems: [expect.stringContaining('77')] })
       expect((await draftOf('master', world.projectId)).descriptionBody).toBe(first)
+    })
+  })
+
+  it('never trades a missing phrase for a figure nobody researched', async () => {
+    await withTextWorld({}, async (world) => {
+      await withPhrase(world.recordId)
+      const first = 'A founder walked out of a lab and nobody saw it coming.'
+      model([first, `${GOOD} It cost $77 million.`])
+      expect(await writeDescription(await film(world))).toMatchObject({
+        ok: true,
+        problems: [expect.stringContaining('search phrase')],
+      })
+      expect((await draftOf('master', world.projectId)).descriptionBody).toBe(first)
+    })
+  })
+
+  it('stores nothing when the upload began while it was writing', async () => {
+    await withTextWorld({}, async (world) => {
+      const context = await film(world)
+      model([GOOD])
+      await updatePublishRecord(db, world.recordId, { status: 'uploading' })
+      expect(await writeDescription(context)).toMatchObject({
+        ok: false,
+        error: expect.stringContaining('uploading'),
+      })
+      expect((await draftOf('master', world.projectId)).descriptionCheck).toBeUndefined()
+    })
+  })
+
+  it("leaves the phrase out of the tags before one of the owner's", async () => {
+    await withTextWorld({}, async (world) => {
+      await withPhrase(world.recordId)
+      const own = Array.from({ length: 25 }, (_, index) => `typedtagnumber${index + 100}ab`)
+      await mergePublishMetadata(db, world.recordId, { tags: own })
+      model([GOOD])
+      await writeDescription(await film(world))
+      const draft = await draftOf('master', world.projectId)
+      expect(draft.tags.slice(0, 25)).toEqual(own)
+      expect(draft.tags).not.toContain('mustafa suleyman')
     })
   })
 

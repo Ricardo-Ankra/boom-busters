@@ -201,6 +201,12 @@ describe('ThumbnailSet', () => {
     ).toBeInTheDocument()
   })
 
+  it('waits while the titles are being written', () => {
+    const job = { running: true, state: 'running' as const, step: 'Writing titles', error: '' }
+    render(<ThumbnailSet item={item({ record: record({ text: { ...EMPTY_TEXT_PROP, job } }) })} />)
+    expect(screen.getByRole('button', { name: /Generate a set/ })).toBeDisabled()
+  })
+
   it('says only "Generate a set" when no cost is known', () => {
     render(<ThumbnailSet item={item({ thumbnailSetCostUsd: null })} />)
     expect(screen.getByRole('button', { name: 'Generate a set' })).toBeInTheDocument()

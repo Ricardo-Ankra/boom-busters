@@ -59,4 +59,24 @@ describe('scoreTitleList', () => {
     expect(result.scores['SAME TITLE HERE']).toBe(result.scores['Same title here'])
     expect(result.scores['Same title here']).not.toBe(result.scores['Other title here'])
   })
+
+  it('hands over each score as it is bought, and skips one no longer needed', async () => {
+    const order: string[] = []
+    seam.spendVidiq.mockImplementation(async () => {
+      order.push('bought')
+      return { data: { score: 70 } }
+    })
+    const result = await scoreTitleList({
+      channelId: 'channel',
+      projectId: 'project',
+      titles: ['One', 'Two', 'Three'],
+      type: 'long',
+      needed: async (title) => title !== 'Two',
+      onScored: async (title) => {
+        order.push(title)
+      },
+    })
+    expect(order).toEqual(['bought', 'One', 'bought', 'Three'])
+    expect(result).toEqual({ scores: { One: 70, Three: 70 }, note: '' })
+  })
 })

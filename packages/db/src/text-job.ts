@@ -11,7 +11,8 @@ import { mergePublishMetadata } from './thumbnails'
  * One "Write title, description and tags" run, kept on the video's publish
  * draft (decision 579). `requestedAt` names the run: only the run that holds
  * the record may write its progress, so one that was stopped or given up on can
- * never report over a newer one.
+ * never report over a newer one. One that was silent long enough for the screen
+ * to give it up is over too: the owner may have written the text since.
  */
 
 async function jobOf(tx: Tx, publishRecordId: string): Promise<TextJob | null> {
@@ -32,7 +33,8 @@ export async function claimTextJob(
   return db.transaction(async (tx) => {
     await lockRecord(tx, publishRecordId)
     if (textJobRunning((await jobOf(tx, publishRecordId)) ?? undefined, now)) return false
-    const job: TextJob = { state: 'running', step, requestedAt: now.toISOString(), error: '' }
+    const at = now.toISOString()
+    const job: TextJob = { state: 'running', step, requestedAt: at, heartbeatAt: at, error: '' }
     await mergePublishMetadata(tx, publishRecordId, { textJob: job })
     return true
   })
@@ -44,12 +46,15 @@ export async function updateTextJob(
   publishRecordId: string,
   requestedAt: string,
   patch: Partial<Pick<TextJob, 'state' | 'step' | 'error'>>,
+  now: Date = new Date(),
 ): Promise<boolean> {
   return db.transaction(async (tx) => {
     await lockRecord(tx, publishRecordId)
     const job = await jobOf(tx, publishRecordId)
-    if (job?.state !== 'running' || job.requestedAt !== requestedAt) return false
-    await mergePublishMetadata(tx, publishRecordId, { textJob: { ...job, ...patch } })
+    if (!job || !textJobRunning(job, now) || job.requestedAt !== requestedAt) return false
+    await mergePublishMetadata(tx, publishRecordId, {
+      textJob: { ...job, ...patch, heartbeatAt: now.toISOString() },
+    })
     return true
   })
 }

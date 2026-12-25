@@ -68,6 +68,7 @@ describe('WriteText (decision 579)', () => {
     show()
     await user.click(screen.getByRole('button', { name: MAIN }))
     expect(writeVideoText).not.toHaveBeenCalled()
+    expect(screen.getByText(/Save anything you are typing first/)).toBeInTheDocument()
     expect(screen.getByText(/at most 70 VidIQ credits/)).toBeInTheDocument()
     expect(
       screen.getByText(/replaces the suggested titles you have not used, the opening/),

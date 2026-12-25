@@ -116,8 +116,8 @@ export async function upsertTitleCandidate(
 }
 
 /**
- * Rewords a candidate. Its score is cleared (it scored other words) and its
- * pairings stay. Refused when a variant locked by the record's phase uses it.
+ * Rewords a candidate. Its score is cleared (it scored other words), its
+ * pairings stay, and it becomes the owner's, so no new round removes it. Refused when a variant locked by the record's phase uses it.
  * Ends with the sync, so a title on the video follows the new words.
  */
 export async function editTitleCandidate(
@@ -154,7 +154,7 @@ export async function editTitleCandidate(
 
     const [row] = await tx
       .update(titleCandidates)
-      .set({ text: wording, score: null, scoredAt: null })
+      .set({ text: wording, origin: 'owner', score: null, scoredAt: null })
       .where(eq(titleCandidates.id, id))
       .returning()
     if (!row) return { ok: false as const, reason: 'missing' as const }
@@ -236,17 +236,23 @@ export async function removeUnusedSearchCandidates(
  * inserts each text no remaining candidate holds, in order, up to the cap.
  * `kept` counts the texts a remaining candidate already held; `dropped` those
  * the cap left out. With `append` nothing is deleted: a second round adds to
- * the first (decision 579).
+ * the first (decision 579). `keepText` is a title that is in use by its words
+ * alone, as a Short's saved title is.
  */
 export async function replaceSearchCandidates(
   db: Database,
   publishRecordId: string,
   texts: string[],
-  options: { append?: boolean } = {},
+  options: { append?: boolean; keepText?: string } = {},
 ): Promise<{ inserted: TitleCandidateRow[]; kept: number; dropped: number }> {
   return db.transaction(async (tx) => {
     await lockRecord(tx, publishRecordId)
-    const stale = options.append ? [] : await unusedSearchIds(tx, publishRecordId)
+    const keep = options.keepText
+      ? await findTitleCandidate(tx, publishRecordId, options.keepText)
+      : undefined
+    const stale = options.append
+      ? []
+      : (await unusedSearchIds(tx, publishRecordId)).filter((id) => id !== keep?.id)
     if (stale.length > 0) {
       await tx.delete(titleCandidates).where(inArray(titleCandidates.id, stale))
     }

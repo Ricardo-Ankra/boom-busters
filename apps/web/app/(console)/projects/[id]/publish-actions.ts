@@ -45,6 +45,8 @@ import { movePublishAt } from '@/lib/youtube'
 import { youtubeAccessFor } from '@/lib/youtube-access'
 import { composeUploadText } from '@/lib/upload-text'
 import { loadTextContext } from '@/lib/text-context'
+import { holdingText } from '@/lib/text-job'
+import { TEXT_STEP } from '@/lib/text-steps'
 import { writeDescription } from '@/lib/description-writing'
 import { testRunningReason } from '@/lib/test-running'
 import { clashAt, clashRefusal } from '@/lib/slot-clash'
@@ -187,15 +189,17 @@ export async function generateDescription(
   const projectId = await projectIdOf(type, targetId)
   if (!projectId) return { ok: false, error: 'Unknown target' }
   const record = await ensurePublishRecord(db, type, targetId)
-  const blocked = textEditableReason(record) ?? textRunReason(record)
+  const blocked = textEditableReason(record)
   if (blocked) return { ok: false, error: blocked }
 
-  const loaded = await loadTextContext(type, targetId)
-  if (!loaded.ok) return loaded
-  const written = await writeDescription(loaded.context)
-  if (!written.ok) return written
-  revalidatePath(`/projects/${projectId}`)
-  return { ok: true }
+  const written = await holdingText(record.id, TEXT_STEP.description, async () => {
+    const loaded = await loadTextContext(type, targetId)
+    if (!loaded.ok) return loaded
+    const { ok, ...rest } = await writeDescription(loaded.context)
+    return ok ? { ok } : { ok, ...rest }
+  })
+  if (written.ok) revalidatePath(`/projects/${projectId}`)
+  return written
 }
 
 /**

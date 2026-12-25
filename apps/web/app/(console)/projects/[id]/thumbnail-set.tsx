@@ -585,7 +585,7 @@ export function ThumbnailSet({ item }: { item: PublishItemModel }) {
             <Button
               variant="outline"
               busy={pressed === 'generate-set'}
-              disabled={working || inFlight || full}
+              disabled={working || inFlight || full || (record?.text.job?.running ?? false)}
               onClick={() =>
                 void act(
                   () => generateThumbnailSet('master', item.targetId),

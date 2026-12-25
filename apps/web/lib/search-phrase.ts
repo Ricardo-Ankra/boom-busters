@@ -144,18 +144,18 @@ export async function resolveSearchPhrase(
     const budget = await checkVidiqBudget(
       VIDIQ_CREDIT_COST.keywordResearch * PHRASE_LOOKUPS_MAX[context.type],
     )
-    if (!budget.ok) return store(context, fallback, noteOf(`No search phrase: ${budget.error}`))
+    if (!budget.ok) {
+      const lead = fallback ? 'The phrase was not measured again' : 'No search phrase'
+      return store(context, fallback, noteOf(`${lead}: ${budget.error}`))
+    }
     const spoken = spokenWordSet(context.shortText ?? '')
     for (const seed of await seedPhrases(context)) {
-      const words = seed.split(/\s+/).filter((word) => tagNamedIn(word, spokenWordSet(seed)))
       const rows = await relatedKeywords(seed, context.frozen.channelId, context.projectId)
       readings.push(
         ...rows
-          // VidIQ's related searches wander; one that shares no word with the phrase is another subject.
-          .filter((row) => {
-            const said = spokenWordSet(row.keyword)
-            return words.some((word) => tagNamedIn(word, said))
-          })
+          // VidIQ's related searches wander: "elizabeth holmes" brings "sherlock holmes". Only
+          // one that holds the whole phrase is still about the same subject.
+          .filter((row) => tagNamedIn(seed, spokenWordSet(row.keyword)))
           .filter((row) => context.type === 'master' || tagNamedIn(row.keyword, spoken))
           .map((row) => ({ row, measuredAt: now.toISOString() })),
       )

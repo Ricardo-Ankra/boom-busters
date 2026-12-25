@@ -6,6 +6,7 @@ import {
   mergePublishMetadata,
   requireTestDatabase,
   updatePublishRecord,
+  updateTextJob,
 } from '@boom-busters/db'
 import { PublishDraftSchema } from '@boom-busters/schemas'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -14,6 +15,7 @@ import { withTextWorld } from '@/lib/publish-text.fixture'
 import type { TextWorld } from '@/lib/publish-text.fixture'
 import { generateDescription, publishNow, savePublishDraft, scoreTags } from './publish-actions'
 import { chooseSearchPhrase, writeVideoText } from './text-actions'
+import { generateThumbnailSet } from './thumbnail-actions'
 import { scoreAllTitles, suggestTitles } from './title-actions'
 import { compareWithYoutube } from './youtube-text-actions'
 
@@ -57,6 +59,7 @@ describeDb('the text actions (decision 579)', () => {
       expect(await suggestTitles('master', world.projectId)).toEqual(busy)
       expect(await generateDescription('master', world.projectId)).toEqual(busy)
       expect(await chooseSearchPhrase('master', world.projectId, 'wirecard')).toEqual(busy)
+      expect(await generateThumbnailSet('master', world.projectId)).toEqual(busy)
       expect(await scoreAllTitles('master', world.projectId)).toEqual(busy)
       expect(await scoreTags('master', world.projectId)).toEqual(busy)
       expect(
@@ -73,6 +76,25 @@ describeDb('the text actions (decision 579)', () => {
       expect(await publishNow('master', world.projectId)).toEqual(busy)
       await updatePublishRecord(db, world.recordId, { status: 'live', youtubeVideoId: 'v1' })
       expect(await compareWithYoutube('master', world.projectId)).toEqual(busy)
+    })
+  })
+
+  it('a single-part button holds the record while it works, and gives it back', async () => {
+    await withTextWorld({}, async (world) => {
+      for (const press of [suggestTitles, generateDescription]) {
+        const [first, second] = await Promise.all([
+          press('master', world.projectId),
+          writeVideoText('master', world.projectId),
+        ])
+        expect([first.ok, second.ok].filter(Boolean)).toHaveLength(1)
+        if (second.ok) {
+          // The run won: end it, so the next button can be tried.
+          const { textJob } = await draftOf(world)
+          await updateTextJob(db, world.recordId, textJob!.requestedAt, { state: 'done' })
+        }
+        expect(await press('master', world.projectId)).toEqual({ ok: true })
+        expect((await draftOf(world)).textJob).toMatchObject({ state: 'done', error: '' })
+      }
     })
   })
 

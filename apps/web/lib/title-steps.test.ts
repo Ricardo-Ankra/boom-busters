@@ -49,6 +49,19 @@ const calls = (kind: 'check' | 'write'): Request[] =>
     .map(([request]) => request as Request)
     .filter((request) => isCheck(request) === (kind === 'check'))
 
+/** VidIQ: scores every title it is given, handing each over as it is bought. */
+const scoring =
+  (scoreOf: (index: number) => number) =>
+  async (input: {
+    titles: string[]
+    onScored: (title: string, score: number) => Promise<void>
+  }) => {
+    for (const [index, title] of input.titles.entries()) {
+      await input.onScored(title, scoreOf(index))
+    }
+    return { scores: {}, note: '' }
+  }
+
 const film = async (world: TextWorld) => {
   const loaded = await loadTextContext('master', world.projectId)
   if (!loaded.ok) throw new Error(loaded.error)
@@ -69,10 +82,7 @@ describeDb('the title steps (decision 579)', () => {
     vi.stubEnv('MOCK_PROVIDERS', '')
     seam.callLlm.mockReset()
     seam.scoreTitleList.mockReset()
-    seam.scoreTitleList.mockImplementation(async ({ titles }: { titles: string[] }) => ({
-      scores: Object.fromEntries(titles.map((title, index) => [title, 60 + index])),
-      note: '',
-    }))
+    seam.scoreTitleList.mockImplementation(scoring((index) => 60 + index))
   })
 
   it('stores only the titles that pass, and says why the others were left out', async () => {
@@ -206,6 +216,73 @@ describeDb('the title steps (decision 579)', () => {
       await mergePublishMetadata(db, world.shortRecordId, { title: 'Low but chosen' })
       await trimTitles(await short(world))
       expect((await texts(world.shortRecordId)).sort()).toEqual(['C', 'D', 'E', 'Low but chosen'])
+    })
+  })
+
+  it('stores each score as it is bought, so a run cut off never pays for it again', async () => {
+    await withTextWorld({}, async (world) => {
+      const { inserted } = await replaceSearchCandidates(db, world.recordId, ['One', 'Two'])
+      const ids = inserted.map((row) => row.id)
+      seam.scoreTitleList.mockImplementationOnce(
+        async (input: { onScored: (title: string, score: number) => Promise<void> }) => {
+          await input.onScored('One', 71)
+          throw new Error('cut off')
+        },
+      )
+      await expect(scoreTitles(await film(world), ids)).rejects.toThrow('cut off')
+      await scoreTitles(await film(world), ids)
+      expect(seam.scoreTitleList.mock.calls[1]![0]).toMatchObject({ titles: ['Two'] })
+    })
+  })
+
+  it('does not buy a score another button has bought meanwhile', async () => {
+    await withTextWorld({}, async (world) => {
+      const { inserted } = await replaceSearchCandidates(db, world.recordId, ['One', 'Two'])
+      const needed: boolean[] = []
+      seam.scoreTitleList.mockImplementationOnce(
+        async (input: { needed: (title: string) => Promise<boolean> }) => {
+          await setTitleScores(db, [{ id: inserted[0]!.id, text: 'One', score: 50 }], new Date())
+          needed.push(await input.needed('One'), await input.needed('Two'))
+          return { scores: {}, note: '' }
+        },
+      )
+      await scoreTitles(
+        await film(world),
+        inserted.map((row) => row.id),
+      )
+      expect(needed).toEqual([false, true])
+    })
+  })
+
+  it("keeps a Short's saved title through a whole first round", async () => {
+    await withTextWorld({}, async (world) => {
+      await replaceSearchCandidates(db, world.shortRecordId, ['The saved one', 'Another'])
+      await mergePublishMetadata(db, world.shortRecordId, { title: 'The saved one' })
+      model(['Suleyman Left in 9 Months'])
+      await writeTitles(await short(world), { round: 1 })
+      expect(await texts(world.shortRecordId)).toEqual([
+        'The saved one',
+        'Suleyman Left in 9 Months',
+      ])
+    })
+  })
+
+  it('drops the scoring note once every title left in the list is scored', async () => {
+    await withTextWorld({}, async (world) => {
+      const { inserted } = await replaceSearchCandidates(
+        db,
+        world.recordId,
+        Array.from({ length: 9 }, (_, index) => `Title ${'abcdefghi'[index]}`),
+      )
+      await setTitleScores(
+        db,
+        inserted.slice(0, 8).map((row) => ({ id: row.id, text: row.text, score: 60 })),
+        new Date(),
+      )
+      await mergePublishMetadata(db, world.recordId, { titleScoreNote: 'The cap is reached.' })
+      await trimTitles(await film(world))
+      expect(await texts(world.recordId)).toHaveLength(8)
+      expect((await draftOf(world)).titleScoreNote).toBe('')
     })
   })
 })

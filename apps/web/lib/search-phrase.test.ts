@@ -98,6 +98,22 @@ describeDb('the search phrase (decision 579)', () => {
     })
   })
 
+  it('never takes another person who shares one word with the one looked up', async () => {
+    await withTextWorld({}, async (world) => {
+      seam.callLlm.mockResolvedValue(phrases('mustafa suleyman'))
+      seam.relatedKeywords.mockResolvedValue([
+        keywordRow('mustafa suleyman', { estimatedMonthlySearch: 900 }),
+        keywordRow('mustafa kemal', { estimatedMonthlySearch: 300_000 }),
+        keywordRow('mustafa suleyman microsoft', { estimatedMonthlySearch: 400 }),
+      ])
+      expect((await resolveFilm(world)).phrase?.keyword).toBe('mustafa suleyman')
+      const draft = await draftOf('master', world.projectId)
+      expect(draft.searchPhraseOptions.map((row) => row.keyword)).toEqual([
+        'mustafa suleyman microsoft',
+      ])
+    })
+  })
+
   it('marks a phrase under the floor as weak rather than giving none', async () => {
     await withTextWorld({}, async (world) => {
       seam.callLlm.mockResolvedValue(phrases('inflection ai'))

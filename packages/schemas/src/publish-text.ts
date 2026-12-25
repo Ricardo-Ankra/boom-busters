@@ -78,10 +78,51 @@ const WORD_VALUE = new Map<string, number>([
   ...TENS.map((word, index): [string, number] => [word, (index + 2) * 10]),
 ])
 
-const DIGITS = /\d+(?:,\d{3})*(?:\.\d+)?/g
+const SCALES = new Map<string, number>([
+  ['k', 1e3],
+  ['thousand', 1e3],
+  ['m', 1e6],
+  ['mn', 1e6],
+  ['million', 1e6],
+  ['b', 1e9],
+  ['bn', 1e9],
+  ['billion', 1e9],
+  ['t', 1e12],
+  ['tn', 1e12],
+  ['trillion', 1e12],
+])
+
+/** A number in digits, the scale it is written at, or the ending of an ordinal or a decade. */
+const FIGURES =
+  /(\d+(?:,\d{3})*(?:\.\d+)?)(?:(k|mn?|bn?|tn?)\b|[\s-]?(thousand|million|billion|trillion)s?\b|(st|nd|rd|th|s)\b)?/gi
 
 /** `4,000` is `4000` and `1.30` is `1.3`: one spelling per number. */
 const plainNumber = (digits: string): string => String(Number(digits.replace(/,/g, '')))
+
+/** The whole amount: 1.3 at a billion is 1300000000, without the float's tail. */
+const atScale = (value: number, scale: number): string =>
+  String(Number((value * scale).toPrecision(12)))
+
+interface Figure {
+  /** As the text writes it. */
+  digits: string
+  /** The number as said, and the whole amount when it has a scale: any one may match. */
+  forms: string[]
+  /** "1st" or "the 90s": a place in an order or a decade, not an amount. */
+  ordinal: boolean
+}
+
+function figuresIn(text: string): Figure[] {
+  return [...text.matchAll(FIGURES)].map(([, digits, short, long, ending]) => {
+    const plain = plainNumber(digits!)
+    const scale = SCALES.get((short ?? long ?? '').toLowerCase())
+    return {
+      digits: digits!,
+      forms: scale === undefined ? [plain] : [plain, atScale(Number(plain), scale)],
+      ordinal: ending !== undefined,
+    }
+  })
+}
 
 /** One spoken count, read from `start`: "six hundred and sixty" is 660. */
 function readCount(words: readonly string[], start: number): { value: number; end: number } {
@@ -123,15 +164,30 @@ function readCount(words: readonly string[], start: number): { value: number; en
 }
 
 /**
- * Every number a text carries, digits and words alike. A scale word keeps the
- * number before it as it is said: "one point three billion" is `1.3`, which is
- * how "$1.3 Billion" is written in a title.
+ * Every number a text carries, digits and words alike. One with a scale is held
+ * both ways: "one point three billion" is `1.3`, which is how "$1.3 Billion" is
+ * written in a title, and `1300000000`.
  */
 export function numbersIn(text: string): Set<string> {
   const found = new Set<string>()
-  for (const [digits] of text.matchAll(DIGITS)) found.add(plainNumber(digits))
+  for (const figure of figuresIn(text)) for (const form of figure.forms) found.add(form)
 
-  const words = text.toLowerCase().match(/[a-z]+/g) ?? []
+  const said = text
+    .toLowerCase()
+    .replace(/\ba (?=(?:hundred|thousand|million|billion|trillion)\b)/g, 'one ')
+    .replace(/\ba dozen\b/g, 'twelve')
+  // "half one billion" by now: 0.5 of the scale. Half on its own is 50%.
+  for (const [, scale] of said.matchAll(/\bhalf (?:one )?(million|billion|trillion)\b/g)) {
+    found.add(atScale(0.5, SCALES.get(scale!)!))
+  }
+  if (/\bhalf\b/.test(said)) found.add('50')
+
+  const words = said.match(/[a-z]+/g) ?? []
+  const addSaid = (value: number, next: string | undefined) => {
+    found.add(String(value))
+    const scale = next === undefined || next.length < 3 ? undefined : SCALES.get(next)
+    if (scale !== undefined) found.add(atScale(value, scale))
+  }
   let at = 0
   while (at < words.length) {
     if (!WORD_VALUE.has(words[at]!)) {
@@ -146,11 +202,11 @@ export function numbersIn(text: string): Set<string> {
         decimals += String(WORD_VALUE.get(words[next]!))
         next += 1
       }
-      found.add(plainNumber(`${value}.${decimals}`))
+      addSaid(Number(`${value}.${decimals}`), words[next])
       at = next
       continue
     }
-    found.add(String(value))
+    addSaid(value, words[end])
     // A spoken year: "nineteen ninety-nine", "twenty twenty".
     if (value >= 10 && value < 100 && WORD_VALUE.has(words[end] ?? '')) {
       const second = readCount(words, end)
@@ -164,13 +220,15 @@ export function numbersIn(text: string): Set<string> {
 /**
  * The figures in `text`, as it writes them, that none of the support texts
  * holds. Digits only: a number written as a word in a title ("Two Brothers")
- * is often not a fact from the research, so the model check reads those.
+ * is often not a fact from the research, so the model check reads those, and
+ * ordinals, decades and "24/7" with them.
  */
 export function unsupportedFigures(text: string, support: readonly string[]): string[] {
   const supported = numbersIn(support.join('\n'))
   const missing: string[] = []
-  for (const [digits] of text.matchAll(DIGITS)) {
-    if (!supported.has(plainNumber(digits)) && !missing.includes(digits)) missing.push(digits)
+  for (const { digits, forms, ordinal } of figuresIn(text.replace(/\b24\/7\b/g, ' '))) {
+    if (ordinal || forms.some((form) => supported.has(form)) || missing.includes(digits)) continue
+    missing.push(digits)
   }
   return missing
 }
@@ -185,9 +243,9 @@ export function lateFigureMs(
     startMs: paragraph.startMs,
   }))
   let latest: number | null = null
-  for (const [digits] of title.matchAll(DIGITS)) {
+  for (const { forms } of figuresIn(title)) {
     const heard = spoken
-      .filter((paragraph) => paragraph.numbers.has(plainNumber(digits)))
+      .filter((paragraph) => forms.some((form) => paragraph.numbers.has(form)))
       .map((paragraph) => paragraph.startMs)
     if (heard.length === 0) continue
     latest = Math.max(latest ?? 0, Math.min(...heard))
@@ -336,16 +394,19 @@ export const TextJobSchema = z.object({
   /** What it is doing now, in the owner's words. */
   step: z.string(),
   requestedAt: z.string().datetime(),
+  /** When it last reported; a run waiting in a queue has reported only its start. */
+  heartbeatAt: z.string().datetime().optional(),
   /** Why a stage could not finish; empty when every one did. */
   error: z.string(),
 })
 export type TextJob = z.infer<typeof TextJobSchema>
 
-/** A run this old has died without reporting; the button opens again. */
+/** A run silent for this long has died; the button opens again. */
 export const TEXT_JOB_STALE_MS = 15 * 60_000
 
 export function textJobRunning(job: TextJob | undefined, now: Date = new Date()): boolean {
   return (
-    job?.state === 'running' && now.getTime() - Date.parse(job.requestedAt) <= TEXT_JOB_STALE_MS
+    job?.state === 'running' &&
+    now.getTime() - Date.parse(job.heartbeatAt ?? job.requestedAt) <= TEXT_JOB_STALE_MS
   )
 }

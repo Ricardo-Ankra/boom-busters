@@ -1,5 +1,5 @@
 import 'server-only'
-import { listTitleCandidates, mergePublishMetadata } from '@boom-busters/db'
+import { getPublishRecord, listTitleCandidates, mergePublishMetadata } from '@boom-busters/db'
 import {
   buildDescriptionRequest,
   mockDescription,
@@ -26,6 +26,7 @@ import { completeForProject } from '@/lib/answer-call'
 import { checkCopy, figureProblem } from '@/lib/copy-check'
 import { db } from '@/lib/db'
 import { pillarOf } from '@/lib/pillar'
+import { textEditableReason } from '@/lib/publish-record-rules'
 import { descriptionIngredients } from '@/lib/publish-review'
 import { searchTags } from '@/lib/search-tags'
 import { orderShortTags } from '@/lib/short-tags'
@@ -150,6 +151,21 @@ async function draftDescription(
   }
 }
 
+interface Checked {
+  problems: string[]
+  /** One of them is about the facts, not about how it is written. */
+  untrue: boolean
+  unread: string | null
+}
+
+/** Whether a rewrite may replace the first text: the facts come before the wording. */
+function atLeastAsGood(second: Checked, first: Checked): boolean {
+  const doubt = (checked: Checked) => (checked.untrue || checked.unread !== null ? 1 : 0)
+  return doubt(second) === doubt(first)
+    ? second.problems.length <= first.problems.length
+    : doubt(second) < doubt(first)
+}
+
 /**
  * What is wrong with a description, each a sentence the writer and the owner
  * can both act on. `unread` is the model check failing to answer: a rewrite
@@ -159,9 +175,9 @@ async function checkDescription(
   context: TextContext,
   answer: DescriptionAnswer,
   titles: readonly string[],
-): Promise<{ problems: string[]; unread: string | null }> {
+): Promise<Checked> {
   // Mock copy is about nothing, so there is nothing to check it against.
-  if (mockProvidersEnabled()) return { problems: [], unread: null }
+  if (mockProvidersEnabled()) return { problems: [], untrue: false, unread: null }
   const text = describedText(answer.body, answer.chapterGlosses)
   const problems: string[] = []
   const phrase = context.draft.searchPhrase?.keyword
@@ -174,13 +190,15 @@ async function checkDescription(
     problems.push('It opens by repeating the title.')
   }
   const figures = figureProblem(context, text)
-  if (figures !== '') return { problems: [...problems, figures], unread: null }
+  if (figures !== '') return { problems: [...problems, figures], untrue: true, unread: null }
   const checked = await checkCopy(context, { kind: 'description', texts: [text] })
   if (!checked.ok) {
-    return { problems, unread: `It could not be fact checked: ${checked.error}` }
+    return { problems, untrue: false, unread: `It could not be fact checked: ${checked.error}` }
   }
   const verdict = checked.verdicts[0]!
-  return { problems: verdict.ok ? problems : [...problems, verdict.reason], unread: null }
+  return verdict.ok
+    ? { problems, untrue: false, unread: null }
+    : { problems: [...problems, verdict.reason], untrue: true, unread: null }
 }
 
 /** The hashtags and tags a written answer becomes, and the marks the screen reads them by. */
@@ -201,8 +219,7 @@ function tagsFor(context: TextContext, answer: DescriptionAnswer) {
   // 7.5). A Short keeps the owner's, the brief's and the model's alone, in the
   // Short's own order (decision 564).
   const phrase = draft.searchPhrase?.keyword.trim() ?? ''
-  const first =
-    phrase !== '' && phrase.length <= TAG_MAX_CHARS && !phrase.includes(',') ? [phrase] : []
+  const usable = phrase !== '' && phrase.length <= TAG_MAX_CHARS && !phrase.includes(',')
   const fromBrief = brief ? searchTags(brief, context.castNames, channelKeywords) : []
   const channelFirst =
     type === 'master' ? channelTagsWithin(bible.channelTags) : { kept: [], dropped: [] }
@@ -216,22 +233,26 @@ function tagsFor(context: TextContext, answer: DescriptionAnswer) {
     ),
   )
   const kept = draft.tags.filter((tag) => !writtenBefore.has(tag.toLowerCase()))
-  const tags =
+  const rest =
     type === 'short'
-      ? joinTags([
-          ...first,
-          ...orderShortTags({
-            spoken: spokenWordSet(context.shortText ?? ''),
-            kept,
-            written: answer.tags,
-            fromBrief,
-            scoreOf: tagScoreOf(brief, draft.tagScores),
-          }).tags,
-        ])
-      : joinTags([...first, ...kept, ...channelCandidates, ...fromBrief, ...answer.tags])
+      ? orderShortTags({
+          spoken: spokenWordSet(context.shortText ?? ''),
+          kept,
+          written: answer.tags,
+          fromBrief,
+          scoreOf: tagScoreOf(brief, draft.tagScores),
+        }).tags
+      : [...kept, ...channelCandidates, ...fromBrief, ...answer.tags]
+  const typed = new Set(kept.map((tag) => tag.toLowerCase()))
+  const ownIn = (list: readonly string[]) =>
+    list.filter((tag) => typed.has(tag.toLowerCase())).length
+  // The phrase leads only where it costs the owner none of their own tags.
+  const led = usable ? joinTags([phrase, ...rest]) : []
+  const plain = joinTags(rest)
+  const first = usable && ownIn(led) >= ownIn(plain) ? [phrase] : []
+  const tags = first.length > 0 ? led : plain
 
   const inTags = new Set(tags.map((tag) => tag.toLowerCase()))
-  const typed = new Set(kept.map((tag) => tag.toLowerCase()))
   const own = normaliseHashtag(bible.channelHashtag)
   return {
     hashtags:
@@ -281,7 +302,7 @@ export async function writeDescription(context: TextContext): Promise<WrittenDes
     })
     if (again.ok) {
       const second = await checkDescription(context, again.answer, titles)
-      if (second.problems.length <= checked.problems.length) {
+      if (atLeastAsGood(second, checked)) {
         answer = again.answer
         checked = second
       }
@@ -310,6 +331,10 @@ export async function writeDescription(context: TextContext): Promise<WrittenDes
   if (!PublishDraftSchema.safeParse({ ...context.record.metadata, ...patch }).success) {
     return { ok: false, error: "The written description does not fit YouTube's limits." }
   }
+  // Writing takes minutes: an upload that began meanwhile has read the old text,
+  // and the record must go on saying what the video carries.
+  const closed = textEditableReason(await getPublishRecord(db, context.type, context.targetId))
+  if (closed) return { ok: false, error: closed }
   await mergePublishMetadata(db, context.record.id, patch)
   return { ok: true, problems }
 }

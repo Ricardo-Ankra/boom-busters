@@ -13,13 +13,17 @@ import { checkVidiqBudget, spendVidiq } from '@/lib/vidiq-spend'
  * VidIQ's score for each title, one `spendVidiq` call apiece (ledger purpose
  * 'title-score'), after one budget check for the lot. Never throws: a refusal
  * or a failure comes back as a note saying why, and the scores already bought
- * stay, since their credits are in the ledger.
+ * stay, since their credits are in the ledger. `onScored` gets each score as it
+ * is bought, so a run cut off half-way does not buy it again; `needed` is asked
+ * before each purchase, since another button may have bought it meanwhile.
  */
 export async function scoreTitleList(input: {
   channelId: string
   projectId: string
   titles: readonly string[]
   type: 'long' | 'short'
+  needed?: (title: string) => Promise<boolean>
+  onScored?: (title: string, score: number | null) => Promise<void>
 }): Promise<{ scores: Record<string, number | null>; note: string }> {
   const scores: Record<string, number | null> = {}
   // One purchase per title, whatever its case: a duplicate shares the first one's score.
@@ -48,6 +52,7 @@ export async function scoreTitleList(input: {
     const connection = await channelYoutubeConnection(db, input.channelId)
     const youtubeChannelId = connection?.youtubeChannelId ?? undefined
     for (const title of distinct) {
+      if (input.needed && !(await input.needed(title))) continue
       const call = await spendVidiq(
         {
           channelId: input.channelId,
@@ -64,6 +69,7 @@ export async function scoreTitleList(input: {
           }),
       )
       scores[title] = call.data.score
+      await input.onScored?.(title, call.data.score)
     }
     copyToDuplicates()
     return { scores, note: '' }

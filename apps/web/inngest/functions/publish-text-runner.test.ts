@@ -84,10 +84,15 @@ describeDb('publish-text-runner (decision 579)', () => {
     vi.stubEnv('MOCK_PROVIDERS', '')
     seam.callLlm.mockReset()
     seam.scoreTitleList.mockReset()
-    seam.scoreTitleList.mockImplementation(async ({ titles }: { titles: string[] }) => ({
-      scores: Object.fromEntries(titles.map((title, index) => [title, 60 + index])),
-      note: '',
-    }))
+    seam.scoreTitleList.mockImplementation(
+      async (input: {
+        titles: string[]
+        onScored: (title: string, score: number) => Promise<void>
+      }) => {
+        for (const [index, title] of input.titles.entries()) await input.onScored(title, 60 + index)
+        return { scores: {}, note: '' }
+      },
+    )
   })
 
   it('finds the phrase, writes and scores two rounds of titles, then the description', async () => {

@@ -42,6 +42,7 @@ import {
   parseTarget,
   projectIdOf,
   requireOwner,
+  textRunReason,
 } from '@/lib/publish-action-guards'
 import type { ActionResult } from '@/lib/publish-action-guards'
 import { metadataGrounding } from '@/lib/publish-grounding'
@@ -161,6 +162,9 @@ export async function generateThumbnailSet(
 
   const record = await ensurePublishRecord(db, 'master', targetId)
   if (benchLocked(record)) return { ok: false, error: BENCH_REFUSAL }
+  // The planner takes the best title, and a run may be writing and scoring them now.
+  const writing = textRunReason(record)
+  if (writing) return { ok: false, error: writing }
 
   const rows = await listThumbnails(db, record.id)
   if (freePlaces(rows, await listVariants(db, record.id)) === 0) {

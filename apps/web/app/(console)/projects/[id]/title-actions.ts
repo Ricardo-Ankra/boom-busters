@@ -25,6 +25,8 @@ import {
 } from '@/lib/publish-action-guards'
 import type { ActionResult } from '@/lib/publish-action-guards'
 import { loadTextContext } from '@/lib/text-context'
+import { holdingText } from '@/lib/text-job'
+import { TEXT_STEP } from '@/lib/text-steps'
 import { scoreTitles, writeTitles } from '@/lib/title-steps'
 
 /**
@@ -122,24 +124,25 @@ export async function suggestTitles(targetType: string, targetId: string): Promi
   const target = await resolveTarget(targetType, targetId)
   if (!isTarget(target)) return target
   const { type, projectId, record } = target
-  const blocked = titleListReason(type, record) ?? textRunReason(record)
+  const blocked = titleListReason(type, record)
   if (blocked) return { ok: false, error: blocked }
-  const loaded = await loadTextContext(type, targetId)
-  if (!loaded.ok) return loaded
-  const { context } = loaded
 
-  const written = await writeTitles(context, { round: 1 })
-  if (!written.ok) return written
-  const lead =
-    written.dropped === 0
-      ? ''
-      : `${written.dropped} suggested ${written.dropped === 1 ? 'title was' : 'titles were'} left out: 24 titles at most.`
-  await scoreTitles(context, written.ids, { lead })
-  revalidatePath(`/projects/${projectId}`)
-  if (written.ids.length === 0 && written.dropped === 0 && written.refused > 0) {
-    return { ok: false, error: NONE_PASSED }
-  }
-  return { ok: true }
+  return holdingText(record.id, TEXT_STEP.titles, async () => {
+    const loaded = await loadTextContext(type, targetId)
+    if (!loaded.ok) return loaded
+    const { context } = loaded
+    const written = await writeTitles(context, { round: 1 })
+    if (!written.ok) return written
+    const lead =
+      written.dropped === 0
+        ? ''
+        : `${written.dropped} suggested ${written.dropped === 1 ? 'title was' : 'titles were'} left out: 24 titles at most.`
+    await scoreTitles(context, written.ids, { lead })
+    revalidatePath(`/projects/${projectId}`)
+    return written.ids.length === 0 && written.dropped === 0 && written.refused > 0
+      ? { ok: false, error: NONE_PASSED }
+      : { ok: true }
+  })
 }
 
 /** The owner's own title, kept beside the suggested ones. */

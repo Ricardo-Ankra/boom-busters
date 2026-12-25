@@ -53,6 +53,7 @@ export function WriteText({
       ? `It spends at most ${item.textRunCredits} VidIQ credits, against this month's cap.`
       : 'It spends no VidIQ credits.'
   const consequence = [
+    'Save anything you are typing first, or it is lost.',
     'It takes a few minutes and a handful of small model calls.',
     cost,
     `It replaces ${withTitles ? 'the suggested titles you have not used, ' : ''}${replaced}. ${

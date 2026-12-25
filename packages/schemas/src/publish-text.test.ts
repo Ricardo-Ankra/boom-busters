@@ -23,6 +23,7 @@ describe('numbersIn (decision 579)', () => {
       '2019',
       '1.3',
       '650',
+      '650000000',
     ])
   })
 
@@ -35,6 +36,11 @@ describe('numbersIn (decision 579)', () => {
     ['four thousand five hundred', '4500'],
     ['nineteen ninety-nine', '1999'],
     ['twenty twenty', '2020'],
+    ['one point three billion', '1300000000'],
+    ['seven hundred million', '700000000'],
+    ['a hundred thousand', '100000'],
+    ['a dozen people', '12'],
+    ['half a billion', '500000000'],
   ])('reads "%s" as %s', (text, number) => {
     expect(numbersIn(text).has(number)).toBe(true)
   })
@@ -54,6 +60,26 @@ describe('unsupportedFigures', () => {
 
   it('accepts a figure written with a scale word', () => {
     expect(unsupportedFigures('The $4 Billion Lab', ['Valued at $4 billion in 2023'])).toEqual([])
+  })
+
+  it.each([
+    ['It lost 700,000 users', 'It lost 700 thousand users'],
+    ['The $700K Fine', 'A fine of $700,000'],
+    ['The $45 Million Yacht', 'It cost $45,000,000'],
+    ['100,000 People', 'a hundred thousand people'],
+    ['12 Men', 'a dozen men'],
+    ['50% Gone', 'It lost half its value'],
+    ['The 1st Lab', 'It was the first lab'],
+    ['The 21st Century Con', 'A con'],
+    ["Back in the '90s", 'It began in 1994'],
+    ['They Worked 24/7', 'They never stopped'],
+  ])('accepts "%s" for "%s"', (text, claim) => {
+    expect(unsupportedFigures(text, [claim])).toEqual([])
+  })
+
+  it('still refuses another amount at the same scale', () => {
+    expect(unsupportedFigures('The $800K Fine', ['A fine of $700,000'])).toEqual(['800'])
+    expect(unsupportedFigures('$2 Million', ['It cost $45,000,000'])).toEqual(['2'])
   })
 
   it("accepts the digits in the film's own name", () => {
@@ -202,6 +228,11 @@ describe('textJobRunning', () => {
     expect(textJobRunning(undefined, NOW)).toBe(false)
   })
 
+  it('counts from the last sign of life, not from the press', () => {
+    const later = new Date(NOW.getTime() + TEXT_JOB_STALE_MS + 1)
+    expect(textJobRunning(job({ heartbeatAt: later.toISOString() }), later)).toBe(true)
+  })
+
   it('opens again fifteen minutes after a run died', () => {
     const later = new Date(NOW.getTime() + TEXT_JOB_STALE_MS + 1)
     expect(textJobRunning(job({}), later)).toBe(false)
@@ -218,6 +249,12 @@ describe('textRunCredits', () => {
 })
 
 describe('the draft', () => {
+  it('stays readable when a scoring note is too long', () => {
+    expect(
+      PublishDraftSchema.parse({ title: 'Kept', titleScoreNote: 'x'.repeat(501) }),
+    ).toMatchObject({ title: 'Kept', titleScoreNote: '' })
+  })
+
   it('stays readable when a new field is not', () => {
     const draft = PublishDraftSchema.parse({
       title: 'Kept',
