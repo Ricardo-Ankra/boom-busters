@@ -24,7 +24,6 @@ import {
 import type { NewShotSlot } from '@boom-busters/db'
 import {
   BudgetExceededError,
-  ContentPolicyError,
   openingPaceOf,
   parseEventData,
   serialiseError,
@@ -37,6 +36,7 @@ import { mockProvidersEnabled } from '@boom-busters/providers'
 import { NonRetriableError } from 'inngest'
 import { countOf } from '@/lib/count-of'
 import { db } from '@/lib/db'
+import { slotRefusalOf } from '@/lib/slot-refusal'
 import { requireVisualKeys, resolveSlotBrief } from '@/lib/visual-assets'
 import { inngest } from '../client'
 import { events } from '../events'
@@ -548,16 +548,14 @@ export const visualsRunner = inngest.createFunction(
         if (error instanceof BudgetExceededError) {
           return { ok: false, gate: budgetGateData(error) }
         }
-        if (error instanceof ContentPolicyError) {
-          // The image model declined the prompt (decision 252): a
+        const refusal = slotRefusalOf(error)
+        if (refusal) {
+          // The prompt was declined (decision 252; by the app itself, 574): a
           // placeholder with the refusal ON THE ROW, so the card can
           // offer the two ways out instead of a generic "nothing found".
           await setSlotResolution(db, slot.id, { candidates: [], status: 'placeholder' })
-          await setSlotRefusal(db, slot.id, {
-            reason: error.message,
-            at: new Date().toISOString(),
-          })
-          return { ok: false, error: error.message }
+          await setSlotRefusal(db, slot.id, refusal)
+          return { ok: false, error: refusal.reason }
         }
         /**
          * Swallowed for the same reason the voice fan-out swallows: the

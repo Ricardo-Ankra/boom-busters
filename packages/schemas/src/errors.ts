@@ -99,6 +99,13 @@ export class ContentPolicyError extends PipelineError {
 }
 
 /**
+ * The app's own refusal, before any image call (decision 574): the prompt names
+ * a real person the film never draws, or asks for a real photograph. A
+ * `ValidationError`, so a Short that cannot have the picture says why.
+ */
+export class RealPersonError extends ValidationError {}
+
+/**
  * A monthly cap (or the kill switch) would be crossed by this call. Not a
  * failure: the run parks on `waitForEvent('budget/approved')` and the UI shows
  * an "Over budget — approve overage / abort" card (section 6).

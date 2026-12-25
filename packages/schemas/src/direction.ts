@@ -536,6 +536,7 @@ export type CraftFindingKind =
   | 'shared-camera'
   | 'occupants-unflagged'
   | 'ghost'
+  | 'real-person'
 
 /**
  * Who may spend on fixing a finding. `auto`: the automatic repair after each
@@ -572,6 +573,8 @@ export interface FindingContext {
   bannedWords?: readonly string[]
   /** A painted film, where a remembered or reflected person is drawn as a ghost (decision 573). */
   painted?: boolean
+  /** Real people the book never draws, whom no picture prompt may name (decision 574). */
+  withheld?: readonly string[]
 }
 
 /** Words a painted channel's prompts may not carry, on top of the house list. */
@@ -636,6 +639,92 @@ export function ghostWords(brief: { coversText: string; prompt?: string }): stri
   return null
 }
 
+/** Surnames that are also everyday words: "Gray light fills the room" names nobody. */
+const EVERYDAY_SURNAMES = new Set(
+  (
+    'banks bell black bridges brown bush church cook counts day field fields gray green grey hill ' +
+    'hope king lane light little long may page park parks price rich rivers rose short small ' +
+    'snow stone summers waters white winters wood woods young'
+  ).split(' '),
+)
+
+/**
+ * The real people the book keeps off the image model (decision 574): every
+ * archival-only principal, one name each ("Kristin Stecher and Scott Counts"
+ * is two people), without a character of the film's own. A group ("The raters")
+ * is no one person and holds nothing back.
+ */
+export function withheldPeople(
+  direction: {
+    principals?: readonly { name: string; depiction: string }[]
+    characters?: readonly { name: string }[]
+  } | null,
+): string[] {
+  const characters = direction?.characters ?? []
+  const names = (direction?.principals ?? [])
+    .filter((person) => person.depiction === 'archival-only')
+    .flatMap((person) =>
+      person.name.replace(/\([^)]*\)/g, ' ').split(/\s+(?:and|&)\s+|\s*[,;/]\s*/),
+    )
+    .map((name) =>
+      name
+        .replace(/^(?:(?:dr|prof|professor|mr|mrs|ms|sir)\b\.?\s+)+/i, '')
+        .replace(/\s+(?:jr|sr|ii|iii|phd)\.?$/i, '')
+        .trim(),
+    )
+    .filter(
+      (name) =>
+        name.length > 2 && !/^the\s/i.test(name) && /^\p{Lu}(?:.*\s\p{Lu})?\S*$/u.test(name),
+    )
+  return [...new Set(names)].filter(
+    (name) => !characters.some((character) => nameMatches(character.name, name)),
+  )
+}
+
+const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/**
+ * The first of `people` a text names, by full name in any case, or by surname
+ * (or a name held as one word) with its capital. A surname that is an everyday
+ * word does not count where a sentence starts, since any word has a capital there.
+ */
+function personNamedIn(text: string, people: readonly string[]): string | null {
+  for (const person of people) {
+    const parts = person.split(/\s+/)
+    const whole = new RegExp(`(?<!\\p{L})${escaped(person)}(?!\\p{L})`, 'iu')
+    if (parts.length > 1 && whole.test(text)) return person
+    const surname = parts.at(-1)!
+    if (surname.length < 3) continue
+    const everyday = EVERYDAY_SURNAMES.has(surname.toLowerCase())
+    for (const hit of text.matchAll(new RegExp(`(?<!\\p{L})${escaped(surname)}(?!\\p{L})`, 'gu'))) {
+      if (!everyday || !/(?:^|[.!?:]["”’)]*\s+|["“(])$/.test(text.slice(0, hit.index)))
+        return person
+    }
+  }
+  return null
+}
+
+/** A request for a picture that exists, which an image model can only make up. */
+const REAL_PICTURE =
+  /\b(?:genuine|real|actual|authentic|archival|archive) (?:\w+ )?(?:photographs?|photos?|pictures?|portraits?|footage)\b/i
+
+/**
+ * Why a prompt must not reach an image model (decision 574), or null: it names
+ * a real person the book never draws, or, in a painted film, asks for a real
+ * photograph. One rule for the plan's check, the format picker and the call
+ * that would pay for the picture, so none of them can answer differently.
+ */
+export function realPersonIssue(
+  brief: { prompt?: string | undefined; depicts?: readonly string[] | undefined },
+  film: { withheld?: readonly string[]; painted?: boolean },
+): string | null {
+  const prompt = brief.prompt ?? ''
+  const person = personNamedIn([prompt, ...(brief.depicts ?? [])].join('\n'), film.withheld ?? [])
+  if (person !== null) return `${person} is a real person, and this film never draws them`
+  const asked = film.painted ? REAL_PICTURE.exec(prompt) : null
+  return asked ? `the prompt asks for a "${asked[0].toLowerCase()}", which would be made up` : null
+}
+
 const LIKENESS_TYPES = new Set(['still', 'hero'])
 
 /**
@@ -652,6 +741,7 @@ export function findingContext(input: {
   direction:
     | (Pick<DirectorsBook, 'motifs' | 'eraLocks'> & {
         principals?: readonly { name: string; depiction: string }[]
+        characters?: readonly { name: string }[]
       })
     | null
   cast: readonly { name: string; photographed: boolean }[]
@@ -679,6 +769,7 @@ export function findingContext(input: {
       .filter((entry) => entry.labels.length > 0),
     bannedWords: input.bannedWords ?? [],
     painted: input.painted ?? false,
+    withheld: withheldPeople(input.direction),
   }
 }
 
@@ -886,6 +977,22 @@ export function craftFindings(
           "glowing or reflected in glass, even where the director's book asks for it",
       })
     }
+  }
+
+  // Real people (decision 574). An image model asked for one invents a face
+  // and gives it their name.
+  for (const [index, { brief }] of slots.entries()) {
+    if (brief.type !== 'still' && brief.type !== 'hero') continue
+    const issue = realPersonIssue(brief, context)
+    if (issue === null) continue
+    findings.push({
+      kind: 'real-person',
+      slotIndex: index,
+      repair: 'auto',
+      message:
+        `${issue}; show the place, the paper or the study instead, with no name in the prompt ` +
+        'and no look-alike',
+    })
   }
 
   // Shared cameras (decision 275): two stills in one room from the same place
