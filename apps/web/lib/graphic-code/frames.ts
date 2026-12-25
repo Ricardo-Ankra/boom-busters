@@ -1,4 +1,3 @@
-import { safeInsets } from '@boom-busters/compositions/graphic-code-pure'
 import { paperHtml } from '@boom-busters/compositions/paper-layers'
 import type { GraphicProps } from '@boom-busters/compositions/graphic-code-pure'
 import { GRAPHIC_TEXT_MIN_PX } from '@boom-busters/providers'
@@ -15,6 +14,9 @@ import {
   frameSizesFor,
   GRAPHIC_SAMPLE_MS,
   graphicMarkupAt,
+  captionsNote,
+  CAPTIONED_LANDSCAPE,
+  insetsFor,
   type FrameSize,
   type GraphicFrameSet,
 } from './dry-run'
@@ -291,7 +293,7 @@ export function layoutIssueIn(
   atMs: number,
   options: { cuts?: boolean } = {},
 ): string | null {
-  const where = `at ${seconds(atMs)} in ${size.orientation}`
+  const where = `at ${seconds(atMs)} in ${size.orientation}${captionsNote(size)}`
   const read = boxes.filter((box) => box.opacity >= READ_OPACITY && !box.moving)
   for (const box of read) {
     if (box.fontPx < MIN_FONT_PX) {
@@ -305,7 +307,7 @@ export function layoutIssueIn(
       }
     }
   }
-  const insets = safeInsets(size)
+  const insets = insetsFor(size)
   for (const box of read) {
     const past = [
       ['left', insets.left - box.x],
@@ -665,6 +667,27 @@ async function inspectWith(
         const jpeg = await page.screenshot({ type: 'jpeg', quality: 72 })
         result.shots.push({ orientation: size.orientation, atMs, jpeg: jpeg.toString('base64') })
       }
+    }
+  }
+  // The film's frame again above the captions, measured only: the pictures
+  // are of what plays, and captions start off (decision 576).
+  if (input.frames !== 'portrait' && measured.length > 0) {
+    const captioned = graphicMarkupAt(
+      { compiled: input.compiled, props: input.props, durationMs: input.durationMs },
+      CAPTIONED_LANDSCAPE,
+      measured,
+    )
+    if (captioned.issue !== null) return { ...done(), layoutIssue: captioned.issue }
+    await showFrame(CAPTIONED_LANDSCAPE)
+    for (const { atMs, markup } of captioned.samples) {
+      await showMoment(page, markup)
+      const boxes = (await page.evaluate(MEASURE_IN_PAGE)) as TextBox[]
+      const issue = layoutIssueIn(boxes, CAPTIONED_LANDSCAPE, atMs, {
+        cuts: atMs === measured.at(-1),
+      })
+      if (issue === null) continue
+      if (!faultsAsFindings) return { ...done(), layoutIssue: issue }
+      note(issue)
     }
   }
   if (dense.length === 0) return done()

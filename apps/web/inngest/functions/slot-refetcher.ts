@@ -7,7 +7,6 @@ import {
 } from '@boom-busters/db'
 import {
   BudgetExceededError,
-  ContentPolicyError,
   parseEventData,
   serialiseError,
   ShotBriefSchema,
@@ -16,6 +15,7 @@ import {
 } from '@boom-busters/schemas'
 import { NonRetriableError } from 'inngest'
 import { db } from '@/lib/db'
+import { slotRefusalOf } from '@/lib/slot-refusal'
 import { addRegenerated } from '@/lib/still-candidates'
 import { requireVisualKeys, resolveSlotBrief } from '@/lib/visual-assets'
 import { inngest } from '../client'
@@ -132,28 +132,23 @@ export const slotRefetcher = inngest.createFunction(
           if (error instanceof BudgetExceededError) {
             return { overBudget: budgetGateData(error) }
           }
-          if (error instanceof ContentPolicyError) {
-            // The image model declined the prompt (decision 252): a placeholder
+          const refusal = slotRefusalOf(error)
+          if (refusal) {
+            // The prompt was declined (decision 252; by the app itself, 574): a placeholder
             // with the refusal on the row, so the card offers the two ways out.
             // A still that already held images keeps them (decision 324): the
             // refusal is of the new image, not of the ones already bought.
             if (adds) {
-              await setSlotRefusal(db, slotId, {
-                reason: error.message,
-                at: new Date().toISOString(),
-              })
+              await setSlotRefusal(db, slotId, refusal)
               return {
                 status: 'resolved' as const,
                 candidates: adds.length,
-                refused: error.message,
+                refused: refusal.reason,
               }
             }
             await setSlotResolution(db, slotId, { candidates: [], status: 'placeholder' })
-            await setSlotRefusal(db, slotId, {
-              reason: error.message,
-              at: new Date().toISOString(),
-            })
-            return { status: 'placeholder' as const, candidates: 0, refused: error.message }
+            await setSlotRefusal(db, slotId, refusal)
+            return { status: 'placeholder' as const, candidates: 0, refused: refusal.reason }
           }
           throw error
         }

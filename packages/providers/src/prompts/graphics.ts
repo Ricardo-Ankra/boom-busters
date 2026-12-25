@@ -402,7 +402,8 @@ The sandbox your code runs in:
 - props.words: the narration, [{text, atMs}], atMs from the slot's start.
 - props.durationMs: the slot's length.
 - props.safeArea: {top, right, bottom, left}, insets in pixels for this frame size. The
-  captions sit below the bottom inset.
+  captions sit below the bottom inset; in 16:9 it is small when the film has none and
+  large when it has them, so read it and never assume its size.
 - props.logos: {[title]: {src, width, height}} for the marks in the Logos list, under
   their exact titles. A mark can be missing: draw it only when props.logos holds it.
 - props.data: on a chart slot, {series: [{label, unit, points: [{x, y}]}], takeaway,

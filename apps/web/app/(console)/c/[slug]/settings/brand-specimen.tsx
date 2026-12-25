@@ -4,6 +4,7 @@ import { Player } from '@remotion/player'
 import * as React from 'react'
 import { AbsoluteFill, Sequence } from 'remotion'
 import {
+  CaptionsOnContext,
   CardOverlay,
   GraphicCode,
   KaraokeCaptions,
@@ -65,40 +66,47 @@ function Specimen({
   loadBrandFonts(brand.typography)
   let from = 0
   return (
-    <AbsoluteFill style={{ backgroundColor: brand.colors.background }}>
-      {pieces.map((piece, index) => {
-        const start = from
-        from += piece.frames
-        return (
-          <Sequence key={index} from={start} durationInFrames={piece.frames}>
-            {piece.card ? (
-              <CardOverlay
-                title={SPECIMEN_CARD_TITLE}
-                code={{
-                  version: piece.payload.version,
-                  compiled: piece.payload.compiled,
-                  title: piece.payload.title,
-                  words: piece.payload.words,
-                  durationMs: piece.payload.durationMs,
-                }}
-                {...(piece.chapterCard && brand.look.chapterCardVariant === 'picture'
-                  ? { pictureCard: SPECIMEN_PICTURE_CARD }
-                  : {})}
-                brand={brand}
-                durationInFrames={piece.frames}
-              />
-            ) : (
-              <GraphicCode payload={piece.payload} brand={brand} durationInFrames={piece.frames} />
-            )}
+    // The captions play last, over nothing, so every piece has the whole frame.
+    <CaptionsOnContext.Provider value={false}>
+      <AbsoluteFill style={{ backgroundColor: brand.colors.background }}>
+        {pieces.map((piece, index) => {
+          const start = from
+          from += piece.frames
+          return (
+            <Sequence key={index} from={start} durationInFrames={piece.frames}>
+              {piece.card ? (
+                <CardOverlay
+                  title={SPECIMEN_CARD_TITLE}
+                  code={{
+                    version: piece.payload.version,
+                    compiled: piece.payload.compiled,
+                    title: piece.payload.title,
+                    words: piece.payload.words,
+                    durationMs: piece.payload.durationMs,
+                  }}
+                  {...(piece.chapterCard && brand.look.chapterCardVariant === 'picture'
+                    ? { pictureCard: SPECIMEN_PICTURE_CARD }
+                    : {})}
+                  brand={brand}
+                  durationInFrames={piece.frames}
+                />
+              ) : (
+                <GraphicCode
+                  payload={piece.payload}
+                  brand={brand}
+                  durationInFrames={piece.frames}
+                />
+              )}
+            </Sequence>
+          )
+        })}
+        {captions ? (
+          <Sequence from={from} durationInFrames={CAPTIONS_FRAMES}>
+            <KaraokeCaptions words={SPECIMEN_WORDS} brand={brand} />
           </Sequence>
-        )
-      })}
-      {captions ? (
-        <Sequence from={from} durationInFrames={CAPTIONS_FRAMES}>
-          <KaraokeCaptions words={SPECIMEN_WORDS} brand={brand} />
-        </Sequence>
-      ) : null}
-    </AbsoluteFill>
+        ) : null}
+      </AbsoluteFill>
+    </CaptionsOnContext.Provider>
   )
 }
 

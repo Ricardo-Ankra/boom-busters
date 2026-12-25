@@ -1,5 +1,6 @@
 // @vitest-environment node
 
+import { mockDirectorsBook } from '@boom-busters/providers'
 import {
   addNotice,
   createScriptVersion,
@@ -17,6 +18,7 @@ import {
   setVisualsPhase,
   shotSlots,
   truncateRunMirror,
+  setProjectDirection,
 } from '@boom-busters/db'
 import { ContentPolicyError, newId, noticesFor } from '@boom-busters/schemas'
 import type { ShotBrief } from '@boom-busters/schemas'
@@ -202,6 +204,48 @@ describeDb('slot-redirector on the answer helper (decision 293)', () => {
     expect(((await getShotSlot(db, slotId))?.refusal as { reason: string }).reason).toBe(
       'Redirect refused: google: SAFETY',
     )
+  })
+
+  it('asks again when the redirect still names a person the film never draws (decision 574)', async () => {
+    const book = mockDirectorsBook({ caseTitle: 'Wirecard', chapterCount: 1, cast: [] })
+    await setProjectDirection(db, FIXTURE_PROJECT_ID, {
+      ...book,
+      principals: [
+        {
+          name: 'Markus Braun',
+          role: 'Chief executive',
+          depiction: 'archival-only',
+          identityString: 'Never generated.',
+          guardrail: 'No generated likeness.',
+        },
+      ],
+    })
+    const answer = (prompt: string) => ({
+      text: JSON.stringify({
+        brief: {
+          type: 'still',
+          coversText: likeness.coversText,
+          description: 'The podium after the speech.',
+          shotSize: 'medium',
+          motion: { kind: 'static' },
+          transition: 'cut',
+          prompt,
+        },
+      }),
+    })
+    callLlm
+      .mockResolvedValueOnce(answer("Braun's empty podium."))
+      .mockResolvedValueOnce(answer('An empty podium under one spotlight.'))
+    try {
+      const { result } = await engine.execute({ events: redirectEvent() })
+      expect(result).toMatchObject({ outcome: 'redirected' })
+      expect(callLlm).toHaveBeenCalledTimes(2)
+      expect((await getShotSlot(db, slotId))?.brief).toMatchObject({
+        prompt: 'An empty podium under one spotlight.',
+      })
+    } finally {
+      await setProjectDirection(db, FIXTURE_PROJECT_ID, null)
+    }
   })
 
   it("retires the slot's old notice when a clean redirect lands", async () => {

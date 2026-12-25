@@ -16,6 +16,8 @@ import {
   repairTargets,
   setKeyNoun,
   PAINTING_BANNED_WORDS,
+  realPersonIssue,
+  withheldPeople,
 } from './direction'
 import type { FindingBrief, FindingContext, FindingSlot, WarnableSlot } from './direction'
 import type { ShotBrief } from './visuals'
@@ -812,6 +814,7 @@ describe('repairTargets, repairSummary and findingContext', () => {
       occupants: [],
       bannedWords: [],
       painted: false,
+      withheld: [],
     })
     expect(findingContext({ direction: null, cast: [], sets: [] })).toEqual({
       motifs: [],
@@ -821,6 +824,7 @@ describe('repairTargets, repairSummary and findingContext', () => {
       occupants: [],
       bannedWords: [],
       painted: false,
+      withheld: [],
     })
     expect(findingContext({ direction: null, cast: [], sets: [], painted: true }).painted).toBe(
       true,
@@ -965,5 +969,85 @@ describe('set occupants on the plan screen', () => {
     expect(
       occupantWarnings([flagged('Garden')], [{ name: 'Kitchen', occupiedView: false }]),
     ).toEqual([])
+  })
+})
+
+describe('real people the film never draws (decision 574)', () => {
+  const book = {
+    principals: [
+      { name: 'Nalini Ambady', depiction: 'archival-only' },
+      { name: 'Kristin Stecher and Scott Counts', depiction: 'archival-only' },
+      { name: 'Dr. Heather M. Gray (co-author)', depiction: 'archival-only' },
+      { name: 'Krull', depiction: 'archival-only' },
+      { name: 'The raters', depiction: 'archival-only' },
+      { name: 'Study volunteers', depiction: 'archival-only' },
+      { name: 'Ricardo', depiction: 'archival-only' },
+      { name: 'Study participants', depiction: 'anonymous' },
+      { name: 'Emad Mostaque', depiction: 'likeness' },
+    ],
+    characters: [{ name: 'Ricardo' }],
+  }
+  const withheld = withheldPeople(book)
+
+  it("reads one name each from the book's archival-only people, without its own characters", () => {
+    expect(withheld).toEqual([
+      'Nalini Ambady',
+      'Kristin Stecher',
+      'Scott Counts',
+      'Heather M. Gray',
+      'Krull',
+    ])
+    expect(withheldPeople(null)).toEqual([])
+  })
+
+  it.each([
+    'A portrait of nalini ambady at her desk.',
+    "Ambady's empty office, late afternoon.",
+    'Two researchers, Stecher on the left.',
+    'A study room where Gray hands out the forms.',
+    'Krull beside a chalkboard.',
+  ])('holds back a prompt that names one: %s', (prompt) => {
+    expect(realPersonIssue({ prompt }, { withheld })).toMatch(/is a real person/)
+  })
+
+  it.each([
+    'Gray light fills the study room.',
+    'The raters and study volunteers watch a silent clip.',
+    'He counts the cards. Counts are chalked on the wall.',
+    'A gray wall behind the viewing room.',
+    'Emad Mostaque at a podium.',
+    'Ricardo at the window.',
+    'A bound journal on a research desk.',
+  ])('lets through: %s', (prompt) => {
+    expect(realPersonIssue({ prompt }, { withheld })).toBeNull()
+  })
+
+  it('reads the depicts list too', () => {
+    expect(
+      realPersonIssue({ prompt: 'A desk.', depicts: ['Nalini Ambady'] }, { withheld }),
+    ).toMatch(/Nalini Ambady/)
+  })
+
+  it('holds back a request for a real photograph in a painted film alone', () => {
+    const brief = { prompt: 'A genuine archival photograph of the two researchers.' }
+    expect(realPersonIssue(brief, { painted: true })).toBe(
+      'the prompt asks for a "genuine archival photograph", which would be made up',
+    )
+    expect(realPersonIssue(brief, {})).toBeNull()
+  })
+
+  it('is a finding on a picture, never on an archival slot', () => {
+    const context = findingContext({
+      direction: { motifs: [], eraLocks: [], ...book },
+      cast: [],
+      sets: [],
+    })
+    const kinds = (type: string) =>
+      craftFindings(
+        [{ brief: { type, coversText: 'x', prompt: 'Nalini Ambady at a lectern.' } }],
+        context,
+      ).map((finding) => [finding.kind, finding.repair])
+    expect(kinds('still')).toEqual([['real-person', 'auto']])
+    expect(kinds('archival')).toEqual([])
   })
 })
