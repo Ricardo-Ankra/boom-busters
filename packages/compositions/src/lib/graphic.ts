@@ -91,8 +91,12 @@ const FIGURE_LABEL_GAP_PX = 6
  * (decision 475): the bar across the top and the buttons down the right,
  * `SHORT_RULES.safeArea` on the 1080 x 1920 frame, scaled to this one. The
  * owner saw graphic text under both on the WeWork Shorts.
+ *
+ * With `captions` false a 16:9 frame keeps no band for them (decision 576): a
+ * film with captions off showed every graphic high, over an empty strip. A
+ * 9:16 frame keeps its band either way, for the platform's own caption.
  */
-export function safeArea(frame: GraphicFrame): Box {
+export function safeArea(frame: GraphicFrame, captionsOn = true): Box {
   const margin = Math.round(GRAPHIC_MARGIN_PX * frameScale(frame.width, frame.height))
   const captions = captionSafeArea(frame.width, frame.height)
   // The caption block's top: its bottom edge less roughly two lines of caption.
@@ -102,7 +106,10 @@ export function safeArea(frame: GraphicFrame): Box {
   let left = margin
   let top = margin
   let right = frame.width - margin
-  let bottom = Math.min(frame.height - margin, captionTop)
+  let bottom =
+    captionsOn || frame.height > frame.width
+      ? Math.min(frame.height - margin, captionTop)
+      : frame.height - margin
   if (frame.height > frame.width) {
     const shorts = SHORT_RULES.safeArea
     const sx = frame.width / 1080

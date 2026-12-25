@@ -73,8 +73,11 @@ export function frozenEasing(easing: typeof Easing): typeof Easing {
  * band at the bottom). One helper for `GraphicCode`, the web server's dry run
  * and the board's still, so all three hand the code the same numbers.
  */
-export function safeInsets(frame: { width: number; height: number }): GraphicProps['safeArea'] {
-  const box = safeArea(frame)
+export function safeInsets(
+  frame: { width: number; height: number },
+  captionsOn = true,
+): GraphicProps['safeArea'] {
+  const box = safeArea(frame, captionsOn)
   return {
     top: Math.round(box.y),
     right: Math.round(frame.width - box.x - box.w),

@@ -15,6 +15,7 @@ export { AnimatedMap } from './components/AnimatedMap'
 export { LowerThird } from './components/LowerThird'
 export { GraphicCard } from './components/GraphicCard'
 export { GraphicCode } from './components/GraphicCode'
+export { CaptionsOnContext } from './components/captions-on'
 export {
   buildGraphic,
   graphicBrand,

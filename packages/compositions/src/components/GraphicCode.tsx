@@ -1,4 +1,4 @@
-import { Component, type ReactNode } from 'react'
+import { Component, useContext, type ReactNode } from 'react'
 import { AbsoluteFill, useVideoConfig } from 'remotion'
 import { GRAPHIC_CODE_VERSION } from '@boom-busters/schemas'
 import type { BrandKitTokens, GraphicCodePayload } from '@boom-busters/schemas'
@@ -11,6 +11,7 @@ import {
   type GraphicProps,
 } from '../lib/graphic-code'
 import { frameScale, typeStyle } from './brand'
+import { CaptionsOnContext } from './captions-on'
 import { GraphicBackdrop } from './GraphicBackdrop'
 
 /**
@@ -46,13 +47,14 @@ export function GraphicCode({
   // Idempotent; @remotion/google-fonts handles delayRender internally.
   loadBrandFonts(brand.typography)
   const { colors } = brand
+  const captionsOn = useContext(CaptionsOnContext)
   const titleCard = fallback ?? <GraphicTitleCard title={payload.title} brand={brand} />
 
   let content: ReactNode = titleCard
   if (payload.version !== GRAPHIC_CODE_VERSION) {
     reportUnknownVersion(payload.version, payload.title)
   } else {
-    const props: GraphicProps = graphicPropsFor(payload, brand, { width, height })
+    const props: GraphicProps = graphicPropsFor(payload, brand, { width, height }, captionsOn)
     // Keyed on the code, so a redesign gets a boundary that has not failed.
     content = (
       <GraphicBoundary key={payload.compiled} title={payload.title} fallback={titleCard}>
@@ -123,7 +125,7 @@ function reportUnknownVersion(version: number, title: string): void {
 /** The slot's title in the heading type, centred in the safe area, on the frame's background. */
 function GraphicTitleCard({ title, brand }: { title: string; brand: BrandKitTokens }) {
   const { width, height } = useVideoConfig()
-  const area = safeArea({ width, height })
+  const area = safeArea({ width, height }, useContext(CaptionsOnContext))
   return (
     <div
       style={{

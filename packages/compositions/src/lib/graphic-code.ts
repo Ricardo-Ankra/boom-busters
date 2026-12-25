@@ -157,12 +157,13 @@ export function graphicPropsFor(
   payload: GraphicCodePayload,
   brand: BrandKitTokens,
   frame: { width: number; height: number },
+  captionsOn = true,
 ): GraphicProps {
   return {
     brand: graphicBrand(brand),
     words: payload.words,
     durationMs: payload.durationMs,
-    safeArea: safeInsets(frame),
+    safeArea: safeInsets(frame, captionsOn),
     logos: Object.fromEntries(
       Object.entries(payload.logos).map(([entity, ref]) => [
         entity,

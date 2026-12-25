@@ -7,6 +7,7 @@ import type { GraphicCodePayload } from '@boom-busters/schemas'
 import { GRAPHIC_CODE_PAYLOAD, GRAPHIC_CODE_SOURCE } from '../fixtures/graphic-code'
 import { FIXTURE_BRAND } from '../fixtures/timeline'
 import { MOTION_PREAMBLE } from '../lib/motion-tokens'
+import { CaptionsOnContext } from './captions-on'
 import { GraphicCode } from './GraphicCode'
 
 /**
@@ -164,5 +165,29 @@ describe('the fixture graphic', () => {
     expect(
       GRAPHIC_CODE_SOURCE.match(/easing: motion\.ease\.(enter|emphasis|linear)\b/g),
     ).toHaveLength(4)
+  })
+})
+
+describe('the room captions take (decision 576)', () => {
+  const payload: GraphicCodePayload = {
+    ...GRAPHIC_CODE_PAYLOAD,
+    compiled:
+      'function Graphic(props) { return React.createElement("p", null, "bottom " + props.safeArea.bottom) }',
+  }
+  const card = <GraphicCode payload={payload} brand={FIXTURE_BRAND} />
+
+  it('hands the design the whole frame when the film has no captions', async () => {
+    const off = await mount(
+      <CaptionsOnContext.Provider value={false}>{card}</CaptionsOnContext.Provider>,
+    )
+    expect(off.text()).toBe('bottom 36')
+    const on = await mount(
+      <CaptionsOnContext.Provider value={true}>{card}</CaptionsOnContext.Provider>,
+    )
+    expect(on.text()).toBe('bottom 270')
+  })
+
+  it('keeps the caption band when nothing says', async () => {
+    expect((await mount(card)).text()).toBe('bottom 270')
   })
 })

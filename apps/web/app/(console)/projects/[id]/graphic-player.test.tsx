@@ -56,7 +56,8 @@ vi.mock('@remotion/player', () => ({
     { displayName: 'Player' },
   ),
 }))
-vi.mock('@boom-busters/compositions', () => ({
+vi.mock('@boom-busters/compositions', async () => ({
+  CaptionsOnContext: (await import('react')).createContext(true),
   GraphicCard: () => null,
   GraphicCode: () => null,
   loadBrandFonts: () => Promise.resolve(),
