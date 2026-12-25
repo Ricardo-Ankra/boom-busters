@@ -257,9 +257,10 @@ describeDb('thumbnail set (mock mode)', () => {
     recordId = record.id
     await db.delete(publishVariants).where(eq(publishVariants.publishRecordId, recordId))
     await db.delete(thumbnails).where(eq(thumbnails.publishRecordId, recordId))
+    // Another file can leave this record scheduled, which locks its thumbnails.
     await db
       .update(publishRecords)
-      .set({ uploadedThumbKeys: [] })
+      .set({ uploadedThumbKeys: [], status: 'draft' })
       .where(eq(publishRecords.id, recordId))
     await db.delete(costLedger).where(sql`${costLedger.meta}->>'kind' = 'thumbnail'`)
   })
