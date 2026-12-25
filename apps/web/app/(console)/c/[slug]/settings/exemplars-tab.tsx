@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/input'
 import { useToast } from '@/components/ui/toast'
 import type { ChannelExemplarVersionView, ChannelExemplarView } from '@/lib/exemplar-channel-views'
 import type { ExemplarView } from '@/lib/exemplar-views'
+import { LABELLED_CARD_REASON, skippedAsCard } from '@/lib/card-sample'
 import type { DerivationEstimateTable } from '@/lib/derivation-estimate'
 import { GraphicPlayback, GraphicPlaybackProvider } from '../../../projects/[id]/graphic-playback'
 import { DeriveDialog, techniqueName } from './derive-dialog'
@@ -263,6 +264,13 @@ function ExemplarCard({
             <p className="text-[13px] text-[var(--color-text-secondary)]">
               Approved v{shown.version}, derived {dayOf(shown.createdAt)}
             </p>
+            {skippedAsCard(exemplar.technique, shown.code.words) ? (
+              <p className="text-[13px] text-[var(--color-warning)]" role="status">
+                Your films do not use this design: {LABELLED_CARD_REASON}. The house design is used
+                instead. Refine it with "title only, no label line", or pick the picture card in
+                Brand Kit.
+              </p>
+            ) : null}
             <p className="text-[14px] font-medium">{shown.code.title}</p>
             <p className="text-[13px]">{shown.concept}</p>
             {shown.verdict ? (

@@ -15,16 +15,19 @@ import {
 } from '@boom-busters/providers'
 import {
   BudgetExceededError,
-  ContentPolicyError,
   DirectorsBookSchema,
   parseEventData,
   serialiseError,
   StillBriefSchema,
   StillRouteSchema,
+  realPersonIssue,
+  ValidationError,
+  withheldPeople,
 } from '@boom-busters/schemas'
 import type { StillBrief } from '@boom-busters/schemas'
 import { NonRetriableError } from 'inngest'
 import { db } from '@/lib/db'
+import { slotRefusalOf } from '@/lib/slot-refusal'
 import { callForAnswer, type Answer } from '@/lib/answer'
 import { completeForProject } from '@/lib/answer-call'
 import { recordRepairs } from '@/lib/notices'
@@ -108,7 +111,16 @@ export const slotRedirector = inngest.createFunction(
                   reason,
                   direction: book.success ? book.data : null,
                 }),
-                parse: (text, note) => parseRedirectedBrief(text, original, note),
+                parse: (text, note) => {
+                  const next = parseRedirectedBrief(text, original, note)
+                  // Asked again rather than stored and held back at the image call (decision 574).
+                  const issue = realPersonIssue(next, {
+                    withheld: withheldPeople(book.success ? book.data : null),
+                    painted: bible.bible.medium === 'painting',
+                  })
+                  if (issue) throw new ValidationError(issue, { field: 'redirected brief' })
+                  return next
+                },
                 complete: completeForProject(projectId),
               })
         } catch (error) {
@@ -172,13 +184,11 @@ export const slotRedirector = inngest.createFunction(
             if (error instanceof BudgetExceededError) {
               return { overBudget: budgetGateData(error) }
             }
-            if (error instanceof ContentPolicyError) {
+            const refusal = slotRefusalOf(error)
+            if (refusal) {
               await setSlotResolution(db, slotId, { candidates: [], status: 'placeholder' })
-              await setSlotRefusal(db, slotId, {
-                reason: error.message,
-                at: new Date().toISOString(),
-              })
-              return { refusedAgain: error.message }
+              await setSlotRefusal(db, slotId, refusal)
+              return { refusedAgain: refusal.reason }
             }
             throw error
           }

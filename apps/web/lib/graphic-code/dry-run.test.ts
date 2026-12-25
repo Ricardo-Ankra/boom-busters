@@ -287,3 +287,26 @@ function Graphic() {
     expect(result.issue).toBe('the landscape dry run did not finish in 0.5 s')
   })
 })
+
+describe('the frames a film design is checked in (decision 576)', () => {
+  const at = (bottom: string) => `function Graphic(props) {
+  const frame = Remotion.useCurrentFrame()
+  const { height, width } = Remotion.useVideoConfig()
+  return (
+    <Remotion.AbsoluteFill>
+      <div style={{ position: 'absolute', left: 400, bottom: ${bottom} }}>Low {frame}</div>
+    </Remotion.AbsoluteFill>
+  )
+}
+`
+
+  it('passes a design that reads the inset, in the full frame and above the captions', () => {
+    expect(dryRun(at('props.safeArea.bottom')).issue).toBeNull()
+  })
+
+  it('refuses one that only fits while captions are off, and says so', () => {
+    expect(dryRun(at('width > height ? 40 : props.safeArea.bottom')).issue).toBe(
+      '"Low 0" sits outside the safe area in landscape with captions on',
+    )
+  })
+})

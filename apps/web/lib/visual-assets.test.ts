@@ -31,6 +31,7 @@ import {
   DEFAULT_SETTINGS,
   DEFAULT_WORKSPACE_SETTINGS,
   ValidationError,
+  RealPersonError,
   newId,
   PLATE_GENERATIONS,
   STILL_GENERATIONS,
@@ -1524,6 +1525,20 @@ References attached: 1 photograph of Emad Mostaque.`
         } finally {
           await db.delete(providerCredentials).where(eq(providerCredentials.provider, 'google'))
         }
+      })
+
+      it('holds back a prompt naming a person the film never draws (decision 574)', async () => {
+        const scope = {
+          ...(await stillScopeForProject(FIXTURE_PROJECT_ID)),
+          withheld: ['Nalini Ambady'],
+        }
+        const named = { ...still, depicts: [], prompt: "Ambady's portrait." } as StillBrief
+        for (const kind of ['still', 'short', 'teaser'] as const) {
+          await expect(prepareStill(named, scope, { kind })).rejects.toThrow(RealPersonError)
+        }
+        // A room is drawn from the owner's own words, and a picture already bought is kept.
+        await expect(prepareStill(named, scope, { kind: 'plate' })).resolves.toBeDefined()
+        await expect(prepareStill(named, scope, { namesOnly: true })).resolves.toBeDefined()
       })
 
       it('refuses a batch line for a still that is not routed to google', async () => {

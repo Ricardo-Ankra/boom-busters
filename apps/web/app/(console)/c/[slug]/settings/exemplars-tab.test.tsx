@@ -163,6 +163,27 @@ describe('ExemplarsTab per channel (spec 2026-11-04, sections 9.3 and 11.4)', ()
     expect(within(card).queryByRole('button', { name: 'Refine' })).toBeNull()
   })
 
+  it('says when films skip an approved card design (decision 577)', () => {
+    const labelled = channelVersion({ id: 'v1' })
+    labelled.code = {
+      ...labelled.code,
+      words: ['Part', 'one.', 'The', 'billion.'].map((text, i) => ({ text, atMs: i * 300 })),
+    }
+    const tab = (technique: 'chapter-title' | 'stat-counter') => (
+      <ExemplarsTab
+        exemplars={[{ ...WRITTEN, technique }]}
+        brand={brand}
+        {...channelProps}
+        channel={[channelView({ technique, approved: labelled, versions: [labelled] })]}
+      />
+    )
+    const { rerender } = render(tab('chapter-title'))
+    expect(screen.getByText(/Your films do not use this design/)).toBeInTheDocument()
+    // Any other technique is an example for the designer, and a label does no harm there.
+    rerender(tab('stat-counter'))
+    expect(screen.queryByText(/Your films do not use this design/)).toBeNull()
+  })
+
   it("shows the approved version's player, scores and Refine", async () => {
     actions.refineExemplarAction.mockResolvedValue({ ok: true })
     const approved = channelVersion({ id: 'v1' })

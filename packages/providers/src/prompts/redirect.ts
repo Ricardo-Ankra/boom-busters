@@ -28,11 +28,12 @@ export function buildRedirectRequest(input: {
   return {
     task: 'shotlist',
     system: fillSlots(
-      `You are re-planning ONE still of a documentary. The image model refused the
-current prompt. Rewrite the brief for the same story beat without the person:
+      `You are re-planning ONE still of a documentary. The current prompt was refused
+as an image. Rewrite the brief for the same story beat without the person:
 the podium after the speech, the door they walked through, the desk as they left it, or
 an anonymous figure described by role, age range, build and clothing, with a
-natural face, visible and resembling no real person. Keep "coversText"
+natural face, visible and resembling no real person. Write no real person's name in
+"description" or "prompt", not even on a sign or a page. Keep "coversText"
 EXACTLY as given; keep "motion", "transition" and "shotSize"; rewrite
 "description" and "prompt"; omit "depicts" entirely.
 

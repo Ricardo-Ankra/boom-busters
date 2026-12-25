@@ -49,6 +49,7 @@ import {
   truncateRunMirror,
   updateChannelSettings,
   updateSlotBrief,
+  retypeShotSlot,
 } from '@boom-busters/db'
 import type { NewShotSlot } from '@boom-busters/db'
 import {
@@ -1480,6 +1481,27 @@ describeDb('re-typing a slot to stock on a painted project', () => {
     const { projectId, slotId } = await makeProject('painting')
     expect(await retypeSlotAction(projectId, slotId, 'archival')).toEqual({ ok: true })
     expect((await getShotSlot(db, slotId))?.type).toBe('archival')
+  })
+
+  it('holds back an archival shot of a real person turned into a still (decision 574)', async () => {
+    const { projectId, slotId } = await makeProject('painting')
+    const real = 'A genuine photograph of Nalini Ambady in her office.'
+    await retypeShotSlot(db, slotId, 'archival', {
+      type: 'archival',
+      coversText: 'One.',
+      description: real,
+      motion: { kind: 'static' },
+      transition: 'cut',
+      query: real,
+      mustShow: real,
+    })
+    await setVisualsPhase(db, projectId, 'board')
+    expect(await retypeSlotAction(projectId, slotId, 'still')).toEqual({ ok: true })
+    const slot = await getShotSlot(db, slotId)
+    expect(slot).toMatchObject({ type: 'still', status: 'placeholder' })
+    expect(slot?.refusal).toMatchObject({ withheld: true })
+    // Nothing is asked of the image model.
+    expect(inngest.send).not.toHaveBeenCalled()
   })
 
   it('still allows stock on a photographed project', async () => {
