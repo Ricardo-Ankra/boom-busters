@@ -17665,6 +17665,9 @@ said nothing about a branch.
 - [x] The card's two fixtures load the fonts, as `DocumentaryMaster` does.
 - [x] The one 20-minute job is now checks, package tests, four web shards and
       browser tests, side by side, each with its own database.
+- [x] The first browser test to open Settings waits for the dev server to compile
+      it. That took 20.7 s from cold on two cores against a 5 s limit, unseen
+      while the browser step never ran.
 - [x] A failing package no longer stops the others (`--continue`), which is how
       the headline failure and the database failure hid each other.
 
