@@ -338,8 +338,9 @@ test('titles, thumbnails, the line-up and the test kit', async ({ page }) => {
     await expect(variants).toHaveCount(3, { timeout: 30_000 })
     const firstThumbnail = await lineUp.getByLabel('Thumbnail for variant 1').inputValue()
     await expect(lineUp.getByLabel('Thumbnail for variant 3')).toHaveValue(firstThumbnail)
+    // The chooser shows each title with its VidIQ score (decision 579).
     await expect(lineUp.getByLabel('Title for variant 3').locator('option:checked')).toHaveText(
-      suggestedText,
+      `${suggestedText} (VidIQ 80)`,
     )
 
     // 7. Schedule the master on a slot. The slot is written before the runner
