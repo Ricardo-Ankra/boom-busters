@@ -8,7 +8,7 @@ import { useAction } from './project-controls'
 import { compareWithYoutube, updateOnYoutube } from './youtube-text-actions'
 
 /**
- * "Update on YouTube" (decision 573): the first press reads the video and shows
+ * "Update on YouTube" (decision 575): the first press reads the video and shows
  * its text beside the app's, the second replaces it. Two presses because the
  * text there may be an edit made in Studio that the app has never seen.
  */

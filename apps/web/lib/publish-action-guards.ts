@@ -55,7 +55,7 @@ export function editableReason(record: PublishRecordRow | undefined): string | n
 
 /**
  * The description and tags stay editable once the video is on YouTube, where
- * "Update on YouTube" sends them (decision 573). Only an upload in flight, which
+ * "Update on YouTube" sends them (decision 575). Only an upload in flight, which
  * has already read them, closes them. The title and thumbnail keep `editableReason`.
  */
 export function textEditableReason(record: PublishRecordRow | undefined): string | null {

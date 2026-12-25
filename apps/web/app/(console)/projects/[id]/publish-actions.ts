@@ -335,7 +335,7 @@ export async function generateDescription(
     ...(type === 'master' ? channelKeywords : []),
   ])
   // What the last write added is replaced, not kept as if the owner typed it
-  // (decision 573): kept, it filled the 500 characters and shut the new tags out.
+  // (decision 575): kept, it filled the 500 characters and shut the new tags out.
   const writtenBefore = new Set(
     (stored.success
       ? [...stored.data.writtenTags, ...stored.data.searchTags, ...stored.data.channelTags]
@@ -794,7 +794,7 @@ async function masterMoveRefusal(
   }
 }
 
-/** Every guard between a slot and its upload, shared by Schedule and Retry (decision 573). */
+/** Every guard between a slot and its upload, shared by Schedule and Retry (decision 575). */
 async function uploadOntoSlot(
   type: 'master' | 'short',
   targetId: string,
@@ -1011,7 +1011,7 @@ export async function unlinkPublishRecord(
 /**
  * A failed upload again, onto the slot it holds. The slot was free and the text
  * was right when it was scheduled, which may be days ago: it passes the same
- * guards and is composed afresh (decision 573).
+ * guards and is composed afresh (decision 575).
  */
 export async function retryPublish(targetType: string, targetId: string): Promise<ActionResult> {
   await requireOwner()

@@ -287,7 +287,7 @@ const textOf = (snippet: VideoSnippet): VideoText & { title: string } => ({
   tags: snippet.tags ?? [],
 })
 
-/** A video's title, description and tags as they are on YouTube (decision 573). */
+/** A video's title, description and tags as they are on YouTube (decision 575). */
 export async function readVideoText(
   accessToken: string,
   videoId: string,

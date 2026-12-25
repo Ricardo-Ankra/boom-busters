@@ -29,7 +29,7 @@ import { savePublishDraft } from './publish-actions'
 import { compareWithYoutube, updateOnYoutube } from './youtube-text-actions'
 
 /**
- * "Update on YouTube" (decision 573): the owner compares the video's text with
+ * "Update on YouTube" (decision 575): the owner compares the video's text with
  * the app's, and a second press sends the description and tags. YouTube is
  * mocked; the request itself is asserted in `lib/youtube.test.ts`.
  */

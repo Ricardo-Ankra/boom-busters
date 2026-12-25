@@ -17436,7 +17436,7 @@ only after all three: the old broker refuses a timeline whose variant is
 `picture`. Cards are written at assembly, so a film already assembled keeps its
 old ones until it is assembled again. No migration.
 
-## Publish sends what the owner sees, and can update YouTube (decision 573)
+## Publish sends what the owner sees, and can update YouTube (decision 575)
 
 Owner request, 2026-12-25, after an audit of the Publish stage. Design:
 `docs/superpowers/specs/2026-12-25-publish-fixes-update-on-youtube-design.md`.

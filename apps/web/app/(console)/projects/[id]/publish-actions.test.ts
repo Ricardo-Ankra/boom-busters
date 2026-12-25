@@ -943,7 +943,7 @@ describeDb('the search brief in titles, description and tags', () => {
     })
   })
 
-  describe('writing again replaces the tags it wrote before (decision 573)', () => {
+  describe('writing again replaces the tags it wrote before (decision 575)', () => {
     const answer = (tags: string[]) => ({
       text: JSON.stringify({
         body: 'How Wirecard collapsed in June 2020.',

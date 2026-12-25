@@ -26,7 +26,7 @@ import { db } from '@/lib/db'
 import { publishNow, retryPublish, schedulePublish } from './publish-actions'
 
 /**
- * What is sent to YouTube and when it may be (decision 573): a Short goes out
+ * What is sent to YouTube and when it may be (decision 575): a Short goes out
  * with its own description, and a retry passes the guards a schedule does.
  */
 

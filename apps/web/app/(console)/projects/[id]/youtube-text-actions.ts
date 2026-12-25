@@ -21,7 +21,7 @@ import { youtubeAccessFor } from '@/lib/youtube-access'
 import { readVideoText, writeVideoText } from '@/lib/youtube'
 
 /**
- * "Update on YouTube" (decision 573): the description and tags of a video that
+ * "Update on YouTube" (decision 575): the description and tags of a video that
  * is already there, replaced only after the owner has seen both texts and
  * pressed again. The title and thumbnail are never sent (design 2026-11-28).
  */

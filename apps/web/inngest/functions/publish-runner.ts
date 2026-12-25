@@ -186,7 +186,7 @@ export const publishRunner = inngest.createFunction(
     // Preconditions, checked in words (spec section 7.2 item 8)
     // -----------------------------------------------------------------------
 
-    // Read again after any wait (decision 573): the record stays editable while
+    // Read again after any wait (decision 575): the record stays editable while
     // the run sleeps, so its text, its slot and its files may all have changed.
     // `waited`: the owner was told it would upload, so any refusal is told too.
     const readUpload = async ({ onSlot, waited }: { onSlot: boolean; waited: boolean }) => {
@@ -346,7 +346,7 @@ export const publishRunner = inngest.createFunction(
     if (!budget.ok && budget.wakeAtIso !== null) {
       const wakeAt = new Date(budget.wakeAtIso)
       // Told now, while there is still time to pick a slot, and not tomorrow
-      // when it has gone (decision 573).
+      // when it has gone (decision 575).
       if (slotted && slotMissedBy(preflight.publishAtIso, wakeAt)) {
         await step.run('slot-before-budget', async () => {
           const message =

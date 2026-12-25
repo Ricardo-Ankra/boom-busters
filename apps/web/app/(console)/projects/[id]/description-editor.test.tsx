@@ -208,7 +208,7 @@ describe('DescriptionEditor', () => {
     expect(screen.getByRole('region', { name: 'Description and tags' })).toBeInTheDocument()
   })
 
-  describe("a Short's own description (decision 573)", () => {
+  describe("a Short's own description (decision 575)", () => {
     const short = (over: Partial<PublishRecordProp> = {}) =>
       item({
         targetType: 'short',
@@ -248,7 +248,7 @@ describe('DescriptionEditor', () => {
     })
   })
 
-  describe('Update on YouTube (decision 573)', () => {
+  describe('Update on YouTube (decision 575)', () => {
     const button = () => screen.queryByRole('button', { name: 'Update on YouTube (mock)' })
     const onYoutube = (over: Partial<PublishRecordProp> = {}) =>
       item({ record: record({ status: 'live', youtubeVideoId: 'vid-1', ...over }) })

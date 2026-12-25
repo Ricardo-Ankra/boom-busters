@@ -66,7 +66,7 @@ describe('MasterPanel', () => {
     const kit = screen.getByRole('heading', { name: 'Test kit' })
     const titles = screen.getByRole('heading', { name: '1 Titles' })
     expect(kit.compareDocumentPosition(titles) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    // The text stays open there: "Update on YouTube" sends it (decision 573).
+    // The text stays open there: "Update on YouTube" sends it (decision 575).
     expect(screen.getByText('DescriptionEditor stand-in enabled')).toBeInTheDocument()
   })
 

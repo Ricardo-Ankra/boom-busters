@@ -527,7 +527,7 @@ describeDb('publish-runner', () => {
       },
     )
 
-    describe('an upload that waited (decision 573)', () => {
+    describe('an upload that waited (decision 575)', () => {
       const HOUR = 3_600_000
       const slottedEvent = (targetType: 'master' | 'short', targetId: string) => {
         const [event] = requestedEvent(targetType, targetId)

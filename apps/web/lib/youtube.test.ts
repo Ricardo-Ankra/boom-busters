@@ -318,7 +318,7 @@ describe('insertComment (decision 538)', () => {
   })
 })
 
-describe("a video's text (decision 573)", () => {
+describe("a video's text (decision 575)", () => {
   const SNIPPET = {
     title: 'The title on YouTube',
     description: 'Old words.',

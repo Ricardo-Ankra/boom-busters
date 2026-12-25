@@ -268,7 +268,7 @@ test.describe('the publish flow', () => {
     // Its slots are the Short ones; the long-form cells say why they refuse.
     await expect(page.getByText('Wrong format for this slot').first()).toBeVisible()
 
-    // Decision 573: a Short never goes out with the film's description.
+    // Decision 575: a Short never goes out with the film's description.
     await page.getByRole('button', { name: 'Schedule here' }).first().click()
     await expect(page.getByText(/no description of its own yet/).nth(1)).toBeVisible({
       timeout: 15_000,
@@ -329,7 +329,7 @@ test.describe('the publish flow', () => {
     }).toPass({ timeout: 30_000 })
   })
 
-  test('Update on YouTube shows both texts, then replaces the one there (decision 573)', async ({
+  test('Update on YouTube shows both texts, then replaces the one there (decision 575)', async ({
     page,
   }) => {
     // The Short is on YouTube as far as the record says; mock mode contacts nobody.

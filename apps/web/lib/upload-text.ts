@@ -13,7 +13,7 @@ import { hasOwnDescription, SHORT_NEEDS_DESCRIPTION } from './video-text'
 
 /**
  * The description and tags a video goes to YouTube with, composed from the
- * draft as it is now (decision 573). The schedule action, the publish-runner
+ * draft as it is now (decision 575). The schedule action, the publish-runner
  * and "Update on YouTube" all compose here: the runner used to send the text
  * composed at scheduling, so an edit made while an upload waited was lost.
  */

@@ -372,7 +372,7 @@ describe('ShortEditor', () => {
     })
   })
 
-  it('closes the title and keeps the text open once the Short is on YouTube (decision 573)', () => {
+  it('closes the title and keeps the text open once the Short is on YouTube (decision 575)', () => {
     renderEditor({ item: item({ record: record({ status: 'scheduled' }) }) })
     expect(screen.getByRole('textbox', { name: 'Title' })).toBeDisabled()
     expect(screen.getByRole('radio', { name: 'First option' })).toBeDisabled()
