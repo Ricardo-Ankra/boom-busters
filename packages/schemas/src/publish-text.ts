@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { spokenWordSet, tagNamedIn } from './tag-fit'
+import { THUMBNAILS_MAX } from './thumbnails'
 
 /**
  * The rules behind a video's written text (decision 579): the search phrase
@@ -26,6 +27,9 @@ export const TITLES_SHOWN_FIRST = 3
 
 /** VidIQ's price for one title score, and for one phrase lookup. */
 const CREDITS_EACH = 5
+
+/** The most the titles of one thumbnail set can cost to score: one a thumbnail. */
+export const SET_TITLE_CREDITS_MAX = THUMBNAILS_MAX * CREDITS_EACH
 
 /** The most phrase lookups one run may buy. */
 export const PHRASE_LOOKUPS_MAX = { master: 2, short: 1 } as const

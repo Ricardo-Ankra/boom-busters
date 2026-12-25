@@ -194,6 +194,13 @@ describe('ThumbnailSet', () => {
     expect(screen.getByRole('button', { name: 'Generate a set · about $0.45' })).toBeEnabled()
   })
 
+  it('says what VidIQ may charge for the titles a set writes', () => {
+    render(<ThumbnailSet item={item()} />)
+    expect(
+      screen.getByText(/New titles it writes are scored by VidIQ, at most 15 credits/),
+    ).toBeInTheDocument()
+  })
+
   it('says only "Generate a set" when no cost is known', () => {
     render(<ThumbnailSet item={item({ thumbnailSetCostUsd: null })} />)
     expect(screen.getByRole('button', { name: 'Generate a set' })).toBeInTheDocument()

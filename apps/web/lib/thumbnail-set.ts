@@ -9,6 +9,7 @@ import {
   clearThumbnailSetRequest,
   getChannelSettings,
   getProject,
+  getPublishRecord,
   getThumbnail,
   getWorkspace,
   landComposedThumbnail,
@@ -44,6 +45,9 @@ import {
   depictedMembers,
   IDEA_LABELS,
   MAX_CHARACTER_REFERENCES,
+  missingTitleSlots,
+  PublishDraftSchema,
+  rankTitles,
   freePlaces,
   replaceableThumbnails,
   resolveBrandKit,
@@ -71,6 +75,8 @@ import {
   thumbnailComposedKey,
   thumbnailPictureKey,
 } from '@/lib/storage'
+import { titleSubjectOf } from '@/lib/text-context'
+import { scoreTitles } from '@/lib/title-steps'
 import { composeThumbnail as composeThumbnailJpeg } from '@/lib/thumbnail-compose'
 import { trimmedMark } from '@/lib/thumbnail-mark'
 import { requireCompleteBible } from '@/inngest/lib/channel'
@@ -222,13 +228,22 @@ export async function planThumbnailSet(input: {
       : grounding.claims.map((claim) => ({ id: claim.id, text: claim.text }))
 
   // Read once, before the first planning call: the replacement call sees the same list.
+  const frame = mocked ? null : await titleFrameFor(projectId, project, frozen)
   const candidates = mocked
     ? []
-    : (await listTitleCandidates(db, publishRecordId)).map((candidate) => ({
-        text: candidate.text,
-        score: candidate.score,
-        scored: candidate.scoredAt !== null,
-      }))
+    : rankTitles(
+        (await listTitleCandidates(db, publishRecordId)).map((candidate) => ({
+          text: candidate.text,
+          score: candidate.score,
+          scored: candidate.scoredAt !== null,
+          missing: frame ? missingTitleSlots(candidate.text, frame.slots, frame.values) : [],
+        })),
+        titleSubjectOf({
+          draft: draftOf(await getPublishRecord(db, 'master', projectId)),
+          project,
+          people: members.filter((member) => member.kind === 'real').map((member) => member.name),
+        }),
+      )
 
   const planned = async (wanted: number, held: ThumbnailIdea[]): Promise<PlannedPackage[]> => {
     if (mocked) {
@@ -239,10 +254,7 @@ export async function planThumbnailSet(input: {
         claimIds: claims.map((claim) => claim.id),
       })
     }
-    const [{ hook }, frame] = await Promise.all([
-      descriptionIngredients(db, projectId),
-      titleFrameFor(projectId, project, frozen),
-    ])
+    const { hook } = await descriptionIngredients(db, projectId)
     const { settings } = frozen
     const [byIdea, finished] = await Promise.all([
       variantIdeaResults(db, frozen.channelId),
@@ -355,6 +367,33 @@ export async function planThumbnailSet(input: {
       .slice(0, 500),
   )
   return { inserted: inserted.map((row) => row.id), dropped }
+}
+
+const draftOf = (record: { metadata: unknown } | undefined) => {
+  const stored = PublishDraftSchema.safeParse(record?.metadata ?? {})
+  return stored.success ? stored.data : PublishDraftSchema.parse({})
+}
+
+/**
+ * Has VidIQ score the titles a set landed with that have no score yet: one a
+ * package, so three at most. The thumbnails matter more than their titles'
+ * scores, so a failure is a note on the screen and never stops the set.
+ */
+export async function scoreSetTitles(
+  projectId: string,
+  thumbnailIds: readonly string[],
+): Promise<void> {
+  const record = await getPublishRecord(db, 'master', projectId)
+  if (!record) return
+  const paired = (await listThumbnails(db, record.id)).flatMap((row) =>
+    thumbnailIds.includes(row.id) && row.pairedTitleId !== null ? [row.pairedTitleId] : [],
+  )
+  const unscored = (await listTitleCandidates(db, record.id))
+    .filter((title) => title.scoredAt === null && paired.includes(title.id))
+    .map((title) => title.id)
+  if (unscored.length === 0) return
+  const frozen = await channelForProject(db, projectId)
+  await scoreTitles({ type: 'master', projectId, record, frozen }, unscored)
 }
 
 /** The run's words for the Publish card: merged over the draft in the record's metadata, never replacing it. */

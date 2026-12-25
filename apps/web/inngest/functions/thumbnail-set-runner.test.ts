@@ -8,18 +8,23 @@ import {
   getPublishRecord,
   getThumbnail,
   listThumbnails,
+  listTitleCandidates,
   mergePublishMetadata,
   replaceUnusedGenerated,
   requireTestDatabase,
   seed,
   publishRecords,
   thumbnails,
+  titleCandidates,
+  vidiqCredits,
 } from '@boom-busters/db'
 import type { PlannedPackage, ThumbnailIdea } from '@boom-busters/schemas'
 import { InngestTestEngine } from '@inngest/test'
-import { eq, sql } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@/lib/db'
+import { scoreSetTitles } from '@/lib/thumbnail-set'
+import type * as VidiqSpend from '@/lib/vidiq-spend'
 import { thumbnailSetRunner } from './thumbnail-set-runner'
 
 /**
@@ -31,6 +36,15 @@ const adapter = vi.hoisted(() => ({ generate: vi.fn() }))
 vi.mock('@/lib/model-catalogue', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>()
   return { ...actual, stillGenerator: () => ({ id: 'google', generate: adapter.generate }) }
+})
+const vidiq = vi.hoisted(() => ({ spend: vi.fn() }))
+vi.mock('@/lib/vidiq-spend', async (importOriginal) => {
+  const actual = await importOriginal<typeof VidiqSpend>()
+  return {
+    ...actual,
+    spendVidiq: (...args: Parameters<typeof actual.spendVidiq>) =>
+      vidiq.spend.getMockImplementation() ? vidiq.spend(...args) : actual.spendVidiq(...args),
+  }
 })
 vi.mock('@/inngest/lib/channel', () => ({ requireCompleteBible: <T>(inUse: T): T => inUse }))
 vi.mock('@/lib/publish-grounding', () => ({
@@ -57,6 +71,11 @@ const planned = (idea: ThumbnailIdea): PlannedPackage => ({
   claimIds: ['c1'],
 })
 
+const titleScores = and(
+  eq(vidiqCredits.projectId, FIXTURE_PROJECT_ID),
+  eq(vidiqCredits.purpose, 'title-score'),
+)
+
 const image = { url: 'data:image/png;base64,iVBORw0KGgo=', width: 2048, height: 1152 }
 
 describeDb('thumbnail-set-runner (mock mode)', () => {
@@ -75,18 +94,23 @@ describeDb('thumbnail-set-runner (mock mode)', () => {
   beforeEach(async () => {
     vi.stubEnv('MOCK_PROVIDERS', '1')
     adapter.generate.mockReset()
+    vidiq.spend.mockReset()
     adapter.generate.mockImplementation(async () => ({ images: [image], estimatedCostUsd: 0.15 }))
     await seed(db)
     recordId = (await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)).id
     await clearNote()
     await db.delete(thumbnails).where(eq(thumbnails.publishRecordId, recordId))
     await db.delete(costLedger).where(sql`${costLedger.meta}->>'kind' = 'thumbnail'`)
+    await db.delete(titleCandidates).where(eq(titleCandidates.publishRecordId, recordId))
+    await db.delete(vidiqCredits).where(titleScores)
   })
 
   afterEach(async () => {
     vi.unstubAllEnvs()
     await db.delete(thumbnails).where(eq(thumbnails.publishRecordId, recordId))
     await db.delete(costLedger).where(sql`${costLedger.meta}->>'kind' = 'thumbnail'`)
+    await db.delete(titleCandidates).where(eq(titleCandidates.publishRecordId, recordId))
+    await db.delete(vidiqCredits).where(titleScores)
     await clearNote()
   })
 
@@ -96,6 +120,7 @@ describeDb('thumbnail-set-runner (mock mode)', () => {
     const {
       thumbnailSetNote: _gone,
       thumbnailSetRequestedAt: _claim,
+      titleScoreNote: _score,
       ...rest
     } = record.metadata as Record<string, unknown>
     await db.update(publishRecords).set({ metadata: rest }).where(eq(publishRecords.id, record.id))
@@ -148,11 +173,42 @@ describeDb('thumbnail-set-runner (mock mode)', () => {
     const rows = await listThumbnails(db, recordId)
     expect(rows).toHaveLength(3)
     expect(Object.keys(state)).toEqual(
-      stepKeys(['plan', ...rows.flatMap((row) => [`paint-${row.id}`, `compose-${row.id}`])]),
+      stepKeys([
+        'plan',
+        'score-titles',
+        ...rows.flatMap((row) => [`paint-${row.id}`, `compose-${row.id}`]),
+      ]),
     )
     expect(adapter.generate).toHaveBeenCalledTimes(3)
     expect(rows.every((row) => row.state === 'ready' && row.composedKey !== null)).toBe(true)
     expect(result).toMatchObject({ mode: 'set', packages: 3 })
+  })
+
+  it("scores a set's new titles, and never a title that has a score", async () => {
+    await db.insert(titleCandidates).values({
+      publishRecordId: recordId,
+      text: 'The figure title',
+      origin: 'search',
+      score: 71,
+      scoredAt: new Date('2026-12-01T00:00:00Z'),
+    })
+    const ids = await seedThree()
+    await scoreSetTitles(FIXTURE_PROJECT_ID, ids)
+    const titles = await listTitleCandidates(db, recordId)
+    expect(titles).toHaveLength(3)
+    expect(titles.every((title) => title.scoredAt !== null)).toBe(true)
+    expect(titles.find((title) => title.text === 'The figure title')).toMatchObject({ score: 71 })
+    expect(await db.select().from(vidiqCredits).where(titleScores)).toHaveLength(2)
+  })
+
+  it('makes the thumbnails when the titles cannot be scored', async () => {
+    vidiq.spend.mockRejectedValue(new Error('VidIQ is down.'))
+    const { result } = await run({ mode: 'set' })
+    expect(result).toMatchObject({ packages: 3 })
+    const rows = await listThumbnails(db, recordId)
+    expect(rows.every((row) => row.state === 'ready')).toBe(true)
+    const { metadata } = (await getPublishRecord(db, 'master', FIXTURE_PROJECT_ID))!
+    expect((metadata as Record<string, unknown>)['titleScoreNote']).toContain('VidIQ is down.')
   })
 
   it('a set run whose claim was given back plans nothing', async () => {
@@ -171,7 +227,7 @@ describeDb('thumbnail-set-runner (mock mode)', () => {
     const { result, state } = await run({ mode: 'set', requestedAt })
 
     expect(Object.keys(state)).toEqual(
-      stepKeys(['plan', ...ids.flatMap((id) => [`paint-${id}`, `compose-${id}`])]),
+      stepKeys(['plan', 'score-titles', ...ids.flatMap((id) => [`paint-${id}`, `compose-${id}`])]),
     )
     expect(adapter.generate).toHaveBeenCalledTimes(3)
     const rows = await listThumbnails(db, recordId)
@@ -320,6 +376,7 @@ describeDb('thumbnail-set-runner (mock mode)', () => {
     expect(Object.keys(state)).toEqual(
       stepKeys([
         'plan',
+        'score-titles',
         `paint-${rows[0]!.id}`,
         `compose-${rows[0]!.id}`,
         `paint-${rows[1]!.id}`,
@@ -411,7 +468,9 @@ describeDb('thumbnail-set-runner (mock mode)', () => {
     })
 
     expect(adapter.generate).not.toHaveBeenCalled()
-    expect(Object.keys(state)).toEqual(stepKeys(['plan', `paint-${ids[0]}`, `compose-${ids[0]}`]))
+    expect(Object.keys(state)).toEqual(
+      stepKeys(['plan', 'score-titles', `paint-${ids[0]}`, `compose-${ids[0]}`]),
+    )
     const row = await getThumbnail(db, ids[0]!)
     expect(row).toMatchObject({ state: 'ready', pictureKey: picture })
     expect(row?.composedKey).not.toBeNull()
