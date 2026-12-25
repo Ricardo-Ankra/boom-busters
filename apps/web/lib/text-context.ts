@@ -10,7 +10,7 @@ import type { PublishRecordRow } from '@boom-busters/db'
 import { PublishDraftSchema, stripNarrationMarkup } from '@boom-busters/schemas'
 import type { PublishDraft, TitleSubject } from '@boom-busters/schemas'
 import { db } from '@/lib/db'
-import { completeFrozenBible, projectIdOf } from '@/lib/publish-action-guards'
+import { completeFrozenBible, projectIdOf } from '@/lib/publish-record-rules'
 import { metadataGrounding } from '@/lib/publish-grounding'
 import { narrationOfShort } from '@/lib/short-narration'
 

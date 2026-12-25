@@ -7,7 +7,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@/lib/db'
 import { briefWith, keywordRow, withTextWorld } from './publish-text.fixture'
 import type { TextWorld } from './publish-text.fixture'
-import { choosePhrase, knownInputOf, phraseLookups, resolveSearchPhrase } from './search-phrase'
+import { phraseLookups } from './known-phrase'
+import { choosePhrase, knownInputOf, resolveSearchPhrase } from './search-phrase'
 import { loadTextContext } from './text-context'
 import type * as VidiqSpend from './vidiq-spend'
 
@@ -19,7 +20,6 @@ const seam = vi.hoisted(() => ({
   measureKeyword: vi.fn(),
   checkVidiqBudget: vi.fn(),
 }))
-vi.mock('@/auth', () => ({ auth: vi.fn() }))
 vi.mock('@/lib/llm', () => ({ callLlm: seam.callLlm }))
 vi.mock('@/lib/case-evidence', () => ({
   relatedKeywords: seam.relatedKeywords,

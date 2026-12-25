@@ -59,6 +59,7 @@ import {
   projectIdOf,
   requireOwner,
   textEditableReason,
+  textRunReason,
 } from '@/lib/publish-action-guards'
 import type { ActionResult } from '@/lib/publish-action-guards'
 import { events } from '@/inngest/events'
@@ -141,7 +142,8 @@ export async function savePublishDraft(
 
   const record = await ensurePublishRecord(db, type, targetId)
   const blocked =
-    parsed.data.title !== undefined ? editableReason(record) : textEditableReason(record)
+    (parsed.data.title !== undefined ? editableReason(record) : textEditableReason(record)) ??
+    textRunReason(record)
   if (blocked) return { ok: false, error: blocked }
 
   // An opening the owner rewrote is theirs, for the script as it is now
@@ -184,7 +186,8 @@ export async function generateDescription(
   const type = targetType as 'master' | 'short'
   const projectId = await projectIdOf(type, targetId)
   if (!projectId) return { ok: false, error: 'Unknown target' }
-  const blocked = textEditableReason(await ensurePublishRecord(db, type, targetId))
+  const record = await ensurePublishRecord(db, type, targetId)
+  const blocked = textEditableReason(record) ?? textRunReason(record)
   if (blocked) return { ok: false, error: blocked }
 
   const loaded = await loadTextContext(type, targetId)
@@ -209,7 +212,7 @@ export async function scoreTags(targetType: string, targetId: string): Promise<A
   if (!projectId) return { ok: false, error: 'Unknown target' }
 
   const record = await ensurePublishRecord(db, type, targetId)
-  const blocked = textEditableReason(record)
+  const blocked = textEditableReason(record) ?? textRunReason(record)
   if (blocked) return { ok: false, error: blocked }
 
   const stored = PublishDraftSchema.safeParse(record.metadata)
@@ -368,11 +371,15 @@ async function requestUpload(
   slotted: boolean,
 ): Promise<ActionResult> {
   let workingTitle = ''
+  // Half-written text is not uploaded: the run still has a title or a description to change.
+  const current = await getPublishRecord(db, type, targetId)
+  const writing = current ? textRunReason(current) : null
+  if (writing) return { ok: false, error: writing }
   if (type === 'master') {
     // Variant 1 is what the upload carries (syncOnVideo records it on the
     // record), so a thumbnail still being composed, or a set still being
     // planned, is waited for.
-    const existing = await getPublishRecord(db, 'master', targetId)
+    const existing = current
     const now = new Date()
     if (existing) {
       // Only variant 1's thumbnail goes up, so only it (or a plan) is waited for.

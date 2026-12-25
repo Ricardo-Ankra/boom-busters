@@ -2,6 +2,7 @@ import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PublishItemModel, PublishRecordProp, ThumbnailProp } from '@/lib/publish-review'
+import { EMPTY_TEXT_PROP } from '@/lib/publish-text-prop'
 import { ThumbnailSet } from './thumbnail-set'
 
 /**
@@ -128,6 +129,7 @@ function record(over: Partial<PublishRecordProp> = {}): PublishRecordProp {
     thumbnailDismissed: [],
     thumbnailSetNote: '',
     planning: false,
+    text: EMPTY_TEXT_PROP,
     testStartedAtIso: null,
     testEndedAtIso: null,
     ...over,
@@ -150,6 +152,7 @@ function item(over: Partial<PublishItemModel> = {}): PublishItemModel {
     styleReferencesLeftOut: null,
     relatedLinkChecked: null,
     spokenText: null,
+    textRunCredits: 60,
     record: record(),
     ...over,
   }

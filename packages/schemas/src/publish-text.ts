@@ -31,9 +31,15 @@ const CREDITS_EACH = 5
 export const PHRASE_LOOKUPS_MAX = { master: 2, short: 1 } as const
 
 /** The most one press of "Write title, description and tags" can cost. */
-export function textRunCredits(input: { type: 'master' | 'short'; lookups: number }): number {
+export function textRunCredits(input: {
+  type: 'master' | 'short'
+  lookups: number
+  /** False when the title can no longer change, so none are written. */
+  titles?: boolean
+}): number {
   const [first, second] = TITLE_ROUND_SIZES[input.type]
-  return (first + second + input.lookups) * CREDITS_EACH
+  const scores = input.titles === false ? 0 : first + second
+  return (scores + input.lookups) * CREDITS_EACH
 }
 
 // ---------------------------------------------------------------------------

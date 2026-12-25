@@ -18,7 +18,6 @@ import { loadTextContext } from './text-context'
 /** Writing and checking a description, with the model stubbed at its seam. */
 
 const callLlm = vi.hoisted(() => vi.fn())
-vi.mock('@/auth', () => ({ auth: vi.fn() }))
 vi.mock('@/lib/llm', () => ({ callLlm }))
 
 const describeDb = requireTestDatabase() ? describe : describe.skip
@@ -158,6 +157,30 @@ describeDb('writing a description (decision 579)', () => {
       })
       expect(await writeDescription(await film(world))).toMatchObject({ ok: true })
       expect((await draftOf('master', world.projectId)).descriptionBody).toBe(first)
+    })
+  })
+
+  it('does not start a rewrite it may not have time to finish', async () => {
+    await withTextWorld({}, async (world) => {
+      const context = await film(world)
+      model([`${GOOD} It cost $77 million.`, GOOD])
+      const answer = callLlm.getMockImplementation()!
+      const start = Date.now()
+      let slow = 0
+      const clock = vi.spyOn(Date, 'now').mockImplementation(() => start + slow)
+      callLlm.mockImplementation(async (request: Request) => {
+        slow += 130_000
+        return answer(request)
+      })
+      try {
+        expect(await writeDescription(context)).toMatchObject({
+          ok: true,
+          problems: [expect.stringContaining('77')],
+        })
+      } finally {
+        clock.mockRestore()
+      }
+      expect(calls('write')).toHaveLength(1)
     })
   })
 

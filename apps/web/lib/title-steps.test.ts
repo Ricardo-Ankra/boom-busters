@@ -20,7 +20,6 @@ import { scoreTitles, trimTitles, writeTitles } from './title-steps'
 /** Writing, checking, scoring and trimming titles, with the model and VidIQ stubbed at their seams. */
 
 const seam = vi.hoisted(() => ({ callLlm: vi.fn(), scoreTitleList: vi.fn() }))
-vi.mock('@/auth', () => ({ auth: vi.fn() }))
 vi.mock('@/lib/llm', () => ({ callLlm: seam.callLlm }))
 vi.mock('@/lib/title-scoring', () => ({ scoreTitleList: seam.scoreTitleList }))
 

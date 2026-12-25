@@ -11,7 +11,7 @@ import { PublishDraftSchema } from '@boom-busters/schemas'
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 import { db } from '@/lib/db'
-import { parseTarget, projectIdOf, requireOwner } from '@/lib/publish-action-guards'
+import { parseTarget, projectIdOf, requireOwner, textRunReason } from '@/lib/publish-action-guards'
 import type { ActionResult } from '@/lib/publish-action-guards'
 import { testRunningReason } from '@/lib/test-running'
 import { composeUploadText } from '@/lib/upload-text'
@@ -51,7 +51,7 @@ async function openTarget(
     }
   }
   // The API replaces the title along with the text, even when it is unchanged.
-  const running = testRunningReason(record)
+  const running = testRunningReason(record) ?? textRunReason(record)
   if (running) return { ok: false, error: running }
   return { ok: true, target: { type, projectId, record, videoId: record.youtubeVideoId } }
 }

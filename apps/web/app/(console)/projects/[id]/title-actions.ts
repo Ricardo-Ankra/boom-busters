@@ -12,11 +12,17 @@ import {
   unscoredTitleCandidates,
 } from '@boom-busters/db'
 import type { PublishRecordRow, TitleCandidateRow } from '@boom-busters/db'
-import { benchLocked, titleLocked, UlidSchema } from '@boom-busters/schemas'
+import { titleLocked, UlidSchema } from '@boom-busters/schemas'
 import { eq } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
 import { db } from '@/lib/db'
-import { editableReason, parseTarget, projectIdOf, requireOwner } from '@/lib/publish-action-guards'
+import {
+  parseTarget,
+  projectIdOf,
+  requireOwner,
+  textRunReason,
+  titleListReason,
+} from '@/lib/publish-action-guards'
 import type { ActionResult } from '@/lib/publish-action-guards'
 import { loadTextContext } from '@/lib/text-context'
 import { scoreTitles, writeTitles } from '@/lib/title-steps'
@@ -31,7 +37,6 @@ import { scoreTitles, writeTitles } from '@/lib/title-steps'
  */
 
 const TITLE_MAX_CHARS = 100
-const UPLOADING = 'The video is uploading. Wait for it to finish.'
 const UNKNOWN_TITLE = 'Unknown title'
 const NONE_PASSED =
   'None of the new titles passed the fact check, so your list is as it was. The reasons are under it.'
@@ -41,11 +46,6 @@ type Target = {
   targetId: string
   projectId: string
   record: PublishRecordRow
-}
-
-/** Why a record's title list may not change right now, or null. */
-function listRefusal(type: 'master' | 'short', record: PublishRecordRow): string | null {
-  return type === 'master' ? (benchLocked(record) ? UPLOADING : null) : editableReason(record)
 }
 
 function tooLong(text: string): boolean {
@@ -122,7 +122,7 @@ export async function suggestTitles(targetType: string, targetId: string): Promi
   const target = await resolveTarget(targetType, targetId)
   if (!isTarget(target)) return target
   const { type, projectId, record } = target
-  const blocked = listRefusal(type, record)
+  const blocked = titleListReason(type, record) ?? textRunReason(record)
   if (blocked) return { ok: false, error: blocked }
   const loaded = await loadTextContext(type, targetId)
   if (!loaded.ok) return loaded
@@ -151,7 +151,7 @@ export async function addTitle(
   await requireOwner()
   const target = await resolveTarget(targetType, targetId)
   if (!isTarget(target)) return target
-  const blocked = listRefusal(target.type, target.record)
+  const blocked = titleListReason(target.type, target.record)
   if (blocked) return { ok: false, error: blocked }
   if (tooLong(text)) return { ok: false, error: 'A title is at most 100 characters.' }
 
@@ -166,7 +166,7 @@ export async function editTitle(titleId: string, text: string): Promise<ActionRe
   await requireOwner()
   const found = await resolveCandidate(titleId)
   if (!isTarget(found)) return found
-  const blocked = listRefusal(found.type, found.record)
+  const blocked = titleListReason(found.type, found.record)
   if (blocked) return { ok: false, error: blocked }
   if (tooLong(text)) return { ok: false, error: 'A title is at most 100 characters.' }
 
@@ -181,7 +181,7 @@ export async function removeTitle(titleId: string): Promise<ActionResult> {
   await requireOwner()
   const found = await resolveCandidate(titleId)
   if (!isTarget(found)) return found
-  const blocked = listRefusal(found.type, found.record)
+  const blocked = titleListReason(found.type, found.record)
   if (blocked) return { ok: false, error: blocked }
 
   const state = await lineUpState(db, found.record.id)
@@ -199,7 +199,7 @@ export async function scoreTitle(titleId: string): Promise<ActionResult> {
   await requireOwner()
   const found = await resolveCandidate(titleId)
   if (!isTarget(found)) return found
-  const blocked = listRefusal(found.type, found.record)
+  const blocked = titleListReason(found.type, found.record) ?? textRunReason(found.record)
   if (blocked) return { ok: false, error: blocked }
   const { candidate } = found
   if (candidate.score !== null || candidate.scoredAt !== null) {
@@ -220,7 +220,7 @@ export async function scoreAllTitles(targetType: string, targetId: string): Prom
   await requireOwner()
   const target = await resolveTarget(targetType, targetId)
   if (!isTarget(target)) return target
-  const blocked = listRefusal(target.type, target.record)
+  const blocked = titleListReason(target.type, target.record) ?? textRunReason(target.record)
   if (blocked) return { ok: false, error: blocked }
   const unscored = await unscoredTitleCandidates(db, target.record.id)
   if (unscored.length === 0) return { ok: false, error: 'Every title is already scored.' }

@@ -2,13 +2,19 @@
 
 import * as React from 'react'
 import { Sparkles } from 'lucide-react'
-import { TITLE_CANDIDATES_MAX, VARIANTS_MAX } from '@boom-busters/schemas'
+import {
+  formatTimestamp,
+  TITLE_CANDIDATES_MAX,
+  TITLE_ROUND_SIZES,
+  TITLES_SHOWN_FIRST,
+  VARIANTS_MAX,
+} from '@boom-busters/schemas'
 import { ConfirmButton } from '@/components/confirm-button'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useToast } from '@/components/ui/toast'
-import { SLOT_LABEL } from '@/lib/line-up-model'
+import { SLOT_LABEL, titleScoreLabel } from '@/lib/line-up-model'
 import type { TitleCandidateProp } from '@/lib/line-up-model'
 import type { PublishItemModel, PublishModel } from '@/lib/publish-review'
 import { addAsVariant } from './line-up-actions'
@@ -21,8 +27,10 @@ import {
   scoreTitle,
   suggestTitles,
 } from './title-actions'
+import { TitlesLeftOut } from './titles-left-out'
 
 const TITLE_MAX = 100
+const SUGGESTED = TITLE_ROUND_SIZES.master[0]
 
 /** Where a title came from, in the words the owner reads. */
 function originLabel(title: TitleCandidateProp): string {
@@ -31,11 +39,6 @@ function originLabel(title: TitleCandidateProp): string {
   return title.pairedWith !== null
     ? `written for thumbnail ${title.pairedWith}`
     : 'written for a thumbnail'
-}
-
-function scoreLabel(title: TitleCandidateProp): string {
-  if (!title.scored) return 'not scored'
-  return title.score === null ? 'VidIQ gave no score' : `VidIQ ${title.score}`
 }
 
 /**
@@ -64,8 +67,23 @@ export function TitleCandidates({
     phase !== 'tested' &&
     variantCount < VARIANTS_MAX
   const unscored = titles.filter((title) => !title.scored).length
+  const writing = record?.text.job?.running ?? false
+  const closed = busy || writing
+  const [showAll, setShowAll] = React.useState(false)
   const [edit, setEditing] = React.useState<{ id: string; text: string } | null>(null)
   const [typed, setTyped] = React.useState('')
+
+  // The list arrives ranked: the best few, and every title the owner has put to
+  // use or is typing in, are always in sight.
+  const kept = (title: TitleCandidateProp, index: number) =>
+    index < TITLES_SHOWN_FIRST ||
+    title.origin === 'owner' ||
+    title.inLineUp ||
+    title.pairedWith !== null ||
+    edit?.id === title.id
+  const more = titles.filter((title, index) => !kept(title, index)).length
+  const shown = showAll ? titles : titles.filter(kept)
+  const best = titles[0]?.score != null ? titles[0].id : null
 
   const copy = async (text: string) => {
     try {
@@ -96,31 +114,31 @@ export function TitleCandidates({
                 </>
               }
               confirmLabel="Suggest"
-              consequence="One small model call, a fraction of a cent against the metadata task's budget. It replaces the suggestions you have not used."
+              consequence={`A few small model calls write ${SUGGESTED} titles and check them against the research, then VidIQ scores the ones that pass: at most ${SUGGESTED * model.titleScoreCredits} credits, against this month's cap. It replaces the suggestions you have not used.`}
               confirmVariant="primary"
               busy={pressed === 'suggest'}
-              disabled={busy || phase === 'uploading'}
+              disabled={closed || phase === 'uploading'}
               onConfirm={suggest}
             />
           ) : (
             <Button
               variant="outline"
               busy={pressed === 'suggest'}
-              disabled={busy || phase === 'uploading'}
+              disabled={closed || phase === 'uploading'}
               onClick={() => void suggest()}
             >
               <Sparkles aria-hidden className="h-4 w-4" />
               Suggest 8 titles (mock)
             </Button>
           )}
-          {model.hasSearchBrief && unscored > 0 ? (
+          {unscored > 0 ? (
             <ConfirmButton
               label={`Score all (about ${unscored * model.titleScoreCredits} credits)`}
               confirmLabel="Score them"
               consequence={`VidIQ scores ${unscored} title${unscored === 1 ? '' : 's'} at ${model.titleScoreCredits} credits each, against this month's cap.`}
               confirmVariant="primary"
               busy={pressed === 'score-all'}
-              disabled={busy}
+              disabled={closed}
               onConfirm={() =>
                 act(() => scoreAllTitles('master', item.targetId), 'Titles scored', 'score-all')
               }
@@ -135,7 +153,7 @@ export function TitleCandidates({
         </p>
       ) : (
         <ul className="flex flex-col gap-2">
-          {titles.map((title) => {
+          {shown.map((title) => {
             // A row is in edit mode only while it is unlocked: a refresh that
             // locks it mid-edit closes the editor.
             const editing = edit?.id === title.id && !title.locked ? edit : null
@@ -177,8 +195,9 @@ export function TitleCandidates({
                   <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                     <span className="text-[13px]">{title.text}</span>
                     <span className="text-[12px] text-[var(--color-text-secondary)]">
-                      {scoreLabel(title)}
+                      {titleScoreLabel(title)}
                     </span>
+                    {title.id === best ? <Badge tone="success">Best</Badge> : null}
                     <Badge tone="muted">{originLabel(title)}</Badge>
                     {title.origin !== 'thumbnail' && title.pairedWith !== null ? (
                       <span className="text-[12px] text-[var(--color-text-secondary)]">
@@ -188,6 +207,11 @@ export function TitleCandidates({
                     {title.slotMisses.length > 0 ? (
                       <span className="text-[12px] text-[var(--color-warning)]">
                         Missing: {title.slotMisses.map((slot) => SLOT_LABEL[slot]).join(', ')}
+                      </span>
+                    ) : null}
+                    {title.lateFigureMs !== null ? (
+                      <span className="text-[12px] text-[var(--color-warning)]">
+                        Its figure is first heard at {formatTimestamp(title.lateFigureMs)}
                       </span>
                     ) : null}
                   </div>
@@ -223,7 +247,7 @@ export function TitleCandidates({
                         >
                           Edit
                         </Button>
-                        {model.hasSearchBrief && !title.scored ? (
+                        {!title.scored ? (
                           live ? (
                             <ConfirmButton
                               label="Score"
@@ -231,7 +255,7 @@ export function TitleCandidates({
                               consequence={`VidIQ scores this title at ${model.titleScoreCredits} credits, against this month's cap.`}
                               confirmVariant="primary"
                               busy={pressed === `score-${title.id}`}
-                              disabled={busy}
+                              disabled={closed}
                               onConfirm={() =>
                                 act(() => scoreTitle(title.id), 'Title scored', `score-${title.id}`)
                               }
@@ -240,7 +264,7 @@ export function TitleCandidates({
                             <Button
                               variant="outline"
                               busy={pressed === `score-${title.id}`}
-                              disabled={busy}
+                              disabled={closed}
                               onClick={() =>
                                 void act(
                                   () => scoreTitle(title.id),
@@ -276,6 +300,16 @@ export function TitleCandidates({
           })}
         </ul>
       )}
+
+      {more > 0 ? (
+        <div>
+          <Button variant="outline" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
+            {showAll ? 'Show fewer titles' : `Show ${more} more title${more === 1 ? '' : 's'}`}
+          </Button>
+        </div>
+      ) : null}
+
+      <TitlesLeftOut titles={record?.text.titlesLeftOut ?? []} />
 
       {record?.titleScoreNote ? (
         <p className="text-[13px] text-[var(--color-warning)]">{record.titleScoreNote}</p>

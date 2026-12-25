@@ -51,6 +51,13 @@ export type WrittenDescription =
     }
   | { ok: false; error: string }
 
+/**
+ * A slow model (the subscription bridge) can take most of the route's 300
+ * seconds for one text and its check. Past this, the first text is kept with
+ * what is wrong with it, instead of being lost to a rewrite that is cut off.
+ */
+const REWRITE_WITHIN_MS = 120_000
+
 const TAGS_MAX = 60
 const TAG_MAX_CHARS = 100
 
@@ -252,6 +259,7 @@ function tagsFor(context: TextContext, answer: DescriptionAnswer) {
 
 /** Writes, checks and stores one video's description, hashtags and tags. Everything stays editable. */
 export async function writeDescription(context: TextContext): Promise<WrittenDescription> {
+  const startedAt = Date.now()
   const [ingredients, candidates] = await Promise.all([
     descriptionIngredients(db, context.projectId),
     listTitleCandidates(db, context.record.id),
@@ -265,7 +273,7 @@ export async function writeDescription(context: TextContext): Promise<WrittenDes
   if (!drafted.ok) return drafted
   let answer = drafted.answer
   let checked = await checkDescription(context, answer, titles)
-  if (checked.problems.length > 0) {
+  if (checked.problems.length > 0 && Date.now() - startedAt <= REWRITE_WITHIN_MS) {
     // One rewrite. The first text stands when the second cannot be made or is worse.
     const again = await draftDescription(context, ingredients, {
       body: answer.body,
