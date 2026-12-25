@@ -5,61 +5,49 @@ import {
   channelForProject,
   editTitleCandidate,
   ensurePublishRecord,
-  getProject,
   getTitleCandidate,
   lineUpState,
-  mergePublishMetadata,
   publishRecords,
   removeTitleCandidate,
-  replaceSearchCandidates,
-  setTitleScores,
   unscoredTitleCandidates,
 } from '@boom-busters/db'
 import type { PublishRecordRow, TitleCandidateRow } from '@boom-busters/db'
-import { benchLocked, missingTitleSlots, titleLocked, UlidSchema } from '@boom-busters/schemas'
+import { titleLocked, UlidSchema } from '@boom-busters/schemas'
 import { eq } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
 import { db } from '@/lib/db'
-import { editableReason, parseTarget, projectIdOf, requireOwner } from '@/lib/publish-action-guards'
+import {
+  parseTarget,
+  projectIdOf,
+  requireOwner,
+  textRunReason,
+  titleListReason,
+} from '@/lib/publish-action-guards'
 import type { ActionResult } from '@/lib/publish-action-guards'
-import { draftTitles, TITLES_SCORED_UP_FRONT } from '@/lib/title-drafting'
-import { scoreTitleList } from '@/lib/title-scoring'
+import { loadTextContext } from '@/lib/text-context'
+import { holdingText } from '@/lib/text-job'
+import { TEXT_STEP } from '@/lib/text-steps'
+import { scoreTitles, writeTitles } from '@/lib/title-steps'
 
 /**
  * The Publish card's title candidates: the titles a video may carry. Master
- * and Short records both have them, and both are scored on the owner's press
- * (a Short's since decision 564, as a Short; only a master's fresh set is
- * scored without a press). A master
+ * and Short records both have them, and both are scored, with or without a
+ * search brief (decisions 565 and 579), a Short's as a Short. A master
  * is refused only while it uploads (a title may still be added to a video that
  * is live). A title in the line-up is changed or removed through the db
  * helpers, which know what a variant and the video's phase lock.
  */
 
 const TITLE_MAX_CHARS = 100
-const UPLOADING = 'The video is uploading. Wait for it to finish.'
-const NO_BRIEF = 'This project has no search brief, so its titles are not scored.'
-
-/**
- * A master's titles are scored only with a search brief (decision 381). A
- * Short's are scored without one (decision 565, owner's call 2026-12-24):
- * VidIQ's title score reads only the title and the Short type, and playbook
- * Shorts are often cut from films that never had a brief.
- */
-function briefRefusal(type: 'master' | 'short', project: { searchBrief: unknown } | undefined) {
-  return type === 'master' && !project?.searchBrief ? NO_BRIEF : null
-}
 const UNKNOWN_TITLE = 'Unknown title'
+const NONE_PASSED =
+  'None of the new titles passed the fact check, so your list is as it was. The reasons are under it.'
 
 type Target = {
   type: 'master' | 'short'
   targetId: string
   projectId: string
   record: PublishRecordRow
-}
-
-/** Why a record's title list may not change right now, or null. */
-function listRefusal(type: 'master' | 'short', record: PublishRecordRow): string | null {
-  return type === 'master' ? (benchLocked(record) ? UPLOADING : null) : editableReason(record)
 }
 
 function tooLong(text: string): boolean {
@@ -114,82 +102,47 @@ const EDIT_REFUSALS = {
 const LOCKED = EDIT_REFUSALS.locked
 const IN_USE = 'That title is in the line-up. Take it out first.'
 
-/**
- * Scores the given candidates with VidIQ and stores what came back. The run's
- * note goes to `metadata.titleScoreNote` (a clean run clears it), joined after
- * `lead` when there is one. Returns the note of the scoring run alone.
- */
+/** Scores the given candidates and stores what came back; the scoring's own note. */
 async function scoreCandidates(
   target: Target,
   candidates: readonly TitleCandidateRow[],
-  options: { skipWithoutKey?: boolean; lead?: string },
 ): Promise<string> {
   const channel = await channelForProject(db, target.projectId)
-  const scored = await scoreTitleList({
-    channelId: channel.channelId,
-    projectId: target.projectId,
-    titles: candidates.map((candidate) => candidate.text),
-    // A Short is scored as a Short (decision 564): VidIQ reads a Shorts title differently.
-    type: target.type === 'short' ? 'short' : 'long',
-    ...(options.skipWithoutKey ? { skipWithoutKey: true } : {}),
-  })
-  const rows = candidates.flatMap((candidate) =>
-    candidate.text in scored.scores
-      ? [{ id: candidate.id, text: candidate.text, score: scored.scores[candidate.text] ?? null }]
-      : [],
+  return scoreTitles(
+    { ...target, frozen: channel },
+    candidates.map((candidate) => candidate.id),
   )
-  await setTitleScores(db, rows, new Date())
-  const note = [options.lead ?? '', scored.note].filter((part) => part !== '').join(' ')
-  await mergePublishMetadata(db, target.record.id, { titleScoreNote: note })
-  return scored.note
 }
 
 /**
- * A new batch of search titles (the model's eight for a master, three for a
- * Short, or mock mode's), written into the candidates. With a search brief
- * and a VidIQ key, a master has the first three new ones that miss no
- * required slot scored, as it always was, and a Short has all three scored.
+ * One round of new titles (decision 579): eight for a master, three for a
+ * Short, each checked against the research and then scored by VidIQ. The full
+ * run ("Write title, description and tags") writes a second round as well.
  */
 export async function suggestTitles(targetType: string, targetId: string): Promise<ActionResult> {
   await requireOwner()
   const target = await resolveTarget(targetType, targetId)
   if (!isTarget(target)) return target
   const { type, projectId, record } = target
-  const project = await getProject(db, projectId)
-  if (!project) return { ok: false, error: 'Unknown project' }
-  const blocked = listRefusal(type, record)
+  const blocked = titleListReason(type, record)
   if (blocked) return { ok: false, error: blocked }
 
-  const drafted = await draftTitles({ type, targetId, projectId, project })
-  if (!drafted.ok) return drafted
-
-  const { inserted, dropped } = await replaceSearchCandidates(db, record.id, drafted.titles)
-  const lead =
-    dropped === 0
-      ? ''
-      : `${dropped} suggested ${dropped === 1 ? 'title was' : 'titles were'} left out: 24 titles at most.`
-
-  const { frame } = drafted
-  const eligible =
-    type === 'short'
-      ? inserted.slice(0, TITLES_SCORED_UP_FRONT)
-      : !project.searchBrief
-        ? []
-        : inserted
-            .filter(
-              (candidate) =>
-                !frame || missingTitleSlots(candidate.text, frame.slots, frame.values).length === 0,
-            )
-            .slice(0, TITLES_SCORED_UP_FRONT)
-  if (eligible.length > 0) {
-    // A Short's titles are scored without a press (decision 565), so a
-    // missing VidIQ key is said on the card; a master keeps its quiet skip.
-    await scoreCandidates(target, eligible, { skipWithoutKey: type === 'master', lead })
-  } else {
-    await mergePublishMetadata(db, record.id, { titleScoreNote: lead })
-  }
-  revalidatePath(`/projects/${projectId}`)
-  return { ok: true }
+  return holdingText(record.id, TEXT_STEP.titles, async () => {
+    const loaded = await loadTextContext(type, targetId)
+    if (!loaded.ok) return loaded
+    const { context } = loaded
+    const written = await writeTitles(context, { round: 1 })
+    if (!written.ok) return written
+    const lead =
+      written.dropped === 0
+        ? ''
+        : `${written.dropped} suggested ${written.dropped === 1 ? 'title was' : 'titles were'} left out: 24 titles at most.`
+    await scoreTitles(context, written.ids, { lead })
+    revalidatePath(`/projects/${projectId}`)
+    return written.ids.length === 0 && written.dropped === 0 && written.refused > 0
+      ? { ok: false, error: NONE_PASSED }
+      : { ok: true }
+  })
 }
 
 /** The owner's own title, kept beside the suggested ones. */
@@ -201,7 +154,7 @@ export async function addTitle(
   await requireOwner()
   const target = await resolveTarget(targetType, targetId)
   if (!isTarget(target)) return target
-  const blocked = listRefusal(target.type, target.record)
+  const blocked = titleListReason(target.type, target.record)
   if (blocked) return { ok: false, error: blocked }
   if (tooLong(text)) return { ok: false, error: 'A title is at most 100 characters.' }
 
@@ -216,7 +169,7 @@ export async function editTitle(titleId: string, text: string): Promise<ActionRe
   await requireOwner()
   const found = await resolveCandidate(titleId)
   if (!isTarget(found)) return found
-  const blocked = listRefusal(found.type, found.record)
+  const blocked = titleListReason(found.type, found.record)
   if (blocked) return { ok: false, error: blocked }
   if (tooLong(text)) return { ok: false, error: 'A title is at most 100 characters.' }
 
@@ -231,7 +184,7 @@ export async function removeTitle(titleId: string): Promise<ActionResult> {
   await requireOwner()
   const found = await resolveCandidate(titleId)
   if (!isTarget(found)) return found
-  const blocked = listRefusal(found.type, found.record)
+  const blocked = titleListReason(found.type, found.record)
   if (blocked) return { ok: false, error: blocked }
 
   const state = await lineUpState(db, found.record.id)
@@ -249,16 +202,14 @@ export async function scoreTitle(titleId: string): Promise<ActionResult> {
   await requireOwner()
   const found = await resolveCandidate(titleId)
   if (!isTarget(found)) return found
-  const noBrief = briefRefusal(found.type, await getProject(db, found.projectId))
-  if (noBrief) return { ok: false, error: noBrief }
-  const blocked = listRefusal(found.type, found.record)
+  const blocked = titleListReason(found.type, found.record) ?? textRunReason(found.record)
   if (blocked) return { ok: false, error: blocked }
   const { candidate } = found
   if (candidate.score !== null || candidate.scoredAt !== null) {
     return { ok: false, error: 'That title is already scored.' }
   }
 
-  const note = await scoreCandidates(found, [candidate], {})
+  const note = await scoreCandidates(found, [candidate])
   revalidatePath(`/projects/${found.projectId}`)
   return note === '' ? { ok: true } : { ok: false, error: note }
 }
@@ -272,14 +223,12 @@ export async function scoreAllTitles(targetType: string, targetId: string): Prom
   await requireOwner()
   const target = await resolveTarget(targetType, targetId)
   if (!isTarget(target)) return target
-  const noBrief = briefRefusal(target.type, await getProject(db, target.projectId))
-  if (noBrief) return { ok: false, error: noBrief }
-  const blocked = listRefusal(target.type, target.record)
+  const blocked = titleListReason(target.type, target.record) ?? textRunReason(target.record)
   if (blocked) return { ok: false, error: blocked }
   const unscored = await unscoredTitleCandidates(db, target.record.id)
   if (unscored.length === 0) return { ok: false, error: 'Every title is already scored.' }
 
-  const note = await scoreCandidates(target, unscored, {})
+  const note = await scoreCandidates(target, unscored)
   revalidatePath(`/projects/${target.projectId}`)
   return note === '' ? { ok: true } : { ok: false, error: note }
 }

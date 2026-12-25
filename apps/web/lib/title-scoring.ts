@@ -1,31 +1,29 @@
 import 'server-only'
-import { channelYoutubeConnection, vidiqCredential } from '@boom-busters/db'
+import { channelYoutubeConnection } from '@boom-busters/db'
 import { searchBriefLine } from '@boom-busters/schemas'
-import { mockProvidersEnabled } from '@boom-busters/providers'
 import { VIDIQ_CREDIT_COST } from '@boom-busters/providers/vidiq'
 import { db } from '@/lib/db'
-import { env } from '@/lib/env'
 import { checkVidiqBudget, spendVidiq } from '@/lib/vidiq-spend'
 
 /**
- * Title scoring, shared by `publish-actions.ts` and `title-actions.ts`. Moved
- * out of `publish-actions.ts` unchanged: that module is `'use server'` and may
- * export only async actions.
+ * Title scoring, shared by every step and action that buys a title's score.
  */
 
 /**
  * VidIQ's score for each title, one `spendVidiq` call apiece (ledger purpose
  * 'title-score'), after one budget check for the lot. Never throws: a refusal
  * or a failure comes back as a note saying why, and the scores already bought
- * stay, since their credits are in the ledger.
+ * stay, since their credits are in the ledger. `onScored` gets each score as it
+ * is bought, so a run cut off half-way does not buy it again; `needed` is asked
+ * before each purchase, since another button may have bought it meanwhile.
  */
 export async function scoreTitleList(input: {
   channelId: string
   projectId: string
   titles: readonly string[]
   type: 'long' | 'short'
-  /** Skip silently when VidIQ has no key (the automatic scoring); Score all reports it instead. */
-  skipWithoutKey?: boolean
+  needed?: (title: string) => Promise<boolean>
+  onScored?: (title: string, score: number | null) => Promise<void>
 }): Promise<{ scores: Record<string, number | null>; note: string }> {
   const scores: Record<string, number | null> = {}
   // One purchase per title, whatever its case: a duplicate shares the first one's score.
@@ -46,7 +44,6 @@ export async function scoreTitleList(input: {
   // Kept to what a draft may store, on one line: a longer note would make the whole draft unreadable.
   const noteOf = (text: string): string => searchBriefLine(text, 480)
   try {
-    if (input.skipWithoutKey && !(await vidiqAvailable())) return { scores, note: '' }
     const budget = await checkVidiqBudget(cost * distinct.length)
     if (!budget.ok) {
       return { scores, note: noteOf(`VidIQ did not score the titles: ${budget.error}`) }
@@ -55,6 +52,7 @@ export async function scoreTitleList(input: {
     const connection = await channelYoutubeConnection(db, input.channelId)
     const youtubeChannelId = connection?.youtubeChannelId ?? undefined
     for (const title of distinct) {
+      if (input.needed && !(await input.needed(title))) continue
       const call = await spendVidiq(
         {
           channelId: input.channelId,
@@ -71,6 +69,7 @@ export async function scoreTitleList(input: {
           }),
       )
       scores[title] = call.data.score
+      await input.onScored?.(title, call.data.score)
     }
     copyToDuplicates()
     return { scores, note: '' }
@@ -87,11 +86,4 @@ export async function scoreTitleList(input: {
       ),
     }
   }
-}
-
-/** Whether VidIQ can be called at all: a stored key, or mock mode. */
-export async function vidiqAvailable(): Promise<boolean> {
-  return (
-    mockProvidersEnabled() || (await vidiqCredential(db, env.SECRETS_ENCRYPTION_KEY)) !== undefined
-  )
 }

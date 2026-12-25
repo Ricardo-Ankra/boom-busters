@@ -14,6 +14,7 @@ import {
   freePlaces,
   headlineHighlight,
   ownerBrief,
+  SET_TITLE_CREDITS_MAX,
 } from '@boom-busters/schemas'
 import type { ThumbnailIdea } from '@boom-busters/schemas'
 import { Badge } from '@/components/ui/badge'
@@ -584,7 +585,7 @@ export function ThumbnailSet({ item }: { item: PublishItemModel }) {
             <Button
               variant="outline"
               busy={pressed === 'generate-set'}
-              disabled={working || inFlight || full}
+              disabled={working || inFlight || full || (record?.text.job?.running ?? false)}
               onClick={() =>
                 void act(
                   () => generateThumbnailSet('master', item.targetId),
@@ -600,6 +601,10 @@ export function ThumbnailSet({ item }: { item: PublishItemModel }) {
               <span className="text-[12px] text-[var(--color-text-secondary)]">{ALL_HELD}</span>
             ) : null}
           </div>
+          <p className="text-[12px] text-[var(--color-text-secondary)]">
+            It starts from the best titles above. New titles it writes are scored by VidIQ, at most{' '}
+            {SET_TITLE_CREDITS_MAX} credits.
+          </p>
           {record?.thumbnailSetNote ? (
             <p className="text-[12px] text-[var(--color-warning)]">{record.thumbnailSetNote}</p>
           ) : null}

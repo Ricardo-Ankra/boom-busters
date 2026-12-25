@@ -19,10 +19,9 @@ vi.mock('@/lib/vidiq-spend', () => ({
   checkVidiqBudget: seam.checkVidiqBudget,
 }))
 vi.mock('@/lib/db', () => ({ db: {} }))
-vi.mock('@/lib/env', () => ({ env: { SECRETS_ENCRYPTION_KEY: 'test' } }))
+
 vi.mock('@boom-busters/db', () => ({
   channelYoutubeConnection: vi.fn(async () => null),
-  vidiqCredential: vi.fn(async () => undefined),
 }))
 
 describe('scoreTitleList', () => {
@@ -59,5 +58,25 @@ describe('scoreTitleList', () => {
     // The duplicate takes the first one's score.
     expect(result.scores['SAME TITLE HERE']).toBe(result.scores['Same title here'])
     expect(result.scores['Same title here']).not.toBe(result.scores['Other title here'])
+  })
+
+  it('hands over each score as it is bought, and skips one no longer needed', async () => {
+    const order: string[] = []
+    seam.spendVidiq.mockImplementation(async () => {
+      order.push('bought')
+      return { data: { score: 70 } }
+    })
+    const result = await scoreTitleList({
+      channelId: 'channel',
+      projectId: 'project',
+      titles: ['One', 'Two', 'Three'],
+      type: 'long',
+      needed: async (title) => title !== 'Two',
+      onScored: async (title) => {
+        order.push(title)
+      },
+    })
+    expect(order).toEqual(['bought', 'One', 'bought', 'Three'])
+    expect(result).toEqual({ scores: { One: 70, Three: 70 }, note: '' })
   })
 })

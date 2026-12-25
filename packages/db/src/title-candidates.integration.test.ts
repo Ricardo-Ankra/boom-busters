@@ -17,6 +17,7 @@ import {
   getTitleCandidate,
   listTitleCandidates,
   removeTitleCandidate,
+  removeUnusedSearchCandidates,
   replaceSearchCandidates,
   setTitleScores,
   unscoredTitleCandidates,
@@ -154,6 +155,8 @@ suite('title candidates', () => {
       expect(row?.text).toBe('After the edit')
       expect(row?.score).toBeNull()
       expect(row?.scoredAt).toBeNull()
+      // The words are the owner's now: no later round of suggestions may take them away.
+      expect(row?.origin).toBe('owner')
       const [kept] = await db.select().from(thumbnails).where(eq(thumbnails.id, thumb.id))
       expect(kept?.pairedTitleId).toBe(title.id)
 
@@ -179,6 +182,21 @@ suite('title candidates', () => {
       // A change of case alone is an edit of itself, not a duplicate.
       const recased = await editTitleCandidate(db, second.id, 'SECOND wording')
       expect(recased.ok).toBe(true)
+    })
+  })
+
+  it('keeps an edited suggestion, and the text it is told to keep, when a new round lands', async () => {
+    await withRecord(async (record) => {
+      const edited = await added(record.id, 'As suggested', 'search')
+      await added(record.id, 'The saved title', 'search')
+      await added(record.id, 'Not used', 'search')
+      await editTitleCandidate(db, edited.id, 'As the owner put it')
+      await replaceSearchCandidates(db, record.id, ['New one'], { keepText: 'the saved title' })
+      expect((await listTitleCandidates(db, record.id)).map((row) => row.text).sort()).toEqual([
+        'As the owner put it',
+        'New one',
+        'The saved title',
+      ])
     })
   })
 
@@ -239,6 +257,33 @@ suite('title candidates', () => {
       expect(left).toContain(planned.id)
       expect(left).not.toContain(stale.id)
       expect(thumb.id).toBeDefined()
+    })
+  })
+
+  it('a second round adds to the first and deletes nothing', async () => {
+    await withRecord(async (record) => {
+      const first = await added(record.id, 'From the first round', 'search')
+      const result = await replaceSearchCandidates(
+        db,
+        record.id,
+        ['From the first round', 'From the second'],
+        { append: true },
+      )
+      expect(result.inserted.map((r) => r.text)).toEqual(['From the second'])
+      expect((await listTitleCandidates(db, record.id)).map((r) => r.id)).toContain(first.id)
+    })
+  })
+
+  it('drops only unused suggestions, whatever ids it is given', async () => {
+    await withRecord(async (record) => {
+      const unused = await added(record.id, 'Unused', 'search')
+      const kept = await added(record.id, 'Not asked for', 'search')
+      const typed = await added(record.id, 'Typed', 'owner')
+      const paired = await added(record.id, 'Paired', 'search')
+      await seedThumbnail(record.id, 0, { pairedTitleId: paired.id })
+      await removeUnusedSearchCandidates(db, record.id, [unused.id, typed.id, paired.id])
+      const left = (await listTitleCandidates(db, record.id)).map((r) => r.id).sort()
+      expect(left).toEqual([kept.id, typed.id, paired.id].sort())
     })
   })
 

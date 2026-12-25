@@ -46,6 +46,8 @@ function variantOf(n: number, over: Partial<VariantProp> = {}): VariantProp {
     thumbnailId: `t${n}`,
     titleId: `c${n}`,
     title: `Title ${n}`,
+    titleScore: null,
+    titleScored: false,
     thumbnailUrl: `https://img/${n}.png`,
     thumbnailNumber: n,
     result: null,

@@ -17,6 +17,7 @@ import {
   ProjectCreatedSchema,
   ProjectMasterReadySchema,
   PublishRequestedSchema,
+  PublishTextRequestedSchema,
   RenderDraftRequestedSchema,
   RenderSettledSchema,
   ScriptReviewRequestedSchema,
@@ -158,6 +159,9 @@ export const events = {
     schema: TeaserShotsRequestedSchema,
   }),
   publishRequested: eventType('publish/requested', { schema: PublishRequestedSchema }),
+  publishTextRequested: eventType('publish/text.requested', {
+    schema: PublishTextRequestedSchema,
+  }),
   thumbnailSetRequested: eventType('thumbnails/set.requested', {
     schema: ThumbnailSetRequestedSchema,
   }),

@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TitleCandidateProp } from '@/lib/line-up-model'
 import type { PublishItemModel, PublishModel, PublishRecordProp } from '@/lib/publish-review'
+import { EMPTY_TEXT_PROP } from '@/lib/publish-text-prop'
 import { ShortEditor } from './short-editor'
 
 // project-controls (for useAction) drags '../actions' in, and with it
@@ -27,6 +28,7 @@ vi.mock('./publish-actions', () => ({
 
 const suggestTitles = vi.fn()
 const scoreAllTitles = vi.fn()
+vi.mock('./text-actions', () => ({ writeVideoText: vi.fn(), chooseSearchPhrase: vi.fn() }))
 vi.mock('./title-actions', () => ({
   suggestTitles: (...args: unknown[]) => suggestTitles(...args),
   scoreAllTitles: (...args: unknown[]) => scoreAllTitles(...args),
@@ -65,6 +67,7 @@ function candidate(id: string, text: string): TitleCandidateProp {
     pairedWith: null,
     inLineUp: false,
     locked: false,
+    lateFigureMs: null,
   }
 }
 
@@ -96,6 +99,7 @@ function record(over: Partial<PublishRecordProp> = {}): PublishRecordProp {
     thumbnailDismissed: [],
     thumbnailSetNote: '',
     planning: false,
+    text: EMPTY_TEXT_PROP,
     testStartedAtIso: null,
     testEndedAtIso: null,
     ...over,
@@ -118,6 +122,7 @@ function item(over: Partial<PublishItemModel> = {}): PublishItemModel {
     styleReferencesLeftOut: null,
     relatedLinkChecked: false,
     spokenText: null,
+    textRunCredits: 60,
     record: record(),
     ...over,
   }
@@ -132,7 +137,6 @@ const model: PublishModel = {
   musicAttribution: null,
   disclaimer: PUBLISH_DISCLAIMER,
   footer: '',
-  hasSearchBrief: false,
   titleScoreCredits: 5,
   tagScoreCredits: 5,
   shortTitleCount: 3,
@@ -208,13 +212,11 @@ describe('ShortEditor', () => {
     expect(suggestTitles).toHaveBeenCalledWith('short', SHORT)
   })
 
-  it('Generate 3 titles names the VidIQ spend before it is confirmed, brief or not', async () => {
+  it('Generate 3 titles names the VidIQ spend before it is confirmed', async () => {
     const user = userEvent.setup()
-    renderEditor({ live: true, model: { hasSearchBrief: false, titleScoreCredits: 5 } })
+    renderEditor({ live: true, model: { titleScoreCredits: 5 } })
     await user.click(screen.getByRole('button', { name: 'Generate 3 titles' }))
-    expect(
-      screen.getByText(/VidIQ scores the 3 titles as a Short at 5 credits each \(about 15\)/),
-    ).toBeInTheDocument()
+    expect(screen.getByText(/as a Short: at most 15 credits/)).toBeInTheDocument()
   })
 
   it('carries the description editor, saving without a title', async () => {
@@ -325,9 +327,9 @@ describe('ShortEditor', () => {
       )
     })
 
-    it('Score all titles (mock) scores the Short when the project has a search brief', async () => {
+    it('Score all titles (mock) scores the Short', async () => {
       const user = userEvent.setup()
-      renderEditor({ item: item({ record: scoredOptions() }), model: { hasSearchBrief: true } })
+      renderEditor({ item: item({ record: scoredOptions() }) })
       await user.click(screen.getByRole('button', { name: 'Score all titles (mock)' }))
       expect(scoreAllTitles).toHaveBeenCalledWith('short', SHORT)
     })
@@ -336,7 +338,6 @@ describe('ShortEditor', () => {
       const user = userEvent.setup()
       renderEditor({
         item: item({ record: scoredOptions() }),
-        model: { hasSearchBrief: true },
         live: true,
       })
       await user.click(screen.getByRole('button', { name: 'Score all titles (about 5 credits)' }))
@@ -346,10 +347,9 @@ describe('ShortEditor', () => {
       expect(scoreAllTitles).toHaveBeenCalledWith('short', SHORT)
     })
 
-    it('offers Score all without a search brief (decision 565), and none when every title is scored', () => {
+    it('offers Score all (decision 565), and none when every title is scored', () => {
       const { unmount } = renderEditor({
         item: item({ record: scoredOptions() }),
-        model: { hasSearchBrief: false },
       })
       expect(screen.getByRole('button', { name: 'Score all titles (mock)' })).toBeInTheDocument()
       unmount()
@@ -357,9 +357,26 @@ describe('ShortEditor', () => {
         item: item({
           record: record({ titles: [{ ...candidate('c1', 'First option'), scored: true }] }),
         }),
-        model: { hasSearchBrief: true },
       })
       expect(screen.queryByRole('button', { name: /Score all titles/ })).toBeNull()
+    })
+
+    it('says how many written titles the fact check left out, and why on a press', async () => {
+      const user = userEvent.setup()
+      renderEditor({
+        item: item({
+          record: record({
+            text: {
+              ...EMPTY_TEXT_PROP,
+              titlesLeftOut: [{ text: 'He Stole It All', reason: 'No claim says he stole.' }],
+            },
+          }),
+        }),
+      })
+      expect(screen.queryByText('No claim says he stole.')).toBeNull()
+      await user.click(screen.getByRole('button', { name: 'Show 1 title left out' }))
+      expect(screen.getByText('He Stole It All')).toBeInTheDocument()
+      expect(screen.getByText('No claim says he stole.')).toBeInTheDocument()
     })
 
     it('shows why the last scoring run stopped', () => {

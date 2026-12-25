@@ -257,9 +257,10 @@ describeDb('thumbnail set (mock mode)', () => {
     recordId = record.id
     await db.delete(publishVariants).where(eq(publishVariants.publishRecordId, recordId))
     await db.delete(thumbnails).where(eq(thumbnails.publishRecordId, recordId))
+    // Another file can leave this record scheduled, which locks its thumbnails.
     await db
       .update(publishRecords)
-      .set({ uploadedThumbKeys: [] })
+      .set({ uploadedThumbKeys: [], status: 'draft' })
       .where(eq(publishRecords.id, recordId))
     await db.delete(costLedger).where(sql`${costLedger.meta}->>'kind' = 'thumbnail'`)
   })
@@ -526,6 +527,41 @@ describeDb('thumbnail set (mock mode)', () => {
       )
       expect(written).toContain('"The Atlas bet" (VidIQ 71)')
       expect(written).toContain('"Inside the round" (not scored)')
+    })
+
+    it('the planner reads the titles best first', async () => {
+      await db.insert(titleCandidates).values([
+        { publishRecordId: recordId, text: 'Not scored yet', origin: 'search' },
+        {
+          publishRecordId: recordId,
+          text: 'The lower one',
+          origin: 'search',
+          score: 55,
+          scoredAt: new Date(),
+        },
+        {
+          publishRecordId: recordId,
+          text: 'The higher one',
+          origin: 'owner',
+          score: 74,
+          scoredAt: new Date(),
+        },
+      ])
+      answer.callForAnswer.mockResolvedValue({
+        ok: true,
+        value: [planned('object'), planned('moment'), planned('figure')],
+        calls: 1,
+      })
+      await planThumbnailSet({ projectId: FIXTURE_PROJECT_ID, publishRecordId: recordId })
+      const { messages } = answer.callForAnswer.mock.calls[0]![0].request as {
+        messages: { content: string }[]
+      }
+      const written = messages.find((m) => m.content.startsWith('Titles already written'))!.content
+      expect(written.split('\n').slice(1, 4)).toEqual([
+        '"The higher one" (VidIQ 74)',
+        '"The lower one" (VidIQ 55)',
+        '"Not scored yet" (not scored)',
+      ])
     })
 
     it('asks once more when a package is dropped, never twice', async () => {

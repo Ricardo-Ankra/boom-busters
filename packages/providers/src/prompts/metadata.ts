@@ -76,7 +76,7 @@ function spokenExcerpt(text: string, max = NARRATION_EXCERPT_MAX): string {
 const quotedKeyword = (text: string): string =>
   literalBibleText(JSON.stringify(maskFigures(searchBriefLine(text))))
 
-/** The brief's subject, one quoted line, figures left as typed. */
+/** The brief's subject, or a phrase chosen for this video: one quoted line, figures left as typed. */
 const quotedSubject = (text: string): string =>
   literalBibleText(JSON.stringify(searchBriefLine(text)))
 
@@ -87,6 +87,12 @@ const quotedList = (texts: readonly string[], separator: string): string =>
     .map(quotedKeyword)
     .join(separator)
 
+/** The brief's target keyword, quoted, or null without one. */
+const briefKeyword = (brief: SearchBrief | null | undefined): string | null =>
+  brief?.targetKeyword && searchBriefLine(brief.targetKeyword.keyword) !== ''
+    ? quotedKeyword(brief.targetKeyword.keyword)
+    : null
+
 /**
  * What the search brief adds to the titles' rules; nothing, not even a blank
  * line, without a brief. A master gets the target keyword, two secondary
@@ -96,20 +102,25 @@ function titleSearchRules(
   brief: SearchBrief | null | undefined,
   target: 'master' | 'short',
   ranked = false,
+  searchPhrase?: string,
 ): string {
-  if (!brief) return ''
-  const keyword =
-    brief.targetKeyword && searchBriefLine(brief.targetKeyword.keyword) !== ''
-      ? quotedKeyword(brief.targetKeyword.keyword)
-      : null
+  // The phrase chosen for this film or Short (decision 579) stands in for the
+  // brief's own: a Short has one of its own, and a film may have no brief.
+  const own = searchPhrase !== undefined && searchBriefLine(searchPhrase) !== ''
+  if (!brief && !own) return ''
+  const keyword = own ? quotedSubject(searchPhrase) : briefKeyword(brief)
   if (target === 'short') {
-    return keyword
-      ? `\n- The full film is searched for as ${keyword}: use the phrase only where it fits what the Short says.`
-      : ''
+    if (!keyword) return ''
+    return own
+      ? `\n- People search for what this Short is about as ${keyword}: at least two of the titles use those words, in any order, as people say them.`
+      : `\n- The full film is searched for as ${keyword}: use the phrase only where it fits what the Short says.`
   }
-  const subject = searchBriefLine(brief.subject) ? quotedSubject(brief.subject) : null
-  const related = quotedList(brief.secondaryKeywords.map((row) => row.keyword).slice(0, 2), ', ')
-  const patterns = quotedList(brief.titlePatterns, '; ')
+  const subject = brief && searchBriefLine(brief.subject) ? quotedSubject(brief.subject) : null
+  const related = quotedList(
+    (brief?.secondaryKeywords ?? []).map((row) => row.keyword).slice(0, 2),
+    ', ',
+  )
+  const patterns = quotedList(brief?.titlePatterns ?? [], '; ')
   const lines = [
     ...(keyword ? [`- The film is searched for as ${keyword}.`] : []),
     ...(related ? [`- Related searches: ${related}.`] : []),
@@ -133,34 +144,33 @@ function titleSearchRules(
 }
 
 /**
- * What the search brief adds to the description's rules; nothing without one.
- * The body's shape is a master's: a Short's body has its own.
+ * What the search phrase and the brief add to the description's rules; nothing
+ * without either. The body's shape is a master's: a Short's body has its own.
+ *
+ * The first sentence has one job (decision 579). It used to be asked for the
+ * subject with its figures, the exact phrase, a channel keyword and a dated
+ * scene at once, and wrote "Inflection AI Microsoft acquihire what happened is
+ * the question". The channel's keywords now stay in the tags.
  */
 function descriptionSearchRules(
   brief: SearchBrief | null | undefined,
   target: 'master' | 'short',
-  channelKeywords: readonly string[] = [],
   intent?: 'tension' | 'calm',
+  searchPhrase?: string,
 ): string {
-  const channelKeywordList = target === 'master' ? quotedList(channelKeywords, ', ') : ''
-  const channelLine =
-    channelKeywordList === ''
-      ? []
-      : [
-          `- One of these also appears within the first 150 characters of "body", where it reads naturally: ${channelKeywordList}.`,
-        ]
-  if (!brief) return channelLine.length > 0 ? `\n${channelLine.join('\n')}` : ''
-  const keyword =
-    brief.targetKeyword && searchBriefLine(brief.targetKeyword.keyword) !== ''
-      ? quotedKeyword(brief.targetKeyword.keyword)
-      : null
+  const own = searchPhrase !== undefined && searchBriefLine(searchPhrase) !== ''
+  const keyword = own ? quotedSubject(searchPhrase) : briefKeyword(brief)
   const related = quotedList(
-    brief.secondaryKeywords.map((row) => row.keyword),
+    (brief?.secondaryKeywords ?? []).map((row) => row.keyword),
     ', ',
   )
-  const questions = quotedList(brief.searchedQuestions, '; ')
+  const questions = quotedList(brief?.searchedQuestions ?? [], '; ')
   const lines = [
-    ...(keyword ? [`- The film is searched for as ${keyword}.`] : []),
+    ...(keyword
+      ? [
+          `- ${own && target === 'short' ? 'People search for what this Short is about as' : 'The film is searched for as'} ${keyword}.`,
+        ]
+      : []),
     ...(related ? [`- Related searches: ${related}.`] : []),
     ...(questions
       ? [
@@ -169,18 +179,17 @@ function descriptionSearchRules(
       : []),
     ...(keyword
       ? [
-          `- The phrase ${keyword} appears within the first 150 characters of "body", the part search shows.`,
+          `- The words of ${keyword} are in the first 150 characters of "body", the part search shows: in any order, as ordinary speech, never pasted in as a string of search words.`,
         ]
       : []),
-    ...(target === 'master'
+    ...(brief && target === 'master'
       ? [
-          '- "body" follows the shape the winning videos on this subject share: an opening dated scene with one figure taken from the claims, a line saying this is the full story, and ' +
+          '- After its first sentence, "body" follows the shape the winning videos on this subject share: a dated scene with one figure taken from the claims, a line saying this is the full story, and ' +
             (intent === 'calm'
               ? 'a closing line saying what the telling covers.'
               : 'a closing question that invites a comment.'),
         ]
       : []),
-    ...channelLine,
   ]
   return lines.length > 0 ? `\n${lines.join('\n')}` : ''
 }
@@ -206,6 +215,8 @@ interface TitleRulesInput {
   bible: BibleInUse
   target: 'master' | 'short'
   searchBrief?: SearchBrief | null
+  /** The phrase this film or Short is written around (decision 579); absent leaves the brief's. */
+  searchPhrase?: string
   titleFrame?: { pattern: string; required: readonly string[] }
   intent?: 'tension' | 'calm'
   /** True for a Short written from its own narration. */
@@ -242,7 +253,7 @@ function titleRuleParts(input: TitleRulesInput): { before: string; after: string
       : input.intent === 'calm'
         ? '- These are for the full telling: they can breathe, but name the topic plainly; no cliffhanger, shock or urgency words.'
         : '- These are for the full documentary: they can breathe, but the stakes must be in the first half.'
-  }${titleSearchRules(input.searchBrief, input.target, input.ranked)}${input.target === 'master' ? titleFrameRules(input.titleFrame) : ''}`
+  }${titleSearchRules(input.searchBrief, input.target, input.ranked, input.searchPhrase)}${input.target === 'master' ? titleFrameRules(input.titleFrame) : ''}`
   return { before, after }
 }
 
@@ -255,6 +266,42 @@ function titleRuleParts(input: TitleRulesInput): { before: string; after: string
 export function titleRules(input: TitleRulesInput): string {
   const { before, after } = titleRuleParts(input)
   return `${before}\n${after}`
+}
+
+export interface TitleSecondRound {
+  /** How many more titles to write. */
+  count: number
+  /** The titles that passed the fact check, with VidIQ's score; null when it was not scored. */
+  written: readonly { text: string; score: number | null }[]
+  /** The titles the fact check refused, and why. */
+  refused: readonly { text: string; reason: string }[]
+}
+
+/**
+ * The second round's own message (decision 579). It asks for other angles on
+ * the same facts and never for a higher score: VidIQ reads only the words, and
+ * in the trial its highest scores went to titles that claimed too much.
+ */
+function secondRoundMessage(round: TitleSecondRound): string {
+  const written = round.written.map(
+    (title) =>
+      `- ${JSON.stringify(title.text)}${title.score === null ? '' : ` (${title.score} of 100)`}`,
+  )
+  const refused = round.refused.map((title) => `- ${JSON.stringify(title.text)}: ${title.reason}`)
+  return [
+    ...(written.length > 0
+      ? [
+          `These titles are already written. The number is one tool's guess at interest, from the words alone:\n${written.join('\n')}`,
+        ]
+      : []),
+    ...(refused.length > 0
+      ? [`These were refused because the claims do not support them:\n${refused.join('\n')}`]
+      : []),
+    `Write ${round.count} new titles that come at the same facts from different angles: another
+person, moment, figure, consequence or question from the claims. Do not reword a title above.
+The numbers only show which angles are already covered well. A title that says more than the
+claims do is refused however interesting it sounds.`,
+  ].join('\n\n')
 }
 
 export function buildTitlesRequest(input: {
@@ -285,12 +332,17 @@ export function buildTitlesRequest(input: {
   shortText?: string
   /** The case's search brief; absent or null changes nothing in the prompt. */
   searchBrief?: SearchBrief | null
+  /** The phrase this film or Short is written around (decision 579); absent leaves the brief's. */
+  searchPhrase?: string
   /** The format's title pattern, filled, for a master; absent changes nothing in the prompt. */
   titleFrame?: { pattern: string; required: readonly string[] }
   /** The format's intent; absent or 'tension' is the documentary playbook. */
   intent?: 'tension' | 'calm'
+  /** A second round: what the first one wrote, and how many more to write. */
+  secondRound?: TitleSecondRound
 }): LLMTaskRequest {
-  const shape = `Return JSON: {"titles": ["...", ...]} — exactly ${titleOptionCount(input.target)} strings.`
+  const count = input.secondRound?.count ?? titleOptionCount(input.target)
+  const shape = `Return JSON: {"titles": ["...", ...]} — exactly ${count} strings.`
   const clip =
     input.target === 'short' && input.shortText
       ? spokenExcerpt(input.shortText, SHORT_NARRATION_MAX)
@@ -299,6 +351,7 @@ export function buildTitlesRequest(input: {
     bible: input.bible,
     target: input.target,
     searchBrief: input.searchBrief,
+    searchPhrase: input.searchPhrase,
     titleFrame: input.titleFrame,
     intent: input.intent,
     shortClip: clip !== null,
@@ -321,33 +374,43 @@ ${rules.before}
 ${rules.after}${exampleEntriesBlock("The channel's own titles, for the style", input.bible.bible.titles)}`,
       input.bible,
     ),
-    messages: clip
-      ? [
-          {
-            role: 'user',
-            content:
-              `Case: ${input.caseTitle}\n` +
-              `Working title: ${input.workingTitle}\n\n` +
-              `What this Short says:\n${clip}`,
-          },
-          {
-            role: 'user',
-            content: `Claims, for checking facts only:\n${claimList(input.claims ?? [])}`,
-          },
-        ]
-      : [
-          {
-            role: 'user',
-            content:
-              `Case: ${input.caseTitle}\n` +
-              `Working title: ${input.workingTitle}\n\n` +
-              `Opening hook:\n${input.hook}`,
-          },
-          ...(input.centralQuestion
-            ? [{ role: 'user' as const, content: `The film's question: ${input.centralQuestion}` }]
-            : []),
-          { role: 'user', content: `Claims:\n${claimList(input.claims ?? [])}` },
-        ],
+    messages: [
+      ...(clip
+        ? [
+            {
+              role: 'user' as const,
+              content:
+                `Case: ${input.caseTitle}\n` +
+                `Working title: ${input.workingTitle}\n\n` +
+                `What this Short says:\n${clip}`,
+            },
+            {
+              role: 'user' as const,
+              content: `Claims, for checking facts only:\n${claimList(input.claims ?? [])}`,
+            },
+          ]
+        : [
+            {
+              role: 'user' as const,
+              content:
+                `Case: ${input.caseTitle}\n` +
+                `Working title: ${input.workingTitle}\n\n` +
+                `Opening hook:\n${input.hook}`,
+            },
+            ...(input.centralQuestion
+              ? [
+                  {
+                    role: 'user' as const,
+                    content: `The film's question: ${input.centralQuestion}`,
+                  },
+                ]
+              : []),
+            { role: 'user' as const, content: `Claims:\n${claimList(input.claims ?? [])}` },
+          ]),
+      ...(input.secondRound
+        ? [{ role: 'user' as const, content: secondRoundMessage(input.secondRound) }]
+        : []),
+    ],
     maxTokens: outputBudget(1000),
   }
 }
@@ -369,6 +432,14 @@ export interface DescriptionAnswer {
   tags: string[]
 }
 
+/** The one rewrite a description gets, told what was wrong (decision 579). */
+const rewriteMessage = (rewrite: { body: string; problems: readonly string[] }): string =>
+  `You already wrote this "body":\n${rewrite.body}\n\nIt was refused:\n${rewrite.problems
+    .map((problem) => `- ${problem}`)
+    .join(
+      '\n',
+    )}\n\nWrite the whole JSON again with every one of those put right. Everything else still follows the rules.`
+
 /**
  * The search description (decision 303): the opening paragraphs, a gloss per
  * chapter, three hashtags and the tag list, written for the words people
@@ -389,10 +460,12 @@ export function buildDescriptionRequest(input: {
   shortText?: string
   /** The case's search brief; absent or null changes nothing in the prompt. */
   searchBrief?: SearchBrief | null
-  /** The format's and pillar's keywords; a master is asked to work one in early. Absent or empty changes nothing. */
-  channelKeywords?: readonly string[]
+  /** The phrase this film or Short is written around (decision 579); absent leaves the brief's. */
+  searchPhrase?: string
   /** The format's intent; absent or 'tension' is the documentary playbook. */
   intent?: 'tension' | 'calm'
+  /** An opening that failed its checks, to be written again. */
+  rewrite?: { body: string; problems: readonly string[] }
 }): LLMTaskRequest {
   const glossCount = input.target === 'master' ? input.chapters.length : 0
   const clip =
@@ -416,11 +489,14 @@ Rules:
   figures, dates, quotes or names.
 - ${
         input.target === 'master'
-          ? `"body" is two short paragraphs. The first sentence names [[example:metadata-description-opening]], with the figures that matter. The
+          ? `"body" is two short paragraphs. The first sentence says what happened, and to whom, in plain
+  English: one complete sentence a person would say aloud, and never the title again. The
+  first paragraph names [[example:metadata-description-opening]], with the figures that matter. The
   second paragraph says what the film covers, in the order it covers it.`
           : `"body" is two or three sentences for a vertical Short, about what this
   Short says rather than the whole case: the first sentence names the ${literalBibleText(noun(input.bible.bible, 'singular'))}
-  and the moment, fact or question the Short shows. The last sentence says the
+  or person and says the moment, fact or question the Short shows, in plain English,
+  as one complete sentence and never the title again. The last sentence says the
   full documentary is on the channel. The claim list covers the whole film and
   is only for checking facts.`
       }
@@ -432,38 +508,41 @@ Rules:
   first${clip ? ', then what this Short is about' : ''}.
 - "tags": 8 to ${TAGS_COUNT_MAX} search phrases, each under 30 characters: [[example:metadata-tag-kinds]]${
         clip ? ', leading with the ones this Short names' : ''
-      }.${descriptionSearchRules(input.searchBrief, input.target, input.channelKeywords, input.intent)}`,
+      }.${descriptionSearchRules(input.searchBrief, input.target, input.intent, input.searchPhrase)}`,
       input.bible,
     ),
-    messages: clip
-      ? [
-          // The Short first and the claims after, as a check: led by the
-          // claim list, every Short was described as the whole case.
-          { role: 'user', content: `What this Short says:\n${clip}` },
-          {
-            role: 'user',
-            content: `Claims, for checking facts only:\n${claimList(input.claims)}`,
-          },
-        ]
-      : [
-          { role: 'user', content: `Claims:\n${claimList(input.claims)}` },
-          {
-            role: 'user',
-            content: [
-              input.centralQuestion ? `The film's question: ${input.centralQuestion}` : null,
-              input.chapters.length > 0
-                ? `Chapters:\n${input.chapters
-                    .map(
-                      (chapter, index) =>
-                        `${index + 1}. ${chapter.title}\n${spokenExcerpt(chapter.text)}`,
-                    )
-                    .join('\n\n')}`
-                : null,
-            ]
-              .filter((part): part is string => part !== null)
-              .join('\n\n'),
-          },
-        ],
+    messages: [
+      ...(clip
+        ? [
+            // The Short first and the claims after, as a check: led by the
+            // claim list, every Short was described as the whole case.
+            { role: 'user' as const, content: `What this Short says:\n${clip}` },
+            {
+              role: 'user' as const,
+              content: `Claims, for checking facts only:\n${claimList(input.claims)}`,
+            },
+          ]
+        : [
+            { role: 'user' as const, content: `Claims:\n${claimList(input.claims)}` },
+            {
+              role: 'user' as const,
+              content: [
+                input.centralQuestion ? `The film's question: ${input.centralQuestion}` : null,
+                input.chapters.length > 0
+                  ? `Chapters:\n${input.chapters
+                      .map(
+                        (chapter, index) =>
+                          `${index + 1}. ${chapter.title}\n${spokenExcerpt(chapter.text)}`,
+                      )
+                      .join('\n\n')}`
+                  : null,
+              ]
+                .filter((part): part is string => part !== null)
+                .join('\n\n'),
+            },
+          ]),
+      ...(input.rewrite ? [{ role: 'user' as const, content: rewriteMessage(input.rewrite) }] : []),
+    ],
     maxTokens: outputBudget(1500),
   }
 }

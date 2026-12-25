@@ -5,6 +5,7 @@ import { Save, Sparkles } from 'lucide-react'
 import {
   CHAPTER_GLOSS_MAX,
   composeDescription,
+  describedText,
   formatTimestamp,
   splitHashtags,
   spokenWordSet,
@@ -46,7 +47,7 @@ export function DescriptionEditor({
   item: PublishItemModel
   model: PublishModel
   live: boolean
-  /** The upload is in flight and has read the text: every field and button is inert. */
+  /** An upload has read the text, or a run is writing it: every field and button is inert. */
   disabled: boolean
 }) {
   const { act, busy, pressed } = useAction()
@@ -114,6 +115,10 @@ export function DescriptionEditor({
         : `This opening was written before the current script; the film is now script v${model.scriptVersion}.`
       : null
 
+  // A check speaks only for the words it read (decision 579), and mock mode reads none.
+  const check = live ? (record?.text.descriptionCheck ?? null) : null
+  const checkCurrent = check !== null && check.text === describedText(body, glosses)
+
   const needsOwn = !isMaster && !hasOwnDescription(body, model.hook)
 
   const onYoutube =
@@ -153,7 +158,7 @@ export function DescriptionEditor({
               </>
             }
             confirmLabel="Write it"
-            consequence="One small model call, a fraction of a cent. It replaces the opening, the chapter notes, the hashtags and the tags it wrote before. Tags you typed stay."
+            consequence="Two to four small model calls, a few cents at most: it is written, checked against the research, and written once more if a check fails. It replaces the opening, the chapter notes, the hashtags and the tags it wrote before. Tags you typed stay."
             confirmVariant="primary"
             busy={pressed === 'description'}
             disabled={busy || disabled}
@@ -199,6 +204,25 @@ export function DescriptionEditor({
             className="rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-[13px] text-[var(--color-text-primary)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] disabled:opacity-60"
           />
         </label>
+
+        {check === null ? null : !checkCurrent ? (
+          <p className="text-[12px] text-[var(--color-text-secondary)]">
+            Edited since it was checked against the research.
+          </p>
+        ) : check.problems.length === 0 ? (
+          <p className="text-[12px] text-[var(--color-text-secondary)]">
+            Checked against the research: nothing wrong was found.
+          </p>
+        ) : (
+          <div className="flex flex-col gap-1 text-[12px] text-[var(--color-warning)]">
+            <p>Checked against the research. Look at this before you publish:</p>
+            <ul className="flex list-disc flex-col gap-0.5 pl-4">
+              {check.problems.map((problem) => (
+                <li key={problem}>{problem}</li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         {isMaster && model.chapters.length > 0 ? (
           <fieldset className="flex flex-col gap-1.5">

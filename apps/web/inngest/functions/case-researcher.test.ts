@@ -605,7 +605,7 @@ describeDb('case-researcher (mock mode)', () => {
       await updateCase(db, caseId, { seedKeywords: seeds })
       const { result } = await engine.execute(request())
       expect(result).toMatchObject({ outcome: 'researched' })
-      const exact = (await db.select().from(vidiqCredits))
+      const exact = (await db.select().from(vidiqCredits).orderBy(vidiqCredits.occurredAt))
         .filter((r) => (r.args as { mode?: string }).mode === 'research')
         .map((r) => (r.args as { keyword: string }).keyword)
       expect(exact).toEqual([SUBJECT, ...seeds])
