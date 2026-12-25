@@ -72,9 +72,9 @@ describe('unsupportedFigures', () => {
 
 describe('phraseInOpening', () => {
   it("finds the phrase's words in any order", () => {
-    expect(phraseInOpening('The CEO of Inflection AI left for Microsoft.', 'inflection ai ceo')).toBe(
-      true,
-    )
+    expect(
+      phraseInOpening('The CEO of Inflection AI left for Microsoft.', 'inflection ai ceo'),
+    ).toBe(true)
   })
 
   it('does not read past the first 150 characters', () => {
@@ -104,9 +104,9 @@ describe('namesSubject', () => {
   })
 
   it('does not take a word inside another word for the name', () => {
-    expect(namesSubject('A Metaphor for Greed', { phrase: null, subject: 'Meta', people: [] })).toBe(
-      false,
-    )
+    expect(
+      namesSubject('A Metaphor for Greed', { phrase: null, subject: 'Meta', people: [] }),
+    ).toBe(false)
   })
 })
 
