@@ -15,7 +15,6 @@ import {
   listVariants,
   mergePublishMetadata,
   requestLinkComment,
-  listCastMembers,
   addUploadedThumbnail,
   channelForProject,
   scheduledPublishItems,
@@ -24,56 +23,37 @@ import {
   updatePublishRecord,
 } from '@boom-busters/db'
 import type { PublishRecordRow } from '@boom-busters/db'
-import type { SearchBrief, TagScore } from '@boom-busters/schemas'
 import {
   benchLocked,
   CHAPTER_GLOSS_MAX,
-  channelTagsWithin,
   HASHTAGS_MAX,
-  dropFixedParagraphs,
-  normaliseHashtag,
   THUMBNAILS_MAX,
   thumbnailInFlight,
   splitHashtags,
   PublishDraftSchema,
   PublishMetadataSchema,
   setBeingPlanned,
-  spokenWordSet,
-  stripNarrationMarkup,
   tagBudgetMessage,
   UlidSchema,
   YOUTUBE_TAGS_MAX_CHARS,
   youtubeTagChars,
 } from '@boom-busters/schemas'
-import {
-  buildDescriptionRequest,
-  mockDescription,
-  mockProvidersEnabled,
-  parseDescriptionAnswer,
-} from '@boom-busters/providers'
-import type { DescriptionAnswer } from '@boom-busters/providers'
+import { mockProvidersEnabled } from '@boom-busters/providers'
 import { revalidatePath } from 'next/cache'
 import { db } from '@/lib/db'
 import { movePublishAt } from '@/lib/youtube'
 import { youtubeAccessFor } from '@/lib/youtube-access'
 import { composeUploadText } from '@/lib/upload-text'
-import { callForAnswer } from '@/lib/answer'
-import { completeForProject } from '@/lib/answer-call'
-import { descriptionIngredients } from '@/lib/publish-review'
-import { metadataGrounding } from '@/lib/publish-grounding'
-import { shortNarration } from '@/lib/title-drafting'
-import { pillarOf } from '@/lib/pillar'
+import { loadTextContext } from '@/lib/text-context'
+import { writeDescription } from '@/lib/description-writing'
 import { testRunningReason } from '@/lib/test-running'
 import { clashAt, clashRefusal } from '@/lib/slot-clash'
-import { searchTags } from '@/lib/search-tags'
-import { orderShortTags } from '@/lib/short-tags'
 import { scoreTagList } from '@/lib/tag-scoring'
 import { readThumbnailUpload } from '@/lib/thumbnail-upload-file'
 import { deleteObject, putObject, R2_PREFIX, storageConfigured } from '@/lib/storage'
 import { THUMB_LIMIT } from '@/lib/thumbnail-rules'
 import { inngest } from '@/inngest/client'
 import {
-  completeFrozenBible,
   editableReason,
   parseTarget,
   projectIdOf,
@@ -188,56 +168,11 @@ export async function savePublishDraft(
   return { ok: true }
 }
 
-/** Each text once, case-insensitively, the first spelling kept. */
-function uniqueNoCase(texts: readonly string[]): string[] {
-  const seen = new Set<string>()
-  return texts.filter((text) => {
-    const key = text.toLowerCase()
-    if (seen.has(key)) return false
-    seen.add(key)
-    return true
-  })
-}
-
-/** The owner's tags first, then the written ones, inside YouTube's 500 characters as YouTube counts them. */
-function joinTags(kept: readonly string[], written: readonly string[]): string[] {
-  const tags: string[] = []
-  const seen = new Set<string>()
-  for (const tag of [...kept, ...written]) {
-    const key = tag.toLowerCase()
-    if (seen.has(key)) continue
-    if (youtubeTagChars([...tags, tag]) > YOUTUBE_TAGS_MAX_CHARS || tags.length >= 60) break
-    seen.add(key)
-    tags.push(tag)
-  }
-  return tags
-}
-
 /**
- * A tag's VidIQ overall score, for a Short's film-wide tags (decision 564):
- * the owner's Score tags reading first, else the brief's own measure of the
- * keyword, else none.
- */
-function tagScoreOf(
-  brief: SearchBrief | null,
-  scored: Readonly<Record<string, TagScore>>,
-): (tag: string) => number | null {
-  const measured = new Map<string, number | null>()
-  for (const row of brief ? [brief.targetKeyword, ...brief.secondaryKeywords] : []) {
-    if (row) measured.set(row.keyword.trim().toLowerCase(), row.overall)
-  }
-  return (tag) => {
-    const key = tag.trim().toLowerCase()
-    const own = Object.hasOwn(scored, key) ? scored[key]!.overall : null
-    return own ?? measured.get(key) ?? null
-  }
-}
-
-/**
- * The search description (decision 303): the opening, a gloss per chapter,
- * three hashtags and tags, written from the claim list and the film itself,
- * never from the pitch title. One metadata-tier call; mock mode answers
- * locally. Everything it writes stays editable before scheduling.
+ * The search description (decisions 303 and 579): the opening, a gloss per
+ * chapter, three hashtags and tags, checked against the research and written
+ * again once when a check fails. Mock mode answers locally. Everything it
+ * writes stays editable before scheduling.
  */
 export async function generateDescription(
   targetType: string,
@@ -247,154 +182,15 @@ export async function generateDescription(
   const invalid = parseTarget(targetType, targetId)
   if (invalid) return invalid
   const type = targetType as 'master' | 'short'
-
   const projectId = await projectIdOf(type, targetId)
   if (!projectId) return { ok: false, error: 'Unknown target' }
-
-  const record = await ensurePublishRecord(db, type, targetId)
-  const blocked = textEditableReason(record)
+  const blocked = textEditableReason(await ensurePublishRecord(db, type, targetId))
   if (blocked) return { ok: false, error: blocked }
 
-  const bibleGate = await completeFrozenBible(projectId)
-  if (!('frozen' in bibleGate)) return bibleGate
-
-  // The brief the project froze (null for a project started without one).
-  const project = await getProject(db, projectId)
-  const brief = project?.searchBrief ?? null
-  const cast = brief ? (await listCastMembers(db, projectId)).map((member) => member.name) : []
-
-  const [grounding, ingredients, sources] = await Promise.all([
-    metadataGrounding(projectId),
-    descriptionIngredients(db, projectId),
-    latestScriptParagraphSources(db, projectId),
-  ])
-  const { bible, format } = bibleGate.frozen
-  const textOf = new Map(sources.chapters.map((chapter) => [chapter.id, chapter.contentMd]))
-  // The format's fixed lines are the owner's words, not the film's content: the
-  // description never sees them. `textOf` stays whole for the Short's paragraph indexes.
-  const chapters =
-    type === 'master'
-      ? ingredients.chapters.map((chapter) => ({
-          title: chapter.title,
-          text: dropFixedParagraphs(textOf.get(chapter.id) ?? '', format),
-        }))
-      : []
-  const shortText = type === 'short' ? await shortNarration(targetId, textOf) : undefined
-
-  // The format's keywords, then the pillar's, once each: what a master's body and
-  // tags are asked to carry.
-  const pillarKeywords = pillarOf(bible, project?.caseCategory)?.keywords ?? []
-  const channelKeywords = uniqueNoCase([...format.keywords, ...pillarKeywords])
-
-  let answer: DescriptionAnswer
-  if (mockProvidersEnabled()) {
-    answer = mockDescription(chapters.length)
-  } else {
-    try {
-      const { frozen } = bibleGate
-      const written = await callForAnswer({
-        request: buildDescriptionRequest({
-          bible: frozen,
-          channelName: frozen.name,
-          target: type,
-          claims: grounding.claims,
-          ...(grounding.centralQuestion ? { centralQuestion: grounding.centralQuestion } : {}),
-          chapters,
-          ...(shortText ? { shortText } : {}),
-          ...(brief ? { searchBrief: brief } : {}),
-          ...(type === 'master' ? { channelKeywords } : {}),
-          intent: format.intent,
-        }),
-        parse: (text, note) => parseDescriptionAnswer(text, chapters.length, note),
-        complete: completeForProject(projectId, { estimateOutputTokens: 800 }),
-      })
-      if (!written.ok) {
-        return { ok: false, error: `The description could not be written: ${written.issue}` }
-      }
-      answer = written.value
-    } catch (error) {
-      return {
-        ok: false,
-        error: `The description could not be written: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      }
-    }
-  }
-
-  const stored = PublishDraftSchema.safeParse(record.metadata)
-  // The channel's tags, then the format's and pillar's keywords, then the brief's
-  // own go after the owner's and before the model's (spec 6.7, 7.5). A Short keeps
-  // the owner's, the brief's and the model's alone, in the Short's own order
-  // (decision 564): what it names first, the film-wide phrases last and fewest.
-  const fromBrief = brief ? searchTags(brief, cast, type === 'master' ? channelKeywords : []) : []
-  const channelFirst =
-    type === 'master' ? channelTagsWithin(bible.channelTags) : { kept: [], dropped: [] }
-  const channelCandidates = uniqueNoCase([
-    ...channelFirst.kept,
-    ...(type === 'master' ? channelKeywords : []),
-  ])
-  // What the last write added is replaced, not kept as if the owner typed it
-  // (decision 575): kept, it filled the 500 characters and shut the new tags out.
-  const writtenBefore = new Set(
-    (stored.success
-      ? [...stored.data.writtenTags, ...stored.data.searchTags, ...stored.data.channelTags]
-      : []
-    ).map((tag) => tag.toLowerCase()),
-  )
-  const kept = (stored.success ? stored.data.tags : []).filter(
-    (tag) => !writtenBefore.has(tag.toLowerCase()),
-  )
-  const tags =
-    type === 'short'
-      ? orderShortTags({
-          spoken: spokenWordSet(stripNarrationMarkup(shortText ?? '')),
-          kept,
-          written: answer.tags,
-          fromBrief,
-          scoreOf: tagScoreOf(brief, stored.success ? stored.data.tagScores : {}),
-        }).tags
-      : joinTags(kept, [...channelCandidates, ...fromBrief, ...answer.tags])
-  const inTags = new Set(tags.map((tag) => tag.toLowerCase()))
-  const typed = new Set(kept.map((tag) => tag.toLowerCase()))
-  // Only the channel, format and pillar tags that made the list are marked as the channel's.
-  const channelTags = channelCandidates.filter((tag) => inTags.has(tag.toLowerCase()))
-  const own = normaliseHashtag(bible.channelHashtag)
-  const hashtags =
-    type === 'master' && own !== ''
-      ? [
-          own,
-          ...answer.hashtags
-            .filter((tag) => normaliseHashtag(tag).toLowerCase() !== own.toLowerCase())
-            .slice(0, HASHTAGS_MAX - 1),
-        ]
-      : answer.hashtags
-  const patch = {
-    descriptionBody: answer.body,
-    bodyScriptVersion: grounding.scriptVersion,
-    ...(type === 'master'
-      ? {
-          chapterGlosses: Object.fromEntries(
-            ingredients.chapters.map((chapter, index) => [
-              chapter.id,
-              answer.chapterGlosses[index] ?? '',
-            ]),
-          ),
-        }
-      : {}),
-    hashtags,
-    tags,
-    writtenTags: tags.filter((tag) => !typed.has(tag.toLowerCase())),
-    searchTags: fromBrief,
-    channelTags,
-    channelTagsDropped: channelFirst.dropped,
-  }
-  // A patch the draft schema would refuse would make the whole draft unreadable
-  // at upload, which would then fall back to the pitch title (decision 303, review).
-  if (!PublishDraftSchema.safeParse({ ...record.metadata, ...patch }).success) {
-    return { ok: false, error: "The written description does not fit YouTube's limits." }
-  }
-  await mergeDraft(record, patch)
+  const loaded = await loadTextContext(type, targetId)
+  if (!loaded.ok) return loaded
+  const written = await writeDescription(loaded.context)
+  if (!written.ok) return written
   revalidatePath(`/projects/${projectId}`)
   return { ok: true }
 }

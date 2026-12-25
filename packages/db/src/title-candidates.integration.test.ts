@@ -17,6 +17,7 @@ import {
   getTitleCandidate,
   listTitleCandidates,
   removeTitleCandidate,
+  removeUnusedSearchCandidates,
   replaceSearchCandidates,
   setTitleScores,
   unscoredTitleCandidates,
@@ -239,6 +240,33 @@ suite('title candidates', () => {
       expect(left).toContain(planned.id)
       expect(left).not.toContain(stale.id)
       expect(thumb.id).toBeDefined()
+    })
+  })
+
+  it('a second round adds to the first and deletes nothing', async () => {
+    await withRecord(async (record) => {
+      const first = await added(record.id, 'From the first round', 'search')
+      const result = await replaceSearchCandidates(
+        db,
+        record.id,
+        ['From the first round', 'From the second'],
+        { append: true },
+      )
+      expect(result.inserted.map((r) => r.text)).toEqual(['From the second'])
+      expect((await listTitleCandidates(db, record.id)).map((r) => r.id)).toContain(first.id)
+    })
+  })
+
+  it('drops only unused suggestions, whatever ids it is given', async () => {
+    await withRecord(async (record) => {
+      const unused = await added(record.id, 'Unused', 'search')
+      const kept = await added(record.id, 'Not asked for', 'search')
+      const typed = await added(record.id, 'Typed', 'owner')
+      const paired = await added(record.id, 'Paired', 'search')
+      await seedThumbnail(record.id, 0, { pairedTitleId: paired.id })
+      await removeUnusedSearchCandidates(db, record.id, [unused.id, typed.id, paired.id])
+      const left = (await listTitleCandidates(db, record.id)).map((r) => r.id).sort()
+      expect(left).toEqual([kept.id, typed.id, paired.id].sort())
     })
   })
 

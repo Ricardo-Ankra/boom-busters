@@ -218,6 +218,27 @@ const wordsOf = (text: string): string[] =>
     .replace(/[\u0300-\u036f]/g, '')
     .match(/[a-z0-9]+/g) ?? []
 
+/**
+ * Whether a description starts by saying a title over again. The viewer has
+ * just read it, so the 150 characters search shows would say nothing new. A
+ * one-word title is not counted: it is usually the subject's own name.
+ */
+export function opensWithTitle(body: string, titles: readonly string[]): boolean {
+  const opening = wordsOf(body)
+  return titles.some((title) => {
+    const words = wordsOf(title)
+    return words.length > 1 && words.every((word, index) => opening[index] === word)
+  })
+}
+
+/** The written words a description check reads: the opening, then a film's chapter notes. */
+export function describedText(body: string, notes: readonly string[]): string {
+  return [body, ...notes]
+    .map((part) => part.trim())
+    .filter((part) => part !== '')
+    .join('\n')
+}
+
 /** `needle`'s words in `hay`, side by side and whole. */
 function holdsRun(hay: readonly string[], needle: readonly string[]): boolean {
   if (needle.length === 0) return false
@@ -293,7 +314,8 @@ export type TitleLeftOut = z.infer<typeof TitleLeftOutSchema>
 
 /** What the checks found in a description, and the words they read: an edit retires them. */
 export const DescriptionCheckSchema = z.object({
-  body: z.string(),
+  /** `describedText` as it was checked. */
+  text: z.string(),
   problems: z.array(z.string()),
 })
 export type DescriptionCheck = z.infer<typeof DescriptionCheckSchema>

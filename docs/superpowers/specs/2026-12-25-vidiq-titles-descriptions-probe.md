@@ -66,3 +66,25 @@ not a second person's. A softer reading of the borderline ones ("entire" for
 | 76 | Mustafa Suleyman Said Inflection Was Independent. Then This Happened | Pass, and closest to the Short |
 | 59 | Mustafa Suleyman Left Inflection For Microsoft: The Inside Story | Pass |
 | 56 | Mustafa Suleyman's Inflection AI Promise vs. Reality | Pass |
+
+## The fact check, run over the same titles
+
+Run on 2026-12-25, before anything was built on it. The check's own prompt was
+answered by a small Claude model that saw the claims and titles but no verdicts.
+No vidIQ credits and no app budget were used.
+
+| Set | Titles | Same verdict as above | False ones let through | True ones refused |
+|---|---|---|---|---|
+| The trial's 30 | 30 | 27 | 1 of 16 | 2 of 14 |
+| Two invented companies, 10 titles each | 20 | 19 | 0 of 9 | 1 of 11 |
+
+- **Let through:** "How To Lose A Startup In 9 Months: The Inflection AI Story".
+- **Refused though true:** "Microsoft Just Hired Almost the Entire Inflection AI
+  Team", "Did Microsoft Just Buy Inflection AI Through The Back Door?" and "How
+  Corvane Made €6 Million a Year From Customer Records". All three are close calls.
+
+The first version of the prompt was too suspicious of teaser phrases, so it was
+loosened once and run again; these are the second run's figures. The verdicts it
+is measured against are one reading by Claude. The app sends this check to the
+model set for metadata, Haiku 4.5 by default, which is an older model than the one
+used here, so the first real runs should be read with care.

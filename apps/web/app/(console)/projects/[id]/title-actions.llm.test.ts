@@ -47,7 +47,18 @@ vi.mock('@/auth', () => ({
 }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 const callLlm = vi.hoisted(() => vi.fn())
-vi.mock('@/lib/llm', () => ({ callLlm }))
+// Each writing answer is followed by the fact check (decision 579), which passes
+// everything here and is kept out of `callLlm`'s count: `lib/title-steps.test.ts` covers it.
+const passEvery = vi.hoisted(() => (request: { messages: { content: string }[] }) => {
+  const listed = request.messages.at(-1)!.content.match(/^\d+\. /gm) ?? []
+  return {
+    text: JSON.stringify({ verdicts: listed.map((_, i) => ({ n: i + 1, ok: true, reason: '' })) }),
+  }
+})
+vi.mock('@/lib/llm', () => ({
+  callLlm: async (request: { system: string; messages: { content: string }[] }, meta: unknown) =>
+    request.system.startsWith('You check YouTube') ? passEvery(request) : callLlm(request, meta),
+}))
 // No test in this file may reach VidIQ, whatever credential the database holds:
 // both ways to a request (a spend and a bare client) refuse.
 vi.mock('@/lib/vidiq-spend', async (importOriginal) => {

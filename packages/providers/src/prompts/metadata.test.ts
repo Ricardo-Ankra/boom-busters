@@ -186,7 +186,10 @@ describe('buildDescriptionRequest (decision 303)', () => {
     expect(request.system).toContain('"hashtags"')
     expect(request.system).toContain('"tags"')
     expect(request.system).toMatch(/Assert nothing the claim list does not support/)
-    expect(request.system).toMatch(/first sentence names the company/i)
+    expect(request.system).toMatch(
+      /first sentence says what happened, and to whom, in plain\s+English/,
+    )
+    expect(request.system).toMatch(/first paragraph names the company/)
   })
 
   it('asks a Short for a few sentences and no chapter glosses', () => {
@@ -277,38 +280,52 @@ describe('buildDescriptionRequest (decision 303)', () => {
   })
 })
 
-describe('buildDescriptionRequest with channel keywords', () => {
+describe('the description is written around one search phrase (decision 579)', () => {
   const base = {
     bible: FIRST_CHANNEL_IN_USE,
     channelName: 'Boom & Busters',
     claims: [CLAIM],
     chapters: [],
   }
-  const LINE =
-    '- One of these also appears within the first 150 characters of "body", where it reads naturally: "history for sleep", "bedtime history".'
 
-  it('asks a master to place one of the keywords early in the body', () => {
-    const master = buildDescriptionRequest({
+  it("asks for the phrase's words early, in any order, and never pasted in", () => {
+    for (const target of ['master', 'short'] as const) {
+      const { system } = buildDescriptionRequest({
+        ...base,
+        target,
+        shortText: 'A clip.',
+        searchPhrase: 'emad mostaque',
+      })
+      expect(system).toContain(
+        'The words of "emad mostaque" are in the first 150 characters of "body"',
+      )
+      expect(system).toContain('in any order')
+      expect(system).toContain('never pasted in')
+    }
+  })
+
+  it("keeps a figure in the phrase: a company's name may hold one", () => {
+    const { system } = buildDescriptionRequest({
       ...base,
       target: 'master',
-      channelKeywords: ['history for sleep', 'bedtime history'],
+      searchPhrase: '23andme',
     })
-    expect(master.system).toContain(LINE)
+    expect(system).toContain('"23andme"')
   })
 
-  it('leaves a Short alone', () => {
-    const input = { ...base, target: 'short' as const, shortText: 'A clip.' }
-    const short = buildDescriptionRequest({ ...input, channelKeywords: ['history for sleep'] })
-    expect(short.system).not.toContain('One of these also appears')
-    expect(short).toEqual(buildDescriptionRequest(input))
-  })
-
-  it('is the same request when the keywords are absent or empty', () => {
+  it('sends a failed opening back once with what was wrong', () => {
     const plain = buildDescriptionRequest({ ...base, target: 'master' })
-    expect(buildDescriptionRequest({ ...base, target: 'master', channelKeywords: [] })).toEqual(
-      plain,
-    )
-    expect(plain.system).not.toContain('One of these also appears')
+    const again = buildDescriptionRequest({
+      ...base,
+      target: 'master',
+      rewrite: { body: 'He lost $77 million.', problems: ['The research does not carry 77.'] },
+    })
+    expect(again.system).toBe(plain.system)
+    expect(again.messages.slice(0, -1)).toEqual(plain.messages)
+    const last = again.messages.at(-1)!.content
+    expect(last).toContain('He lost $77 million.')
+    expect(last).toContain('- The research does not carry 77.')
+    expect(last).toContain('whole JSON')
   })
 })
 
@@ -754,9 +771,12 @@ describe('metadata prompts with a search brief', () => {
     )
     expect(system).toContain('"Where did the missing billion go?"; "Who signed off the audits?"')
     expect(system).toContain(
-      'The phrase "wirecard scandal" appears within the first 150 characters of "body"',
+      'The words of "wirecard scandal" are in the first 150 characters of "body"',
     )
-    expect(system).toContain('an opening dated scene with one figure taken from the claims')
+    // The scene follows the first sentence, which has one job (decision 579).
+    expect(system).toContain('After its first sentence, "body" follows the shape')
+    expect(system).toContain('a dated scene with one figure taken from the claims')
+    expect(system).not.toContain('opening dated scene')
     expect(system).toContain('a line saying this is the full story')
     expect(system).toContain('a closing question that invites a comment')
     expect(system).not.toContain('$2')
@@ -769,8 +789,8 @@ describe('metadata prompts with a search brief', () => {
       chapters: [],
       searchBrief: brief(),
     })
-    expect(system).toContain('within the first 150 characters')
-    expect(system).not.toContain('opening dated scene')
+    expect(system).toContain('in the first 150 characters')
+    expect(system).not.toContain('dated scene')
   })
 
   it('keeps a bible marker in a question or keyword literal, on one line', () => {
@@ -906,5 +926,69 @@ describe('the title rules, shared with the thumbnail planner', () => {
         shortText: 'The auditors never visited the bank. They took a scan on trust.',
       }),
     ).toMatchSnapshot('short with its text')
+  })
+})
+
+describe('titles around a search phrase, and a second round (decision 579)', () => {
+  const base = {
+    bible: FIRST_CHANNEL_IN_USE,
+    channelName: 'Boom & Busters',
+    caseTitle: 'Inflection AI',
+    hook: 'Microsoft hired the people and left the company.',
+    workingTitle: 'Inflection AI',
+    claims: [CLAIM],
+  }
+  const text = (request: ReturnType<typeof buildTitlesRequest>) =>
+    request.messages.map((message) => message.content).join('\n')
+
+  it('puts the phrase in front of a film that has no search brief', () => {
+    const request = buildTitlesRequest({
+      ...base,
+      target: 'master',
+      searchPhrase: 'mustafa suleyman',
+    })
+    expect(request.system).toContain('The film is searched for as "mustafa suleyman"')
+    expect(request.system).toContain('At least half the titles contain "mustafa suleyman"')
+  })
+
+  it("gives a Short its own phrase, not the film's", () => {
+    const request = buildTitlesRequest({
+      ...base,
+      target: 'short',
+      shortText: 'Mustafa Suleyman took the whole team.',
+      searchPhrase: 'mustafa suleyman',
+    })
+    expect(request.system).toContain('what this Short is about as "mustafa suleyman"')
+    expect(request.system).not.toContain('The full film is searched for')
+  })
+
+  it('shows a second round what was written and refused, and asks for its own count', () => {
+    const request = buildTitlesRequest({
+      ...base,
+      target: 'master',
+      secondRound: {
+        count: 4,
+        written: [
+          { text: 'A true one', score: 74 },
+          { text: 'An unscored one', score: null },
+        ],
+        refused: [{ text: 'A false one', reason: 'Microsoft did not buy it.' }],
+      },
+    })
+    expect(request.system).toContain('exactly 4 strings')
+    expect(text(request)).toContain('"A true one" (74 of 100)')
+    expect(text(request)).toContain('- "An unscored one"\n')
+    expect(text(request)).toContain('"A false one": Microsoft did not buy it.')
+    expect(text(request)).toContain('different angles')
+  })
+
+  it('never asks a writer to beat a score', () => {
+    const request = buildTitlesRequest({
+      ...base,
+      target: 'master',
+      secondRound: { count: 4, written: [{ text: 'A true one', score: 74 }], refused: [] },
+    })
+    const all = `${request.system}\n${text(request)}`
+    expect(all).not.toMatch(/beat|higher score|score higher|improve the score|outscore/i)
   })
 })

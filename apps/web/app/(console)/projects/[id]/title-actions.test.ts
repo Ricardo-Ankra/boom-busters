@@ -268,15 +268,13 @@ describeDb('the title actions', () => {
     })
   })
 
-  it('scores the first three that miss nothing', async () => {
+  it('scores every title that passed', async () => {
     await withWorld({}, async (world) => {
       expect(await suggestTitles('master', world.projectId)).toEqual({ ok: true })
       const rows = await scored(world.recordId)
-      expect(rows.map((row) => row.text).sort()).toEqual(
-        mockTitleOptions('Wirecard').slice(0, 3).sort(),
-      )
+      expect(rows.map((row) => row.text).sort()).toEqual(mockTitleOptions('Wirecard').sort())
       expect(rows.every((row) => row.scoredAt !== null)).toBe(true)
-      expect(await credits(world)).toHaveLength(3)
+      expect(await credits(world)).toHaveLength(8)
       const stored = (await getPublishRecord(db, 'master', world.projectId))?.metadata as Record<
         string,
         unknown
@@ -297,7 +295,7 @@ describeDb('the title actions', () => {
       >
       // The month's ledger is shared, so only the start of the sentence is fixed.
       expect(stored['titleScoreNote']).toMatch(
-        /^VidIQ did not score the titles: This run needs about 15 credits; \d+ are left of this month's cap of 10\.$/,
+        /^VidIQ did not score the titles: This run needs about 40 credits; \d+ are left of this month's cap of 10\.$/,
       )
       expect(await credits(world)).toHaveLength(0)
     })
@@ -492,13 +490,16 @@ describeDb('the title actions', () => {
     })
   })
 
-  it('refuses to score without a search brief', async () => {
+  it("scores a film's titles without a search brief (decision 579)", async () => {
     await withWorld({ brief: false }, async (world) => {
       const added = await addTitleCandidate(db, world.recordId, { text: 'Plain', origin: 'owner' })
       if (!added.ok) throw new Error('setup failed')
-      const error = 'This project has no search brief, so its titles are not scored.'
-      expect(await scoreTitle(added.row.id)).toEqual({ ok: false, error })
-      expect(await scoreAllTitles('master', world.projectId)).toEqual({ ok: false, error })
+      expect(await scoreTitle(added.row.id)).toEqual({ ok: true })
+      await addTitleCandidate(db, world.recordId, { text: 'Another', origin: 'owner' })
+      expect(await scoreAllTitles('master', world.projectId)).toEqual({ ok: true })
+      const rows = await credits(world)
+      expect(rows).toHaveLength(2)
+      expect(rows.every((row) => (row.args as { type?: string }).type === 'long')).toBe(true)
     })
   })
 
@@ -640,12 +641,10 @@ describeDb('the title actions', () => {
     })
   })
 
-  it('suggesting titles for a master with no brief buys no score', async () => {
+  it('suggesting titles for a master with no brief scores them too (decision 579)', async () => {
     await withWorld({ brief: false }, async (world) => {
       expect(await suggestTitles('master', world.projectId)).toEqual({ ok: true })
-      expect(await listTitleCandidates(db, world.recordId)).toHaveLength(8)
-      expect(await scored(world.recordId)).toHaveLength(0)
-      expect(await credits(world)).toHaveLength(0)
+      expect(await scored(world.recordId)).toHaveLength(8)
     })
   })
 
@@ -688,17 +687,17 @@ describeDb('the title actions', () => {
 
   it('score all refuses before any call when the rest would pass the cap', async () => {
     await withWorld({}, async (world) => {
-      expect(await suggestTitles('master', world.projectId)).toEqual({ ok: true })
-      const before = await scored(world.recordId)
-      expect(before).toHaveLength(3)
+      for (let i = 0; i < 5; i += 1) {
+        await addTitleCandidate(db, world.recordId, { text: `Typed ${i}`, origin: 'owner' })
+      }
       await updateWorkspace(db, { ...DEFAULT_WORKSPACE_SETTINGS, vidiq: { monthlyCreditCap: 20 } })
 
       const result = await scoreAllTitles('master', world.projectId)
       expect(result).toMatchObject({ ok: false })
       // The month's ledger is shared: only the estimate and the cap are fixed.
       expect(result.error).toMatch(/about 25 credits; \d+ are left of this month's cap of 20\./)
-      expect(await scored(world.recordId)).toEqual(before)
-      expect(await credits(world)).toHaveLength(3)
+      expect(await scored(world.recordId)).toHaveLength(0)
+      expect(await credits(world)).toHaveLength(0)
     })
   })
 })

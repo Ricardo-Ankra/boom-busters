@@ -208,12 +208,20 @@ describeDb('the search phrase (decision 579)', () => {
   it('counts the lookups a run may still need', async () => {
     const brief = briefWith(keywordRow('inflection ai'), [keywordRow('mustafa suleyman')])
     await withTextWorld({ brief }, async (world) => {
-      expect(phraseLookups(await knownInputOf(await contextOf('master', world.projectId)), NOW)).toBe(0)
-      expect(phraseLookups(await knownInputOf(await contextOf('short', world.shortId)), NOW)).toBe(0)
-      expect(phraseLookups(await knownInputOf(await contextOf('short', world.otherShortId)), NOW)).toBe(1)
+      expect(
+        phraseLookups(await knownInputOf(await contextOf('master', world.projectId)), NOW),
+      ).toBe(0)
+      expect(phraseLookups(await knownInputOf(await contextOf('short', world.shortId)), NOW)).toBe(
+        0,
+      )
+      expect(
+        phraseLookups(await knownInputOf(await contextOf('short', world.otherShortId)), NOW),
+      ).toBe(1)
     })
     await withTextWorld({}, async (world) => {
-      expect(phraseLookups(await knownInputOf(await contextOf('master', world.projectId)), NOW)).toBe(2)
+      expect(
+        phraseLookups(await knownInputOf(await contextOf('master', world.projectId)), NOW),
+      ).toBe(2)
     })
   })
 

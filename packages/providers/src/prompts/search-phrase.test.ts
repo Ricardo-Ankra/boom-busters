@@ -41,7 +41,14 @@ describe('buildSearchPhraseRequest (decision 579)', () => {
 describe('parseSearchPhrases', () => {
   it('cleans, dedupes and caps', () => {
     const text = JSON.stringify({
-      phrases: ['"mustafa  suleyman"', 'Mustafa Suleyman', '', 'x'.repeat(61), 'inflection ai', 'c'],
+      phrases: [
+        '"mustafa  suleyman"',
+        'Mustafa Suleyman',
+        '',
+        'x'.repeat(61),
+        'inflection ai',
+        'c',
+      ],
     })
     expect(parseSearchPhrases(text, 2)).toEqual(['mustafa suleyman', 'inflection ai'])
   })

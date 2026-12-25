@@ -147,9 +147,7 @@ export function knownPhrase(input: KnownInput, now: Date = new Date()): Known | 
       row && brief ? [{ row, measuredAt: brief.measuredAt }] : [],
     ),
     ...(film ? [film.searchPhrase, ...film.searchPhraseOptions] : []).flatMap((phrase) =>
-      phrase && isFresh(phrase, now)
-        ? [{ row: rowOf(phrase), measuredAt: phrase.measuredAt }]
-        : [],
+      phrase && isFresh(phrase, now) ? [{ row: rowOf(phrase), measuredAt: phrase.measuredAt }] : [],
     ),
   ].filter((reading) => tagNamedIn(reading.row.keyword, spoken))
   const best = pickReading(readings, input.people, brief?.subject ?? input.caseTitle)
@@ -263,8 +261,7 @@ export async function resolveSearchPhrase(
   const old = context.draft.searchPhrase
   const fallback: Known | null =
     old &&
-    (context.type === 'master' ||
-      tagNamedIn(old.keyword, spokenWordSet(context.shortText ?? '')))
+    (context.type === 'master' || tagNamedIn(old.keyword, spokenWordSet(context.shortText ?? '')))
       ? { phrase: old, options: context.draft.searchPhraseOptions }
       : null
 
@@ -326,10 +323,7 @@ export async function choosePhrase(
   if (keyword.length > PHRASE_MAX_CHARS) {
     return { ok: false, error: `A search phrase is at most ${PHRASE_MAX_CHARS} characters.` }
   }
-  if (
-    context.type === 'short' &&
-    !tagNamedIn(keyword, spokenWordSet(context.shortText ?? ''))
-  ) {
+  if (context.type === 'short' && !tagNamedIn(keyword, spokenWordSet(context.shortText ?? ''))) {
     return { ok: false, error: `This Short never says "${keyword}". Choose words it says.` }
   }
 

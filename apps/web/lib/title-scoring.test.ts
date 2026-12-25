@@ -19,10 +19,9 @@ vi.mock('@/lib/vidiq-spend', () => ({
   checkVidiqBudget: seam.checkVidiqBudget,
 }))
 vi.mock('@/lib/db', () => ({ db: {} }))
-vi.mock('@/lib/env', () => ({ env: { SECRETS_ENCRYPTION_KEY: 'test' } }))
+
 vi.mock('@boom-busters/db', () => ({
   channelYoutubeConnection: vi.fn(async () => null),
-  vidiqCredential: vi.fn(async () => undefined),
 }))
 
 describe('scoreTitleList', () => {

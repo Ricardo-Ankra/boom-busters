@@ -40,6 +40,8 @@ export interface TextContext {
   shortText: string | undefined
   /** The real people in the film, by full name. */
   people: string[]
+  /** Everyone in the cast, invented people included. */
+  castNames: string[]
 }
 
 export type LoadedText = { ok: true; context: TextContext } | { ok: false; error: string }
@@ -80,6 +82,7 @@ export async function loadTextContext(
       shortTitle: short?.title ?? undefined,
       shortText: narration === undefined ? undefined : stripNarrationMarkup(narration),
       people: cast.filter((member) => member.kind === 'real').map((member) => member.name),
+      castNames: cast.map((member) => member.name),
     },
   }
 }

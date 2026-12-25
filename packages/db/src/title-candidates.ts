@@ -184,41 +184,69 @@ export async function removeTitleCandidate(
   })
 }
 
+/** The record's `search` titles that no variant uses and no thumbnail is paired with. */
+async function unusedSearchIds(tx: Tx, publishRecordId: string): Promise<string[]> {
+  const usedByVariants = await tx
+    .select({ id: publishVariants.titleId })
+    .from(publishVariants)
+    .where(eq(publishVariants.publishRecordId, publishRecordId))
+  const pairedWithThumbnails = await tx
+    .select({ id: thumbnails.pairedTitleId })
+    .from(thumbnails)
+    .where(eq(thumbnails.publishRecordId, publishRecordId))
+  const searchRows = await tx
+    .select({ id: titleCandidates.id })
+    .from(titleCandidates)
+    .where(
+      and(
+        eq(titleCandidates.publishRecordId, publishRecordId),
+        eq(titleCandidates.origin, 'search'),
+      ),
+    )
+  const used = new Set(usedByVariants.map((row) => row.id))
+  for (const row of pairedWithThumbnails) if (row.id !== null) used.add(row.id)
+  return searchRows.map((row) => row.id).filter((rowId) => !used.has(rowId))
+}
+
+/**
+ * Deletes the given titles that are still unused suggestions (decision 579): a
+ * run keeps its best and drops the rest. An owner's title, one written for a
+ * thumbnail, and one a variant or a thumbnail uses all stay, whatever is asked.
+ */
+export async function removeUnusedSearchCandidates(
+  db: Database,
+  publishRecordId: string,
+  ids: readonly string[],
+): Promise<void> {
+  if (ids.length === 0) return
+  await db.transaction(async (tx) => {
+    await lockRecord(tx, publishRecordId)
+    const unused = new Set(await unusedSearchIds(tx, publishRecordId))
+    const going = ids.filter((id) => unused.has(id))
+    if (going.length > 0) {
+      await tx.delete(titleCandidates).where(inArray(titleCandidates.id, going))
+    }
+  })
+}
+
 /**
  * A new batch of search titles, in one transaction under the record's lock.
  * Deletes the `search` candidates that no variant uses and no thumbnail is
  * paired with (owner, thumbnail and in-use or paired titles stay), then
  * inserts each text no remaining candidate holds, in order, up to the cap.
  * `kept` counts the texts a remaining candidate already held; `dropped` those
- * the cap left out.
+ * the cap left out. With `append` nothing is deleted: a second round adds to
+ * the first (decision 579).
  */
 export async function replaceSearchCandidates(
   db: Database,
   publishRecordId: string,
   texts: string[],
+  options: { append?: boolean } = {},
 ): Promise<{ inserted: TitleCandidateRow[]; kept: number; dropped: number }> {
   return db.transaction(async (tx) => {
     await lockRecord(tx, publishRecordId)
-    const usedByVariants = await tx
-      .select({ id: publishVariants.titleId })
-      .from(publishVariants)
-      .where(eq(publishVariants.publishRecordId, publishRecordId))
-    const pairedWithThumbnails = await tx
-      .select({ id: thumbnails.pairedTitleId })
-      .from(thumbnails)
-      .where(eq(thumbnails.publishRecordId, publishRecordId))
-    const searchRows = await tx
-      .select({ id: titleCandidates.id })
-      .from(titleCandidates)
-      .where(
-        and(
-          eq(titleCandidates.publishRecordId, publishRecordId),
-          eq(titleCandidates.origin, 'search'),
-        ),
-      )
-    const used = new Set(usedByVariants.map((row) => row.id))
-    for (const row of pairedWithThumbnails) if (row.id !== null) used.add(row.id)
-    const stale = searchRows.map((row) => row.id).filter((rowId) => !used.has(rowId))
+    const stale = options.append ? [] : await unusedSearchIds(tx, publishRecordId)
     if (stale.length > 0) {
       await tx.delete(titleCandidates).where(inArray(titleCandidates.id, stale))
     }

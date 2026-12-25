@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { PublishDraftSchema } from './publish'
 import {
+  describedText,
   TEXT_JOB_STALE_MS,
   lateFigureMs,
   namesSubject,
   numbersIn,
+  opensWithTitle,
   phraseInOpening,
   rankTitles,
   textJobRunning,
@@ -83,6 +85,28 @@ describe('phraseInOpening', () => {
 
   it('does not count a word the cut falls inside', () => {
     expect(phraseInOpening(`${'a'.repeat(144)} Suleyman`, 'suley')).toBe(false)
+  })
+})
+
+describe('opensWithTitle', () => {
+  const titles = ['Why Suleyman Walked Away', 'Gone']
+
+  it.each([
+    ['Why Suleyman walked away: in 2024 he left.', true],
+    ['WHY SULEYMAN WALKED AWAY', true],
+    ['Suleyman walked away in 2024. Why Suleyman walked away is the question.', false],
+    // One word is a name or a plain word, not a repeated title.
+    ['Gone in nine months, the lab emptied.', false],
+    ['Why Suleyman walked', false],
+  ])('%s: %s', (body, expected) => {
+    expect(opensWithTitle(body, titles)).toBe(expected)
+  })
+})
+
+describe('describedText', () => {
+  it('is the opening and the chapter notes, so an edit to either retires a check', () => {
+    expect(describedText(' The opening. ', ['one', '', ' two '])).toBe('The opening.\none\ntwo')
+    expect(describedText('The opening.', [])).toBe('The opening.')
   })
 })
 
