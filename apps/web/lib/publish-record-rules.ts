@@ -49,7 +49,7 @@ export function textEditableReason(record: PublishRecordRow | undefined): string
 
 /**
  * A description or tag saved now is not on YouTube until the owner sends it
- * (decision 581): the video is there, with the text it went up with.
+ * (decision 583): the video is there, with the text it went up with.
  */
 export function textOnYoutube(record: PublishRecordRow | undefined): boolean {
   return (
@@ -61,7 +61,7 @@ export const TITLE_ON_VIDEO_WAITS = 'The title on the video has no finished pict
 
 /**
  * Why a film cannot go up as it stands, or null: its first title still waits
- * for a picture, so the upload would carry another title (decision 581).
+ * for a picture, so the upload would carry another title (decision 583).
  */
 export async function titleWaitsReason(publishRecordId: string): Promise<string | null> {
   const [first] = await listPlaces(db, publishRecordId)

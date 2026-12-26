@@ -17881,4 +17881,12 @@ Decisions made:
 - The list of titles puts one that names the subject before one with a higher
   score, as decision 579 ranks them, and now says so.
 
+Reviewed by a fresh reader. Fixed from it: an upload started again after its time
+is asked as Publish now, because it would go public at once; Publish now waits for
+typed text to be saved and repeats the warnings; a question goes when its words or
+its time change; a late answer never lands under another video; the page sees a
+refusal that came before its first look; after **Refresh from YouTube** it looks
+for two minutes; and a run is followed through the change signal, not by reading
+the whole page every three seconds.
+
 No migration. The Vercel deploy carries all of it. Both channels.

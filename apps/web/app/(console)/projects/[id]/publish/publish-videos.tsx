@@ -1,5 +1,6 @@
 'use client'
 
+import { useRouter } from 'next/navigation'
 import * as React from 'react'
 import { cn } from '@/lib/cn'
 import { barOf, questionFor } from '@/lib/publish-bar'
@@ -38,11 +39,12 @@ import type { StepProps } from './step'
 import { TextStep } from './text-step'
 import { ThumbnailsStep } from './thumbnails-step'
 import { storedText, TypingProvider, unsavedHeadline, unsavedText, useTyping } from './typing'
+import type { Typing } from './typing'
 import { VideoList } from './video-list'
 import { When } from './when'
 
 /**
- * The Publish screen (design 2026-12-26, decision 581): the videos at the left,
+ * The Publish screen (design 2026-12-26, decision 583): the videos at the left,
  * the open one at the right as steps, and one bar that says what comes next.
  * What a video still needs is worked out in `lib/publish-view.ts`, the bar in
  * `lib/publish-bar.ts`; this holds what is open and runs the presses.
@@ -52,6 +54,8 @@ interface Props {
   projectId: string
   model: PublishModel
   live: boolean
+  /** The project's change token when the page was read. */
+  pulse: string
   /** True while the project is ON the publish stage with nothing running. */
   canFinish?: boolean
 }
@@ -75,7 +79,49 @@ function useNow(): Date {
   return now
 }
 
-function Screen({ projectId, model, live, canFinish = false }: Props) {
+/**
+ * YouTube's answer to a refresh comes from a run of its own, minutes later. The
+ * page looks for it this long, and reads itself again twice: new numbers alone
+ * do not move the project's change token.
+ */
+const YOUTUBE_ANSWERS_MS = 120_000
+
+function useYoutubeAsked() {
+  const router = useRouter()
+  const [presses, setPresses] = React.useState(0)
+  const readAgain = React.useEffectEvent(() => router.refresh())
+  React.useEffect(() => {
+    if (presses === 0) return
+    const half = window.setTimeout(readAgain, YOUTUBE_ANSWERS_MS / 2)
+    const end = window.setTimeout(() => {
+      readAgain()
+      setPresses(0)
+    }, YOUTUBE_ANSWERS_MS)
+    return () => {
+      window.clearTimeout(half)
+      window.clearTimeout(end)
+    }
+  }, [presses])
+  return { asked: presses > 0, ask: () => setPresses((count) => count + 1) }
+}
+
+/** What belongs to one video only, however late it arrives. */
+interface Held<T> {
+  key: string
+  value: T
+}
+
+/** A late answer about another video never takes the place of the open one's. */
+const holding =
+  <T,>(key: string, value: T) =>
+  (held: Held<T> | null): Held<T> =>
+    held && held.key !== key ? held : { key, value }
+const dropping =
+  (key: string) =>
+  <H extends { key: string }>(held: H | null): H | null =>
+    held?.key === key ? null : held
+
+function Screen({ projectId, model, live, pulse, canFinish = false }: Props) {
   const base = useAction()
   const typing = useTyping()
   const now = useNow()
@@ -88,9 +134,10 @@ function Screen({ projectId, model, live, canFinish = false }: Props) {
   })
   const [picks, setPicks] = React.useState<Record<string, string | null>>({})
   const [movingKey, setMovingKey] = React.useState<string | null>(null)
-  const [ask, setAsk] = React.useState<Ask | null>(null)
-  const [comparison, setComparison] = React.useState<YoutubeTextComparison | null>(null)
-  const [notice, setNotice] = React.useState<Notice | null>(null)
+  const [heldAsk, setAsk] = React.useState<Held<{ ask: Ask; typing: Typing }> | null>(null)
+  const [heldComparison, setComparison] = React.useState<Held<YoutubeTextComparison> | null>(null)
+  const [heldNotice, setNotice] = React.useState<Held<Notice> | null>(null)
+  const youtube = useYoutubeAsked()
 
   const heading = React.useRef<HTMLHeadingElement>(null)
   const [focusHeading, setFocusHeading] = React.useState(false)
@@ -100,9 +147,21 @@ function Screen({ projectId, model, live, canFinish = false }: Props) {
     heading.current?.focus()
   }, [focusHeading])
 
+  const at = Math.max(
+    model.items.findIndex((item) => keyOf(item) === openKey),
+    0,
+  )
+  const item = model.items[at]
+  const key = item ? keyOf(item) : ''
+  // A question holds for the video, and for the words, it was asked about.
+  const ask = heldAsk?.key === key && heldAsk.value.typing === typing ? heldAsk.value.ask : null
+  const comparison = heldComparison?.key === key ? heldComparison.value : null
+  const notice = heldNotice?.key === key ? heldNotice.value : null
+  const askHere = (next: Ask) => setAsk(holding(key, { ask: next, typing }))
+
   const dropQuestion = () => {
-    setAsk(null)
-    setComparison(null)
+    setAsk(dropping(key))
+    setComparison(dropping(key))
   }
   const { act } = base
   // A refusal is said in the bar as well: a toast is gone before it is read.
@@ -113,7 +172,11 @@ function Screen({ projectId, model, live, canFinish = false }: Props) {
         async () => {
           setNotice(null)
           const result = await run()
-          if (!result.ok) setNotice({ words: result.error ?? 'That did not work.', bad: true })
+          if (!result.ok) {
+            setNotice(
+              holding<Notice>(key, { words: result.error ?? 'That did not work.', bad: true }),
+            )
+          }
           return result
         },
         success,
@@ -142,11 +205,6 @@ function Screen({ projectId, model, live, canFinish = false }: Props) {
     setSaved(null)
   }, [saved, model, clearText])
 
-  const at = Math.max(
-    model.items.findIndex((item) => keyOf(item) === openKey),
-    0,
-  )
-  const item = model.items[at]
   const view = views[at] && withTyping(views[at], unsavedHeadline(typing, model.items[at]!))
   if (!item || !view) {
     return (
@@ -156,7 +214,6 @@ function Screen({ projectId, model, live, canFinish = false }: Props) {
     )
   }
 
-  const { key } = view
   const step = steps[key] ?? view.firstOpenStep
   const after = view.stage === 'after'
   // A talking-point Short starts on its suggested time, until another is picked.
@@ -201,7 +258,10 @@ function Screen({ projectId, model, live, canFinish = false }: Props) {
   const type = item.targetType
   const id = item.targetId
   const record = item.record
-  const pick = (iso: string | null) => setPicks((all) => ({ ...all, [key]: iso }))
+  const pick = (iso: string | null) => {
+    dropQuestion()
+    setPicks((all) => ({ ...all, [key]: iso }))
+  }
   const run = (press: BarPress, action: () => Promise<ActionResult>, success: string) =>
     runner.act(action, success, press)
 
@@ -212,11 +272,13 @@ function Screen({ projectId, model, live, canFinish = false }: Props) {
         const result = await compareWithYoutube(type, id)
         if (!result.ok) return result
         const { live: there, next, same } = result.comparison
-        if (same) setNotice({ words: 'YouTube already has this text.', bad: false })
-        if (!asks || !same) setComparison(result.comparison)
+        if (same) {
+          setNotice(holding<Notice>(key, { words: 'YouTube already has this text.', bad: false }))
+        }
+        if (!asks || !same) setComparison(holding(key, result.comparison))
         const question = asks && !same ? questionFor('update-youtube', input, live) : null
         if (!question) return { ok: true }
-        setAsk({
+        askHere({
           ...question,
           press: 'update-youtube',
           run: async () => {
@@ -225,7 +287,7 @@ function Screen({ projectId, model, live, canFinish = false }: Props) {
               () => updateOnYoutube(type, id, { live: there, next }),
               'Text updated on YouTube',
             )
-            setComparison(null)
+            setComparison(dropping(key))
             return sent
           },
         })
@@ -283,9 +345,8 @@ function Screen({ projectId, model, live, canFinish = false }: Props) {
       }
       case 'start-again': {
         const saved = record?.publishAtIso
-        return saved && Date.parse(saved) > Date.now()
-          ? run(press, () => schedulePublish(type, id, saved), 'The upload is on its way')
-          : run(press, () => publishNow(type, id), 'The upload is on its way')
+        if (!saved) return false
+        return run(press, () => schedulePublish(type, id, saved), 'The upload is on its way')
       }
       case 'retry':
         return run(press, () => retryPublish(type, id), 'The upload is on its way')
@@ -294,12 +355,15 @@ function Screen({ projectId, model, live, canFinish = false }: Props) {
         const done = await run(press, () => reschedulePublish(type, id, pickedIso), 'Time changed')
         if (done) {
           pick(null)
-          setMovingKey(null)
+          setMovingKey((held) => (held === key ? null : held))
         }
         return done
       }
-      case 'refresh-youtube':
-        return run(press, () => refreshAnalytics(projectId), 'Asking YouTube')
+      case 'refresh-youtube': {
+        const done = await run(press, () => refreshAnalytics(projectId), 'Asking YouTube')
+        if (done) youtube.ask()
+        return done
+      }
       case 'link-set':
         return run(press, () => setShortRelatedLink(id, true), 'Related link recorded')
       case 'test-started':
@@ -309,8 +373,15 @@ function Screen({ projectId, model, live, canFinish = false }: Props) {
     }
   }
 
-  const onPress = (press: BarPress) => {
+  const onPress = (pressed: BarPress) => {
     setNotice(null)
+    // Its time has passed, so starting it again would publish it at once: that
+    // is asked as Publish now, whatever was confirmed for the old time.
+    const saved = record?.publishAtIso
+    const press =
+      pressed === 'start-again' && !(saved && Date.parse(saved) > Date.now())
+        ? 'publish-now'
+        : pressed
     switch (press) {
       case 'go-text':
         return openStep('text')
@@ -331,7 +402,7 @@ function Screen({ projectId, model, live, canFinish = false }: Props) {
         return void compare(true)
     }
     const question = questionFor(press, input, live)
-    if (question) setAsk({ ...question, press, run: () => perform(press) })
+    if (question) askHere({ ...question, press, run: () => perform(press) })
     else void perform(press)
   }
 
@@ -341,6 +412,7 @@ function Screen({ projectId, model, live, canFinish = false }: Props) {
       other?.planning ||
       other?.thumbnails.some((picture) => picture.inFlight),
   )
+  const awaited = view.todo?.key === 'make-public' || view.todo?.key === 'check-public'
   const sending = model.items.some(
     (other, index) => views[index]?.stage === 'uploading' || uploadWaiting(other, now),
   )
@@ -364,12 +436,13 @@ function Screen({ projectId, model, live, canFinish = false }: Props) {
           views={views}
           openKey={key}
           unsaved={unsaved}
-          following={making ? 'refresh' : sending ? 'pulse' : null}
+          following={making || sending || youtube.asked}
+          pulse={pulse}
           canFinish={canFinish}
           runner={runner}
           onOpen={openVideo}
         />
-        <BarProvider onAsk={setAsk} onPress={onPress}>
+        <BarProvider onAsk={askHere} onPress={onPress}>
           <article
             key={key}
             aria-labelledby="open-video"
@@ -410,7 +483,7 @@ function Screen({ projectId, model, live, canFinish = false }: Props) {
                     dropQuestion()
                     void compare(false)
                   }}
-                  onCloseComparison={ask ? null : () => setComparison(null)}
+                  onCloseComparison={ask ? null : () => setComparison(dropping(key))}
                 />
               ) : step === 'text' ? (
                 <TextStep {...stepProps} projectId={projectId} />
@@ -423,6 +496,7 @@ function Screen({ projectId, model, live, canFinish = false }: Props) {
                   picked={usable}
                   onPick={pick}
                   moving={false}
+                  unsaved={unsaved.has(key)}
                 />
               )}
               {view.stage === 'before' ? <WentWrong {...stepProps} /> : null}
@@ -430,7 +504,7 @@ function Screen({ projectId, model, live, canFinish = false }: Props) {
             <ActionBar
               bar={current}
               ask={ask}
-              notice={notice}
+              notice={notice ?? (youtube.asked && awaited ? ASKED : null)}
               runner={runner}
               onPress={onPress}
               onDone={dropQuestion}
@@ -500,6 +574,12 @@ function Steps({
       </ol>
     </nav>
   )
+}
+
+const ASKED: Notice = {
+  words:
+    'YouTube was asked. The answer can take a minute or two, and this page shows it by itself.',
+  bad: false,
 }
 
 /** Until Google's audit of the app has passed, going public is done by hand. */

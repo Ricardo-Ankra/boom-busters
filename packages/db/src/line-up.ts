@@ -41,7 +41,7 @@ export const TEST_REMINDER_MAX_AGE_DAYS = 14
  * 3. **`writePlaces` is the only writer of order.** The three places hold the
  *    variants and the titles chosen before their picture exists
  *    (`metadata.waitingTitles`); each is written with the other in view, so
- *    neither can push the other out of its place (decision 581).
+ *    neither can push the other out of its place (decision 583).
  *
  * This file queries the thumbnail and title tables through the schema objects
  * and imports neither `./thumbnails` helpers nor `./title-candidates`, because

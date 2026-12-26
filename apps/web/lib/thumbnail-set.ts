@@ -248,7 +248,7 @@ export async function planThumbnailSet(input: {
           people: members.filter((member) => member.kind === 'real').map((member) => member.name),
         }),
       )
-  // A chosen title still waiting for a picture leads, in the order of its place (decision 581).
+  // A chosen title still waiting for a picture leads, in the order of its place (decision 583).
   const waiting = (await listPlaces(db, publishRecordId)).flatMap((place) =>
     place.kind === 'waiting' ? [place.titleId] : [],
   )

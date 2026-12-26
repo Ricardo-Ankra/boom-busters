@@ -16,7 +16,7 @@ import { events } from '../events'
  * "Write title, description and tags" on a film or a Short.
  *
  * The search phrase, a round of titles and their scores, a second round, the
- * best chosen when the owner has chosen none (decision 581), then the
+ * best chosen when the owner has chosen none (decision 583), then the
  * description and tags. Each stage reads the record afresh, so an edit made
  * while it runs is never written over by an old copy. A stage that fails is
  * reported and the next still runs: no VidIQ credits must not mean no text. A

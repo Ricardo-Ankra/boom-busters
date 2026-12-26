@@ -22,6 +22,7 @@ export function ScheduleStep({
   onPick,
   moving,
   now,
+  unsaved = false,
   ...props
 }: StepProps & {
   /** The picked time while it can be used. */
@@ -30,6 +31,8 @@ export function ScheduleStep({
   /** The video is on YouTube already and only its time changes. */
   moving: boolean
   now: Date
+  /** Text is typed and not saved: it would not be in the upload. */
+  unsaved?: boolean
 }) {
   const { item, model, disabled } = props
   const film = item.targetType === 'master'
@@ -123,7 +126,7 @@ export function ScheduleStep({
         ) : null}
       </div>
 
-      {moving ? null : <PublishNow {...props} />}
+      {moving ? null : <PublishNow {...props} unsaved={unsaved} />}
     </section>
   )
 }
@@ -165,7 +168,14 @@ function Time({
   )
 }
 
-function PublishNow({ item, model, view, runner, disabled }: StepProps) {
+function PublishNow({
+  item,
+  model,
+  view,
+  runner,
+  disabled,
+  unsaved,
+}: StepProps & { unsaved: boolean }) {
   const press = usePress()
   // The server's rule: a talking-point Short follows a film that is live.
   const waitsForFilm =
@@ -178,7 +188,7 @@ function PublishNow({ item, model, view, runner, disabled }: StepProps) {
         <Button
           variant="outline"
           busy={runner.pressed === 'publish-now'}
-          disabled={disabled || waitsForFilm || view.missing.length > 0}
+          disabled={disabled || unsaved || waitsForFilm || view.missing.length > 0}
           onClick={() => press('publish-now')}
         >
           Publish now
@@ -186,7 +196,9 @@ function PublishNow({ item, model, view, runner, disabled }: StepProps) {
         <Note>
           {waitsForFilm
             ? 'Publish now opens once the full video is live.'
-            : 'The upload starts at once instead of waiting for a time.'}
+            : unsaved
+              ? 'Save the text first.'
+              : 'The upload starts at once instead of waiting for a time.'}
         </Note>
       </div>
     </div>

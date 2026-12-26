@@ -155,7 +155,9 @@ export function placed(
 
 export function show(items: PublishItemModel[], patch: Partial<PublishModel> = {}, live = true) {
   const model = publishModelWith(items, patch)
-  const view = render(<PublishVideos projectId={FILM_ID} model={model} live={live} canFinish />)
+  const view = render(
+    <PublishVideos projectId={FILM_ID} model={model} live={live} pulse="at-render" canFinish />,
+  )
   return {
     ...view,
     refreshWith: (next: PublishItemModel[]) =>
@@ -164,6 +166,7 @@ export function show(items: PublishItemModel[], patch: Partial<PublishModel> = {
           projectId={FILM_ID}
           model={publishModelWith(next, patch)}
           live={live}
+          pulse="at-render"
           canFinish
         />,
       ),

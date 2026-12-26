@@ -1,10 +1,22 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { FILM_ID, filmItem, SHORT_ID, shortItem } from '@/lib/publish-item.fixture'
 import type { PublishItemModel } from '@/lib/publish-review'
 import { actions, refresh, resetActions, toast } from './test-actions'
-import { AHEAD, bar, list, LIVE, purple, readyShort, show, textDone } from './test-screen'
+import {
+  AHEAD,
+  bar,
+  list,
+  LIVE,
+  PAST,
+  picture,
+  placed,
+  purple,
+  readyShort,
+  show,
+  textDone,
+} from './test-screen'
 
 beforeEach(resetActions)
 
@@ -176,6 +188,76 @@ describe('the bar', () => {
     await user.click(bar().getByRole('button', { name: 'Start the upload again' }))
     expect(actions.schedulePublish).toHaveBeenCalledWith('short', SHORT_ID, AHEAD)
   })
+
+  it('asks before it starts one whose time has passed: that would go public at once', async () => {
+    const user = userEvent.setup()
+    show([textDone(LIVE), readyShort({ publishAtIso: PAST, uploadWaitsUntilIso: AHEAD })], {
+      apiAuditPassed: true,
+    })
+    await user.click(list().getAllByRole('button')[1]!)
+    await user.click(screen.getByRole('button', { name: /^2 Schedule/ }))
+    await user.click(bar().getByRole('button', { name: 'Start the upload again' }))
+    expect(actions.publishNow).not.toHaveBeenCalled()
+    expect(bar().getByRole('status')).toHaveTextContent(/goes public as soon as/)
+    await user.click(bar().getByRole('button', { name: 'Upload and go public' }))
+    expect(actions.publishNow).toHaveBeenCalledWith('short', SHORT_ID)
+  })
+})
+
+describe('a question that is out of date', () => {
+  it('goes when the words it was asked about change', async () => {
+    const user = userEvent.setup()
+    show([
+      filmItem({
+        record: placed([['a', 'p1']], { pictures: { p1: { hasPicture: true } } }),
+      }),
+    ])
+    await user.click(screen.getByRole('button', { name: /^2 Thumbnails/ }))
+    await user.click(screen.getByRole('button', { name: /^Change picture/ }))
+    const words = screen.getByLabelText('What to change in it')
+    await user.type(words, 'Make it darker')
+    await user.click(screen.getByRole('button', { name: 'Change this picture' }))
+    expect(bar().getByRole('button', { name: 'Change it' })).toBeInTheDocument()
+    await user.type(words, ', at night')
+    expect(bar().queryByRole('button', { name: 'Change it' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Change this picture' }))
+    await user.click(bar().getByRole('button', { name: 'Change it' }))
+    expect(actions.changeThumbnailPicture).toHaveBeenCalledWith('p1', 'Make it darker, at night')
+  })
+
+  it('is never asked under another video, nor is its refusal shown there', async () => {
+    const user = userEvent.setup()
+    let answer: (value: unknown) => void = () => {}
+    actions.compareWithYoutube.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    show([textDone({ ...LIVE, youtubeTextPending: true }), readyShort(LIVE)])
+    await user.click(bar().getByRole('button', { name: 'Update on YouTube' }))
+    await user.click(list().getAllByRole('button')[1]!)
+    await act(async () =>
+      answer({
+        ok: true,
+        comparison: {
+          live: { title: 'T', description: 'Old words.', tags: [] },
+          next: { description: 'New words.', tags: [] },
+          same: false,
+          warning: null,
+        },
+      }),
+    )
+    expect(screen.getByRole('heading', { name: 'The signature' })).toBeInTheDocument()
+    expect(bar().queryByRole('button', { name: 'Replace the text' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Old words.')).not.toBeInTheDocument()
+  })
+
+  it('a slow refusal is not said under another video', async () => {
+    const user = userEvent.setup()
+    let answer: (value: unknown) => void = () => {}
+    actions.compareWithYoutube.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    show([textDone({ ...LIVE, youtubeTextPending: true }), readyShort(LIVE)])
+    await user.click(bar().getByRole('button', { name: 'Update on YouTube' }))
+    await user.click(list().getAllByRole('button')[1]!)
+    await act(async () => answer({ ok: false, error: 'YouTube did not answer.' }))
+    expect(bar().queryByText('YouTube did not answer.')).not.toBeInTheDocument()
+  })
 })
 
 describe('Update on YouTube', () => {
@@ -285,15 +367,71 @@ describe('following a run', () => {
     refreshWith([textDone()])
     expect(screen.queryByText('Updating automatically')).not.toBeInTheDocument()
   })
-  it('while a text is being written', async () => {
+  const job = { running: true, state: 'running' as const, step: 'Writing', error: '' }
+  it.each([
+    ['a text is being written', filmItem({ record: { text: { job } } })],
+    [
+      'a picture is being made',
+      filmItem({ record: { thumbnails: [picture('p1', { inFlight: true })] } }),
+    ],
+    ['an upload is on its way', textDone({ status: 'uploading' })],
+  ])('while %s it re-reads the page only when something changed', async (_name, item) => {
     vi.useFakeTimers()
+    const pulse = vi.fn(async () => Response.json({ pulse: 'at-render' }))
+    vi.stubGlobal('fetch', pulse)
     try {
-      const job = { running: true, state: 'running' as const, step: 'Writing', error: '' }
-      show([filmItem({ record: { text: { job } } })])
-      expect(refresh).not.toHaveBeenCalled()
+      show([item])
       await vi.advanceTimersByTimeAsync(3100)
-      expect(refresh).toHaveBeenCalled()
+      expect(pulse).toHaveBeenCalled()
+      expect(refresh).not.toHaveBeenCalled()
+      pulse.mockImplementation(async () => Response.json({ pulse: 'later' }))
+      await vi.advanceTimersByTimeAsync(3100)
+      expect(refresh).toHaveBeenCalledTimes(1)
     } finally {
+      vi.unstubAllGlobals()
+      vi.useRealTimers()
+    }
+  })
+
+  it('sees what changed between the page being read and its first look', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({ pulse: 'refused-already' })),
+    )
+    try {
+      show([textDone({ status: 'uploading' })])
+      await vi.advanceTimersByTimeAsync(3100)
+      expect(refresh).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.unstubAllGlobals()
+      vi.useRealTimers()
+    }
+  })
+
+  it('after asking YouTube it says so and keeps looking, then reads the page itself', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({ pulse: 'at-render' })),
+    )
+    try {
+      show([textDone({ ...LIVE, status: 'scheduled' })])
+      expect(screen.queryByText('Updating automatically')).not.toBeInTheDocument()
+      fireEvent.click(bar().getByRole('button', { name: 'Refresh from YouTube' }))
+      await act(() => vi.advanceTimersByTimeAsync(100))
+      expect(actions.refreshAnalytics).toHaveBeenCalled()
+      expect(screen.getByText('Updating automatically')).toBeInTheDocument()
+      expect(
+        bar().getByText(/YouTube was asked\. The answer can take a minute or two/),
+      ).toBeVisible()
+      refresh.mockClear()
+      await act(() => vi.advanceTimersByTimeAsync(121_000))
+      expect(refresh).toHaveBeenCalled()
+      expect(screen.queryByText('Updating automatically')).not.toBeInTheDocument()
+      expect(bar().queryByText(/YouTube was asked/)).not.toBeInTheDocument()
+    } finally {
+      vi.unstubAllGlobals()
       vi.useRealTimers()
     }
   })

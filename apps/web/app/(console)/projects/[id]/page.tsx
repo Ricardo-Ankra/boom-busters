@@ -698,6 +698,7 @@ export default async function ProjectPage({
         <PublishVideos
           projectId={project.id}
           model={publish}
+          pulse={pulse}
           live={!mockProvidersEnabled()}
           canFinish={project.stage === 'publish' && !liveRun}
         />

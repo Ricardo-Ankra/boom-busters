@@ -23,7 +23,7 @@ import { events } from '../events'
  * thumbnail-set-runner (design 2026-11-24, 7.4): `thumbnails/set.requested`.
  *
  * `set` plans the free places, has VidIQ score the new titles, paints and composes each new package,
- * then settles: titles still waiting take a finished picture and free places fill (decision 581);
+ * then settles: titles still waiting take a finished picture and free places fill (decision 583);
  * `paint` repaints one package and composes it; `change` edits its stored picture by
  * the owner's note and composes it (a retry whose base picture has moved on only
  * composes); `compose` sets the type on one

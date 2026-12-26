@@ -195,6 +195,35 @@ describe('Publish now', () => {
     expect(actions.publishNow).toHaveBeenCalledWith('master', FILM_ID)
   })
 
+  it('is off while text is typed and not saved, and says why', async () => {
+    await open([readyFilm()])
+    await click(screen.getByRole('button', { name: /^1 Text/ }))
+    await click(screen.getByRole('button', { name: 'Edit the description' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Description' }), {
+      target: { value: 'New words.' },
+    })
+    await click(screen.getByRole('button', { name: /^3 Schedule/ }))
+    expect(panel().getByRole('button', { name: 'Publish now' })).toBeDisabled()
+    expect(panel().getByText('Save the text first.')).toBeInTheDocument()
+  })
+
+  it('repeats the warnings before it asks', async () => {
+    await open([readyFilm({ descriptionBody: null })])
+    await click(panel().getByRole('button', { name: 'Publish now' }))
+    expect(bar().getByRole('status')).toHaveTextContent(/description.*It uploads now/)
+  })
+
+  it('a question about one time goes when another is picked', async () => {
+    await open([readyFilm()])
+    await click(time(FRI_1))
+    await press('Schedule')
+    await click(time(FRI_2))
+    expect(bar().queryByRole('button', { name: 'Schedule it' })).not.toBeInTheDocument()
+    await press('Schedule')
+    await press('Schedule it')
+    expect(actions.schedulePublish).toHaveBeenCalledWith('master', FILM_ID, FRI_2)
+  })
+
   it('is off while something is missing, as the bar says', async () => {
     await open([shortItem()])
     expect(panel().getByRole('button', { name: 'Publish now' })).toBeDisabled()

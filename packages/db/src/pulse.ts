@@ -5,7 +5,7 @@ import { projects, publishRecords, runEvents, runs, shorts } from './schema'
 /**
  * The pulse: an opaque token that changes whenever anything a pipeline
  * screen shows has changed — the project row, its run mirror, a run event, or
- * a publish record of its film or Shorts (decision 581: an upload is followed
+ * a publish record of its film or Shorts (decision 583: an upload is followed
  * without reading the page again every few seconds). `LiveRefresh` polls this (a few hundred bytes) instead of
  * re-rendering the whole page every interval, because a full project-page
  * render reads ~400 KB out of Postgres and a 3-second loop of that was

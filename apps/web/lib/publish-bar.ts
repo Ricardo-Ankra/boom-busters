@@ -391,9 +391,11 @@ function questionInWords(press: BarPress, input: BarInput): Question | null {
       )
     }
     case 'publish-now': {
+      // The bar has not said these: it was at another time, or at none.
+      const warned = input.view.warnings.map((warning) => `${warning} `).join('')
       if (model.uploadsResumeAtIso) {
         return ask(
-          `${
+          `${warned}${
             model.apiAuditPassed
               ? 'It goes public as soon as YouTube finishes it.'
               : 'It stays private until you make it public in YouTube Studio.'
@@ -404,11 +406,11 @@ function questionInWords(press: BarPress, input: BarInput): Question | null {
       }
       return model.apiAuditPassed
         ? ask(
-            'It uploads now and goes public as soon as YouTube finishes it. There is no time to move afterwards.',
+            `${warned}It uploads now and goes public as soon as YouTube finishes it. There is no time to move afterwards.`,
             'Upload and go public',
           )
         : ask(
-            'It uploads now and stays private. You make it public in YouTube Studio.',
+            `${warned}It uploads now and stays private. You make it public in YouTube Studio.`,
             'Upload it now',
           )
     }

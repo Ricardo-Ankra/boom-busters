@@ -46,6 +46,7 @@ export function VideoList({
   openKey,
   unsaved,
   following,
+  pulse,
   canFinish,
   runner,
   onOpen,
@@ -56,8 +57,10 @@ export function VideoList({
   openKey: string
   /** The videos with text typed and not saved. */
   unsaved: ReadonlySet<string>
-  /** Whether the page follows a run: 'pulse' asks only whether anything changed. */
-  following: 'pulse' | 'refresh' | null
+  /** Whether something is on its way: the page then asks if anything changed. */
+  following: boolean
+  /** The change token when the page was read, so that the first look compares. */
+  pulse: string
   canFinish: boolean
   runner: ActionRunner
   onOpen: (key: string) => void
@@ -70,8 +73,9 @@ export function VideoList({
       <div className="flex items-center justify-between gap-2 px-3 py-2">
         <h2 className="text-[14px] font-semibold text-[var(--color-text-primary)]">Videos</h2>
         <LiveRefresh
-          active={following !== null}
-          pulseUrl={following === 'pulse' ? `/api/pulse?project=${projectId}` : undefined}
+          active={following}
+          pulseUrl={`/api/pulse?project=${projectId}`}
+          initialPulse={pulse}
         />
       </div>
       <ul className="flex flex-col gap-1">

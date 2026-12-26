@@ -230,7 +230,7 @@ export async function scoreTitles(
 }
 
 /**
- * After a full text run (decision 581): chooses the best titles when nothing is
+ * After a full text run (decision 583): chooses the best titles when nothing is
  * chosen, three for a film and the one a Short has. Whatever the owner chose
  * stands, and a video whose title list is closed is left alone. Returns how
  * many were chosen.

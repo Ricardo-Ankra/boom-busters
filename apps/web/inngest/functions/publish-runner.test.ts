@@ -365,7 +365,7 @@ describeDb('publish-runner', () => {
       ],
     })
 
-    // An upload over the budget says when it starts by itself (decision 581).
+    // An upload over the budget says when it starts by itself (decision 583).
     expect(waits).toBe(nextQuotaDay(new Date()).toISOString())
     expect((await getPublishRecord(db, 'master', FIXTURE_PROJECT_ID))?.metadata).not.toHaveProperty(
       'uploadWaitsUntil',
