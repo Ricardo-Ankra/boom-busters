@@ -702,6 +702,8 @@ export type SlotDraftState = z.infer<typeof SlotDraftStateSchema>
 export const SlotRefusalSchema = z.object({
   reason: z.string().min(1),
   at: z.iso.datetime(),
+  /** The app held the prompt back itself, so no image model saw it and nothing was paid (decision 574). */
+  withheld: z.literal(true).optional(),
 })
 export type SlotRefusal = z.infer<typeof SlotRefusalSchema>
 

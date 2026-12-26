@@ -3,6 +3,7 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PublishItemModel, PublishModel, PublishRecordProp } from '@/lib/publish-review'
+import { EMPTY_TEXT_PROP } from '@/lib/publish-text-prop'
 import { DescriptionEditor } from './description-editor'
 
 // project-controls (for useAction) drags '../actions' in, and with it
@@ -12,6 +13,10 @@ vi.mock('../actions', () => ({ approveGate: vi.fn(), stopProject: vi.fn() }))
 const savePublishDraft = vi.fn()
 const generateDescription = vi.fn()
 const scoreTags = vi.fn()
+vi.mock('./youtube-text-actions', () => ({
+  compareWithYoutube: vi.fn(),
+  updateOnYoutube: vi.fn(),
+}))
 vi.mock('./publish-actions', () => ({
   savePublishDraft: (...args: unknown[]) => savePublishDraft(...args),
   generateDescription: (...args: unknown[]) => generateDescription(...args),
@@ -62,6 +67,7 @@ function record(over: Partial<PublishRecordProp> = {}): PublishRecordProp {
     thumbnailDismissed: [],
     thumbnailSetNote: '',
     planning: false,
+    text: EMPTY_TEXT_PROP,
     testStartedAtIso: null,
     testEndedAtIso: null,
     ...over,
@@ -84,6 +90,7 @@ function item(over: Partial<PublishItemModel> = {}): PublishItemModel {
     styleReferencesLeftOut: null,
     relatedLinkChecked: null,
     spokenText: null,
+    textRunCredits: 60,
     record: record(),
     ...over,
   }
@@ -103,7 +110,6 @@ function model(over: Partial<PublishModel> = {}): PublishModel {
     musicAttribution: null,
     disclaimer: PUBLISH_DISCLAIMER,
     footer: '',
-    hasSearchBrief: false,
     titleScoreCredits: 5,
     tagScoreCredits: 5,
     shortTitleCount: 3,
@@ -202,6 +208,79 @@ describe('DescriptionEditor', () => {
     renderEditor()
     expect(screen.queryByRole('heading')).toBeNull()
     expect(screen.getByRole('region', { name: 'Description and tags' })).toBeInTheDocument()
+  })
+
+  describe("a Short's own description (decision 575)", () => {
+    const short = (over: Partial<PublishRecordProp> = {}) =>
+      item({
+        targetType: 'short',
+        targetId: SHORT,
+        shortKind: 'excerpt',
+        record: record(over),
+      })
+    const note = /This Short has no description of its own yet/
+
+    it("starts empty, never with the film's opening, and says one is needed", () => {
+      renderEditor({ item: short({ descriptionBody: null }) })
+      expect(screen.getByRole('textbox', { name: /^Description/ })).toHaveValue('')
+      expect(screen.getByText(note)).toBeInTheDocument()
+    })
+
+    it("says so when the saved one is the film's opening", () => {
+      renderEditor({ item: short({ descriptionBody: 'The current opening.' }) })
+      expect(screen.getByText(note)).toBeInTheDocument()
+    })
+
+    it('says nothing once it has its own', () => {
+      renderEditor({ item: short() })
+      expect(screen.queryByText(note)).toBeNull()
+    })
+
+    it("offers no way back to the film's opening on a stale one", () => {
+      renderEditor({ item: short({ bodyStale: true }) })
+      expect(screen.getByText(/the film is now script v5/)).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Use the current opening' })).toBeNull()
+    })
+
+    it("a master still starts with the film's opening", () => {
+      renderEditor({ item: item({ record: record({ descriptionBody: null }) }) })
+      expect(screen.getByRole('textbox', { name: /^Description/ })).toHaveValue(
+        'The current opening.',
+      )
+    })
+  })
+
+  describe('Update on YouTube (decision 575)', () => {
+    const button = () => screen.queryByRole('button', { name: 'Update on YouTube (mock)' })
+    const onYoutube = (over: Partial<PublishRecordProp> = {}) =>
+      item({ record: record({ status: 'live', youtubeVideoId: 'vid-1', ...over }) })
+
+    it.each(['scheduled', 'live'] as const)('is offered on a %s video', (status) => {
+      renderEditor({ item: onYoutube({ status }) })
+      expect(button()).toBeEnabled()
+    })
+
+    it.each(['draft', 'failed', 'uploading', 'uploaded'] as const)(
+      'is not offered while the item is %s',
+      (status) => {
+        renderEditor({ item: onYoutube({ status }) })
+        expect(button()).toBeNull()
+      },
+    )
+
+    it('waits for the draft to be saved', async () => {
+      const user = userEvent.setup()
+      renderEditor({ item: onYoutube() })
+      await user.type(screen.getByRole('textbox', { name: /^Description/ }), ' More.')
+      expect(button()).toBeDisabled()
+      expect(screen.getByText('Save the draft first: YouTube gets the saved text.')).toBeVisible()
+    })
+
+    it('is blocked while a Test & Compare runs', () => {
+      renderEditor({ item: onYoutube({ testStartedAtIso: '2026-12-20T10:00:00.000Z' }) })
+      expect(button()).toBeDisabled()
+      expect(screen.getByText(/A Test & Compare is running/)).toBeVisible()
+    })
   })
 
   it('a Short has no chapter notes', () => {
@@ -466,5 +545,44 @@ describe('DescriptionEditor', () => {
     expect(screen.getByRole('textbox', { name: /Tags, comma-separated/ })).toBeDisabled()
     expect(screen.getByRole('textbox', { name: 'Search note for The rise' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Write a search description (mock)' })).toBeDisabled()
+  })
+
+  describe('what the checks found (decision 579)', () => {
+    const checked = (problems: string[], text = 'My opening.') =>
+      item({
+        record: record({ text: { ...EMPTY_TEXT_PROP, descriptionCheck: { text, problems } } }),
+      })
+
+    it('says a description passed, or lists what is wrong', () => {
+      const first = render(
+        <DescriptionEditor item={checked([])} model={model()} live disabled={false} />,
+      )
+      expect(
+        screen.getByText(/Checked against the research: nothing wrong was found/),
+      ).toBeInTheDocument()
+      first.unmount()
+      render(
+        <DescriptionEditor
+          item={checked(['The research does not carry the figure 77.'])}
+          model={model()}
+          live
+          disabled={false}
+        />,
+      )
+      expect(screen.getByText('The research does not carry the figure 77.')).toBeInTheDocument()
+    })
+
+    it('retires the check when the words change', async () => {
+      const user = userEvent.setup()
+      render(<DescriptionEditor item={checked([])} model={model()} live disabled={false} />)
+      await user.type(screen.getByRole('textbox', { name: /^Description/ }), ' And more.')
+      expect(screen.queryByText(/nothing wrong was found/)).toBeNull()
+      expect(screen.getByText(/edited since it was checked/i)).toBeInTheDocument()
+    })
+
+    it('does not claim a check in mock mode', () => {
+      render(<DescriptionEditor item={checked([])} model={model()} live={false} disabled={false} />)
+      expect(screen.queryByText(/Checked against the research/)).toBeNull()
+    })
   })
 })

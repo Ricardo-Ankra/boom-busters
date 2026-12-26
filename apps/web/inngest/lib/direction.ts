@@ -133,6 +133,7 @@ export function planFindings(input: {
       cast: input.cast ?? [],
       sets: input.sets,
       bannedWords: bannedWordsFor(input.medium ?? 'photograph'),
+      painted: input.medium === 'painting',
     }),
   )
   return {

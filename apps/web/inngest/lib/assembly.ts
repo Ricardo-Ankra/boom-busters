@@ -222,7 +222,6 @@ export function codePayload(
     words: code.words,
     durationMs: code.durationMs,
     logos: Object.fromEntries(library ?? []),
-    ...(code.fullFrame ? { fullFrame: true as const } : {}),
   }
 }
 

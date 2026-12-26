@@ -161,13 +161,10 @@ const DOCUMENTARY_GRAPHIC_RULES = `
    second, and the build goes on from there. One small line of type on an empty ground
    for a second or more is a black screen to the viewer.`
 
-/** What the insets mean where the 16:9 frame has a caption band, and where it has none (decision 582). */
-const SAFE_AREA_BAND = `The
-  captions sit below the bottom inset.`
-const SAFE_AREA_FULL = `In
-  16:9 it is an even margin and the whole frame inside it is yours: centre the composition
-  in it and fill it, never leaving the lower fifth empty. In 9:16 the bottom inset is deep,
-  because the platform's caption sits there.`
+/** A documentary's graphics are told to use the room the insets leave (decision 582). */
+const FILL_THE_FRAME = ` Centre the
+  composition in the room the insets leave and fill it, never a small group with a fifth
+  of that room empty under it.`
 
 /** How type behaves: the narrator's words as they land, or, for a documentary, labels only. */
 const KINETIC_TYPE = `- Kinetic type, not paragraphs: a few words at a time, big, entering as they are spoken.
@@ -434,7 +431,9 @@ The sandbox your code runs in:
   fontFamily. Figures are set in numbers.
 - props.words: the narration, [{text, atMs}], atMs from the slot's start.
 - props.durationMs: the slot's length.
-- props.safeArea: {top, right, bottom, left}, insets in pixels for this frame size. ${documentary ? SAFE_AREA_FULL : SAFE_AREA_BAND}
+- props.safeArea: {top, right, bottom, left}, insets in pixels for this frame size. The
+  captions sit below the bottom inset; in 16:9 it is small when the film has none and
+  large when it has them, so read it and never assume its size.${documentary ? FILL_THE_FRAME : ''}
 - props.logos: {[title]: {src, width, height}} for the marks in the Logos list, under
   their exact titles. A mark can be missing: draw it only when props.logos holds it.
 - props.data: on a chart slot, {series: [{label, unit, points: [{x, y}]}], takeaway,

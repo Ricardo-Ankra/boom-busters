@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { MOTION_PREAMBLE } from '@boom-busters/compositions/motion-tokens'
 import { compileGraphicSource } from './compile'
 import { DRY_RUN_BRAND } from './check'
-import { FRAME_SIZES, frameSizesFor } from './dry-run'
+import { CAPTIONED_LANDSCAPE, FRAME_SIZES, frameSizesFor } from './dry-run'
 import {
   browserFrames,
   contrastFindingIn,
@@ -137,6 +137,16 @@ describe('shotMoments (decision 389)', () => {
     const shots = shotMoments(moments, 'portrait')
     expect(shots.landscape).toEqual([])
     expect(shots.portrait).toEqual(shotMoments(moments).landscape)
+  })
+})
+
+describe('the caption band (decision 576)', () => {
+  it('holds text to it only in the frame with captions on', () => {
+    const low = box({ y: 900, height: 60 })
+    expect(layoutIssueIn([low], LANDSCAPE, 1000)).toBeNull()
+    expect(layoutIssueIn([low], CAPTIONED_LANDSCAPE, 1000)).toMatch(
+      /in landscape with captions on, .* past the safe area at the bottom/,
+    )
   })
 })
 

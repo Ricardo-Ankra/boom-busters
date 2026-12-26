@@ -39,6 +39,7 @@ import {
   updateSlotBrief,
   upsertAssetByHash,
   recordVerdict,
+  setSlotRefusal,
 } from '@boom-busters/db'
 import { imageGenModel } from '@boom-busters/providers'
 import {
@@ -74,6 +75,8 @@ import {
   SocialBriefSchema,
   StillRouteSchema,
   UlidSchema,
+  realPersonIssue,
+  withheldPeople,
 } from '@boom-busters/schemas'
 import {
   SOCIAL_EXCERPT_NOT_VERBATIM,
@@ -719,11 +722,33 @@ export async function retypeSlotAction(
 
   if (mechanical) {
     await retypeShotSlot(db, slotId, parsedType.data, mechanical)
+    const project = await getProject(db, projectId)
+
+    // An archival shot asks for a real picture in its own words, which a still
+    // would hand to the image model (decision 574). The card says so at once
+    // and offers the redirect or an upload; nothing is fetched.
+    if (mechanical.type === 'still') {
+      const { bible } = await channelForProject(db, projectId)
+      const book = DirectorsBookSchema.safeParse(project?.direction)
+      const issue = realPersonIssue(mechanical, {
+        withheld: withheldPeople(book.success ? book.data : null),
+        painted: bible.medium === 'painting',
+      })
+      if (issue) {
+        await setSlotResolution(db, slotId, { candidates: [], status: 'placeholder' })
+        await setSlotRefusal(db, slotId, {
+          reason: issue,
+          at: new Date().toISOString(),
+          withheld: true,
+        })
+        refresh(projectId)
+        return { ok: true }
+      }
+    }
 
     // Phase-aware, like a brief edit: on the board the owner is looking at
     // candidates for the old kind of shot, so fetch new ones now; during
     // plan review nothing is fetched until "Fetch visuals".
-    const project = await getProject(db, projectId)
     if (project?.visualsPhase === 'board') {
       const sent = await sendRefetch(projectId, slotId, `Format changed to ${parsedType.data}`)
       refresh(projectId)

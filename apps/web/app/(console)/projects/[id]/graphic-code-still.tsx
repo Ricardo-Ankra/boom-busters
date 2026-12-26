@@ -118,7 +118,7 @@ export function GraphicCodeStill({
   // Keyed on the code and the titles of the marks it is handed, so a mark
   // uploaded after a failure gets a fresh boundary and the still recovers.
   const boundaryKey = `${code.compiled}\u0000${Object.keys(logos).sort().join('\u0000')}`
-  const props = graphicPropsFor(codePayloadFor(code, logos, data), tokens, size)
+  const props = graphicPropsFor(codePayloadFor(code, logos, data), tokens, size, false)
   const fallback = (
     <div
       className="flex h-full w-full items-center justify-center p-4 text-center text-[15px]"

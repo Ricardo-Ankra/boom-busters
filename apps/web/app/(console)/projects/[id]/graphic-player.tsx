@@ -1,6 +1,12 @@
 'use client'
 
-import { GraphicCard, GraphicCode, loadBrandFonts, msToFrames } from '@boom-busters/compositions'
+import {
+  CaptionsOnContext,
+  GraphicCard,
+  GraphicCode,
+  loadBrandFonts,
+  msToFrames,
+} from '@boom-busters/compositions'
 import { DEFAULT_SETTINGS, holdShortfallMs, resolveBrandKit } from '@boom-busters/schemas'
 import type { BrandKitStored, GraphicScene } from '@boom-busters/schemas'
 import { MASTER_FPS } from '@boom-busters/timeline'
@@ -117,22 +123,25 @@ export function GraphicPlayerFrame({
       className="overflow-hidden rounded-[8px] border border-[var(--color-border)] bg-black"
     >
       {design.kind === 'code' ? (
-        <Player
-          ref={playerRef}
-          component={GraphicCode}
-          inputProps={{
-            payload: codePayloadFor(design.code, design.logos, design.data),
-            brand: tokens,
-            durationInFrames,
-          }}
-          durationInFrames={durationInFrames}
-          fps={MASTER_FPS}
-          compositionWidth={size.width}
-          compositionHeight={size.height}
-          autoPlay
-          acknowledgeRemotionLicense
-          style={{ width: '100%' }}
-        />
+        // As the film plays it: captions start off on the long form (decision 326).
+        <CaptionsOnContext.Provider value={false}>
+          <Player
+            ref={playerRef}
+            component={GraphicCode}
+            inputProps={{
+              payload: codePayloadFor(design.code, design.logos, design.data),
+              brand: tokens,
+              durationInFrames,
+            }}
+            durationInFrames={durationInFrames}
+            fps={MASTER_FPS}
+            compositionWidth={size.width}
+            compositionHeight={size.height}
+            autoPlay
+            acknowledgeRemotionLicense
+            style={{ width: '100%' }}
+          />
+        </CaptionsOnContext.Provider>
       ) : (
         <Player
           ref={playerRef}

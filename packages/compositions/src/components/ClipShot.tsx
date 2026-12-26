@@ -80,7 +80,7 @@ export function ClipShot({
 function ClipSubtitle({ text, brand }: { text: string; brand: BrandKitTokens }) {
   const { width, height } = useVideoConfig()
   const scale = frameScale(width, height)
-  const area = safeArea({ width, height }, { captions: false })
+  const area = safeArea({ width, height }, false)
   return (
     <div
       style={{
@@ -117,7 +117,7 @@ export function SourceCredit({ text, brand }: { text: string; brand: BrandKitTok
   const frame = useCurrentFrame()
   const { fps, width, height } = useVideoConfig()
   const scale = frameScale(width, height)
-  const area = safeArea({ width, height }, { captions: false })
+  const area = safeArea({ width, height }, false)
   return (
     <div
       style={{

@@ -3,16 +3,20 @@
 import * as React from 'react'
 import { Check, Save, Sparkles } from 'lucide-react'
 import { ConfirmButton } from '@/components/confirm-button'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
-import { kindLabel } from '@/lib/line-up-model'
+import { kindLabel, titleScoreLabel } from '@/lib/line-up-model'
 import type { PublishItemModel, PublishModel } from '@/lib/publish-review'
+import { textLocked } from '@/lib/video-text'
 import { DescriptionEditor } from './description-editor'
 import { useAction } from './project-controls'
 import { removeThumbnail, savePublishDraft } from './publish-actions'
 import { ThumbnailUploader } from './thumbnail-upload'
 import { scoreAllTitles, suggestTitles } from './title-actions'
+import { TitlesLeftOut } from './titles-left-out'
+import { WriteText } from './write-text'
 
 /**
  * A Short's editor: its title and the candidates it was offered, its
@@ -33,9 +37,13 @@ export function ShortEditor({
   const savedTitle = record?.title ?? item.label
   const [title, setTitle] = React.useState(savedTitle)
   React.useEffect(() => setTitle(savedTitle), [savedTitle])
-  // Only a draft or a failed upload may still change.
-  const closed = record !== null && record.status !== 'draft' && record.status !== 'failed'
+  // Only a draft or a failed upload may still change its title and thumbnail.
+  const open = record === null || record.status === 'draft' || record.status === 'failed'
+  // A run that is writing the text holds every field it will write.
+  const writing = record?.text.job?.running ?? false
+  const closed = !open || writing
   const candidates = record?.titles ?? []
+  const best = candidates[0]?.score != null ? candidates[0].id : null
   const unscored = candidates.filter((option) => !option.scored).length
   const scoreAll = () =>
     act(() => scoreAllTitles('short', item.targetId), 'Titles scored', 'score-titles')
@@ -51,6 +59,8 @@ export function ShortEditor({
         </CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
+        <WriteText item={item} model={model} live={live} />
+
         <div className="flex flex-col gap-1">
           <label
             htmlFor={`short-title-${item.targetId}`}
@@ -88,20 +98,19 @@ export function ShortEditor({
                   onChange={() => setTitle(option.text)}
                 />
                 <span>{option.text}</span>
+                {option.id === best ? <Badge tone="success">Best</Badge> : null}
                 <span
                   id={`title-score-${option.id}`}
                   className="ml-auto text-[12px] whitespace-nowrap text-[var(--color-text-secondary)]"
                 >
-                  {!option.scored
-                    ? 'not scored'
-                    : option.score === null
-                      ? 'VidIQ gave no score'
-                      : `VidIQ ${option.score}`}
+                  {titleScoreLabel(option)}
                 </span>
               </label>
             ))}
           </fieldset>
         ) : null}
+
+        <TitlesLeftOut titles={record?.text.titlesLeftOut ?? []} />
 
         {/* A Short's titles are scored with or without a search brief (decision 565). */}
         {unscored > 0 ? (
@@ -159,7 +168,7 @@ export function ShortEditor({
               </>
             }
             confirmLabel="Generate"
-            consequence={`One small model call, a fraction of a cent, then VidIQ scores the ${model.shortTitleCount} titles as a Short at ${model.titleScoreCredits} credits each (about ${model.shortTitleCount * model.titleScoreCredits}), against this month's cap. It replaces the suggestions you have not used.`}
+            consequence={`A few small model calls write ${model.shortTitleCount} titles and check them against the research, then VidIQ scores the ones that pass as a Short: at most ${model.shortTitleCount * model.titleScoreCredits} credits, against this month's cap. It replaces the suggestions you have not used.`}
             confirmVariant="primary"
             busy={pressed === 'titles'}
             disabled={busy || closed}
@@ -177,7 +186,13 @@ export function ShortEditor({
           </Button>
         )}
 
-        <DescriptionEditor item={item} model={model} live={live} disabled={closed} />
+        {/* Open again once the Short is on YouTube: "Update on YouTube" sends it. */}
+        <DescriptionEditor
+          item={item}
+          model={model}
+          live={live}
+          disabled={textLocked(record?.status) || writing}
+        />
 
         {/* Thumbnails are optional on Shorts (decision 232). The strip's
           geometry is RESERVED: uploading changes pixels, never the panel's

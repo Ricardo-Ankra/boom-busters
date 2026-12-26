@@ -1,9 +1,10 @@
 import { PUBLISH_DISCLAIMER } from '@boom-busters/schemas'
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LineUpProp, TitleCandidateProp, VariantProp } from '@/lib/line-up-model'
 import type { PublishItemModel, PublishModel, PublishRecordProp } from '@/lib/publish-review'
+import { EMPTY_TEXT_PROP } from '@/lib/publish-text-prop'
 import { TitleCandidates } from './title-candidates'
 
 // project-controls (for useAction) drags '../actions' in, and with it
@@ -67,6 +68,7 @@ function candidate(id: string, text: string, over: Partial<TitleCandidateProp> =
     pairedWith: null,
     inLineUp: false,
     locked: false,
+    lateFigureMs: null,
     ...over,
   } as TitleCandidateProp
 }
@@ -78,6 +80,8 @@ function variantOf(position: number, titleId: string): VariantProp {
     thumbnailId: `t${position}`,
     titleId,
     title: titleId,
+    titleScore: null,
+    titleScored: false,
     thumbnailUrl: null,
     thumbnailNumber: position + 1,
     result: null,
@@ -123,6 +127,7 @@ function record(over: Partial<PublishRecordProp> = {}): PublishRecordProp {
     thumbnailDismissed: [],
     thumbnailSetNote: '',
     planning: false,
+    text: EMPTY_TEXT_PROP,
     testStartedAtIso: null,
     testEndedAtIso: null,
     ...over,
@@ -145,6 +150,7 @@ function item(over: Partial<PublishRecordProp> = {}): PublishItemModel {
     styleReferencesLeftOut: null,
     relatedLinkChecked: null,
     spokenText: null,
+    textRunCredits: 60,
     record: record(over),
   }
 }
@@ -159,7 +165,6 @@ function model(over: Partial<PublishModel> = {}): PublishModel {
     musicAttribution: null,
     disclaimer: PUBLISH_DISCLAIMER,
     footer: '',
-    hasSearchBrief: true,
     titleScoreCredits: 5,
     tagScoreCredits: 5,
     shortTitleCount: 3,
@@ -200,6 +205,7 @@ describe('TitleCandidates', () => {
         candidate('c7', 'Lacking title', { slotMisses: ['formatKeyword', 'topic'] }),
       ],
     })
+    fireEvent.click(screen.getByRole('button', { name: /^Show \d more title/ }))
     expect(within(row('Scored title')).getByText('VidIQ 71')).toBeInTheDocument()
     expect(within(row('Scored title')).getByText('search')).toBeInTheDocument()
     expect(within(row('No score title')).getByText('VidIQ gave no score')).toBeInTheDocument()
@@ -225,6 +231,7 @@ describe('TitleCandidates', () => {
     renderList({}, { live: true })
     await user.click(screen.getByRole('button', { name: 'Suggest 8 titles' }))
     expect(screen.getByText(/replaces the suggestions you have not used/)).toBeInTheDocument()
+    expect(screen.getByText(/at most 40 credits/)).toBeInTheDocument()
     expect(suggestTitles).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: 'Suggest' }))
     expect(suggestTitles).toHaveBeenCalledWith('master', PROJECT)
@@ -285,12 +292,9 @@ describe('TitleCandidates', () => {
     expect(scoreTitle).toHaveBeenCalledWith('c2')
   })
 
-  it('offers no Score on a scored title, or without a search brief', () => {
-    const first = renderList()
+  it('offers no Score on a scored title', () => {
+    renderList()
     expect(within(row('The Lie Neumann Sold')).queryByRole('button', { name: 'Score' })).toBeNull()
-    first.unmount()
-    renderList({}, { model: { hasSearchBrief: false } })
-    expect(screen.queryByRole('button', { name: 'Score' })).not.toBeInTheDocument()
   })
 
   it("Remove calls its action with the row's id", async () => {
@@ -353,12 +357,74 @@ describe('TitleCandidates', () => {
     expect(scoreAllTitles).toHaveBeenCalledWith('master', PROJECT)
   })
 
-  it('has no Score all when every title is scored or there is no search brief', () => {
-    const first = renderList({ titles: [candidate('c1', 'One', { scored: true })] })
+  it('has no Score all when every title is scored', () => {
+    renderList({ titles: [candidate('c1', 'One', { scored: true })] })
     expect(screen.queryByRole('button', { name: /Score all/ })).not.toBeInTheDocument()
-    first.unmount()
-    renderList({}, { model: { hasSearchBrief: false } })
-    expect(screen.queryByRole('button', { name: /Score all/ })).not.toBeInTheDocument()
+  })
+
+  it("shows the best three, the owner's and the lined-up ones, and the rest on a press", async () => {
+    const user = userEvent.setup()
+    renderList({
+      titles: [
+        candidate('c1', 'First', { score: 78, scored: true }),
+        candidate('c2', 'Second', { score: 74, scored: true }),
+        candidate('c3', 'Third', { score: 71, scored: true }),
+        candidate('c4', 'Fourth', { score: 60, scored: true }),
+        candidate('c5', 'Lined up', { inLineUp: true }),
+        candidate('c6', 'Mine', { origin: 'owner' }),
+        candidate('c7', 'On a thumbnail', { origin: 'thumbnail', pairedWith: 1 }),
+        candidate('c8', 'Last'),
+      ],
+    })
+    for (const text of ['First', 'Second', 'Third', 'Lined up', 'Mine', 'On a thumbnail']) {
+      expect(screen.getByText(text)).toBeInTheDocument()
+    }
+    expect(screen.queryByText('Fourth')).toBeNull()
+    expect(within(row('First')).getByText('Best')).toBeInTheDocument()
+    expect(screen.getAllByText('Best')).toHaveLength(1)
+    await user.click(screen.getByRole('button', { name: 'Show 2 more titles' }))
+    expect(screen.getByText('Fourth')).toBeInTheDocument()
+    expect(screen.getByText('Last')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Show fewer titles' }))
+    expect(screen.queryByText('Fourth')).toBeNull()
+  })
+
+  it('calls no title the best before one is scored', () => {
+    renderList({ titles: [candidate('c1', 'One'), candidate('c2', 'Two')] })
+    expect(screen.queryByText('Best')).toBeNull()
+  })
+
+  it("notes when a title's figure is first heard late", () => {
+    renderList({ titles: [candidate('c1', 'He Lost $9 Billion', { lateFigureMs: 711_000 })] })
+    expect(
+      within(row('He Lost $9 Billion')).getByText('Its figure is first heard at 11:51'),
+    ).toBeInTheDocument()
+  })
+
+  it('lists what the fact check left out, on a press', async () => {
+    const user = userEvent.setup()
+    renderList({
+      text: {
+        ...EMPTY_TEXT_PROP,
+        titlesLeftOut: [
+          { text: 'He Stole It All', reason: 'No claim says he stole.' },
+          { text: 'It Was Fraud', reason: 'Nobody was found guilty.' },
+        ],
+      },
+    })
+    await user.click(screen.getByRole('button', { name: 'Show 2 titles left out' }))
+    expect(screen.getByText('It Was Fraud')).toBeInTheDocument()
+    expect(screen.getByText('Nobody was found guilty.')).toBeInTheDocument()
+  })
+
+  it('waits for a run that is writing titles', () => {
+    renderList({
+      text: {
+        ...EMPTY_TEXT_PROP,
+        job: { running: true, state: 'running', step: 'Writing titles', error: '' },
+      },
+    })
+    expect(screen.getByRole('button', { name: 'Suggest 8 titles (mock)' })).toBeDisabled()
   })
 
   it('Add stores the typed title', async () => {

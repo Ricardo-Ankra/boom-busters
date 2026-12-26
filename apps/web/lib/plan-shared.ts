@@ -21,6 +21,7 @@ import type {
   PlannedSlot,
 } from '@boom-busters/schemas'
 import { promptParagraphs, type TimedParagraph } from '@/inngest/lib/shot-list'
+import type { AnswerCall } from '@/lib/answer'
 
 /**
  * What chapter planning and stretch planning share: the completion they are
@@ -37,7 +38,7 @@ import { promptParagraphs, type TimedParagraph } from '@/inngest/lib/shot-list'
  */
 export type CompleteFn = (
   request: LLMTaskRequest,
-  purpose: 'plan' | 'repair' | 'stretch' | 'retry: cut off' | 'retry: refused',
+  purpose: 'plan' | 'repair' | 'stretch' | Exclude<AnswerCall, 'answer'>,
 ) => Promise<{ text: string; truncated?: boolean }>
 
 export interface PlanChapterInput {
@@ -140,6 +141,7 @@ export function chapterFindingContext(input: PlanChapterInput): FindingContext {
       ...(set.occupants ? { occupants: set.occupants } : {}),
     })),
     bannedWords: bannedWordsFor(input.bible.bible.medium),
+    painted: input.bible.bible.medium === 'painting',
   })
 }
 

@@ -41,6 +41,7 @@ import {
 } from '@boom-busters/schemas'
 import { InngestTestEngine } from '@inngest/test'
 import type * as Db from '@boom-busters/db'
+import type * as Storage from '@/lib/storage'
 import type { NewShotSlot } from '@boom-busters/db'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@/lib/db'
@@ -75,6 +76,13 @@ vi.mock('@boom-busters/db', async (importOriginal) => {
         : frozen
     },
   }
+})
+// A portrait is bought only where it can be kept, and CI configures no bucket:
+// the portrait tests say there is one, every other test reads the environment.
+const bucket = vi.hoisted(() => ({ configured: false }))
+vi.mock('@/lib/storage', async (importOriginal) => {
+  const actual = await importOriginal<typeof Storage>()
+  return { ...actual, storageConfigured: () => bucket.configured || actual.storageConfigured() }
 })
 // The portrait provider and storage, never paid for here.
 const portraitCalls = vi.hoisted(() => ({
@@ -233,8 +241,12 @@ describeDb('visuals-runner (mock mode)', () => {
       portraitCalls.store.mockReset()
       await clearCast()
       frozenCastMode.value = 'invented'
+      bucket.configured = true
     })
-    afterEach(clearCast)
+    afterEach(async () => {
+      bucket.configured = false
+      await clearCast()
+    })
 
     const park = () =>
       new InngestTestEngine({ function: visualsRunner }).executeStep('open-plan-park', {

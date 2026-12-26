@@ -113,6 +113,18 @@ describe('safeArea', () => {
   })
 })
 
+describe('safeArea with captions off (decision 576)', () => {
+  it('gives a 16:9 frame the caption band back, and centres on the frame', () => {
+    const wide = safeArea(WIDE, false)
+    expect(wide).toEqual({ x: 36, y: 36, w: 1920 - 72, h: 1080 - 72 })
+    expect(wide.y + wide.h / 2).toBe(540)
+  })
+
+  it("leaves a 9:16 frame as it was, for the platform's own caption", () => {
+    expect(safeArea(TALL, false)).toEqual(safeArea(TALL))
+  })
+})
+
 describe('graphicLayout', () => {
   it('places each element in its cells with the gutter, and fits text to its box', () => {
     const boxes = graphicLayout(scene, WIDE, brand)

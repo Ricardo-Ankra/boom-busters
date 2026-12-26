@@ -257,20 +257,27 @@ describeDb('publishModel point Short pre-fill (design section 8)', () => {
 })
 
 describeDb('publishModel search brief fields', () => {
-  it('says whether a brief is frozen, and carries the scores, the note and the marked tags', async () => {
+  it('carries the title price, the note, the marked tags and what a full run can cost', async () => {
     await seed(db)
     await db.delete(publishRecords)
     await db.update(projects).set({ searchBrief: null })
-    expect(await publishModel(db, FIXTURE_PROJECT_ID, { presign: null })).toMatchObject({
-      hasSearchBrief: false,
-      titleScoreCredits: 5,
-    })
+    const before = await publishModel(db, FIXTURE_PROJECT_ID, { presign: null })
+    expect(before.titleScoreCredits).toBe(5)
+    // No research: the run may have to look two phrases up.
+    expect(before.items[0]!.textRunCredits).toBe(70)
 
     await db.update(projects).set({
       searchBrief: {
         subject: 'Wirecard',
         measuredAt: '2026-11-02T12:00:00.000Z',
-        targetKeyword: null,
+        targetKeyword: {
+          keyword: 'wirecard scandal',
+          volume: 60,
+          competition: 40,
+          overall: 60,
+          estimatedMonthlySearch: 5000,
+          growthPct: 0,
+        },
         secondaryKeywords: [],
         searchedQuestions: [],
         outliers: [],
@@ -290,16 +297,19 @@ describeDb('publishModel search brief fields', () => {
     const record = await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)
     await updatePublishRecord(db, record.id, {
       metadata: {
+        titlesLeftOut: [{ text: 'A lie', reason: 'No claim says so.' }],
         titleScoreNote: 'VidIQ scored 2 of 3 titles, then stopped: the cap is reached.',
         searchTags: ['wirecard scandal'],
       },
     })
     try {
       const model = await publishModel(db, FIXTURE_PROJECT_ID, { presign: null })
-      expect(model.hasSearchBrief).toBe(true)
+      // The research names the phrase, so nothing is looked up.
+      expect(model.items[0]!.textRunCredits).toBe(60)
       expect(model.items[0]!.record).toMatchObject({
         titleScoreNote: 'VidIQ scored 2 of 3 titles, then stopped: the cap is reached.',
         searchTags: ['wirecard scandal'],
+        text: { titlesLeftOut: [{ text: 'A lie', reason: 'No claim says so.' }], job: null },
       })
     } finally {
       await db.update(projects).set({ searchBrief: null })

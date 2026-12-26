@@ -125,4 +125,46 @@ describe('toLineUpProps', () => {
     expect(out.thumbnailFacts.get('b')).toMatchObject({ pairedTitle: 'One' })
     expect(out.lineUp.heldResults).toBe(false)
   })
+
+  it('ranks the titles, and leaves the order alone without a subject', () => {
+    const scored = (id: string, text: string, score: number | null) =>
+      candidate(id, text, { score, scoredAt: T0 })
+    const input = {
+      record: open,
+      candidates: [
+        candidate('t1', 'Inflection AI, unscored'),
+        scored('t2', 'A Lab Nobody Remembers', 95),
+        scored('t3', 'Inflection AI Had Everything', 60),
+        scored('t4', 'Why Suleyman Walked Away', 71),
+      ],
+      thumbnails: [thumb('a', 0)],
+      variants: [variant('v1', 0, 'a', 't4')],
+      frame: null,
+      urls: new Map<string, string>(),
+    }
+    expect(toLineUpProps(input).titles.map((t) => t.id)).toEqual(['t1', 't2', 't3', 't4'])
+    const ranked = toLineUpProps({
+      ...input,
+      subject: { phrase: null, subject: 'Inflection AI', people: ['Mustafa Suleyman'] },
+    })
+    expect(ranked.titles.map((t) => t.id)).toEqual(['t4', 't3', 't2', 't1'])
+    // The line-up shows its title's score too.
+    expect(ranked.lineUp.variants[0]).toMatchObject({ titleScore: 71, titleScored: true })
+  })
+
+  it("notes when a title's figure is first heard late", () => {
+    const { titles } = toLineUpProps({
+      record: open,
+      candidates: [candidate('t1', 'He Lost $4 Billion'), candidate('t2', 'He Left in 9 Months')],
+      thumbnails: [],
+      variants: [],
+      frame: null,
+      urls: new Map(),
+      paragraphs: [
+        { text: 'He left after nine months.', startMs: 0 },
+        { text: 'It was worth four billion dollars.', startMs: 711_000 },
+      ],
+    })
+    expect(titles.map((t) => t.lateFigureMs)).toEqual([711_000, null])
+  })
 })

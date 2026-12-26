@@ -1,4 +1,4 @@
-import { Component, createContext, useContext, type ReactNode } from 'react'
+import { Component, useContext, type ReactNode } from 'react'
 import { AbsoluteFill, useVideoConfig } from 'remotion'
 import { GRAPHIC_CODE_VERSION } from '@boom-busters/schemas'
 import type { BrandKitTokens, GraphicCodePayload } from '@boom-busters/schemas'
@@ -11,13 +11,8 @@ import {
   type GraphicProps,
 } from '../lib/graphic-code'
 import { frameScale, typeStyle } from './brand'
+import { CaptionsOnContext } from './captions-on'
 import { GraphicBackdrop } from './GraphicBackdrop'
-
-/**
- * Whether the film around a graphic burns its captions in. The master says so;
- * a graphic drawn alone, on the board or in a specimen, has none.
- */
-export const CaptionsOnContext = createContext(false)
 
 /**
  * The designer's graphic (decision 295): the component the designer wrote,
@@ -130,7 +125,7 @@ function reportUnknownVersion(version: number, title: string): void {
 /** The slot's title in the heading type, centred in the safe area, on the frame's background. */
 function GraphicTitleCard({ title, brand }: { title: string; brand: BrandKitTokens }) {
   const { width, height } = useVideoConfig()
-  const area = safeArea({ width, height })
+  const area = safeArea({ width, height }, useContext(CaptionsOnContext))
   return (
     <div
       style={{

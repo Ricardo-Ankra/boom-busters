@@ -8,6 +8,7 @@ import { LIFT_CASES } from './lift/lift-cases'
 import {
   applySwaps,
   bannedWordsFor,
+  WHOLE_MEMORY_RULE,
   PAINTING_BANNED_WORDS,
   stripBannedWordsFor,
 } from './medium-swaps'
@@ -99,6 +100,19 @@ describe('directionCraft for a painting', () => {
     expect(craft).toContain('Name the viewpoint')
     expect(craft).not.toMatch(/24mm|35mm|100mm macro/)
     expect(craft).toContain('house medium line')
+  })
+
+  it('paints a memory as its own whole scene, and offers no ghost to copy (decision 573)', () => {
+    const craft = directionCraft(paintingBible)
+    expect(craft).toContain(WHOLE_MEMORY_RULE)
+    expect(craft).not.toMatch(/glowing on the ceiling|remembered stage/)
+    expect(directionCraft(FIRST_CHANNEL_BIBLE)).not.toContain(WHOLE_MEMORY_RULE)
+    // The Book writes the key images and a rebrief rewrites a shot: both read it.
+    const use = inUse(paintingBible)
+    expect(buildDirectorsBookRequest({ ...bookInput, bible: use }).system).toContain(
+      WHOLE_MEMORY_RULE,
+    )
+    expect(buildShotListRequest({ ...shotInput, bible: use }).system).toContain(WHOLE_MEMORY_RULE)
   })
 
   it('names the painted banned words in its banned-word line', () => {

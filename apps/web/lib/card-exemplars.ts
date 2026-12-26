@@ -3,8 +3,8 @@ import { approvedExemplar } from '@boom-busters/db'
 import type { Database } from '@boom-busters/db'
 import { DESIGNS } from '@boom-busters/providers'
 import { GRAPHIC_CODE_VERSION } from '@boom-busters/schemas'
-import type { CardCode } from '@boom-busters/schemas'
-import { isTitleOnlySample } from '@/lib/card-sample'
+import type { CardCode, ChapterMarking } from '@boom-busters/schemas'
+import { isTitleOnlySample, LABELLED_CARD_REASON } from '@/lib/card-sample'
 import { compileGraphicSource } from '@/lib/graphic-code/compile'
 
 export type CardCodeSource = Omit<CardCode, 'words' | 'durationMs'>
@@ -65,7 +65,8 @@ async function cardFor(
       }
     }
     notes.push(
-      `${name} v${approved.version} has a label line, so the house ${name.toLowerCase()} is used`,
+      `Your approved ${name.toLowerCase()} design (v${approved.version}) is not used in this film: ` +
+        `${LABELLED_CARD_REASON}. The house design is used instead`,
     )
   }
   return houseCard(technique, name, notes)
@@ -75,13 +76,22 @@ async function cardFor(
  * The exemplar code for the film's chapter and title cards (spec 2026-11-11).
  * Each card uses the channel's approved exemplar when its sample is title only,
  * else the house design (chapter-title, film-title), with a note saying so.
+ * Only a card the film draws can leave a note (decision 577): the picture card
+ * replaces the chapter design by the owner's own choice.
  */
 export async function cardCodesFor(
   db: Database,
   channelId: string,
+  film: { marking: ChapterMarking; pictureCards: boolean },
 ): Promise<{ chapter: CardCodeSource | null; title: CardCodeSource | null; notes: string[] }> {
   const notes: string[] = []
-  const chapter = await cardFor(db, channelId, 'chapter-title', 'Chapter title', notes)
-  const title = await cardFor(db, channelId, 'film-title', 'Film title', notes)
+  const chapter =
+    film.marking === 'cards' && !film.pictureCards
+      ? await cardFor(db, channelId, 'chapter-title', 'Chapter title', notes)
+      : null
+  const title =
+    film.marking === 'title'
+      ? await cardFor(db, channelId, 'film-title', 'Film title', notes)
+      : null
   return { chapter, title, notes }
 }

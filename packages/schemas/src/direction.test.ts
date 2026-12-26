@@ -16,6 +16,8 @@ import {
   repairTargets,
   setKeyNoun,
   PAINTING_BANNED_WORDS,
+  realPersonIssue,
+  withheldPeople,
 } from './direction'
 import type { FindingBrief, FindingContext, FindingSlot, WarnableSlot } from './direction'
 import type { ShotBrief } from './visuals'
@@ -256,6 +258,52 @@ const ctx = (over: Partial<FindingContext> = {}): FindingContext => ({
   occupants: [],
   bannedWords: [],
   ...over,
+})
+
+describe('ghosts in a painted film (decision 573)', () => {
+  const still = (prompt: string, coversText = 'Your liking arrived just as bare.') =>
+    at({ type: 'still', prompt, coversText })
+  const ghosts = (slot: FindingSlot, painted = true) =>
+    craftFindings([slot], ctx({ painted })).filter((finding) => finding.kind === 'ghost')
+
+  it.each([
+    'In that chair a memory of Leila shows as a faint, see-through figure the colour of lamplight.',
+    'She sits upright, the back of the chair visible through her.',
+    'Held in the black glass is his memory of Leila as she looked that morning.',
+    'The window glass holds one imagined scene, softly glowing: Martin sits at a table.',
+    'In the window glass beside Ricardo his reflection shows the weekend instead.',
+    'In the dark glass of the wall display hangs the faint reflection of Ricardo, the viewer.',
+    'Over the picture lie the faint reflections of two seated undergraduates.',
+    "Ricardo's own tired reflection hangs in the switched-off display.",
+    'A translucent woman stands beside the desk.',
+  ])('flags: %s', (prompt) => {
+    const found = ghosts(still(prompt))
+    expect(found).toHaveLength(1)
+    expect(found[0]).toMatchObject({ slotIndex: 0, repair: 'auto' })
+    expect(found[0]!.message).toContain('fills the whole frame')
+  })
+
+  it.each([
+    "A softer light reflected off the table reaches Ricardo's cheek.",
+    'The reflections of the street lamps lie along the wet road.',
+    "The lamp's reflection sits on the polished tabletop.",
+    'A participant fills in a memory test at a bare desk.',
+    'Light comes through a translucent blind, and the lamp casts a warm, even glow.',
+    'Ricardo gives Martin a brief handshake across the corner of the meeting table.',
+  ])('leaves alone: %s', (prompt) => {
+    expect(ghosts(still(prompt))).toEqual([])
+  })
+
+  it('lets a sentence about a mirror show a reflection, but never a see-through person', () => {
+    const mirror = 'You check the mirror before you leave.'
+    expect(ghosts(still('She studies her reflection above the basin.', mirror))).toEqual([])
+    expect(ghosts(still('A see-through figure stands behind her.', mirror))).toHaveLength(1)
+  })
+
+  it('says nothing on a photograph channel or a slot with no picture prompt', () => {
+    expect(ghosts(still('His reflection shows in the glass.'), false)).toEqual([])
+    expect(ghosts(at({ type: 'graphic', prompt: 'a memory' }))).toEqual([])
+  })
 })
 
 describe('motifPattern', () => {
@@ -765,6 +813,8 @@ describe('repairTargets, repairSummary and findingContext', () => {
       sets: ['Lobby'],
       occupants: [],
       bannedWords: [],
+      painted: false,
+      withheld: [],
     })
     expect(findingContext({ direction: null, cast: [], sets: [] })).toEqual({
       motifs: [],
@@ -773,7 +823,12 @@ describe('repairTargets, repairSummary and findingContext', () => {
       sets: [],
       occupants: [],
       bannedWords: [],
+      painted: false,
+      withheld: [],
     })
+    expect(findingContext({ direction: null, cast: [], sets: [], painted: true }).painted).toBe(
+      true,
+    )
   })
 
   it("reads each set's occupant labels, leaving out a set with none", () => {
@@ -914,5 +969,85 @@ describe('set occupants on the plan screen', () => {
     expect(
       occupantWarnings([flagged('Garden')], [{ name: 'Kitchen', occupiedView: false }]),
     ).toEqual([])
+  })
+})
+
+describe('real people the film never draws (decision 574)', () => {
+  const book = {
+    principals: [
+      { name: 'Nalini Ambady', depiction: 'archival-only' },
+      { name: 'Kristin Stecher and Scott Counts', depiction: 'archival-only' },
+      { name: 'Dr. Heather M. Gray (co-author)', depiction: 'archival-only' },
+      { name: 'Krull', depiction: 'archival-only' },
+      { name: 'The raters', depiction: 'archival-only' },
+      { name: 'Study volunteers', depiction: 'archival-only' },
+      { name: 'Ricardo', depiction: 'archival-only' },
+      { name: 'Study participants', depiction: 'anonymous' },
+      { name: 'Emad Mostaque', depiction: 'likeness' },
+    ],
+    characters: [{ name: 'Ricardo' }],
+  }
+  const withheld = withheldPeople(book)
+
+  it("reads one name each from the book's archival-only people, without its own characters", () => {
+    expect(withheld).toEqual([
+      'Nalini Ambady',
+      'Kristin Stecher',
+      'Scott Counts',
+      'Heather M. Gray',
+      'Krull',
+    ])
+    expect(withheldPeople(null)).toEqual([])
+  })
+
+  it.each([
+    'A portrait of nalini ambady at her desk.',
+    "Ambady's empty office, late afternoon.",
+    'Two researchers, Stecher on the left.',
+    'A study room where Gray hands out the forms.',
+    'Krull beside a chalkboard.',
+  ])('holds back a prompt that names one: %s', (prompt) => {
+    expect(realPersonIssue({ prompt }, { withheld })).toMatch(/is a real person/)
+  })
+
+  it.each([
+    'Gray light fills the study room.',
+    'The raters and study volunteers watch a silent clip.',
+    'He counts the cards. Counts are chalked on the wall.',
+    'A gray wall behind the viewing room.',
+    'Emad Mostaque at a podium.',
+    'Ricardo at the window.',
+    'A bound journal on a research desk.',
+  ])('lets through: %s', (prompt) => {
+    expect(realPersonIssue({ prompt }, { withheld })).toBeNull()
+  })
+
+  it('reads the depicts list too', () => {
+    expect(
+      realPersonIssue({ prompt: 'A desk.', depicts: ['Nalini Ambady'] }, { withheld }),
+    ).toMatch(/Nalini Ambady/)
+  })
+
+  it('holds back a request for a real photograph in a painted film alone', () => {
+    const brief = { prompt: 'A genuine archival photograph of the two researchers.' }
+    expect(realPersonIssue(brief, { painted: true })).toBe(
+      'the prompt asks for a "genuine archival photograph", which would be made up',
+    )
+    expect(realPersonIssue(brief, {})).toBeNull()
+  })
+
+  it('is a finding on a picture, never on an archival slot', () => {
+    const context = findingContext({
+      direction: { motifs: [], eraLocks: [], ...book },
+      cast: [],
+      sets: [],
+    })
+    const kinds = (type: string) =>
+      craftFindings(
+        [{ brief: { type, coversText: 'x', prompt: 'Nalini Ambady at a lectern.' } }],
+        context,
+      ).map((finding) => [finding.kind, finding.repair])
+    expect(kinds('still')).toEqual([['real-person', 'auto']])
+    expect(kinds('archival')).toEqual([])
   })
 })

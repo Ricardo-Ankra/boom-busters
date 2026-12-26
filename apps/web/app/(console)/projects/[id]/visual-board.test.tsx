@@ -2366,6 +2366,32 @@ describe('a refused still (decision 252)', () => {
     await userEvent.click(within(card).getByRole('button', { name: /Redirect the scene/ }))
     expect(redirectSceneAction).toHaveBeenCalledWith(PROJECT, SLOT_C)
   })
+
+  it('says when the app held the prompt back itself (decision 574)', () => {
+    const held: SlotView = {
+      ...refused,
+      refusal: {
+        reason: 'Markus Braun is a real person, and this film never draws them',
+        at: '2026-12-25T00:00:00.000Z',
+        withheld: true,
+      },
+    }
+    render(
+      <VisualBoard
+        projectId={PROJECT}
+        channelId={CHANNEL}
+        model={model([held])}
+        colors={COLORS}
+        brand={BRAND}
+      />,
+    )
+    const card = screen.getByRole('group', { name: 'Not drawn' })
+    expect(
+      within(card).getByText(/^Not sent to the image model: Markus Braun is/),
+    ).toBeInTheDocument()
+    expect(within(card).getByRole('button', { name: /Redirect the scene/ })).toBeInTheDocument()
+    expect(within(card).getByRole('button', { name: /Upload/ })).toBeInTheDocument()
+  })
 })
 
 describe('the model select on a shot (decision 264)', () => {

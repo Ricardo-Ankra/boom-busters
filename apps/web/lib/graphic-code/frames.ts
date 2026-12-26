@@ -1,4 +1,3 @@
-import { safeInsets } from '@boom-busters/compositions/graphic-code-pure'
 import { paperHtml } from '@boom-busters/compositions/paper-layers'
 import type { GraphicProps } from '@boom-busters/compositions/graphic-code-pure'
 import { GRAPHIC_TEXT_MIN_PX } from '@boom-busters/providers'
@@ -16,6 +15,9 @@ import {
   frameSizesFor,
   GRAPHIC_SAMPLE_MS,
   graphicMarkupAt,
+  captionsNote,
+  CAPTIONED_LANDSCAPE,
+  insetsFor,
   type FrameSize,
   type GraphicFrameSet,
 } from './dry-run'
@@ -89,8 +91,6 @@ export interface FramesInput {
   graphicGround?: 'flat' | 'paper'
   /** The frames the design plays in: both by default, the 9:16 alone for a Short's own (decision 476). */
   frames?: GraphicFrameSet
-  /** The 16:9 frame has no caption band (decision 582), as the design's `fullFrame` says. */
-  fullFrame?: boolean
   /** Tell the critic when the 16:9 frame opens nearly empty (decision 582); it is measured either way. */
   openDrawn?: boolean
   /** Photograph the review's moments. */
@@ -300,9 +300,9 @@ export function layoutIssueIn(
   boxes: readonly TextBox[],
   size: FrameSize,
   atMs: number,
-  options: { cuts?: boolean; fullFrame?: boolean } = {},
+  options: { cuts?: boolean } = {},
 ): string | null {
-  const where = `at ${seconds(atMs)} in ${size.orientation}`
+  const where = `at ${seconds(atMs)} in ${size.orientation}${captionsNote(size)}`
   const read = boxes.filter((box) => box.opacity >= READ_OPACITY && !box.moving)
   for (const box of read) {
     if (box.fontPx < MIN_FONT_PX) {
@@ -316,7 +316,7 @@ export function layoutIssueIn(
       }
     }
   }
-  const insets = safeInsets(size, { captions: options.fullFrame !== true })
+  const insets = insetsFor(size)
   for (const box of read) {
     const past = [
       ['left', insets.left - box.x],
@@ -655,12 +655,7 @@ async function inspectWith(
         ? openingMoments(input.durationMs)
         : []
     const markup = graphicMarkupAt(
-      {
-        compiled: input.compiled,
-        props: input.props,
-        durationMs: input.durationMs,
-        ...(input.fullFrame ? { fullFrame: true } : {}),
-      },
+      { compiled: input.compiled, props: input.props, durationMs: input.durationMs },
       size,
       [...new Set([...rest, ...dense, ...opening])].sort((a, b) => a - b),
     )
@@ -694,10 +689,7 @@ async function inspectWith(
       await showMoment(page, sample.markup)
       if (measured.includes(atMs)) {
         const boxes = (await page.evaluate(MEASURE_IN_PAGE)) as TextBox[]
-        const issue = layoutIssueIn(boxes, size, atMs, {
-          cuts: atMs === measured.at(-1),
-          fullFrame: input.fullFrame === true,
-        })
+        const issue = layoutIssueIn(boxes, size, atMs, { cuts: atMs === measured.at(-1) })
         if (issue !== null) {
           if (!faultsAsFindings) return { ...done(), layoutIssue: issue }
           note(issue)
@@ -708,6 +700,27 @@ async function inspectWith(
         const jpeg = await page.screenshot({ type: 'jpeg', quality: 72 })
         result.shots.push({ orientation: size.orientation, atMs, jpeg: jpeg.toString('base64') })
       }
+    }
+  }
+  // The film's frame again above the captions, measured only: the pictures
+  // are of what plays, and captions start off (decision 576).
+  if (input.frames !== 'portrait' && measured.length > 0) {
+    const captioned = graphicMarkupAt(
+      { compiled: input.compiled, props: input.props, durationMs: input.durationMs },
+      CAPTIONED_LANDSCAPE,
+      measured,
+    )
+    if (captioned.issue !== null) return { ...done(), layoutIssue: captioned.issue }
+    await showFrame(CAPTIONED_LANDSCAPE)
+    for (const { atMs, markup } of captioned.samples) {
+      await showMoment(page, markup)
+      const boxes = (await page.evaluate(MEASURE_IN_PAGE)) as TextBox[]
+      const issue = layoutIssueIn(boxes, CAPTIONED_LANDSCAPE, atMs, {
+        cuts: atMs === measured.at(-1),
+      })
+      if (issue === null) continue
+      if (!faultsAsFindings) return { ...done(), layoutIssue: issue }
+      note(issue)
     }
   }
   if (dense.length === 0) return done()
@@ -735,7 +748,7 @@ async function inspectWith(
       await showMoment(page, sample.markup)
       if (!measured.includes(atMs)) {
         const boxes = (await page.evaluate(MEASURE_IN_PAGE)) as TextBox[]
-        const issue = layoutIssueIn(boxes, size, atMs, { fullFrame: input.fullFrame === true })
+        const issue = layoutIssueIn(boxes, size, atMs)
         if (issue !== null) note(`while moving, ${issue}`)
       }
       const jpeg = (await page.screenshot({ type: 'jpeg', quality: 60 })).toString('base64')

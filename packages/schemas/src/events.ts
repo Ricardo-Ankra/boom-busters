@@ -376,6 +376,24 @@ export const PublishRequestedSchema = z.object({
   targetType: z.enum(['master', 'short']),
   targetId: UlidSchema,
   attempt: z.number().int().min(0).optional(),
+  /**
+   * The upload was asked for on a slot, not with "Publish now" (decision 575):
+   * once that slot has passed it is refused, because YouTube publishes a video
+   * at once on a past `publishAt`. Absent on events sent before this existed.
+   */
+  slotted: z.boolean().optional(),
+})
+
+/**
+ * Write one film's or Short's title, description and tags (decision 579). The
+ * action claims the job on the publish record first; `requestedAt` is that
+ * claim, so a run that a newer press has replaced stops writing.
+ */
+export const PublishTextRequestedSchema = z.object({
+  ...projectRef,
+  targetType: z.enum(['master', 'short']),
+  targetId: UlidSchema,
+  requestedAt: z.string().datetime(),
 })
 
 /**
@@ -579,6 +597,7 @@ export const EVENT_SCHEMAS = {
   'teaser/rebuild.requested': TeaserRebuildRequestedSchema,
   'teaser/shots.requested': TeaserShotsRequestedSchema,
   'publish/requested': PublishRequestedSchema,
+  'publish/text.requested': PublishTextRequestedSchema,
   'render/settled': RenderSettledSchema,
 
   'analytics/refresh.requested': AnalyticsRefreshRequestedSchema,

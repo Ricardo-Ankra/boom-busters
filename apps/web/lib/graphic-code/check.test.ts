@@ -108,10 +108,6 @@ describe('graphicCodeIssue (decision 295)', () => {
   it('keeps a count-up whose passing values flicker by, citing its claim by id', () => {
     const planned = answer()
     const kept = graphicCodeIssue(planned, CONTEXT, slot(GRAPHIC))
-    // Only a documentary's frame is laid out without a caption band (decision 582).
-    expect(graphicCodeIssue(planned, CONTEXT, slot(GRAPHIC), { fullFrame: true })).toEqual({
-      code: { ...('code' in kept ? kept.code : {}), fullFrame: true },
-    })
     expect(kept).toEqual({
       code: {
         version: 1,

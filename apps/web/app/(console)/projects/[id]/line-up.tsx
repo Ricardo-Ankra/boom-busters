@@ -4,6 +4,7 @@ import * as React from 'react'
 import { TEST_TYPE_LABELS, VARIANTS_MAX } from '@boom-busters/schemas'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { titleScoreLabel } from '@/lib/line-up-model'
 import type { VariantProp } from '@/lib/line-up-model'
 import type { PublishItemModel } from '@/lib/publish-review'
 import {
@@ -18,7 +19,7 @@ import { useAction } from './project-controls'
 const SELECT_CLASS =
   'h-10 min-w-[160px] rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-[13px] text-[var(--color-text-primary)]'
 
-type Option = { value: string; label: string; url?: string | null }
+type Option = { value: string; label: string; text?: string; url?: string | null }
 
 function VariantRow({
   variant,
@@ -42,7 +43,7 @@ function VariantRow({
   const [titleId, setTitleId] = React.useState(variant.titleId)
   const changed = thumbnailId !== variant.thumbnailId || titleId !== variant.titleId
   const first = variant.position === 0
-  const shownTitle = titles.find((t) => t.value === titleId)?.label ?? variant.title
+  const shownTitle = titles.find((t) => t.value === titleId)?.text ?? variant.title
   const previewUrl = thumbnails.find((t) => t.value === thumbnailId)?.url ?? variant.thumbnailUrl
 
   return (
@@ -54,6 +55,10 @@ function VariantRow({
             goes up with the video
           </span>
         ) : null}
+        {/* The stored pairing's score; a choice not saved yet shows its own in the list. */}
+        <span className="text-[12px] text-[var(--color-text-secondary)]">
+          {titleScoreLabel({ scored: variant.titleScored, score: variant.titleScore })}
+        </span>
         {phase !== 'open' && variant.onVideo ? <Badge tone="success">On the video</Badge> : null}
       </div>
 
@@ -184,7 +189,11 @@ export function LineUp({ item }: { item: PublishItemModel }) {
   const thumbnails: Option[] = (record?.thumbnails ?? []).flatMap((pack, index) =>
     pack.hasImage ? [{ value: pack.id, label: `Thumbnail ${index + 1}`, url: pack.url }] : [],
   )
-  const titles: Option[] = (record?.titles ?? []).map((t) => ({ value: t.id, label: t.text }))
+  const titles: Option[] = (record?.titles ?? []).map((t) => ({
+    value: t.id,
+    label: t.score === null ? t.text : `${t.text} (VidIQ ${t.score})`,
+    text: t.text,
+  }))
   const canLineUp = (phase === 'open' || phase === 'published') && variants.length < VARIANTS_MAX
 
   return (

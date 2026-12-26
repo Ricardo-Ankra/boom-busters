@@ -92,12 +92,11 @@ const FIGURE_LABEL_GAP_PX = 6
  * `SHORT_RULES.safeArea` on the 1080 x 1920 frame, scaled to this one. The
  * owner saw graphic text under both on the WeWork Shorts.
  *
- * A film shows no burned-in captions unless the owner turns them on, so
- * `captions: false` gives a 16:9 frame its caption band back (decision 582):
- * graphics on the Mistral film sat high with a fifth of the frame empty under
- * them. A 9:16 frame keeps the band whatever the option says.
+ * With `captions` false a 16:9 frame keeps no band for them (decision 576): a
+ * film with captions off showed every graphic high, over an empty strip. A
+ * 9:16 frame keeps its band either way, for the platform's own caption.
  */
-export function safeArea(frame: GraphicFrame, options: { captions?: boolean } = {}): Box {
+export function safeArea(frame: GraphicFrame, captionsOn = true): Box {
   const margin = Math.round(GRAPHIC_MARGIN_PX * frameScale(frame.width, frame.height))
   const captions = captionSafeArea(frame.width, frame.height)
   // The caption block's top: its bottom edge less roughly two lines of caption.
@@ -107,11 +106,10 @@ export function safeArea(frame: GraphicFrame, options: { captions?: boolean } = 
   let left = margin
   let top = margin
   let right = frame.width - margin
-  const landscape = frame.height <= frame.width
   let bottom =
-    options.captions === false && landscape
-      ? frame.height - margin
-      : Math.min(frame.height - margin, captionTop)
+    captionsOn || frame.height > frame.width
+      ? Math.min(frame.height - margin, captionTop)
+      : frame.height - margin
   if (frame.height > frame.width) {
     const shorts = SHORT_RULES.safeArea
     const sx = frame.width / 1080

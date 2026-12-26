@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { PublishItemModel, PublishModel, PublishRecordProp } from '@/lib/publish-review'
+import { EMPTY_TEXT_PROP } from '@/lib/publish-text-prop'
 import { MasterPanel } from './master-panel'
 
 vi.mock('../actions', () => ({ approveGate: vi.fn(), stopProject: vi.fn() }))
@@ -19,6 +20,7 @@ vi.mock('@/app/(console)/c/[slug]/settings/thumbnail-reference-actions', () => (
   addWinnerToReferences: vi.fn(),
 }))
 vi.mock('./thumbnail-set', () => ({ ThumbnailSet: () => <div>ThumbnailSet stand-in</div> }))
+vi.mock('./write-text', () => ({ WriteText: () => <div>WriteText stand-in</div> }))
 vi.mock('./title-candidates', () => ({
   TitleCandidates: () => <div>TitleCandidates stand-in</div>,
 }))
@@ -39,6 +41,7 @@ function item(phase: 'open' | 'published'): PublishItemModel {
       testEndedAtIso: null,
       thumbnails: [],
       titles: [],
+      text: EMPTY_TEXT_PROP,
       lineUp: { phase, variants: [], testType: null, heldResults: false },
     } as unknown as PublishRecordProp,
   } as PublishItemModel
@@ -51,6 +54,7 @@ describe('MasterPanel', () => {
     )
     expect(screen.queryByRole('heading', { name: 'Test kit' })).not.toBeInTheDocument()
     expect(screen.getByText('Full video: WeWork')).toBeInTheDocument()
+    expect(screen.getByText('WriteText stand-in')).toBeInTheDocument()
     for (const name of [
       '1 Titles',
       '2 Thumbnails',
@@ -66,6 +70,24 @@ describe('MasterPanel', () => {
     const kit = screen.getByRole('heading', { name: 'Test kit' })
     const titles = screen.getByRole('heading', { name: '1 Titles' })
     expect(kit.compareDocumentPosition(titles) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // The text stays open there: "Update on YouTube" sends it (decision 575).
+    expect(screen.getByText('DescriptionEditor stand-in enabled')).toBeInTheDocument()
+  })
+
+  it('closes the description while the upload is in flight', () => {
+    const uploading = item('open')
+    uploading.record!.status = 'uploading'
+    render(<MasterPanel item={uploading} model={{} as PublishModel} live={false} />)
+    expect(screen.getByText('DescriptionEditor stand-in disabled')).toBeInTheDocument()
+  })
+
+  it('closes the description while a run is writing it', () => {
+    const writing = item('open')
+    writing.record!.text = {
+      ...EMPTY_TEXT_PROP,
+      job: { running: true, state: 'running', step: 'Writing', error: '' },
+    }
+    render(<MasterPanel item={writing} model={{} as PublishModel} live={false} />)
     expect(screen.getByText('DescriptionEditor stand-in disabled')).toBeInTheDocument()
   })
 

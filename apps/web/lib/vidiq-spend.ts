@@ -94,6 +94,7 @@ export interface VidiqSpendInput {
     | 'case-research'
     | 'demand-recheck'
     | 'keyword-measure'
+    | 'search-phrase'
     | 'search-report'
     | 'search-space'
     | 'tag-score'

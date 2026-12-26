@@ -141,9 +141,34 @@ const BANNED_STRINGS: readonly {
  * which is also what `<script>` compiles to, or an alias such as `h("iframe")`):
  * a quoted name as the first argument of a call. Case-sensitive, as React's
  * element names are, so a logo keyed "Meta" is not one.
+ *
+ * Any call at all is read this way only when the code can make an element from
+ * a name it is handed (`passesElementName`). Otherwise only createElement's
+ * own argument is (decision 578): `drawPart('base')` in a drawing of a scale
+ * makes no element, and refusing it cost a whole design.
  */
-const BANNED_ELEMENT =
-  /[\w$)\]]\s*\(\s*(["'`])(script|iframe|object|embed|link|style|meta|base|form)\1/
+const BANNED_NAME = /\s*\(\s*(["'`])(script|iframe|object|embed|link|style|meta|base|form)\1/.source
+const BANNED_ELEMENT = new RegExp(`\\bcreateElement${BANNED_NAME}`)
+const BANNED_ELEMENT_BY_ANY_CALL = new RegExp(`[\\w$)\\]]${BANNED_NAME}`)
+
+/** Each `createElement`, with its first argument when that is a string (blanked) or a plain name. */
+const ELEMENT_CALL = /\bcreateElement\b(?:\s*\(\s*(""|[\w$]+(?:\s*\.\s*[\w$]+)*)\s*[,)])?/g
+
+/**
+ * True when the code makes an element whose name may come from elsewhere:
+ * `createElement` read without a call (an alias, a `bind`), or called with
+ * something that is not a string, a member of Remotion or React, or a
+ * component the code declares. `code` has its strings blanked.
+ */
+function passesElementName(code: string): boolean {
+  return [...code.matchAll(ELEMENT_CALL)].some(([, made]) => {
+    if (made === undefined) return true
+    if (made === '""' || /^(?:Remotion|React)\s*\./.test(made)) return false
+    const component = /^[A-Z][\w$]*$/.test(made)
+    const declared = new RegExp(`\\b(?:function|const|let|var)\\s+${made.replace(/\$/g, '\\$')}\\b`)
+    return !(component && declared.test(code))
+  })
+}
 
 /**
  * An assignment, plain or compound (`+=`, `??=`, ...), to any member chain
@@ -285,7 +310,9 @@ export function scanGraphicSource(source: string, compiled: string): string | nu
     const spelt = BANNED_STRINGS.find(({ pattern }) => pattern.test(text))
     if (spelt) return `the code uses ${spelt.name(text)}, which the sandbox bans: ${spelt.reason}`
   }
-  const element = BANNED_ELEMENT.exec(compiled)
+  const element = (passesElementName(code) ? BANNED_ELEMENT_BY_ANY_CALL : BANNED_ELEMENT).exec(
+    compiled,
+  )
   if (element) {
     return `the code makes a ${element[2] ?? ''} element, which the sandbox bans: ${PAGE}`
   }

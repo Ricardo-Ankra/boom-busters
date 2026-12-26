@@ -1,6 +1,8 @@
 import 'server-only'
 
 import { hasEnvGroup, requireEnv } from '@boom-busters/schemas'
+import { sameVideoText } from './video-text'
+import type { VideoText } from './video-text'
 
 /**
  * The YouTube OAuth client (build spec section 9): connect once in Settings,
@@ -227,6 +229,118 @@ export async function movePublishAt(
     }
   }
   return { ok: true }
+}
+
+const VIDEOS_ENDPOINT = 'https://www.googleapis.com/youtube/v3/videos'
+
+interface VideoSnippet {
+  title?: string
+  description?: string
+  tags?: string[]
+  categoryId?: string
+  defaultLanguage?: string
+  defaultAudioLanguage?: string
+}
+
+/** One `videos` call, its failure in words: Google's own where it gave any. */
+async function videosCall(
+  url: string,
+  init: RequestInit,
+  name: string,
+): Promise<{ ok: true; items: { snippet?: VideoSnippet }[] } | { ok: false; error: string }> {
+  let response: Response
+  try {
+    response = await fetch(url, init)
+  } catch {
+    return { ok: false, error: 'Could not reach YouTube. Try again.' }
+  }
+  const payload = (await response.json().catch(() => ({}))) as {
+    items?: { snippet?: VideoSnippet }[]
+    error?: { message?: string }
+  }
+  if (!response.ok) {
+    return { ok: false, error: payload.error?.message ?? `${name} answered ${response.status}` }
+  }
+  return { ok: true, items: payload.items ?? [] }
+}
+
+async function readSnippet(
+  accessToken: string,
+  videoId: string,
+): Promise<{ ok: true; snippet: VideoSnippet } | { ok: false; error: string }> {
+  const params = new URLSearchParams({ part: 'snippet', id: videoId })
+  const read = await videosCall(
+    `${VIDEOS_ENDPOINT}?${params.toString()}`,
+    { headers: { authorization: `Bearer ${accessToken}` } },
+    'videos.list',
+  )
+  if (!read.ok) return read
+  const snippet = read.items[0]?.snippet
+  return snippet
+    ? { ok: true, snippet }
+    : { ok: false, error: 'YouTube no longer knows this video — was it deleted in Studio?' }
+}
+
+const textOf = (snippet: VideoSnippet): VideoText & { title: string } => ({
+  title: snippet.title ?? '',
+  description: snippet.description ?? '',
+  tags: snippet.tags ?? [],
+})
+
+/** A video's title, description and tags as they are on YouTube (decision 575). */
+export async function readVideoText(
+  accessToken: string,
+  videoId: string,
+): Promise<{ ok: true; text: VideoText & { title: string } } | { ok: false; error: string }> {
+  const read = await readSnippet(accessToken, videoId)
+  return read.ok ? { ok: true, text: textOf(read.snippet) } : read
+}
+
+/**
+ * Replace a video's description and tags (`videos.update`, part=snippet).
+ * Read-then-write like `movePublishAt`: the update replaces the whole snippet,
+ * so the title, category and languages go back exactly as YouTube holds them.
+ * `seen` is the text the owner was shown; anything else there now is an edit
+ * they have not seen, and is never overwritten.
+ */
+export async function writeVideoText(
+  accessToken: string,
+  videoId: string,
+  next: VideoText,
+  seen: VideoText,
+): Promise<{ ok: boolean; error?: string }> {
+  const read = await readSnippet(accessToken, videoId)
+  if (!read.ok) return read
+  const { snippet } = read
+  if (!sameVideoText(textOf(snippet), seen)) {
+    return {
+      ok: false,
+      error: 'The text on YouTube changed since you compared. Compare again before you send it.',
+    }
+  }
+  const { title, categoryId, defaultLanguage, defaultAudioLanguage } = snippet
+  const params = new URLSearchParams({ part: 'snippet' })
+  const write = await videosCall(
+    `${VIDEOS_ENDPOINT}?${params.toString()}`,
+    {
+      method: 'PUT',
+      headers: { authorization: `Bearer ${accessToken}`, 'content-type': 'application/json' },
+      // A field YouTube did not answer with is undefined, which JSON leaves out.
+      body: JSON.stringify({
+        id: videoId,
+        snippet: {
+          title,
+          categoryId,
+          defaultLanguage,
+          defaultAudioLanguage,
+          description: next.description,
+          tags: next.tags,
+        },
+      }),
+    },
+    'videos.update',
+  )
+  return write.ok ? { ok: true } : write
 }
 
 /**

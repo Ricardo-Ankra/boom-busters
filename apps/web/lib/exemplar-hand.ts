@@ -150,7 +150,6 @@ export async function checkHandDesign(input: {
       compiled: code.compiled,
       props: dryRunProps(context, checkSlot, brand),
       durationMs: slot.durationMs,
-      fullFrame: true,
       shots: false,
       measure: true,
     })

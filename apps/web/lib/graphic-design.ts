@@ -108,7 +108,7 @@ export async function designGraphic(
      * caller makes the retry in a step of its own through `resume`.
      */
     firstOnly?: boolean
-    /** Only the retry an earlier step's first answer earned. */
+    /** Only the retry an earlier step's refused answer earned; a second refusal earns one more (decision 578). */
     resume?: AnswerRetry
     /** Each call as a bridge job, named for this run and step (decision 472). */
     bridgeJobScope?: string
@@ -118,7 +118,6 @@ export async function designGraphic(
   // an earlier step's memoised copy. The gate sits before the mock branch.
   const channel = await channelForProject(db, context.projectId)
   const inUse = requireCompleteBible(channel)
-  const documentary = filmIsDocumentary(channel.format.intent, inUse.bible)
   if (mockProvidersEnabled()) {
     // The fixture component (decision 295), through the same scan, compile,
     // dry run and facts as a real answer, so the runners, the retyper and the
@@ -140,7 +139,6 @@ export async function designGraphic(
       {
         motion: resolveMotionIdentity(channel.settings),
         ...(options.frame === 'short' ? { frames: frameSetOf(options.frame) } : {}),
-        ...(documentary ? { fullFrame: true } : {}),
       },
     )
     return 'code' in checked
@@ -154,7 +152,7 @@ export async function designGraphic(
   return designGraphicWith(ledgered(context.projectId, inUse.channelId), context, slot, {
     ...options,
     bible: inUse,
-    documentary,
+    documentary: filmIsDocumentary(channel.format.intent, inUse.bible),
     motion,
     exemplar: await channelExemplarFor(
       inUse.channelId,

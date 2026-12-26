@@ -42,7 +42,8 @@ vi.mock('remotion', () => ({
   AbsoluteFill: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
   Sequence: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
 }))
-vi.mock('@boom-busters/compositions', () => ({
+vi.mock('@boom-busters/compositions', async () => ({
+  CaptionsOnContext: (await import('react')).createContext(true),
   GraphicCode: () => <div data-testid="graphic-code" />,
   CardOverlay: ({ title, pictureCard }: { title: string; pictureCard?: { number: number } }) => (
     <div data-testid="card-overlay">

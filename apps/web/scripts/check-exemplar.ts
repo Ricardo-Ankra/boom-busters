@@ -85,7 +85,6 @@ async function main(): Promise<void> {
       compiled: result.code.compiled,
       props: dryRunProps(context, slot),
       durationMs: slot.durationMs,
-      fullFrame: true,
       shots: false,
     })
     if (layoutIssue !== null) {

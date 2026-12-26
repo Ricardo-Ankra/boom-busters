@@ -170,15 +170,6 @@ describe('safeInsets', () => {
     expect(safeInsets(WIDE)).toEqual({ top: 36, right: 36, bottom: 270, left: 36 })
     // 9:16 also keeps clear of the Shorts interface's top bar and side buttons (decision 475).
     expect(safeInsets(TALL)).toEqual({ top: 380, right: 120, bottom: 699, left: 60 })
-    // A film without burned-in captions gives a 16:9 design the whole frame inside the
-    // margin (decision 582); a Short's frame keeps clear of the platform's caption.
-    expect(safeInsets(WIDE, { captions: false })).toEqual({
-      top: 36,
-      right: 36,
-      bottom: 36,
-      left: 36,
-    })
-    expect(safeInsets(TALL, { captions: false })).toEqual(safeInsets(TALL))
     for (const frame of [WIDE, TALL]) {
       const box = safeArea(frame)
       expect(safeInsets(frame)).toEqual({
@@ -214,13 +205,6 @@ describe('graphicPropsFor', () => {
     for (const frame of [WIDE, TALL]) {
       expect(graphicPropsFor(PAYLOAD, FIXTURE_BRAND, frame).safeArea).toEqual(safeInsets(frame))
     }
-  })
-
-  it('gives the caption band back only to a design checked without it, and only while captions are off', () => {
-    const full = { ...PAYLOAD, fullFrame: true as const }
-    expect(graphicPropsFor(full, FIXTURE_BRAND, WIDE).safeArea.bottom).toBe(36)
-    expect(graphicPropsFor(full, FIXTURE_BRAND, WIDE, true).safeArea.bottom).toBe(270)
-    expect(graphicPropsFor(PAYLOAD, FIXTURE_BRAND, WIDE).safeArea.bottom).toBe(270)
   })
 
   it('hands over the logos by entity as plain sources, the words, the length and any chart data', () => {

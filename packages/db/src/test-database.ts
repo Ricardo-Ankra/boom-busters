@@ -28,7 +28,17 @@ import { loadEnvFiles } from './scripts/load-env'
 export function testDatabaseUrl(): string | undefined {
   loadEnvFiles()
   const url = process.env['TEST_DATABASE_URL']?.trim()
-  return url === '' ? undefined : url
+  if (url) return url
+  // On a laptop a missing address skips these suites. On CI it means the
+  // address was lost on the way in, and most of the database suites went
+  // unrun there for three months behind that skip (decision 580).
+  if (process.env['CI']) {
+    throw new Error(
+      'TEST_DATABASE_URL did not reach the tests on CI. The workflow sets it, and turbo\n' +
+        'drops any variable turbo.json does not name: check passThroughEnv on its test task.',
+    )
+  }
+  return undefined
 }
 
 /** Printed once when a destructive suite skips, so the skip is not silent. */

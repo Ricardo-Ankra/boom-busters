@@ -69,12 +69,6 @@ export const GraphicCodeSchema = z.object({
    */
   motion: z.number().int().positive().optional(),
   /**
-   * The design was checked with the 16:9 caption band given back to it
-   * (decision 582). Absent on a design stored before, which was laid out
-   * clear of captions the film does not show and keeps that layout.
-   */
-  fullFrame: z.literal(true).optional(),
-  /**
    * How far in the design's 16:9 frame is still nearly empty, as the browser
    * saw it (decision 582). Absent when it fills at once, when no browser
    * looked, and on a design stored before.

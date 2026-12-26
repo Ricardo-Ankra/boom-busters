@@ -17436,6 +17436,248 @@ only after all three: the old broker refuses a timeline whose variant is
 `picture`. Cards are written at assembly, so a film already assembled keeps its
 old ones until it is assembled again. No migration.
 
+## A painted film draws a memory as its own scene (decision 573)
+
+Owner report, 2026-12-24: on "Why You Instantly Dislike Some People" memories
+came back as a reflection in a mirror or a half-transparent person. The
+planner had asked for them. The painted channels' "One paintable moment" line
+offered "a memory glowing on the ceiling" and "a remembered stage in a frame
+on the wall" as examples, and six stills copied them.
+
+- [x] `WHOLE_MEMORY_RULE` replaces the two examples: a remembered or imagined
+      moment is its own shot, filling the frame, in the place it happens, with
+      everybody solid. The Director's Book, shot list, rebrief and redirect
+      prompts all read it through the craft document.
+- [x] The Shorts planner does not read the craft, so a painted channel's Shorts
+      plan carries the same rule, for film frames and new pictures alike.
+- [x] `craftFindings` has a `ghost` finding for stills and hero shots on a
+      painted film: a glowing or see-through memory, a named person's
+      reflection, a scene shown in glass. It is repaired once after planning,
+      and shows on the board after that. A shot whose own narration talks
+      about a mirror may show one.
+- [x] Photograph channels are unchanged: same prompts, no `ghost` finding.
+- [x] Checked on that film's 107 stills: it flags 42, 63, 79, 91, 110, 128 and
+      132, which are the six memories and the raters mirrored in a TV, and no
+      other still.
+
+Decisions made: the finding overrules the director's book. That film's book
+asks for a reflection as chapter 7's key image, and a planner told two things
+would keep the picture it was given first. Not proved on a paid plan yet.
+
+**Ships with the Vercel deploy.** No migration, no stack deploy. A film
+already planned keeps its shots until they are drafted again.
+
+## A real person the film never draws is never sent to the image model (decision 574)
+
+Owner request, 2026-12-25, from the review of "Why You Instantly Dislike Some
+People": three stills showed made-up faces for Ambady, Todorov and Oosterhof.
+The planner had asked for uploads. The format picker turned each archival slot
+into a still, and the still's prompt was the archival brief's own words ("a
+genuine photograph of Nalini Ambady").
+
+- [x] `withheldPeople` reads the book's archival-only people, one name each;
+      `realPersonIssue` holds a prompt that names one (full name, or the surname
+      with its capital), or that asks for a real photograph in a painted film.
+- [x] The plan: a `real-person` finding on stills and hero shots, repaired once
+      after planning and shown on the board after that.
+- [x] The format picker: the shot becomes a still that says it was not sent, with
+      Redirect the scene and Upload on the card. Nothing is fetched.
+- [x] The image call: `prepareStill` throws `RealPersonError` before it reads a
+      key or reserves money, for the film, its Shorts and the teaser. A Short
+      drops the picture and says why. Portraits, rooms and pictures already
+      bought are not checked.
+- [x] A redirect that still names the person is asked again.
+- [x] Checked on that film's 107 stills: 16, 68 and 82, and no other.
+
+Decisions made: a likeness the book allows (a photographed cast member on a
+real-cast channel) is untouched. A surname that is also a word ("Gray",
+"Counts") does not count at the start of a sentence. A group ("The raters")
+holds nothing back.
+
+## Publish sends what the owner sees, and can update YouTube (decision 575)
+
+Owner request, 2026-12-25, after an audit of the Publish stage. Design:
+`docs/superpowers/specs/2026-12-25-publish-fixes-update-on-youtube-design.md`.
+
+- [x] `composeUploadText` composes the description and tags from the draft for
+      the schedule action, the publish-runner and the YouTube update. The runner
+      used to send the text composed at scheduling.
+- [x] After waiting for the quota day the runner reads the record again: title,
+      text, slot, render and thumbnail. This closes decision 484 (x).
+- [x] An upload made for a slot carries `slotted` on `publish/requested`. Once
+      the slot has passed it is refused with a notification, because YouTube
+      publishes at once on a past `publishAt`. When the wait would outlast the
+      slot, the owner is told straight away and nothing is queued.
+- [x] A Short needs its own description to be scheduled, published, retried or
+      updated. Its field no longer starts with the film's opening.
+- [x] "Write a search description" replaces the tags it wrote before
+      (`writtenTags`) and keeps the owner's.
+- [x] Retry upload passes the guards Schedule does, and composes afresh.
+- [x] **Update on YouTube** on a scheduled or live item: the description, chapter
+      notes, hashtags and tags are editable again; the button shows YouTube's
+      text beside the app's and a second press replaces it.
+
+Decisions made: only the description and tags are sent, so the 2026-11-28 rule
+that the app never changes a live title or thumbnail stands. The write is
+refused when YouTube's text or the draft changed after the comparison, and while
+a Test & Compare runs. On drafts written before this, only the brief's and the
+channel's tags are recognised as written; the model's cannot be told from the
+owner's, so they stay until removed by hand. Not proved against the real YouTube
+API: every YouTube call in the tests is mocked.
+
+**Ships with the Vercel deploy.** No migration, no stack deploy.
+
+## Graphics use the whole frame when captions are off (decision 576)
+
+Every graphic and code-drawn card sat high, over an empty strip kept for
+captions the film did not show (they start off, decision 326).
+
+- [x] `safeArea` and `safeInsets` take whether captions are on. Off, a 16:9 frame
+      keeps only its margin. A 9:16 frame is unchanged, for the platform's own
+      caption.
+- [x] `DocumentaryMaster` says which through `CaptionsOnContext`, so switching
+      captions on at the preview moves the graphics up again. The board and
+      Settings play a design as a film with captions off.
+- [x] A film design is checked, photographed and reviewed with captions off, and
+      its layout is checked once more with them on.
+- [x] Checked on that film: all 28 designs fit both ways, and 27 frames were
+      rendered before and after and looked at.
+
+Decisions made: this reaches both channels and designs already stored, since a
+design reads its room from `props.safeArea`. Headline, post and plain fallback
+cards keep their old place. A film already rendered is unchanged.
+
+**574 and 577 ship with the Vercel deploy; 576 also needs `deploy:remotion`.**
+Until then a render keeps the old place while the preview shows the new one. No
+migration and no stack deploy.
+
+## An approved card design that is skipped says so (decision 577)
+
+The psych channel's approved chapter title never played: its sample has a label
+line, so the film used the plain house design. Only the gate's one-line summary
+said so.
+
+- [x] Every assembly writes a notice on the project for each approved card
+      design the film would have drawn and did not, and clears the last one.
+- [x] The Exemplars tab says it on the approved version itself, with the two ways
+      out: refine it to a title alone, or pick the picture card.
+- [x] No note for a design the film was never going to use (the picture card is
+      chosen, or the film marks its chapters another way).
+
+Decisions made: no new notice subject, which would need a migration. The line is
+a `project` notice with the id `cards`.
+
+The commit that built this says decision 575; the publish work took that number
+first.
+
+## A drawn graphic gets a third try, and may name a part "base" (decision 578)
+
+Owner request, 2026-12-25. Boom & Busters moved to a drawn motion style guide
+that day. In 20 live test designs, 6 failed the checks on both tries, which on
+a film leaves the slot not designed until Redesign is pressed.
+
+- [x] A design refused on its second answer earns a third and last, in a step of
+      its own (`<id>-retry-again`), for a planned graphic, a Redesign, a retype
+      and a Short's own graphic. One that passes sooner costs nothing more.
+- [x] The third call is told both refusals. A retry that hears only the last one
+      tends to bring the first back: a design refused for leaving the safe area
+      came back too long.
+- [x] A cut-off, a decline or an unanswered call earns no third try.
+- [x] The scan no longer reads `drawPart('base')` or `tone('link')` as making a
+      `<base>` or `<link>` element. It checks what `createElement` is given, and
+      any call at all only in code that can make an element from a name it is
+      handed (an alias, a `bind`, a helper).
+- [x] The ledger marks the third call `retry: refused again`, so how often it is
+      needed can be counted.
+
+Decisions made: decision 292's two calls stand everywhere else, the motion
+exemplar deriver included, which keeps its near miss as a draft instead. A run
+parked on these steps before the deploy replays outcomes with no retry and goes
+on as it did. Not proved on real answers yet: the tests drive a stubbed model.
+
+**Ships with the Vercel deploy.** No migration, no stack deploy. Both channels.
+
+## One press writes a video's title, description and tags (decision 579)
+
+Owner request, 2026-12-25: get the best out of VidIQ for titles and
+descriptions that are about the piece they sit on. Design, trial and plan:
+`docs/superpowers/specs/2026-12-25-vidiq-titles-descriptions-design.md`,
+`docs/superpowers/specs/2026-12-25-vidiq-titles-descriptions-probe.md` and
+`docs/superpowers/plans/2026-12-25-vidiq-titles-descriptions.md`.
+
+- [x] Every film and Short has a search phrase: from the research, from the
+      film's own phrases the Short says, or from one or two VidIQ lookups. The
+      owner can take another.
+- [x] A title is checked against the research before VidIQ scores it. Titles
+      that fail are left out, with the reason on the screen.
+- [x] A second, smaller round is written once the first is scored. The list is
+      ranked, the best three show first, and a figure the film says late is
+      noted.
+- [x] The description's first sentence says what happened in plain English. The
+      phrase, repeated titles and figures are checked in code and the rest by a
+      model call; one rewrite, then what is still wrong is shown.
+- [x] The thumbnail planner reads the ranked list, a set's new titles are
+      scored, and each variant shows its title's score.
+- [x] **Write title, description and tags** runs it all in the background
+      (`publish-text-runner`) and names the most it can cost: 60 credits for a
+      film and 25 for a Short, plus 5 for each phrase lookup.
+- [x] While a run writes, the same video cannot be saved, scored, scheduled,
+      published or updated on YouTube.
+- [x] Reviewed by a fresh reader, whose findings are fixed: a run silent for
+      fifteen minutes can never write again, a title the owner reworded is
+      theirs and is never removed, each VidIQ score is stored as it is bought,
+      related searches must hold the whole phrase, the phrase never pushes out a
+      tag the owner typed, and "700,000" matches "700 thousand".
+
+Decisions made: VidIQ's own title generator is not used. In the trial it wrote
+titles the research did not support, and they scored higher than the true ones.
+For the same reason the second round is asked for other angles and never to
+beat a score. A failed check is shown and never blocks publishing. The run's
+state lives in the publish record's draft, so there is no migration.
+
+Known limit: the model check lets some false titles through and refuses some
+good ones. In the trial it caught 15 of 16 false titles and kept 12 of 14 good
+ones, so the owner still reads the title before it goes up.
+
+An upload already queued for the next quota day goes out with the text it finds.
+A run that is still writing the description then stores nothing and says so.
+
+**Ships with the Vercel deploy.** No migration, no stack deploy. The new
+function needs the Inngest registration refreshed after the deploy.
+
+## GitHub CI runs the database tests again, in parallel jobs (decision 580)
+
+Owner request, 2026-12-25. CI had not been green since 2026-09-17, so a red run
+said nothing about a branch.
+
+- [x] `turbo.json` passes `TEST_DATABASE_URL` through to the tests. Turbo drops
+      any variable it is not told about, so on CI most database suites skipped
+      and ten tests in `direction.test.ts` dialled a host that does not exist.
+- [x] A missing `TEST_DATABASE_URL` on CI is now an error, not a skip. On a
+      laptop it still skips with the same message.
+- [x] The headline card draws in Source Serif 4. Remotion's font package
+      registers that family as "Source Serif Four", every component asks for
+      "Source Serif 4", so since decision 257 the card fell back to the
+      machine's own serif: Georgia in the golden, something else on Linux, which
+      is the 9.97% difference CI reported on every run. It is now registered
+      under Google's name, and a test against the real package holds every
+      house font to the name we ask for.
+- [x] The card's two fixtures load the fonts, as `DocumentaryMaster` does.
+- [x] The one 20-minute job is now checks, package tests, four web shards and
+      browser tests, side by side, each with its own database.
+- [x] The first browser test to open Settings waits for the dev server to compile
+      it. That took 20.7 s from cold on two cores against a 5 s limit, unseen
+      while the browser step never ran.
+- [x] A failing package no longer stops the others (`--continue`), which is how
+      the headline failure and the database failure hid each other.
+
+Decisions made: `REGEN_GOLDEN` passes through turbo too, since the documented
+`REGEN_GOLDEN=1 pnpm test` was dropped the same way. The browser tests stay in one job,
+because the specs share one seeded database.
+
+**The font fix reaches films only with `deploy:remotion`.** The Vercel deploy
+carries it to the console's previews. No migration. Both channels.
+
 ## The next film: people, evidence and pace (decision 582)
 
 From the owner's review of the Mistral film, 2026-12-24 and 2026-12-25. The
@@ -17462,7 +17704,9 @@ Pictures
       is offered last, and a moving clip ahead of a photograph.
 - [x] Maps keep their proportions, print whole place names that never overlap,
       and draw their route clear of them (`geo/index.ts`, `AnimatedMap`).
-- [x] A graphic uses the caption band when captions are off (`fullFrame`).
+- [x] A documentary's graphics are told to fill the room the frame leaves them.
+      This branch had its own version of the full frame; decision 576 landed
+      first, for both channels and stored designs, so only that one is kept.
 
 Real footage
 
@@ -17508,9 +17752,9 @@ Decisions made
   owner's switch in Settings.
 - A reused clip is silent: it is heard where it was first shown.
 - One score per film stays, at the owner's word.
-- The final review found the caption-band layout, the empty-opening finding, the
-  source text beside scenes, the two spoken-source checks and the stock order
-  reaching every channel. All five are a documentary's now, and master's
+- The final review found the empty-opening finding, the source text beside
+  scenes, the two spoken-source checks and the stock order reaching every
+  channel. All four are a documentary's now, and master's
   captured graphics prompts pass unedited. The board's and Assemble's checks
   are for every film.
 - Whoever builds a ducking curve reads the heard clips with the narration

@@ -47,7 +47,9 @@ import {
   ShotBriefSchema,
   SlotCandidateSchema,
   sourceLabel,
+  splitParagraphs,
   stripNarrationMarkup,
+  textRunCredits,
   TimelineSchema,
   timelineDurationMs,
   topicDemand,
@@ -65,19 +67,24 @@ import type {
   ThumbnailIdea,
   TitleSlot,
   TitleSlotValues,
+  TitleSubject,
 } from '@boom-busters/schemas'
 import { VIDIQ_CREDIT_COST } from '@boom-busters/providers/vidiq'
 import { SHORT_TITLE_OPTION_COUNT } from '@boom-busters/providers/prompts'
 import type { DemandNowModel } from './demand-now'
 import { z } from 'zod'
+import { phraseLookups } from './known-phrase'
 import { toLineUpProps } from './line-up-model'
 import type { LineUpProp, TitleCandidateProp } from './line-up-model'
 import { SEARCH_SOURCE_KEY } from './youtube-analytics'
 import { pillarOf } from './pillar'
+import { EMPTY_TEXT_PROP, textPropOf } from './publish-text-prop'
+import type { PublishTextProp } from './publish-text-prop'
 import { shortSlotsAfter } from './schedule-slots'
 import { takenByOtherProjects } from './slot-clash'
 import type { ChannelTakenSlot } from './slot-clash'
 import { narrationOfShort } from './short-narration'
+import { titlesLocked } from './video-text'
 
 /**
  * What the Publish screen (build spec section 11.3) needs in one read: an
@@ -172,6 +179,8 @@ export interface PublishRecordProp {
   thumbnailSetNote: string
   /** A set was requested and its plan has not landed: a claim younger than `THUMBNAIL_STALE_MS`. */
   planning: boolean
+  /** The search phrase, what the fact check refused, and the run that writes the text (decision 579). */
+  text: PublishTextProp
   testStartedAtIso: string | null
   testEndedAtIso: string | null
 }
@@ -201,6 +210,8 @@ export interface PublishItemModel {
    * names (decision 564). Null for the master; empty when it cannot be read.
    */
   spokenText: string | null
+  /** The most VidIQ credits one press of "Write title, description and tags" can cost. */
+  textRunCredits: number
   record: PublishRecordProp | null
   /**
    * Real people shown by generated likeness in the chosen visuals (decision
@@ -429,13 +440,11 @@ export interface PublishModel {
   disclaimer: string
   /** The channel's footer, from the same bible; the screen shows it on the master only. */
   footer: string
-  /** The project froze a search brief, so VidIQ title scores are on offer. */
-  hasSearchBrief: boolean
   /** What VidIQ charges to score one title, for the Score all estimate. */
   titleScoreCredits: number
   /** What VidIQ charges to score one tag, for the Score tags estimate (decision 564). */
   tagScoreCredits: number
-  /** How many titles a Short's Generate writes, each scored when there is a search brief. */
+  /** How many titles a Short's Generate writes, each scored. */
   shortTitleCount: number
   slots: ScheduleSlot[]
   /**
@@ -466,7 +475,6 @@ export function emptyPublishModel(): PublishModel {
     musicAttribution: null,
     disclaimer: '',
     footer: '',
-    hasSearchBrief: false,
     titleScoreCredits: VIDIQ_CREDIT_COST.scoreTitle,
     tagScoreCredits: VIDIQ_CREDIT_COST.keywordResearch,
     shortTitleCount: SHORT_TITLE_OPTION_COUNT,
@@ -710,6 +718,7 @@ function toRecordProp(
     ...people,
     thumbnailSetNote: draft.success ? draft.data.thumbnailSetNote : '',
     planning: draft.success && setBeingPlanned(draft.data.thumbnailSetRequestedAt, new Date()),
+    text: draft.success ? textPropOf(draft.data) : EMPTY_TEXT_PROP,
     testStartedAtIso: row.testStartedAt?.toISOString() ?? null,
     testEndedAtIso: row.testEndedAt?.toISOString() ?? null,
   }
@@ -722,6 +731,8 @@ async function thumbnailPropsFor(
   options: {
     presign: ((key: string) => Promise<string>) | null
     frame: { slots: readonly TitleSlot[]; values: TitleSlotValues } | null
+    subject: TitleSubject
+    paragraphs: readonly { text: string; startMs: number }[]
   },
 ): Promise<{
   thumbnails: ThumbnailProp[]
@@ -747,6 +758,8 @@ async function thumbnailPropsFor(
     variants,
     frame: options.frame,
     urls,
+    subject: options.subject,
+    paragraphs: options.paragraphs,
   })
   const now = new Date()
   const thumbnails = rows.map((row): ThumbnailProp => {
@@ -847,6 +860,45 @@ export async function publishModel(
   // Each chapter's text, for what a Short says (the tag check, decision 564).
   const textOf = new Map(scriptSources.chapters.map((chapter) => [chapter.id, chapter.contentMd]))
 
+  // What a video's titles are ranked by naming, and when each paragraph is heard.
+  const people = cast.filter((member) => member.kind === 'real').map((member) => member.name)
+  const draftOf = (row: PublishRecordRow | undefined) =>
+    PublishDraftSchema.safeParse(row?.metadata ?? {}).data ?? PublishDraftSchema.parse({})
+  const subjectOf = (row: PublishRecordRow | undefined): TitleSubject => ({
+    phrase: draftOf(row).searchPhrase?.keyword ?? null,
+    subject: project.searchBrief?.subject ?? project.caseTitle,
+    people,
+  })
+  const spokenParagraphs = new Map(
+    [...textOf].map(([id, contentMd]) => [
+      id,
+      splitParagraphs(contentMd).map((paragraph) => stripNarrationMarkup(paragraph)),
+    ]),
+  )
+  const voiced = (master?.narration ?? []).flatMap((segment) => {
+    const text = spokenParagraphs.get(segment.chapterId)?.[segment.paragraphIndex]
+    return text === undefined ? [] : [{ text, startMs: segment.startMs }]
+  })
+  /** The most a full run can cost: what its phrase needs, and its titles while they may change. */
+  const runCredits = (
+    type: 'master' | 'short',
+    row: PublishRecordRow | undefined,
+    shortText?: string,
+  ) =>
+    textRunCredits({
+      type,
+      titles: !titlesLocked(type, row),
+      lookups: phraseLookups({
+        type,
+        draft: draftOf(row),
+        brief: project.searchBrief,
+        filmDraft: type === 'short' ? draftOf(recordFor('master', projectId)) : null,
+        shortText,
+        people,
+        caseTitle: project.caseTitle,
+      }),
+    })
+
   // --- Items ---------------------------------------------------------------
 
   const thumbsFor = async (row: PublishRecordRow | undefined) => {
@@ -902,6 +954,8 @@ export async function publishModel(
     const { thumbnails, titles, lineUp } = await thumbnailPropsFor(db, masterRecord, {
       presign: options.presign,
       frame: frame ? { slots: frame.slots, values: frame.values } : null,
+      subject: subjectOf(masterRecord),
+      paragraphs: voiced,
     })
     // The places free: uploads and the thumbnails a variant uses are held.
     const free = freePlaces(thumbnails, lineUp?.variants ?? [])
@@ -968,6 +1022,7 @@ export async function publishModel(
       variants: [],
       frame: null,
       urls: new Map(),
+      subject: subjectOf(row),
     })
     return toRecordProp(row, thumbs, current, [], undefined, { titles, lineUp: null })
   }
@@ -985,6 +1040,7 @@ export async function publishModel(
           : 'There is no finished master render yet.',
       relatedLinkChecked: null,
       spokenText: null,
+      textRunCredits: runCredits('master', masterRecord),
       record: masterRecord
         ? toRecordProp(
             masterRecord,
@@ -1030,6 +1086,9 @@ export async function publishModel(
       render?.status === 'done' && render.outputS3Key
         ? null
         : 'This Short has no finished render yet.'
+    const spokenText = stripNarrationMarkup(narrationOfShort(short, textOf) ?? '')
+      .replace(/\s+/g, ' ')
+      .trim()
     items.push({
       targetType: 'short',
       targetId: short.id,
@@ -1038,9 +1097,8 @@ export async function publishModel(
       durationMs: null,
       notReadyReason,
       relatedLinkChecked: short.relatedLinkChecked,
-      spokenText: stripNarrationMarkup(narrationOfShort(short, textOf) ?? '')
-        .replace(/\s+/g, ' ')
-        .trim(),
+      spokenText,
+      textRunCredits: runCredits('short', record, spokenText),
       record: record ? await shortRecordProp(record) : null,
       syntheticLikenesses: likenesses,
       inventedPeople: inventedPeopleIn(likenesses, cast),
@@ -1125,7 +1183,6 @@ export async function publishModel(
     musicAttribution,
     disclaimer: channel.bible.disclaimer,
     footer: channel.bible.channelFooter,
-    hasSearchBrief: project.searchBrief !== null,
     titleScoreCredits: VIDIQ_CREDIT_COST.scoreTitle,
     tagScoreCredits: VIDIQ_CREDIT_COST.keywordResearch,
     shortTitleCount: SHORT_TITLE_OPTION_COUNT,

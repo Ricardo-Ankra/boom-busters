@@ -101,7 +101,7 @@ export function buildThumbnailSetRequest(input: {
   intent?: 'tension' | 'calm'
   /** The outline's central question: the film's real angle. */
   centralQuestion?: string
-  /** Titles already written for this film; absent or empty changes nothing in the prompt. */
+  /** Titles already written for this film, best first; absent or empty changes nothing in the prompt. */
   candidates?: readonly { text: string; score: number | null; scored: boolean }[]
   /** The channel's thumbnail style, in the owner's words. */
   styleNote: string
@@ -147,7 +147,7 @@ ${titleRules({
   intent: input.intent,
 })}${
       candidates.length > 0
-        ? '\n- Each package takes the title from this list that fits its idea best, or a new title when none fits. No two packages take the same title.'
+        ? '\n- The titles already written are listed best first. Each package takes the highest title on the list that its idea can carry; write a new title only when the idea needs one. No two packages take the same title.'
         : ''
     }
 - "picture.subject" says what fills the frame. "picture.textSide" is the side the headline will sit on, "left" or "right", chosen so the subject sits on the other side.

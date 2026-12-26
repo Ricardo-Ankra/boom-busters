@@ -2,6 +2,7 @@ import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PublishItemModel, PublishRecordProp, ThumbnailProp } from '@/lib/publish-review'
+import { EMPTY_TEXT_PROP } from '@/lib/publish-text-prop'
 import { ThumbnailSet } from './thumbnail-set'
 
 /**
@@ -128,6 +129,7 @@ function record(over: Partial<PublishRecordProp> = {}): PublishRecordProp {
     thumbnailDismissed: [],
     thumbnailSetNote: '',
     planning: false,
+    text: EMPTY_TEXT_PROP,
     testStartedAtIso: null,
     testEndedAtIso: null,
     ...over,
@@ -150,6 +152,7 @@ function item(over: Partial<PublishItemModel> = {}): PublishItemModel {
     styleReferencesLeftOut: null,
     relatedLinkChecked: null,
     spokenText: null,
+    textRunCredits: 60,
     record: record(),
     ...over,
   }
@@ -189,6 +192,19 @@ describe('ThumbnailSet', () => {
   it('shows the cost on the generate button', () => {
     render(<ThumbnailSet item={item({ thumbnailSetCostUsd: 0.45 })} />)
     expect(screen.getByRole('button', { name: 'Generate a set · about $0.45' })).toBeEnabled()
+  })
+
+  it('says what VidIQ may charge for the titles a set writes', () => {
+    render(<ThumbnailSet item={item()} />)
+    expect(
+      screen.getByText(/New titles it writes are scored by VidIQ, at most 15 credits/),
+    ).toBeInTheDocument()
+  })
+
+  it('waits while the titles are being written', () => {
+    const job = { running: true, state: 'running' as const, step: 'Writing titles', error: '' }
+    render(<ThumbnailSet item={item({ record: record({ text: { ...EMPTY_TEXT_PROP, job } }) })} />)
+    expect(screen.getByRole('button', { name: /Generate a set/ })).toBeDisabled()
   })
 
   it('says only "Generate a set" when no cost is known', () => {

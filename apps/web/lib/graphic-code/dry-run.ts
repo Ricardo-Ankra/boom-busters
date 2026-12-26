@@ -136,8 +136,6 @@ export interface DryRunInput {
   stillMaxMs?: number
   /** Which frames the code plays in: both by default, the 9:16 alone for a Short's own design. */
   frames?: GraphicFrameSet
-  /** Lay the 16:9 frame out without a caption band (decision 582); the band is kept when absent. */
-  fullFrame?: boolean
 }
 
 export interface DryRunResult {
@@ -160,7 +158,19 @@ export const FRAME_SIZES = [
   { orientation: 'landscape', width: 1920, height: 1080 },
   { orientation: 'portrait', width: 1080, height: 1920 },
 ] as const
-export type FrameSize = (typeof FRAME_SIZES)[number]
+/** `captionsOn`: laid out above the band burned-in captions take; without it, as a film with none (decision 576). */
+export type FrameSize = (typeof FRAME_SIZES)[number] & { captionsOn?: boolean }
+
+/**
+ * The film's frame with captions switched on. Captions start off, so the design
+ * is run, photographed and reviewed without them; the owner can switch them on
+ * at the preview, so its layout is checked here too.
+ */
+export const CAPTIONED_LANDSCAPE: FrameSize = { ...FRAME_SIZES[0], captionsOn: true }
+
+/** The insets a design is handed, and held to, in one of the frames it is checked in. */
+export const insetsFor = (size: FrameSize): GraphicProps['safeArea'] =>
+  safeInsets(size, size.captionsOn ?? false)
 
 /**
  * The frames a design plays in (decision 476): `both` for the film's, which
@@ -346,12 +356,15 @@ function longestUnchanged(samples: readonly Sample[]): { fromMs: number; toMs: n
   return best
 }
 
+/** Names the captioned frame in an issue, since the same frame without them has passed. */
+export const captionsNote = (size: FrameSize): string =>
+  size.captionsOn ? ' with captions on' : ''
+
 /** What the samples of one frame size show wrong: dead air, an empty ending, a crop. */
 function markupIssue(
   samples: readonly Sample[],
   size: FrameSize,
   stillMaxMs: number,
-  fullFrame: boolean,
 ): string | null {
   const where = size.orientation === 'portrait' ? ' in portrait' : ''
   const still = longestUnchanged(samples)
@@ -362,12 +375,14 @@ function markupIssue(
   if (last && visibleText(last.markup) === '') {
     return `the last second of the graphic is empty: hold the ending${where}`
   }
-  const insets = safeInsets(size, { captions: !fullFrame })
+  const insets = insetsFor(size)
   for (const sample of samples) {
     const outside = framePlacements(sample.markup).find((placement) =>
       outsideInsets(placement.offsets, insets),
     )
-    if (outside) return `${outside.label} sits outside the safe area in ${size.orientation}`
+    if (outside) {
+      return `${outside.label} sits outside the safe area in ${size.orientation}${captionsNote(size)}`
+    }
   }
   return null
 }
@@ -380,12 +395,7 @@ function runFrameSize(
   const rendered = renderSamples(input, size, loaded, sampleTimes(input.durationMs))
   if (rendered.issue !== null) return rendered
   return {
-    issue: markupIssue(
-      rendered.samples,
-      size,
-      input.stillMaxMs ?? GRAPHIC_STILL_MAX_MS,
-      input.fullFrame === true,
-    ),
+    issue: markupIssue(rendered.samples, size, input.stillMaxMs ?? GRAPHIC_STILL_MAX_MS),
     samples: rendered.samples,
   }
 }
@@ -403,10 +413,7 @@ function renderSamples(
   pastEnd = false,
 ): { issue: string | null; samples: Sample[] } {
   const durationInFrames = Math.max(1, Math.round((input.durationMs * GRAPHIC_FPS) / 1000))
-  const props: GraphicProps = {
-    ...input.props,
-    safeArea: safeInsets(size, { captions: input.fullFrame !== true }),
-  }
+  const props: GraphicProps = { ...input.props, safeArea: insetsFor(size) }
   const scope = oneFrameScope(size, durationInFrames, GRAPHIC_FPS)
   const frameMaxMs = input.frameMaxMs ?? GRAPHIC_FRAME_MAX_MS
   const timeoutMs = input.timeoutMs ?? GRAPHIC_DRY_RUN_MAX_MS
@@ -483,7 +490,7 @@ function renderSamples(
   return { issue: run.failure, samples: run.samples }
 }
 
-/** Landscape, then portrait; the first issue found stops the run. */
+/** Landscape, then portrait, then landscape above the captions; the first issue found stops the run. */
 export function dryRunGraphic(input: DryRunInput): DryRunResult {
   const loaded = loadRuntime()
   const textSamples: DryRunResult['textSamples'] = { landscape: [], portrait: [] }
@@ -492,6 +499,10 @@ export function dryRunGraphic(input: DryRunInput): DryRunResult {
     const { issue, samples } = runFrameSize(input, size, loaded)
     textSamples[size.orientation] = samples.map((sample) => visibleText(sample.markup))
     figureSamples[size.orientation] = samples.map((sample) => figureText(sample.markup))
+    if (issue !== null) return { issue, textSamples, figureSamples }
+  }
+  if (input.frames !== 'portrait') {
+    const { issue } = runFrameSize(input, CAPTIONED_LANDSCAPE, loaded)
     if (issue !== null) return { issue, textSamples, figureSamples }
   }
   return { issue: null, textSamples, figureSamples }

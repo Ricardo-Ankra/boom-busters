@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PublishItemModel, PublishModel } from '@/lib/publish-review'
+import { EMPTY_TEXT_PROP } from '@/lib/publish-text-prop'
 import { PublishScreen } from './publish-screen'
 
 /**
@@ -31,6 +32,10 @@ const savePublishDraft = vi.fn()
 const schedulePublish = vi.fn()
 const unlinkPublishRecord = vi.fn()
 const uploadThumbnail = vi.fn()
+vi.mock('./youtube-text-actions', () => ({
+  compareWithYoutube: vi.fn(),
+  updateOnYoutube: vi.fn(),
+}))
 vi.mock('./publish-actions', () => ({
   generateDescription: (...args: unknown[]) => generateDescription(...args),
   markProjectDone: (...args: unknown[]) => markProjectDone(...args),
@@ -59,6 +64,7 @@ vi.mock('./line-up-actions', () => ({
   recordLineUpResult: vi.fn(),
 }))
 // The master's title list and the Short's generate button call these.
+vi.mock('./text-actions', () => ({ writeVideoText: vi.fn(), chooseSearchPhrase: vi.fn() }))
 vi.mock('./title-actions', () => ({
   addTitle: vi.fn(),
   editTitle: vi.fn(),
@@ -140,6 +146,7 @@ function masterItem(overrides: Partial<PublishItemModel> = {}): PublishItemModel
     styleReferencesLeftOut: null,
     relatedLinkChecked: null,
     spokenText: null,
+    textRunCredits: 60,
     record: null,
     ...overrides,
   }
@@ -161,6 +168,7 @@ function shortItem(overrides: Partial<PublishItemModel> = {}): PublishItemModel 
     styleReferencesLeftOut: null,
     relatedLinkChecked: false,
     spokenText: null,
+    textRunCredits: 60,
     record: null,
     ...overrides,
   }
@@ -180,7 +188,6 @@ function model(overrides: Partial<PublishModel> = {}): PublishModel {
     musicAttribution: null,
     disclaimer: PUBLISH_DISCLAIMER,
     footer: '',
-    hasSearchBrief: false,
     titleScoreCredits: 5,
     tagScoreCredits: 5,
     shortTitleCount: 3,
@@ -253,6 +260,7 @@ function recordIn(
     thumbnailDismissed: [],
     thumbnailSetNote: '',
     planning: false,
+    text: EMPTY_TEXT_PROP,
     testStartedAtIso: null,
     testEndedAtIso: null,
     ...over,
@@ -414,8 +422,10 @@ describe("the Publish card is the master's panel and the Short's editor", () => 
       ],
     })
     expect(screen.getByRole('button', { name: 'Editing' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Move the slot' })).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Move the slot' }))
+    expect(
+      screen.getByRole('button', { name: 'Move the slot or edit the text' }),
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Move the slot or edit the text' }))
     expect(screen.getByRole('button', { name: 'Pick a new slot below' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Edit metadata' })).toBeInTheDocument()
   })
@@ -658,6 +668,7 @@ describe('PublishScreen', () => {
             thumbnailDismissed: [],
             thumbnailSetNote: '',
             planning: false,
+            text: EMPTY_TEXT_PROP,
             testStartedAtIso: null,
             testEndedAtIso: null,
           },
@@ -702,6 +713,7 @@ describe('PublishScreen', () => {
             thumbnailDismissed: [],
             thumbnailSetNote: '',
             planning: false,
+            text: EMPTY_TEXT_PROP,
             testStartedAtIso: null,
             testEndedAtIso: null,
           },
@@ -749,6 +761,7 @@ describe('PublishScreen', () => {
             thumbnailDismissed: [],
             thumbnailSetNote: '',
             planning: false,
+            text: EMPTY_TEXT_PROP,
             testStartedAtIso: null,
             testEndedAtIso: null,
           },
@@ -893,6 +906,7 @@ describe('PublishScreen', () => {
         shortItem({
           relatedLinkChecked: false,
           spokenText: null,
+          textRunCredits: 60,
           record: {
             id: '01HQ00000000000000000000P1',
             status: 'scheduled',
@@ -920,6 +934,7 @@ describe('PublishScreen', () => {
             thumbnailDismissed: [],
             thumbnailSetNote: '',
             planning: false,
+            text: EMPTY_TEXT_PROP,
             testStartedAtIso: null,
             testEndedAtIso: null,
           },
@@ -988,6 +1003,7 @@ describe('PublishScreen', () => {
             thumbnailDismissed: [],
             thumbnailSetNote: '',
             planning: false,
+            text: EMPTY_TEXT_PROP,
             testStartedAtIso: null,
             testEndedAtIso: null,
           },
@@ -1039,13 +1055,16 @@ describe('PublishScreen', () => {
             thumbnailDismissed: [],
             thumbnailSetNote: '',
             planning: false,
+            text: EMPTY_TEXT_PROP,
             testStartedAtIso: null,
             testEndedAtIso: null,
           },
         }),
       ],
     })
-    expect(screen.queryByRole('button', { name: 'Move the slot' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Move the slot or edit the text' }),
+    ).not.toBeInTheDocument()
   })
 })
 

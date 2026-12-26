@@ -9,14 +9,19 @@ import {
 } from '@boom-busters/db'
 import { parseEventData } from '@boom-busters/schemas'
 import { db } from '@/lib/db'
-import { composeThumbnail, paintThumbnailPicture, planThumbnailSet } from '@/lib/thumbnail-set'
+import {
+  composeThumbnail,
+  paintThumbnailPicture,
+  planThumbnailSet,
+  scoreSetTitles,
+} from '@/lib/thumbnail-set'
 import { inngest } from '../client'
 import { events } from '../events'
 
 /**
  * thumbnail-set-runner (design 2026-11-24, 7.4): `thumbnails/set.requested`.
  *
- * `set` plans the free places, then paints and composes each new package;
+ * `set` plans the free places, has VidIQ score the new titles, then paints and composes each new package;
  * `paint` repaints one package and composes it; `change` edits its stored picture by
  * the owner's note and composes it (a retry whose base picture has moved on only
  * composes); `compose` sets the type on one
@@ -132,6 +137,14 @@ export const thumbnailSetRunner = inngest.createFunction(
         }
         return planThumbnailSet({ projectId: request.projectId, publishRecordId: record.id })
       })
+      if (planned.inserted.length > 0) {
+        await step.run('score-titles', async () => {
+          // Only the database can still fail here, and it must not cost the owner the set.
+          await scoreSetTitles(request.projectId, planned.inserted).catch((error: unknown) => {
+            console.error('The titles of a thumbnail set were not scored:', error)
+          })
+        })
+      }
       for (const thumbnailId of planned.inserted) await finish(thumbnailId, true, true)
       return {
         mode: request.mode,

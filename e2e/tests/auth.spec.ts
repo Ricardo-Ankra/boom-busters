@@ -28,11 +28,15 @@ test.describe('authentication', () => {
   })
 
   test('the intended destination survives the sign-in round trip', async ({ page }) => {
+    // The first visit to Settings in the whole suite, so the dev server compiles
+    // it here: 20 s on two cores with a cold cache, which is what CI has. The
+    // address only changes once the page is ready.
+    test.slow()
     await page.goto(channelPath('/settings'))
     await expect(page).toHaveURL(/callbackUrl=%2Fc%2Fboom-busters%2Fsettings/)
 
     await page.getByRole('button', { name: 'Sign in as owner (mock mode)' }).click()
-    await expect(page).toHaveURL(/\/c\/boom-busters\/settings/)
+    await page.waitForURL((url) => url.pathname === channelPath('/settings'))
   })
 
   test('signing in reaches the console, and signing out returns to sign in', async ({ page }) => {

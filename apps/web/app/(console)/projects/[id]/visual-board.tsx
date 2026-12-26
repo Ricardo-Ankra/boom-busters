@@ -2829,10 +2829,12 @@ function SlotCard({
           <div
             className="flex flex-col gap-2 rounded-[8px] border border-[var(--color-warning)] p-3"
             role="group"
-            aria-label="Refused by the image model"
+            aria-label={slot.refusal.withheld ? 'Not drawn' : 'Refused by the image model'}
           >
             <p className="text-[13px] text-[var(--color-warning)]">
-              The image model declined this person: {slot.refusal.reason}
+              {slot.refusal.withheld
+                ? `Not sent to the image model: ${slot.refusal.reason}.`
+                : `The image model declined this person: ${slot.refusal.reason}`}
             </p>
             <p className="text-[12px] text-[var(--color-text-secondary)]">
               Redirect the scene to the same beat without the likeness, or upload a real image. It
