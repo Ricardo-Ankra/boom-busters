@@ -9,6 +9,7 @@ import {
   RENDER_LOCAL_DIR,
 } from '../global-setup'
 import { channelPath, expectHitTargets, signIn } from './fixtures'
+import { bar, openStep, openVideo, videos } from './publish-helpers'
 
 /**
  * The playbook Shorts flow (design sections 3 and 8), driven from the seeded
@@ -141,24 +142,16 @@ test.describe('the playbook Shorts flow', () => {
     await expect(page.getByText(/on to the publish screen/i).first()).toBeVisible()
     await expect(async () => {
       await page.reload()
-      await expect(page.getByText(/going public is a manual step/i)).toBeVisible({
-        timeout: 5_000,
-      })
+      await expect(videos(page)).toBeVisible({ timeout: 5_000 })
     }).toPass({ timeout: 30_000 })
 
-    // The rendered point Short is the first Short card; select it.
-    await page.getByRole('button', { name: 'Edit metadata' }).first().click()
-    await expect(page.getByRole('button', { name: 'Editing' })).toBeVisible()
-    await expect(
-      page.getByRole('heading', { name: 'Point short: Eighteen clean audits' }),
-    ).toBeVisible()
-    await expect(page.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue(
-      'Eighteen clean audits',
-    )
-    await page.getByRole('button', { name: 'Schedule here' }).first().click()
-    await expect(page.getByText('Schedule the long-form video first.').first()).toBeVisible({
-      timeout: 15_000,
-    })
+    // The rendered point Short says what it waits for, and the bar leads there.
+    await openVideo(page, 'Eighteen clean audits')
+    await expect(page.getByRole('heading', { name: 'Eighteen clean audits' })).toBeVisible()
+    await openStep(page, 'Schedule')
+    await expect(bar(page).getByText(/^Missing: .*a time for the full video\.$/)).toBeVisible()
+    await expect(bar(page).getByRole('button', { name: 'Schedule' })).toBeDisabled()
+    await expect(page.getByText('Publish now opens once the full video is live.')).toBeVisible()
   })
 })
 

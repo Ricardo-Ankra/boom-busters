@@ -8,7 +8,13 @@ import {
 import type { PlannedPackage } from '@boom-busters/schemas'
 import { and, asc, eq, inArray, isNotNull, sql } from 'drizzle-orm'
 import type { Database } from './client'
-import { lineUpState, listVariants, syncOnVideo } from './line-up'
+import {
+  joinWaitingTitles,
+  lineUpState,
+  listVariants,
+  syncOnVideo,
+  waitingTitleIds,
+} from './line-up'
 import { lockRecord } from './publish-lock'
 import type { Tx } from './publish-lock'
 import { publishRecords, publishVariants, thumbnails, titleCandidates } from './schema'
@@ -242,20 +248,22 @@ async function insertPlanned(
 
 /**
  * Deletes the `thumbnail` candidates that were paired with rows just deleted
- * and are now paired with no row and used by no variant. Searched and owner
- * titles are never touched.
+ * and are now paired with no row, used by no variant and not chosen for a
+ * place. Searched and owner titles are never touched.
  */
 async function removeOrphanedTitles(
   tx: Tx,
   publishRecordId: string,
   candidateIds: string[],
 ): Promise<void> {
-  if (candidateIds.length === 0) return
+  const waiting = await waitingTitleIds(tx, publishRecordId)
+  const going = candidateIds.filter((id) => !waiting.includes(id))
+  if (going.length === 0) return
   await tx
     .delete(titleCandidates)
     .where(
       and(
-        inArray(titleCandidates.id, candidateIds),
+        inArray(titleCandidates.id, going),
         eq(titleCandidates.publishRecordId, publishRecordId),
         eq(titleCandidates.origin, 'thumbnail'),
         sql`not exists (select 1 from ${thumbnails} where ${thumbnails.pairedTitleId} = ${titleCandidates.id})`,
@@ -273,7 +281,7 @@ export async function updateThumbnail(
   return row
 }
 
-/** The owner's own picture, as a ready thumbnail after the last one. */
+/** The owner's own picture, as a ready thumbnail after the last one. A waiting title takes it. */
 export async function addUploadedThumbnail(
   db: Database,
   publishRecordId: string,
@@ -292,6 +300,7 @@ export async function addUploadedThumbnail(
       })
       .returning()
     if (!row) throw new Error('The uploaded package could not be created')
+    await joinWaitingTitles(tx, publishRecordId)
     return row
   })
 }
@@ -340,6 +349,7 @@ export async function removeThumbnail(
  *   the new object is for deletion, and a `painting` row that already has a
  *   composite goes back to `ready`;
  * - otherwise the composite lands (`composedKey`, `warnings`, `ready`) and
+ *   `joinWaitingTitles` gives it to a title that waits for one, and
  *   `syncOnVideo` re-points the record when this is variant 1's thumbnail.
  * `deleteKeys` are the objects to remove from storage afterwards: the old
  * composite when it is a different object.
@@ -378,6 +388,7 @@ export async function landComposedThumbnail(
         error: null,
       })
       .where(eq(thumbnails.id, thumbnailId))
+    await joinWaitingTitles(tx, row.publishRecordId)
     await syncOnVideo(tx, row.publishRecordId)
     return { landed: true, deleteKeys: old !== null && !sameObject ? [old] : [] }
   })

@@ -48,6 +48,7 @@ import type { TalkingPoint } from '@boom-busters/schemas'
 import { eq } from 'drizzle-orm'
 import { describe, expect, it, vi } from 'vitest'
 import { db } from '@/lib/db'
+import { nextQuotaDay } from './quota-day'
 import { descriptionIngredients, publishModel, spokenIntro } from './publish-review'
 
 /**
@@ -709,6 +710,43 @@ describeDb('publishModel thumbnail packages', () => {
     expect(masterItem.thumbnailSetCostUsd).toBeGreaterThan(0)
   })
 
+  it('a film with no record can still have one picture priced, and three made', async () => {
+    await seed(db)
+    await db.delete(publishRecords)
+    const { thumbnailSetEstimateUsd } = await import('./thumbnail-set')
+    const channel = await channelForProject(db, FIXTURE_PROJECT_ID)
+    const model = await publishModel(db, FIXTURE_PROJECT_ID, { presign: null })
+    const film = model.items.find((item) => item.targetType === 'master')!
+    expect(film.freePictures).toBe(THUMBNAILS_MAX)
+    expect(film.pictureCostUsd).toBe(await thumbnailSetEstimateUsd(channel.channelId, 1))
+    expect(film.pictureCostUsd).toBeGreaterThan(0)
+    const short = model.items.find((item) => item.targetType === 'short')
+    if (short) expect(short).toMatchObject({ freePictures: 0, pictureCostUsd: null })
+  })
+
+  it('one picture is still priced when no place is free', async () => {
+    await seed(db)
+    await db.delete(publishRecords)
+    const master = await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)
+    await db.insert(thumbnails).values(
+      [0, 1, 2].map((position) => ({
+        publishRecordId: master.id,
+        position,
+        source: 'uploaded' as const,
+        state: 'ready' as const,
+        composedKey: `boom-busters/thumbs/p/${position}.png`,
+      })),
+    )
+    try {
+      const model = await publishModel(db, FIXTURE_PROJECT_ID, { presign: null })
+      const film = model.items.find((item) => item.targetType === 'master')!
+      expect(film).toMatchObject({ freePictures: 0, thumbnailSetCostUsd: null })
+      expect(film.pictureCostUsd).toBeGreaterThan(0)
+    } finally {
+      await db.delete(publishRecords)
+    }
+  })
+
   it('a failed price read logs and leaves the cost empty', async () => {
     await seed(db)
     await db.delete(publishRecords)
@@ -863,5 +901,98 @@ describe('spokenIntro', () => {
     const format = { introLine: 'Settle in.', outroLine: '' }
     expect(spokenIntro(withLine, 16, format)).toBe('One two three four. Five six seven eight')
     expect(spokenIntro(withLine, 16, none)).toBe('Settle in. One two three four. Five six')
+  })
+})
+
+describeDb('publishModel waits', () => {
+  it('uploads resume at the next quota day once the limit is reached, and only then', async () => {
+    await seed(db)
+    await db.delete(publishRecords)
+    const channel = await channelForProject(db, FIXTURE_PROJECT_ID)
+    await updateChannelSettings(db, channel.channelId, { publish: { dailyUploadBudget: 1 } })
+    try {
+      const before = await publishModel(db, FIXTURE_PROJECT_ID, { presign: null })
+      expect(before).toMatchObject({ uploadsToday: 0, uploadsResumeAtIso: null })
+      const record = await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)
+      await db
+        .update(publishRecords)
+        .set({ uploadStartedAt: new Date() })
+        .where(eq(publishRecords.id, record.id))
+      const after = await publishModel(db, FIXTURE_PROJECT_ID, { presign: null })
+      expect(after.uploadsToday).toBe(1)
+      expect(after.uploadsResumeAtIso).toBe(nextQuotaDay(new Date()).toISOString())
+    } finally {
+      await db.delete(publishRecords)
+      await updateChannelSettings(db, channel.channelId, { publish: { dailyUploadBudget: 6 } })
+    }
+  })
+
+  it('carries a wait still ahead and drops one more than 15 minutes past', async () => {
+    await seed(db)
+    await db.delete(publishRecords)
+    const record = await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)
+    const read = async (uploadWaitsUntil: string) => {
+      await updatePublishRecord(db, record.id, {
+        metadata: { uploadWaitsUntil, youtubeTextPending: true },
+      })
+      const model = await publishModel(db, FIXTURE_PROJECT_ID, { presign: null })
+      return model.items.find((item) => item.targetType === 'master')!.record!
+    }
+    const minutes = (n: number) => new Date(Date.now() + n * 60_000).toISOString()
+    try {
+      const ahead = minutes(60)
+      expect(await read(ahead)).toMatchObject({
+        uploadWaitsUntilIso: ahead,
+        youtubeTextPending: true,
+      })
+      const justPast = minutes(-10)
+      expect((await read(justPast)).uploadWaitsUntilIso).toBe(justPast)
+      expect((await read(minutes(-16))).uploadWaitsUntilIso).toBeNull()
+    } finally {
+      await db.delete(publishRecords)
+    }
+  })
+
+  it('the waiting titles are places on the film', async () => {
+    await seed(db)
+    await db.delete(publishRecords)
+    const record = await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)
+    const added = await addTitleCandidate(db, record.id, { text: 'Waiting', origin: 'owner' })
+    if (!added.ok) throw new Error('the title was not added')
+    await updatePublishRecord(db, record.id, {
+      metadata: { waitingTitles: [{ titleId: added.row.id, place: 0 }] },
+    })
+    try {
+      const model = await publishModel(db, FIXTURE_PROJECT_ID, { presign: null })
+      const film = model.items.find((item) => item.targetType === 'master')!.record!
+      expect(film.lineUp!.places).toEqual([
+        { kind: 'waiting', place: 0, titleId: added.row.id, title: 'Waiting' },
+      ])
+      expect(film.titles[0]!.place).toBe(0)
+    } finally {
+      await db.delete(publishRecords)
+    }
+  })
+
+  it("a Short's Studio page is linked once it has a video", async () => {
+    await seed(db)
+    await db.delete(publishRecords)
+    const short = await insertShort(db, {
+      projectId: FIXTURE_PROJECT_ID,
+      segmentRef: { chapterId: 'c', fromParagraph: 0, toParagraph: 0 },
+      title: 'On YouTube',
+      kind: 'excerpt',
+    })
+    const record = await ensurePublishRecord(db, 'short', short.id)
+    await updatePublishRecord(db, record.id, { status: 'live', youtubeVideoId: 'abc123def45' })
+    try {
+      const model = await publishModel(db, FIXTURE_PROJECT_ID, { presign: null })
+      expect(model.items.find((item) => item.targetId === short.id)!.studioUrl).toBe(
+        'https://studio.youtube.com/video/abc123def45/edit',
+      )
+    } finally {
+      await db.delete(publishRecords)
+      await db.delete(shorts).where(eq(shorts.id, short.id))
+    }
   })
 })

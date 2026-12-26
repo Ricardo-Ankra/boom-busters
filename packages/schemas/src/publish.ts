@@ -6,6 +6,7 @@ import {
   TextJobSchema,
   TitleLeftOutSchema,
 } from './publish-text'
+import { WaitingTitleSchema } from './title-places'
 
 /**
  * The publish description, composed (build spec section 9): "hook paragraph
@@ -127,6 +128,13 @@ export const PublishDraftSchema = z.object({
   descriptionCheck: DescriptionCheckSchema.optional().catch(undefined),
   /** The last "Write title, description and tags" run. */
   textJob: TextJobSchema.optional().catch(undefined),
+  // The Publish screen's own notes (decision 583), each with the same fallback.
+  /** Titles chosen for a place on the video, still waiting for a picture. */
+  waitingTitles: z.array(WaitingTitleSchema).max(3).default([]).catch([]),
+  /** The text changed after the upload and YouTube still shows the old one. */
+  youtubeTextPending: z.boolean().default(false).catch(false),
+  /** When the upload asleep on YouTube's daily budget starts again. */
+  uploadWaitsUntil: z.string().datetime().optional().catch(undefined),
 })
 export type PublishDraft = z.infer<typeof PublishDraftSchema>
 

@@ -3,20 +3,24 @@
 import {
   addTitleCandidate,
   channelForProject,
+  chooseTitle,
   editTitleCandidate,
   ensurePublishRecord,
   getTitleCandidate,
   lineUpState,
+  mergePublishMetadata,
   publishRecords,
   removeTitleCandidate,
+  takeTitleOut,
   unscoredTitleCandidates,
 } from '@boom-busters/db'
-import type { PublishRecordRow, TitleCandidateRow } from '@boom-busters/db'
+import type { LineUpRefusal, PublishRecordRow, TitleCandidateRow } from '@boom-busters/db'
 import { titleLocked, UlidSchema } from '@boom-busters/schemas'
 import { eq } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
 import { db } from '@/lib/db'
 import {
+  editableReason,
   parseTarget,
   projectIdOf,
   requireOwner,
@@ -100,6 +104,13 @@ const EDIT_REFUSALS = {
 } as const
 
 const LOCKED = EDIT_REFUSALS.locked
+const CHOOSE_REFUSALS: Record<LineUpRefusal, string> = {
+  full: 'Three titles are chosen. Take one out first.',
+  locked: LOCKED,
+  missing: UNKNOWN_TITLE,
+  duplicate: ADD_REFUSALS.duplicate,
+  'not-ready': UNKNOWN_TITLE,
+}
 const IN_USE = 'That title is in the line-up. Take it out first.'
 
 /** Scores the given candidates and stores what came back; the scoring's own note. */
@@ -145,7 +156,16 @@ export async function suggestTitles(targetType: string, targetId: string): Promi
   })
 }
 
-/** The owner's own title, kept beside the suggested ones. */
+/** The words a record's upload title holds now; a Short's one title is chosen by them. */
+const uploadTitle = (record: PublishRecordRow): string => {
+  const title = record.metadata['title']
+  return typeof title === 'string' ? title : ''
+}
+
+/**
+ * The owner's own title, kept beside the suggested ones, and chosen when a film
+ * has a free place or a Short has no title yet.
+ */
 export async function addTitle(
   targetType: string,
   targetId: string,
@@ -160,11 +180,49 @@ export async function addTitle(
 
   const added = await addTitleCandidate(db, target.record.id, { text, origin: 'owner' })
   if (!added.ok) return { ok: false, error: ADD_REFUSALS[added.reason] }
+  if (target.type === 'master') {
+    // Refused when three are chosen or the video is in a test: the title is then only listed.
+    await chooseTitle(db, target.record.id, added.row.id)
+  } else if (uploadTitle(target.record) === '') {
+    await mergePublishMetadata(db, target.record.id, { title: added.row.text })
+  }
   revalidatePath(`/projects/${target.projectId}`)
   return { ok: true }
 }
 
-/** Rewords a title. Its score is cleared: it scored other words. */
+/**
+ * Chooses a title: for a film's next free place, where it waits until a picture
+ * takes it, or as the one title a Short has.
+ */
+export async function chooseTitleAction(titleId: string): Promise<ActionResult> {
+  await requireOwner()
+  const found = await resolveCandidate(titleId)
+  if (!isTarget(found)) return found
+  if (found.type === 'short') {
+    const blocked = editableReason(found.record) ?? textRunReason(found.record)
+    if (blocked) return { ok: false, error: blocked }
+    await mergePublishMetadata(db, found.record.id, { title: found.candidate.text })
+  } else {
+    const chosen = await chooseTitle(db, found.record.id, titleId)
+    if (!chosen.ok) return { ok: false, error: CHOOSE_REFUSALS[chosen.reason] }
+  }
+  revalidatePath(`/projects/${found.projectId}`)
+  return { ok: true }
+}
+
+/** Takes a chosen title out of a film's places. Its pictures stay. */
+export async function takeTitleOutAction(titleId: string): Promise<ActionResult> {
+  await requireOwner()
+  const found = await resolveCandidate(titleId)
+  if (!isTarget(found)) return found
+  if (found.type === 'short') return { ok: false, error: 'Choose another title instead.' }
+  const taken = await takeTitleOut(db, found.record.id, titleId)
+  if (!taken.ok) return { ok: false, error: CHOOSE_REFUSALS[taken.reason] }
+  revalidatePath(`/projects/${found.projectId}`)
+  return { ok: true }
+}
+
+/** Rewords a title. Its score is cleared: it scored other words. A Short that uses it follows. */
 export async function editTitle(titleId: string, text: string): Promise<ActionResult> {
   await requireOwner()
   const found = await resolveCandidate(titleId)
@@ -175,6 +233,12 @@ export async function editTitle(titleId: string, text: string): Promise<ActionRe
 
   const edited = await editTitleCandidate(db, titleId, text)
   if (!edited.ok) return { ok: false, error: EDIT_REFUSALS[edited.reason] }
+  if (
+    found.type === 'short' &&
+    uploadTitle(found.record).toLowerCase() === found.candidate.text.toLowerCase()
+  ) {
+    await mergePublishMetadata(db, found.record.id, { title: edited.row.text })
+  }
   revalidatePath(`/projects/${found.projectId}`)
   return { ok: true }
 }

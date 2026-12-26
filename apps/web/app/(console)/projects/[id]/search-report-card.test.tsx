@@ -4,6 +4,10 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SearchReportsModel } from '@/lib/publish-review'
+import { FILM_ID, filmItem } from '@/lib/publish-item.fixture'
+import { actions, refresh, resetActions } from './publish/test-actions'
+import { bar, LIVE, show } from './publish/test-screen'
+// After the line above: it is what stands in for the server actions.
 import { SearchReportCard } from './search-report-card'
 
 /**
@@ -12,26 +16,16 @@ import { SearchReportCard } from './search-report-card'
  * check. Every action is a visible labelled button.
  */
 
-const checkRankAction = vi.fn()
-const dismissTermAction = vi.fn()
-const addTermToKeywordsAction = vi.fn()
-vi.mock('./search-report-actions', () => ({
-  checkRankAction: (...args: unknown[]) => checkRankAction(...args),
-  dismissTermAction: (...args: unknown[]) => dismissTermAction(...args),
-  addTermToKeywordsAction: (...args: unknown[]) => addTermToKeywordsAction(...args),
-}))
-
-const refresh = vi.fn()
-vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }))
+const { addTermToKeywordsAction, checkRankAction, dismissTermAction } = actions
 
 beforeEach(() => {
-  vi.clearAllMocks()
+  resetActions()
   checkRankAction.mockResolvedValue({ ok: true, position: 4, keyword: 'enron collapse' })
-  dismissTermAction.mockResolvedValue({ ok: true })
   addTermToKeywordsAction.mockResolvedValue({ ok: true, message: 'Added to the Main keywords.' })
 })
 
-const PROJECT = '01J0000000000000000000000A'
+const idle = { live: true, disabled: false, runner: { act: vi.fn(), busy: false, pressed: null } }
+const PROJECT = FILM_ID
 const PUBLISHED = '2026-10-01T15:00:00.000Z'
 
 const term = (
@@ -117,6 +111,7 @@ describe('SearchReportCard', () => {
   it('shows the frozen day 28 report by default once it exists, else Latest', () => {
     const { unmount } = render(
       <SearchReportCard
+        {...idle}
         projectId={PROJECT}
         reports={reports({ live: live(), frozen: [report(7)] })}
       />,
@@ -128,6 +123,7 @@ describe('SearchReportCard', () => {
 
     render(
       <SearchReportCard
+        {...idle}
         projectId={PROJECT}
         reports={reports({ live: live(), frozen: [report(7), report(28)] })}
       />,
@@ -138,7 +134,7 @@ describe('SearchReportCard', () => {
   })
 
   it('says too early to judge on Latest before any report has frozen', () => {
-    render(<SearchReportCard projectId={PROJECT} reports={reports({ live: live() })} />)
+    render(<SearchReportCard {...idle} projectId={PROJECT} reports={reports({ live: live() })} />)
     expect(screen.getByText('Too early to judge')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Add to channel keywords' })).toBeNull()
   })
@@ -147,6 +143,7 @@ describe('SearchReportCard', () => {
     const user = userEvent.setup()
     render(
       <SearchReportCard
+        {...idle}
         projectId={PROJECT}
         reports={reports({ live: live(), frozen: [report(7), report(28)] })}
       />,
@@ -157,7 +154,13 @@ describe('SearchReportCard', () => {
   })
 
   it('labels whole-video and all-viewers numbers', () => {
-    render(<SearchReportCard projectId={PROJECT} reports={reports({ frozen: [report(28)] })} />)
+    render(
+      <SearchReportCard
+        {...idle}
+        projectId={PROJECT}
+        reports={reports({ frozen: [report(28)] })}
+      />,
+    )
     expect(screen.getByText(/Early drop \(all viewers\)/)).toBeInTheDocument()
     expect(screen.getByText(/Subscribers per 1,000 views \(whole video\)/)).toBeInTheDocument()
     expect(screen.getByText(/Likes per 1,000 views \(whole video\)/)).toBeInTheDocument()
@@ -169,7 +172,11 @@ describe('SearchReportCard', () => {
 
   it('words each baseline basis with the count the freeze used', () => {
     const { unmount } = render(
-      <SearchReportCard projectId={PROJECT} reports={reports({ frozen: [report(28)] })} />,
+      <SearchReportCard
+        {...idle}
+        projectId={PROJECT}
+        reports={reports({ frozen: [report(28)] })}
+      />,
     )
     // holdBand, dropBand and subsBand all hold four values in the fixture.
     expect(screen.getAllByText(/against 4 videos of similar length/).length).toBe(3)
@@ -187,7 +194,7 @@ describe('SearchReportCard', () => {
       },
     })
     const second = render(
-      <SearchReportCard projectId={PROJECT} reports={reports({ frozen: [mixed] })} />,
+      <SearchReportCard {...idle} projectId={PROJECT} reports={reports({ frozen: [mixed] })} />,
     )
     const rowOf = (label: RegExp) => screen.getByText(label)
     expect(rowOf(/Search hold \(search viewers\)/)).toHaveTextContent(
@@ -210,19 +217,20 @@ describe('SearchReportCard', () => {
       },
     }
     const third = render(
-      <SearchReportCard projectId={PROJECT} reports={reports({ frozen: [stripped] })} />,
+      <SearchReportCard {...idle} projectId={PROJECT} reports={reports({ frozen: [stripped] })} />,
     )
     expect(rowOf(/Search hold/)).toHaveTextContent('against videos of similar length')
     expect(rowOf(/Early drop/)).toHaveTextContent('against all earlier videos')
     third.unmount()
 
-    render(<SearchReportCard projectId={PROJECT} reports={reports({ live: live() })} />)
+    render(<SearchReportCard {...idle} projectId={PROJECT} reports={reports({ live: live() })} />)
     expect(screen.getAllByText(/against this video's own average/).length).toBeGreaterThan(0)
   })
 
   it('disables a checkpoint button until it has frozen and names its due day', () => {
     render(
       <SearchReportCard
+        {...idle}
         projectId={PROJECT}
         reports={reports({ live: live(), frozen: [report(7)] })}
       />,
@@ -240,7 +248,13 @@ describe('SearchReportCard', () => {
 
   it('offers Add to channel keywords and Not for us only on unresearched terms that held', async () => {
     const user = userEvent.setup()
-    render(<SearchReportCard projectId={PROJECT} reports={reports({ frozen: [report(28)] })} />)
+    render(
+      <SearchReportCard
+        {...idle}
+        projectId={PROJECT}
+        reports={reports({ frozen: [report(28)] })}
+      />,
+    )
     // Hold baseline 300 s x 0.8 = 240 s: "accounting tricks" held at 600 s, "worldcom fraud" at 30 s.
     expect(screen.getAllByRole('button', { name: 'Add to channel keywords' })).toHaveLength(1)
     expect(screen.getAllByRole('button', { name: 'Not for us' })).toHaveLength(1)
@@ -255,13 +269,20 @@ describe('SearchReportCard', () => {
   })
 
   it('shows the reason on an unresearched term', () => {
-    render(<SearchReportCard projectId={PROJECT} reports={reports({ frozen: [report(28)] })} />)
+    render(
+      <SearchReportCard
+        {...idle}
+        projectId={PROJECT}
+        reports={reports({ frozen: [report(28)] })}
+      />,
+    )
     expect(screen.getByText(/a different scandal/)).toBeInTheDocument()
   })
 
   it('hides dismissed terms', () => {
     render(
       <SearchReportCard
+        {...idle}
         projectId={PROJECT}
         reports={reports({ frozen: [report(28)], dismissed: ['accounting trick'] })}
       />,
@@ -271,38 +292,41 @@ describe('SearchReportCard', () => {
     expect(screen.queryByRole('button', { name: 'Add to channel keywords' })).toBeNull()
   })
 
-  it('Check where it ranks calls the action and shows the new position', async () => {
+  const check = async () => {
     const user = userEvent.setup()
-    render(
-      <SearchReportCard
-        projectId={PROJECT}
-        reports={reports({
-          frozen: [report(28)],
-          rankChecks: [
-            { keyword: 'enron collapse', position: null, checkedAt: '2026-11-01T08:00:00.000Z' },
-          ],
-        })}
-      />,
-    )
+    await user.click(screen.getByRole('button', { name: 'Check where it ranks' }))
+    expect(bar().getByRole('status')).toHaveTextContent(/"enron collapse" for 5 VidIQ credits/)
+    expect(checkRankAction).not.toHaveBeenCalled()
+    await user.click(bar().getByRole('button', { name: 'Check it' }))
+    expect(checkRankAction).toHaveBeenCalledWith(PROJECT)
+  }
+
+  it('Check where it ranks asks first, and shows the new position', async () => {
+    show([filmItem({ record: LIVE })], {
+      searchReports: reports({
+        frozen: [report(28)],
+        rankChecks: [
+          { keyword: 'enron collapse', position: null, checkedAt: '2026-11-01T08:00:00.000Z' },
+        ],
+      }),
+    })
     // The earlier manual check is listed with its date, keyword and position.
     expect(screen.getAllByText(/1 Nov 2026/)).toHaveLength(2)
     expect(screen.getByText(/^Latest manual check, 1 Nov 2026:/)).toBeInTheDocument()
     expect(screen.getAllByText(/Not in the top 10 for enron collapse/)).toHaveLength(2)
 
-    await user.click(screen.getByRole('button', { name: 'Check where it ranks (5 credits)' }))
-    expect(checkRankAction).toHaveBeenCalledWith(PROJECT)
+    await check()
     expect(await screen.findByText('Ranked 4 for enron collapse')).toBeInTheDocument()
   })
 
-  it('shows the action error when the rank check is refused', async () => {
-    const user = userEvent.setup()
+  it('says in the bar why a rank check is refused', async () => {
     checkRankAction.mockResolvedValue({
       ok: false,
       error: 'The monthly VidIQ credit cap is reached.',
     })
-    render(<SearchReportCard projectId={PROJECT} reports={reports({ frozen: [report(28)] })} />)
-    await user.click(screen.getByRole('button', { name: 'Check where it ranks (5 credits)' }))
-    expect(await screen.findByText('The monthly VidIQ credit cap is reached.')).toBeInTheDocument()
+    show([filmItem({ record: LIVE })], { searchReports: reports({ frozen: [report(28)] }) })
+    await check()
+    expect(await bar().findByText('The monthly VidIQ credit cap is reached.')).toBeInTheDocument()
   })
 
   it('prints no baseline for early drop and subscribers that are the video itself', () => {
@@ -316,7 +340,13 @@ describe('SearchReportCard', () => {
         subsChannel: [],
       },
     })
-    render(<SearchReportCard projectId={PROJECT} reports={reports({ frozen: [ownBaselines] })} />)
+    render(
+      <SearchReportCard
+        {...idle}
+        projectId={PROJECT}
+        reports={reports({ frozen: [ownBaselines] })}
+      />,
+    )
     expect(screen.getByText(/Early drop \(all viewers\)/)).not.toHaveTextContent('baseline')
     expect(screen.getByText(/Subscribers per 1,000 views/)).not.toHaveTextContent('baseline')
     // Hold keeps its own-basis fallback.
@@ -326,7 +356,13 @@ describe('SearchReportCard', () => {
   })
 
   it('shows each group views and hold in its header', () => {
-    render(<SearchReportCard projectId={PROJECT} reports={reports({ frozen: [report(28)] })} />)
+    render(
+      <SearchReportCard
+        {...idle}
+        projectId={PROJECT}
+        reports={reports({ frozen: [report(28)] })}
+      />,
+    )
     // Target: 400 views, 2,000 minutes: 300 s hold.
     expect(screen.getByText('The target')).toHaveTextContent('400 views · 300 s hold')
   })
@@ -347,6 +383,7 @@ describe('SearchReportCard', () => {
     for (const [reason, words] of cases) {
       const { unmount } = render(
         <SearchReportCard
+          {...idle}
           projectId={PROJECT}
           reports={reports({ frozen: [skipped(reason)], rankChecks: manual })}
         />,
@@ -360,7 +397,9 @@ describe('SearchReportCard', () => {
   })
 
   it('has nothing to show without any numbers', () => {
-    const { container } = render(<SearchReportCard projectId={PROJECT} reports={reports()} />)
+    const { container } = render(
+      <SearchReportCard {...idle} projectId={PROJECT} reports={reports()} />,
+    )
     expect(container).toBeEmptyDOMElement()
   })
 })

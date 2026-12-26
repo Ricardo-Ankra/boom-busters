@@ -15,7 +15,9 @@ import {
   FIXTURE_PROJECT_ID,
   getPublishRecord,
   insertShort,
+  listPlaces,
   listTitleCandidates,
+  mergePublishMetadata,
   projects,
   publishRecords,
   requireTestDatabase,
@@ -35,11 +37,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@/lib/db'
 import {
   addTitle,
+  chooseTitleAction,
   editTitle,
   removeTitle,
   scoreAllTitles,
   scoreTitle,
   suggestTitles,
+  takeTitleOutAction,
 } from './title-actions'
 
 /**
@@ -698,6 +702,111 @@ describeDb('the title actions', () => {
       expect(result.error).toMatch(/about 25 credits; \d+ are left of this month's cap of 20\./)
       expect(await scored(world.recordId)).toHaveLength(0)
       expect(await credits(world)).toHaveLength(0)
+    })
+  })
+
+  const typed = async (recordId: string, text: string) => {
+    const added = await addTitleCandidate(db, recordId, { text, origin: 'owner' })
+    if (!added.ok) throw new Error('setup failed')
+    return added.row.id
+  }
+  const savedTitle = async (type: 'master' | 'short', id: string) =>
+    (await getPublishRecord(db, type, id))?.metadata['title']
+
+  it('chooses and takes out a film title, and says when three are chosen', async () => {
+    await withWorld({}, async (world) => {
+      const ids: string[] = []
+      for (const text of ['One', 'Two', 'Three', 'Four'])
+        ids.push(await typed(world.recordId, text))
+      for (const id of ids.slice(0, 3)) expect(await chooseTitleAction(id)).toEqual({ ok: true })
+      expect(await chooseTitleAction(ids[3]!)).toEqual({
+        ok: false,
+        error: 'Three titles are chosen. Take one out first.',
+      })
+      expect(await takeTitleOutAction(ids[0]!)).toEqual({ ok: true })
+      expect((await listPlaces(db, world.recordId)).map((p) => p.titleId)).toEqual([ids[1], ids[2]])
+      expect(await chooseTitleAction(MISSING_ID)).toEqual({ ok: false, error: 'Unknown title' })
+      expect(await takeTitleOutAction('not-an-id')).toEqual({ ok: false, error: 'Unknown title' })
+    })
+  })
+
+  it('refuses to choose or take out a title while the film uploads', async () => {
+    await withWorld({}, async (world) => {
+      const id = await typed(world.recordId, 'One')
+      const [thumb] = await db
+        .insert(thumbnails)
+        .values({
+          publishRecordId: world.recordId,
+          position: 0,
+          source: 'uploaded',
+          state: 'ready',
+          composedKey: 'own.jpg',
+        })
+        .returning()
+      await addVariant(db, world.recordId, { thumbnailId: thumb!.id, titleId: id })
+      const other = await typed(world.recordId, 'Two')
+      await updatePublishRecord(db, world.recordId, { status: 'uploading' })
+      expect(await chooseTitleAction(other)).toEqual({ ok: false, error: LOCKED })
+      expect(await takeTitleOutAction(id)).toEqual({ ok: false, error: LOCKED })
+    })
+  })
+
+  it("chooses a Short's one title by its words, and cannot take it out", async () => {
+    await withWorld({}, async (world) => {
+      const { short, record } = await makeShort(world)
+      const id = await typed(record.id, 'Nine days, no buyer')
+      expect(await chooseTitleAction(id)).toEqual({ ok: true })
+      expect(await savedTitle('short', short.id)).toBe('Nine days, no buyer')
+      expect(await takeTitleOutAction(id)).toEqual({
+        ok: false,
+        error: 'Choose another title instead.',
+      })
+
+      await mergePublishMetadata(db, record.id, {
+        textJob: { state: 'running', requestedAt: new Date().toISOString(), step: 'x', error: '' },
+      })
+      expect(await chooseTitleAction(id)).toEqual({
+        ok: false,
+        error: 'This text is being written now. Wait for it to finish.',
+      })
+      await mergePublishMetadata(db, record.id, {}, ['textJob'])
+      await updatePublishRecord(db, record.id, { status: 'scheduled' })
+      expect((await chooseTitleAction(id)).error).toContain('already on YouTube')
+    })
+  })
+
+  it('a typed title is chosen when a place is free', async () => {
+    await withWorld({}, async (world) => {
+      for (const text of ['One', 'Two', 'Three', 'Four']) {
+        expect(await addTitle('master', world.projectId, text)).toEqual({ ok: true })
+      }
+      const byId = new Map(
+        (await listTitleCandidates(db, world.recordId)).map((row) => [row.id, row.text]),
+      )
+      expect((await listPlaces(db, world.recordId)).map((p) => byId.get(p.titleId))).toEqual([
+        'One',
+        'Two',
+        'Three',
+      ])
+      expect(byId.size).toBe(4)
+
+      const { short } = await makeShort(world)
+      await addTitle('short', short.id, 'The first words')
+      await addTitle('short', short.id, 'Other words')
+      expect(await savedTitle('short', short.id)).toBe('The first words')
+    })
+  })
+
+  it("editing the title a Short uses changes the Short's title", async () => {
+    await withWorld({}, async (world) => {
+      const { short, record } = await makeShort(world)
+      const used = await typed(record.id, 'The used one')
+      const other = await typed(record.id, 'The other one')
+      await chooseTitleAction(used)
+      await editTitle(other, 'The other one, reworded')
+      expect(await savedTitle('short', short.id)).toBe('The used one')
+      await editTitle(used, '  The used one,  reworded ')
+      expect(await savedTitle('short', short.id)).toBe('The used one, reworded')
     })
   })
 })

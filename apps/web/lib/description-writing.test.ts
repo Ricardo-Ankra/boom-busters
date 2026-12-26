@@ -279,4 +279,15 @@ describeDb('writing a description (decision 579)', () => {
       expect((await draftOf('short', world.shortId)).tags[0]).toBe('mustafa suleyman')
     })
   })
+
+  it('marks a live video as holding text YouTube does not have, and a draft not', async () => {
+    await withTextWorld({}, async (world) => {
+      model([GOOD])
+      await writeDescription(await film(world))
+      expect((await draftOf('master', world.projectId)).youtubeTextPending).toBe(false)
+      await updatePublishRecord(db, world.recordId, { status: 'live', youtubeVideoId: 'vid-1' })
+      await writeDescription(await film(world))
+      expect((await draftOf('master', world.projectId)).youtubeTextPending).toBe(true)
+    })
+  })
 })

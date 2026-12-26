@@ -8,6 +8,7 @@ import {
   testType,
   thumbnailLocked,
   titleLocked,
+  titlePlaces,
   variantLocked,
 } from '@boom-busters/schemas'
 import type {
@@ -16,12 +17,13 @@ import type {
   TestResult,
   TestType,
   TitleOrigin,
+  TitlePlace,
   TitleSlot,
   TitleSlotValues,
   TitleSubject,
+  WaitingTitle,
 } from '@boom-busters/schemas'
 import type { TitleCandidateRow, ThumbnailRow, VariantRow } from '@boom-busters/db'
-import type { PublishItemModel } from './publish-review'
 
 /**
  * The line-up as props: pure mappers over rows already read. This file is
@@ -48,6 +50,8 @@ export interface TitleCandidateProp {
   /** The 1-based card number of the first thumbnail paired with this title. */
   pairedWith: number | null
   inLineUp: boolean
+  /** The lowest of the three places it holds, waiting for a picture or not; null for none. */
+  place: number | null
   locked: boolean
   /** When its figure is first heard, if that is after 90 seconds (decision 579); null otherwise. */
   lateFigureMs: number | null
@@ -77,9 +81,14 @@ export interface VariantProp {
   warnings: string[]
 }
 
+/** One of the three title places, with the words in it. */
+export type TitlePlaceProp = TitlePlace & { title: string }
+
 export interface LineUpProp {
   phase: Phase
   variants: VariantProp[]
+  /** The title places in order: pairs, and chosen titles still waiting for a picture. */
+  places: TitlePlaceProp[]
   testType: TestType | null
   heldResults: boolean
 }
@@ -95,6 +104,8 @@ export function toLineUpProps(input: {
   candidates: TitleCandidateRow[]
   thumbnails: ThumbnailRow[]
   variants: VariantRow[]
+  /** The titles chosen before their pictures exist; a Short has none. */
+  waiting?: readonly WaitingTitle[]
   frame: { slots: readonly TitleSlot[]; values: TitleSlotValues } | null
   urls: ReadonlyMap<string, string>
   /** What the titles are ranked by naming; without it they stay in the order they were made. */
@@ -115,6 +126,11 @@ export function toLineUpProps(input: {
   const slotMissesOf = (text: string): TitleSlot[] =>
     frame && text.trim() !== '' ? missingTitleSlots(text, frame.slots, frame.values) : []
 
+  const phase = phaseOf(record)
+  const places = titlePlaces(phase, variants, input.waiting ?? [], new Set(titleById.keys())).map(
+    (place): TitlePlaceProp => ({ ...place, title: titleById.get(place.titleId)?.text ?? '' }),
+  )
+
   const listed = candidates.map((row): TitleCandidateProp => {
     const paired = cards.find((card) => card.pairedTitleId === row.id)
     return {
@@ -126,6 +142,7 @@ export function toLineUpProps(input: {
       slotMisses: slotMissesOf(row.text),
       pairedWith: paired ? cardNumber.get(paired.id)! : null,
       inLineUp: variants.some((v) => v.titleId === row.id),
+      place: places.find((place) => place.titleId === row.id)?.place ?? null,
       locked: titleLocked(record, variants, row.id),
       lateFigureMs: lateFigureMs(row.text, input.paragraphs ?? []),
     }
@@ -167,7 +184,6 @@ export function toLineUpProps(input: {
     }
   })
 
-  const phase = phaseOf(record)
   const thumbnailFacts = new Map<string, ThumbnailFact>(
     thumbnails.map((row) => [
       row.id,
@@ -184,21 +200,10 @@ export function toLineUpProps(input: {
     lineUp: {
       phase,
       variants: variantProps,
+      places,
       testType: testType(variants),
       heldResults: phase === 'open' && variants.some((v) => v.result !== null),
     },
     thumbnailFacts,
   }
-}
-
-/**
- * What an item is called wherever it is named: the card's tag and the editor's
- * heading. The teaser and the excerpts are all Shorts to YouTube, but they are
- * different videos to schedule: the teaser has its own narration, an excerpt is
- * a slice of the full video.
- */
-export function kindLabel(item: Pick<PublishItemModel, 'targetType' | 'shortKind'>): string {
-  if (item.targetType === 'master') return 'Full video'
-  if (item.shortKind === 'point') return 'Point short'
-  return item.shortKind === 'teaser' ? 'Teaser short' : 'Excerpt short'
 }

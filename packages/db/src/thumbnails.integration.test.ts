@@ -9,7 +9,7 @@ import { ensureFirstChannel } from './channels'
 import { createDb } from './client'
 import { createProjectFromCase } from './projects'
 import { ensurePublishRecord, getPublishRecord } from './publish'
-import { addVariant } from './line-up'
+import { addVariant, chooseTitle } from './line-up'
 import { cases, projects, publishRecords, thumbnails, titleCandidates } from './schema'
 import { requireTestDatabase } from './test-database'
 import { listTitleCandidates } from './title-candidates'
@@ -219,6 +219,16 @@ suite('thumbnail packages', () => {
         ['A fresh one', 'Kept by the new plan', 'Searched title', 'Typed by hand'].sort(),
       )
       expect(second.inserted[0]?.pairedTitleId).toBe(first.inserted[1]!.pairedTitleId)
+    })
+  })
+
+  it('a chosen title outlives the picture it was planned with', async () => {
+    await withRecord(async (record) => {
+      const { inserted } = await replaceUnusedGenerated(db, record.id, [planned('Chosen, waiting')])
+      const titleId = inserted[0]!.pairedTitleId!
+      expect(await chooseTitle(db, record.id, titleId)).toEqual({ ok: true })
+      await replaceUnusedGenerated(db, record.id, [planned('Another plan')])
+      expect((await listTitleCandidates(db, record.id)).map((c) => c.id)).toContain(titleId)
     })
   })
 

@@ -37,6 +37,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { env } from '@/lib/env'
+import { TITLE_ON_VIDEO_WAITS } from '@/lib/publish-record-rules'
+import { nextQuotaDay } from '@/lib/quota-day'
 import { presignGet } from '@/lib/storage'
 import { setThumbnail } from '@/lib/youtube'
 import { forgetRunRows } from '../middleware/run-mirror'
@@ -206,6 +208,25 @@ describeDb('publish-runner', () => {
     expect(stored?.error).toMatchObject({ message: expect.stringContaining('thumbnail') })
   })
 
+  it('refuses a film while the title on the video has no picture', async () => {
+    await doneMasterRender()
+    const record = await draftRecord('master', FIXTURE_PROJECT_ID, {
+      uploadedThumbKeys: ['boom-busters/thumbs/a.png'],
+    })
+    const [title] = await db
+      .insert(titleCandidates)
+      .values({ publishRecordId: record.id, text: 'Chosen first', origin: 'owner' })
+      .returning()
+    await mergePublishMetadata(db, record.id, {
+      waitingTitles: [{ titleId: title!.id, place: 0 }],
+    })
+
+    const { result } = await engine.execute({
+      events: requestedEvent('master', FIXTURE_PROJECT_ID),
+    })
+    expect(result).toMatchObject({ outcome: 'refused', reason: TITLE_ON_VIDEO_WAITS })
+  })
+
   it("refuses a master with no line-up in the line-up's words", async () => {
     await doneMasterRender()
     await draftRecord('master', FIXTURE_PROJECT_ID, { metadata: {} })
@@ -329,10 +350,26 @@ describeDb('publish-runner', () => {
 
     // The overnight sleep is stubbed — the engine would otherwise
     // honour it in real time.
+    let waits: unknown
     const { result } = await engine.execute({
       events: requestedEvent('master', FIXTURE_PROJECT_ID),
-      steps: [{ id: 'wait-quota-day', handler: () => undefined }],
+      steps: [
+        {
+          id: 'wait-quota-day',
+          handler: async () => {
+            waits = (await getPublishRecord(db, 'master', FIXTURE_PROJECT_ID))?.metadata[
+              'uploadWaitsUntil'
+            ]
+          },
+        },
+      ],
     })
+
+    // An upload over the budget says when it starts by itself (decision 583).
+    expect(waits).toBe(nextQuotaDay(new Date()).toISOString())
+    expect((await getPublishRecord(db, 'master', FIXTURE_PROJECT_ID))?.metadata).not.toHaveProperty(
+      'uploadWaitsUntil',
+    )
 
     // The budget is still spent on the re-check, so the item defers
     // rather than blowing the cap.
@@ -578,8 +615,10 @@ describeDb('publish-runner', () => {
           expect(job['description']).toMatch(/^The new opening\./)
           expect(job['tags']).toEqual(['new tag'])
           expect(job['publishAt']).toBe(moved.toISOString())
-          // The record says what was sent.
+          // The record says what was sent, and no longer that it waits.
           const stored = await getPublishRecord(db, 'master', FIXTURE_PROJECT_ID)
+          expect(stored?.metadata).toMatchObject({ youtubeTextPending: false })
+          expect(stored?.metadata).not.toHaveProperty('uploadWaitsUntil')
           expect((stored?.metadata as { description: string }).description).toBe(job['description'])
         },
       )
@@ -650,6 +689,9 @@ describeDb('publish-runner', () => {
               body: expect.stringContaining('No thumbnail is uploaded yet'),
             }),
           )
+          // A queued upload that is refused stops saying it waits.
+          const stored = await getPublishRecord(db, 'master', FIXTURE_PROJECT_ID)
+          expect(stored?.metadata).not.toHaveProperty('uploadWaitsUntil')
         },
       )
 

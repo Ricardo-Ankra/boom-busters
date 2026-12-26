@@ -26,7 +26,7 @@ import { completeForProject } from '@/lib/answer-call'
 import { checkCopy, figureProblem } from '@/lib/copy-check'
 import { db } from '@/lib/db'
 import { pillarOf } from '@/lib/pillar'
-import { textEditableReason } from '@/lib/publish-record-rules'
+import { textEditableReason, textOnYoutube } from '@/lib/publish-record-rules'
 import { descriptionIngredients } from '@/lib/publish-review'
 import { searchTags } from '@/lib/search-tags'
 import { orderShortTags } from '@/lib/short-tags'
@@ -333,8 +333,12 @@ export async function writeDescription(context: TextContext): Promise<WrittenDes
   }
   // Writing takes minutes: an upload that began meanwhile has read the old text,
   // and the record must go on saying what the video carries.
-  const closed = textEditableReason(await getPublishRecord(db, context.type, context.targetId))
+  const current = await getPublishRecord(db, context.type, context.targetId)
+  const closed = textEditableReason(current)
   if (closed) return { ok: false, error: closed }
-  await mergePublishMetadata(db, context.record.id, patch)
+  await mergePublishMetadata(db, context.record.id, {
+    ...patch,
+    ...(textOnYoutube(current) ? { youtubeTextPending: true } : {}),
+  })
   return { ok: true, problems }
 }

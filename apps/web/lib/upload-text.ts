@@ -36,7 +36,8 @@ export async function composeUploadText(
   }
 
   const { description } = composeDescription({
-    body: draft.descriptionBody ?? ingredients.hook,
+    // An emptied opening counts as none written, as the screen says.
+    body: draft.descriptionBody?.trim() || ingredients.hook,
     // Chapter stamps only mean something on the full video; each carries its
     // search gloss when one was written (decision 303).
     chapters:

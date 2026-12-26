@@ -1,5 +1,8 @@
 import 'server-only'
 import {
+  chooseTitle,
+  getPublishRecord,
+  listPlaces,
   listTitleCandidates,
   mergePublishMetadata,
   removeUnusedSearchCandidates,
@@ -14,8 +17,10 @@ import {
   parseTitleOptions,
 } from '@boom-busters/providers'
 import {
+  PublishDraftSchema,
   SUGGESTED_TITLES_KEPT,
   TITLE_ROUND_SIZES,
+  VARIANTS_MAX,
   missingTitleSlots,
   rankTitles,
 } from '@boom-busters/schemas'
@@ -25,6 +30,7 @@ import { completeForProject } from '@/lib/answer-call'
 import { checkCopy } from '@/lib/copy-check'
 import { db } from '@/lib/db'
 import { titleFrameFor } from '@/lib/publish-grounding'
+import { titleListReason } from '@/lib/publish-record-rules'
 import { descriptionIngredients } from '@/lib/publish-review'
 import { titleSubjectOf } from '@/lib/text-context'
 import type { TextContext } from '@/lib/text-context'
@@ -221,6 +227,43 @@ export async function scoreTitles(
       .slice(0, 500),
   })
   return scored.note
+}
+
+/**
+ * After a full text run (decision 583): chooses the best titles when nothing is
+ * chosen, three for a film and the one a Short has. Whatever the owner chose
+ * stands, and a video whose title list is closed is left alone. Returns how
+ * many were chosen.
+ */
+export async function chooseBestTitles(context: TextContext): Promise<number> {
+  const { type, targetId } = context
+  const record = await getPublishRecord(db, type, targetId)
+  if (!record || titleListReason(type, record)) return 0
+  if (type === 'master') {
+    if ((await listPlaces(db, record.id)).length > 0) return 0
+  } else if (PublishDraftSchema.safeParse(record.metadata).data?.title) {
+    return 0
+  }
+
+  const frame = await frameOf(context)
+  const ranked = rankTitles(
+    (await listTitleCandidates(db, record.id)).map((row) => ({
+      ...row,
+      missing: frame ? missingTitleSlots(row.text, frame.slots, frame.values) : [],
+    })),
+    titleSubjectOf(context),
+  )
+  if (type === 'short') {
+    const [best] = ranked
+    if (!best) return 0
+    await mergePublishMetadata(db, record.id, { title: best.text })
+    return 1
+  }
+  let chosen = 0
+  for (const title of ranked.slice(0, VARIANTS_MAX)) {
+    if ((await chooseTitle(db, record.id, title.id)).ok) chosen += 1
+  }
+  return chosen
 }
 
 /** Keeps the best suggestions, eight for a film and three for a Short; an owner's or a used title always stays. */

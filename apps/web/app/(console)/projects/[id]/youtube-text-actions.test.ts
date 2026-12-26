@@ -304,4 +304,34 @@ describeDb('Update on YouTube', () => {
       error: 'This item is uploading right now.',
     })
   })
+
+  const pending = async () =>
+    (await getPublishRecord(db, 'short', shortId))?.metadata['youtubeTextPending']
+
+  it('saving tags on a live video marks its text as not on YouTube yet', async () => {
+    await savePublishDraft('short', shortId, { tags: 'one, two' })
+    expect(await pending()).toBe(true)
+  })
+
+  it('saving a title does not, nor does text saved before the upload', async () => {
+    await updatePublishRecord(db, recordId, { status: 'draft', youtubeVideoId: null })
+    await savePublishDraft('short', shortId, { title: 'Another title' })
+    await savePublishDraft('short', shortId, { tags: 'one, two' })
+    expect(await pending()).toBeUndefined()
+  })
+
+  it('updating clears the mark, and so does finding both texts the same', async () => {
+    await savePublishDraft('short', shortId, { tags: 'one, two' })
+    expect(await updateOnYoutube('short', shortId, await compared())).toEqual({ ok: true })
+    expect(await pending()).toBe(false)
+
+    await savePublishDraft('short', shortId, { tags: 'one, two' })
+    expect(await pending()).toBe(true)
+    await compared()
+    expect(await pending()).toBe(true)
+    const { next } = await compared()
+    youtube.readVideoText.mockResolvedValue({ ok: true, text: { title: 'x', ...next } })
+    expect((await compared()).same).toBe(true)
+    expect(await pending()).toBe(false)
+  })
 })

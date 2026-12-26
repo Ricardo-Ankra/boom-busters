@@ -17,6 +17,7 @@ import {
   listCastMembers,
   listDismissedCastNames,
   listShotSlots,
+  listPlaces,
   listThumbnails,
   listTitleCandidates,
   listVariants,
@@ -132,22 +133,24 @@ export async function thumbnailSetEstimateUsd(channelId: string, images: number)
 }
 
 /**
- * Both facts the Publish card needs from the thumbnail route, read once: the
- * price of `places` pictures (null when none are free) and the left-out label.
+ * What the Publish screen needs from the thumbnail route, read once: the price
+ * of `places` pictures (null when none are free), the price of one, and the
+ * left-out label.
  */
 export async function thumbnailRouteFacts(
   channelId: string,
   places: number,
-): Promise<{ costUsd: number | null; styleLeftOut: string | null }> {
+): Promise<{ costUsd: number | null; pictureCostUsd: number | null; styleLeftOut: string | null }> {
   const { settings, route, live } = await thumbnailRoute(channelId)
   const costUsd = places > 0 ? imageGenPrice(live, places, route.model, '2K') : null
+  const pictureCostUsd = imageGenPrice(live, 1, route.model, '2K')
   const unused =
     settings.thumbnails.references.some((reference) => reference.inUse) &&
     live.referenceLimits(route.model).styles <= 0
   const styleLeftOut = unused
     ? (live.models.find((model) => model.id === route.model)?.label ?? route.model)
     : null
-  return { costUsd, styleLeftOut }
+  return { costUsd, pictureCostUsd, styleLeftOut }
 }
 
 export type FilmStill = {
@@ -229,10 +232,11 @@ export async function planThumbnailSet(input: {
 
   // Read once, before the first planning call: the replacement call sees the same list.
   const frame = mocked ? null : await titleFrameFor(projectId, project, frozen)
-  const candidates = mocked
+  const ranked = mocked
     ? []
     : rankTitles(
         (await listTitleCandidates(db, publishRecordId)).map((candidate) => ({
+          id: candidate.id,
           text: candidate.text,
           score: candidate.score,
           scored: candidate.scoredAt !== null,
@@ -244,6 +248,14 @@ export async function planThumbnailSet(input: {
           people: members.filter((member) => member.kind === 'real').map((member) => member.name),
         }),
       )
+  // A chosen title still waiting for a picture leads, in the order of its place (decision 583).
+  const waiting = (await listPlaces(db, publishRecordId)).flatMap((place) =>
+    place.kind === 'waiting' ? [place.titleId] : [],
+  )
+  const candidates = [
+    ...waiting.flatMap((id) => ranked.filter((title) => title.id === id)),
+    ...ranked.filter((title) => !waiting.includes(title.id)),
+  ]
 
   const planned = async (wanted: number, held: ThumbnailIdea[]): Promise<PlannedPackage[]> => {
     if (mocked) {

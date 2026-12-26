@@ -7,7 +7,7 @@ import { resolveSearchPhrase } from '@/lib/search-phrase'
 import { loadTextContext } from '@/lib/text-context'
 import type { TextContext } from '@/lib/text-context'
 import { TEXT_STEP } from '@/lib/text-steps'
-import { scoreTitles, trimTitles, writeTitles } from '@/lib/title-steps'
+import { chooseBestTitles, scoreTitles, trimTitles, writeTitles } from '@/lib/title-steps'
 import { inngest } from '../client'
 import { events } from '../events'
 
@@ -15,8 +15,9 @@ import { events } from '../events'
  * publish-text-runner (decision 579): `publish/text.requested`, one press of
  * "Write title, description and tags" on a film or a Short.
  *
- * The search phrase, a round of titles and their scores, a second round, then
- * the description and tags. Each stage reads the record afresh, so an edit made
+ * The search phrase, a round of titles and their scores, a second round, the
+ * best chosen when the owner has chosen none (decision 583), then the
+ * description and tags. Each stage reads the record afresh, so an edit made
  * while it runs is never written over by an old copy. A stage that fails is
  * reported and the next still runs: no VidIQ credits must not mean no text. A
  * run whose record has been given to a newer one stops at its next stage.
@@ -116,6 +117,9 @@ export const publishTextRunner = inngest.createFunction(
       })
       if (kept.state === 'lost') return { stopped: 'keeping the best' }
       problems.push(...failed(kept))
+      const chosen = await stage('choose-best', TEXT_STEP.scores, chooseBestTitles)
+      if (chosen.state === 'lost') return { stopped: 'choosing the best' }
+      problems.push(...failed(chosen))
     }
 
     const description = await stage('description', TEXT_STEP.description, async (context) => {

@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { signIn } from './fixtures'
+import { pressAndConfirm, unfold } from './publish-helpers'
 
 /**
  * The Demand now card on the publish screen: an old-style brief (research
@@ -90,12 +91,17 @@ test.describe('the Demand now card', () => {
     await signIn(page)
     await page.goto(`/projects/${projectId}`)
 
+    // Folded in the film's Text step, which is what a new film opens on.
+    await unfold(page, /^Keyword check and demand/)
     await expect(page.getByText('Demand now', { exact: true })).toBeVisible({ timeout: 30_000 })
     const nudge = 'Research is 20 days old. Re-check before you publish.'
     await expect(page.getByText(nudge)).toBeVisible()
 
-    await page.getByRole('button', { name: 'Re-check demand', exact: true }).click()
-    await page.getByRole('button', { name: 'Re-check now', exact: true }).click()
+    await pressAndConfirm(
+      page,
+      page.getByRole('button', { name: 'Re-check demand', exact: true }),
+      'Re-check now',
+    )
 
     await expect(page.getByRole('columnheader', { name: /^Now \(/ })).toBeVisible({
       timeout: 30_000,

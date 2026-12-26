@@ -17823,3 +17823,70 @@ Not built
 **Ships with three deploys, in this order: the broker stack, the Remotion
 site, then Vercel.** The broker bundles the timeline schema and an older one
 strips a clip's sound, which would leave a silent gap. No migration.
+
+## The Publish screen is a list of videos and steps (decision 583)
+
+Owner request, 2026-12-26, after the plumbing work of decisions 575 and 579.
+Layout and mock-up approved by the owner. Design and plan:
+`docs/superpowers/specs/2026-12-26-publish-screen-redesign-design.md` and
+`docs/superpowers/plans/2026-12-26-publish-screen-redesign.md`.
+
+- [x] A list of the film and its Shorts, each with one status and, after upload,
+      one "To do". Beside it the open video, in steps: Text, Thumbnails (film
+      only) and Schedule.
+- [x] One bar per open video with one sentence and the only main button. Every
+      press that spends, uploads, replaces or finishes asks once more in it.
+- [x] A film's titles are chosen before any picture exists. Finished pictures
+      take the titles that wait. The first title chosen stays on the video.
+- [x] When a text run or a set ends and nothing is chosen, the best three (film)
+      or the best one (Short) are chosen, once.
+- [x] The app knows when its text is newer than YouTube's, and says when an
+      upload is waiting and why.
+- [x] The page follows an upload by itself.
+- [x] After upload: how many viewers stay, the title and thumbnail test, the text
+      on YouTube, a move, and a fold for an upload that went wrong.
+- [x] Typing is kept between steps and videos until it is saved or undone.
+- [x] The console's scrolling area holds its own hidden labels and file inputs.
+      Before, they made the document scroll past the console, on every screen
+      that has a file input. A browser test holds this.
+
+Measured at 1440 by 900 with the folded parts closed, on 26 states of the screen:
+
+|                                 | Height   | Limit    |
+| ------------------------------- | -------- | -------- |
+| A Short's Text step             | 1,169 px | 1,500 px |
+| An uploaded film, scheduled     | 1,374 px | 2,000 px |
+| An uploaded film, live          | 1,338 px | 2,000 px |
+| An uploaded film, during a test | 1,465 px | 2,000 px |
+
+The steps and the bar are in view in every state when a video opens, and nothing
+scrolls sideways at 1440 or 390 px.
+
+Decisions made:
+
+- A Short with no description of its own is blocked. It used to go out with the
+  script's opening.
+- Dragging a card onto a time is gone. List and times are no longer on the page
+  together, and a drag skips the confirmation.
+- While a title test runs, "record the test result" comes before "put the new
+  text on YouTube", because the server refuses a text update during a test.
+- When a video's text is written and only a title is not chosen, the bar asks for
+  the title and does not offer a full run.
+- Times are grouped by the owner's local day. The old grid used the UTC day, so
+  22:00 UTC stood under the wrong date in South Africa.
+- **Save the text** sends only what was typed. A description emptied by hand
+  goes out with the script's opening.
+- A drafted time that is 15 minutes gone, with no reason and no wait stored,
+  counts as refused.
+- The list of titles puts one that names the subject before one with a higher
+  score, as decision 579 ranks them, and now says so.
+
+Reviewed by a fresh reader. Fixed from it: an upload started again after its time
+is asked as Publish now, because it would go public at once; Publish now waits for
+typed text to be saved and repeats the warnings; a question goes when its words or
+its time change; a late answer never lands under another video; the page sees a
+refusal that came before its first look; after **Refresh from YouTube** it looks
+for two minutes; and a run is followed through the change signal, not by reading
+the whole page every three seconds.
+
+No migration. The Vercel deploy carries all of it. Both channels.

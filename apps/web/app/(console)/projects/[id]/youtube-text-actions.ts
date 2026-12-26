@@ -96,12 +96,17 @@ export async function compareWithYoutube(
     live = read.text
   }
 
+  const same = sameVideoText(live, next)
+  if (same && target.record.metadata['youtubeTextPending'] === true) {
+    await mergePublishMetadata(db, target.record.id, { youtubeTextPending: false })
+    revalidatePath(`/projects/${target.projectId}`)
+  }
   return {
     ok: true,
     comparison: {
       live,
       next,
-      same: sameVideoText(live, next),
+      same,
       warning: await chapterWarning(target),
     },
   }
@@ -141,7 +146,10 @@ export async function updateOnYoutube(
   }
 
   // Only after YouTube accepted: the record says what the video carries.
-  await mergePublishMetadata(db, target.record.id, { description: next.description })
+  await mergePublishMetadata(db, target.record.id, {
+    description: next.description,
+    youtubeTextPending: false,
+  })
   revalidatePath(`/projects/${target.projectId}`)
   return { ok: true }
 }

@@ -64,7 +64,7 @@ import { downstreamOf, resolveViewedStage, stageViewsForProject } from '@/lib/st
 import { DossierReview } from './dossier-review'
 import { PreviewScreen } from './preview-screen'
 import type { PreviewRenderProp } from './preview-screen'
-import { PublishScreen } from './publish-screen'
+import { PublishVideos } from './publish/publish-videos'
 import { RECHECK_RUNNING } from '@/lib/script-review-messages'
 import { ScriptStudio } from './script-studio'
 import { ShortsScreen } from './shorts-screen'
@@ -695,12 +695,12 @@ export default async function ProjectPage({
           draft={previewDraft}
         />
       ) : showPublish ? (
-        <PublishScreen
+        <PublishVideos
           projectId={project.id}
           model={publish}
+          pulse={pulse}
           live={!mockProvidersEnabled()}
           canFinish={project.stage === 'publish' && !liveRun}
-          shortsOff={!shortsOn}
         />
       ) : showsTalkingPoints ? (
         <TalkingPointsScreen

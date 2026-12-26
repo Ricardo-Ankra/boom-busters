@@ -68,6 +68,7 @@ import type {
   TitleSlot,
   TitleSlotValues,
   TitleSubject,
+  WaitingTitle,
 } from '@boom-busters/schemas'
 import { VIDIQ_CREDIT_COST } from '@boom-busters/providers/vidiq'
 import { SHORT_TITLE_OPTION_COUNT } from '@boom-busters/providers/prompts'
@@ -80,6 +81,7 @@ import { SEARCH_SOURCE_KEY } from './youtube-analytics'
 import { pillarOf } from './pillar'
 import { EMPTY_TEXT_PROP, textPropOf } from './publish-text-prop'
 import type { PublishTextProp } from './publish-text-prop'
+import { nextQuotaDay } from './quota-day'
 import { shortSlotsAfter } from './schedule-slots'
 import { takenByOtherProjects } from './slot-clash'
 import type { ChannelTakenSlot } from './slot-clash'
@@ -181,6 +183,10 @@ export interface PublishRecordProp {
   planning: boolean
   /** The search phrase, what the fact check refused, and the run that writes the text (decision 579). */
   text: PublishTextProp
+  /** The saved description or tags are not on YouTube yet, and this app may update them there. */
+  youtubeTextPending: boolean
+  /** When a waiting upload starts; null when it waits for nothing, or the moment has passed. */
+  uploadWaitsUntilIso: string | null
   testStartedAtIso: string | null
   testEndedAtIso: string | null
 }
@@ -237,6 +243,10 @@ export interface PublishItemModel {
    * price could not be read.
    */
   thumbnailSetCostUsd: number | null
+  /** What one picture costs, whether or not a place is free; null for a Short or an unread price. */
+  pictureCostUsd: number | null
+  /** How many pictures a set would make: the places no upload and no pair holds. 0 for a Short. */
+  freePictures: number
   /** The video's page in Studio, once it has a video id; null before. */
   studioUrl: string | null
   /**
@@ -455,6 +465,8 @@ export interface PublishModel {
   apiAuditPassed: boolean
   dailyUploadBudget: number
   uploadsToday: number
+  /** When uploads start again; null while today's limit is not reached. */
+  uploadsResumeAtIso: string | null
   /** Master duration, for the retention overlay's chapter positions. */
   masterDurationMs: number | null
   /** Null until the master has a video AND a snapshot. */
@@ -483,6 +495,7 @@ export function emptyPublishModel(): PublishModel {
     apiAuditPassed: false,
     dailyUploadBudget: 0,
     uploadsToday: 0,
+    uploadsResumeAtIso: null,
     masterDurationMs: null,
     analytics: null,
     searchReports: emptySearchReports(),
@@ -667,6 +680,14 @@ export async function descriptionIngredients(
   }
 }
 
+/** How long past its moment a waiting upload is still said to be waiting. */
+const UPLOAD_WAIT_GRACE_MS = 15 * 60 * 1000
+
+/** A wait that ended long ago was left by a run that died: it is not one. */
+function waitStillOn(until: string | undefined, now: Date): string | null {
+  return until && Date.parse(until) + UPLOAD_WAIT_GRACE_MS > now.getTime() ? until : null
+}
+
 function toRecordProp(
   row: PublishRecordRow,
   thumbs: { key: string; url: string | null }[],
@@ -719,6 +740,10 @@ function toRecordProp(
     thumbnailSetNote: draft.success ? draft.data.thumbnailSetNote : '',
     planning: draft.success && setBeingPlanned(draft.data.thumbnailSetRequestedAt, new Date()),
     text: draft.success ? textPropOf(draft.data) : EMPTY_TEXT_PROP,
+    youtubeTextPending: draft.success && draft.data.youtubeTextPending,
+    uploadWaitsUntilIso: draft.success
+      ? waitStillOn(draft.data.uploadWaitsUntil, new Date())
+      : null,
     testStartedAtIso: row.testStartedAt?.toISOString() ?? null,
     testEndedAtIso: row.testEndedAt?.toISOString() ?? null,
   }
@@ -733,6 +758,7 @@ async function thumbnailPropsFor(
     frame: { slots: readonly TitleSlot[]; values: TitleSlotValues } | null
     subject: TitleSubject
     paragraphs: readonly { text: string; startMs: number }[]
+    waiting: readonly WaitingTitle[]
   },
 ): Promise<{
   thumbnails: ThumbnailProp[]
@@ -760,6 +786,7 @@ async function thumbnailPropsFor(
     urls,
     subject: options.subject,
     paragraphs: options.paragraphs,
+    waiting: options.waiting,
   })
   const now = new Date()
   const thumbnails = rows.map((row): ThumbnailProp => {
@@ -802,15 +829,18 @@ async function thumbnailPropsFor(
 async function thumbnailRouteFacts(
   channelId: string,
   places: number,
-): Promise<{ costUsd: number | null; styleLeftOut: string | null }> {
+): Promise<{ costUsd: number | null; pictureCostUsd: number | null; styleLeftOut: string | null }> {
   try {
     const { thumbnailRouteFacts: read } = await import('./thumbnail-set')
     return await read(channelId, places)
   } catch (error) {
     console.error('[thumbnails] could not read the route', error)
-    return { costUsd: null, styleLeftOut: null }
+    return { costUsd: null, pictureCostUsd: null, styleLeftOut: null }
   }
 }
+
+const studioUrlOf = (record: PublishRecordRow | undefined): string | null =>
+  record?.youtubeVideoId ? `https://studio.youtube.com/video/${record.youtubeVideoId}/edit` : null
 
 export async function publishModel(
   db: Database,
@@ -941,6 +971,7 @@ export async function publishModel(
         titles: [],
         lineUp: null,
         dismissed: [],
+        free: THUMBNAILS_MAX,
         ...(await thumbnailRouteFacts(channel.channelId, THUMBNAILS_MAX)),
       }
     }
@@ -956,11 +987,12 @@ export async function publishModel(
       frame: frame ? { slots: frame.slots, values: frame.values } : null,
       subject: subjectOf(masterRecord),
       paragraphs: voiced,
+      waiting: draftOf(masterRecord).waitingTitles,
     })
     // The places free: uploads and the thumbnails a variant uses are held.
     const free = freePlaces(thumbnails, lineUp?.variants ?? [])
     const facts = await thumbnailRouteFacts(channel.channelId, free)
-    return { thumbnails, titles, lineUp, dismissed, ...facts }
+    return { thumbnails, titles, lineUp, dismissed, free, ...facts }
   }
 
   const [rendersById, musicAttribution, snapshot, firstSnapshotDate, masterThumbs, masterSet] =
@@ -1061,9 +1093,9 @@ export async function publishModel(
       inventedPeople: inventedPeopleIn(masterLikenesses, cast),
       cohesion: masterCohesion(),
       thumbnailSetCostUsd: masterSet.costUsd,
-      studioUrl: masterRecord?.youtubeVideoId
-        ? `https://studio.youtube.com/video/${masterRecord.youtubeVideoId}/edit`
-        : null,
+      pictureCostUsd: masterSet.pictureCostUsd,
+      freePictures: masterSet.free,
+      studioUrl: studioUrlOf(masterRecord),
       styleReferencesLeftOut: masterSet.styleLeftOut,
       briefFit: project.searchBrief?.fit
         ? {
@@ -1104,7 +1136,9 @@ export async function publishModel(
       inventedPeople: inventedPeopleIn(likenesses, cast),
       cohesion: null,
       thumbnailSetCostUsd: null,
-      studioUrl: null,
+      pictureCostUsd: null,
+      freePictures: 0,
+      studioUrl: studioUrlOf(record),
       styleReferencesLeftOut: null,
     })
   }
@@ -1191,6 +1225,10 @@ export async function publishModel(
     apiAuditPassed: settings.publish.apiAuditPassed,
     dailyUploadBudget: settings.publish.dailyUploadBudget,
     uploadsToday,
+    uploadsResumeAtIso:
+      uploadsToday >= settings.publish.dailyUploadBudget
+        ? nextQuotaDay(new Date()).toISOString()
+        : null,
     masterDurationMs,
     analytics,
     searchReports,

@@ -1,21 +1,21 @@
 'use client'
 
 import * as React from 'react'
-import { useRouter } from 'next/navigation'
 import { recheckNudge, recheckVerdict } from '@boom-busters/schemas'
 import type { VerdictState } from '@boom-busters/schemas'
 import { Check, TriangleAlert, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import { ConfirmButton } from '@/components/confirm-button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { demandNowRows } from '@/lib/demand-now'
 import type { DemandNowModel } from '@/lib/demand-now'
 import { recheckDemandAction } from './demand-actions'
+import { AskButton } from './publish/action-bar'
+import type { StepProps } from './publish/step'
 
 /**
  * The Demand now card on the publish screen: the research's demand and field
  * figures beside a fresh VidIQ re-check, with the same two verdict lines the
- * case panel uses. The re-check is a paid action behind a ConfirmButton.
+ * case panel uses. The re-check is paid, so it asks in the bar first.
  */
 
 const STATES: Record<VerdictState, { Icon: LucideIcon; word: string; tone: string }> = {
@@ -33,11 +33,18 @@ function dayLabel(moment: string): string {
   })
 }
 
-export function DemandNowCard({ projectId, model }: { projectId: string; model: DemandNowModel }) {
-  const router = useRouter()
+export function DemandNowCard({
+  projectId,
+  model,
+  live,
+  runner,
+  disabled,
+}: Pick<StepProps, 'live' | 'runner' | 'disabled'> & {
+  projectId: string
+  model: DemandNowModel
+}) {
   const [now] = React.useState(() => new Date())
-  const [busy, setBusy] = React.useState(false)
-  const [note, setNote] = React.useState<{ text: string; error: boolean } | null>(null)
+  const [note, setNote] = React.useState<string | null>(null)
 
   const latest = model.checks[0] ?? null
   // A published video, or a project with nothing to re-check, has nothing to be nudged toward.
@@ -50,25 +57,25 @@ export function DemandNowCard({ projectId, model }: { projectId: string; model: 
           now,
         })
 
-  const run = async () => {
-    setBusy(true)
-    try {
-      const result = await recheckDemandAction(projectId)
-      if (result.ok) {
-        setNote({ text: result.message ?? 'Demand re-checked.', error: false })
-        router.refresh()
-      } else {
-        setNote({ text: result.error ?? 'That did not work.', error: true })
-      }
-    } catch {
-      setNote({
-        text: 'The re-check did not finish. Reload to see whether it was saved before trying again.',
-        error: true,
-      })
-    } finally {
-      setBusy(false)
-    }
-  }
+  const run = () =>
+    runner.act(
+      async () => {
+        setNote(null)
+        try {
+          const result = await recheckDemandAction(projectId)
+          if (result.ok) setNote(result.message ?? 'Demand re-checked.')
+          return result
+        } catch {
+          return {
+            ok: false,
+            error:
+              'The re-check did not finish. Reload to see whether it was saved before trying again.',
+          }
+        }
+      },
+      'Demand re-checked',
+      'recheck-demand',
+    )
 
   return (
     <Card>
@@ -79,15 +86,17 @@ export function DemandNowCard({ projectId, model }: { projectId: string; model: 
         {nudge ? <p className="text-[13px] text-[var(--color-warning)]">{nudge}</p> : null}
 
         <div>
-          <ConfirmButton
-            label="Re-check demand"
+          <AskButton
+            live={live}
+            runner={runner}
+            press="recheck-demand"
+            sentence="VidIQ measures the target keyword and its field again for about 10 VidIQ credits."
             confirmLabel="Re-check now"
-            consequence="About 10 VidIQ credits."
-            confirmVariant="primary"
-            busy={busy}
-            disabled={busy || model.target === null}
-            onConfirm={run}
-          />
+            disabled={disabled || model.target === null}
+            run={run}
+          >
+            Re-check demand
+          </AskButton>
           {model.target === null ? (
             <p className="mt-1.5 text-[13px] text-[var(--color-text-secondary)]">
               This project&apos;s research has no target keyword.
@@ -96,11 +105,8 @@ export function DemandNowCard({ projectId, model }: { projectId: string; model: 
         </div>
 
         {note ? (
-          <p
-            role={note.error ? 'alert' : 'status'}
-            className={`text-[13px] ${note.error ? 'text-[var(--color-danger)]' : 'text-[var(--color-text-secondary)]'}`}
-          >
-            {note.text}
+          <p role="status" className="text-[13px] text-[var(--color-text-secondary)]">
+            {note}
           </p>
         ) : null}
 

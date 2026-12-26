@@ -2,7 +2,7 @@ import { TITLE_CANDIDATES_MAX, titleLocked } from '@boom-busters/schemas'
 import type { TitleOrigin } from '@boom-busters/schemas'
 import { and, asc, count, eq, inArray, ne, sql } from 'drizzle-orm'
 import type { Database } from './client'
-import { lineUpState, syncOnVideo } from './line-up'
+import { lineUpState, syncOnVideo, waitingTitleIds } from './line-up'
 import { lockRecord } from './publish-lock'
 import type { Tx } from './publish-lock'
 import { publishVariants, thumbnails, titleCandidates } from './schema'
@@ -184,7 +184,7 @@ export async function removeTitleCandidate(
   })
 }
 
-/** The record's `search` titles that no variant uses and no thumbnail is paired with. */
+/** The record's `search` titles in no place that no thumbnail is paired with. */
 async function unusedSearchIds(tx: Tx, publishRecordId: string): Promise<string[]> {
   const usedByVariants = await tx
     .select({ id: publishVariants.titleId })
@@ -204,6 +204,7 @@ async function unusedSearchIds(tx: Tx, publishRecordId: string): Promise<string[
       ),
     )
   const used = new Set(usedByVariants.map((row) => row.id))
+  for (const id of await waitingTitleIds(tx, publishRecordId)) used.add(id)
   for (const row of pairedWithThumbnails) if (row.id !== null) used.add(row.id)
   return searchRows.map((row) => row.id).filter((rowId) => !used.has(rowId))
 }
