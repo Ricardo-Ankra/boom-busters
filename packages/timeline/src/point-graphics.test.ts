@@ -56,6 +56,50 @@ const shot = (startWord: number, slot: TimelineSlot): PaceableShot => ({ startWo
 const holdWord = (cueWord: number) =>
   Math.ceil((cueWord * WORD_MS + R.graphicSettleMs + R.graphicHoldMs) / WORD_MS)
 
+describe('pacing a Graphics only Short', () => {
+  /** The first word at or after a cue word's start plus the settle alone. */
+  const settleWord = (cueWord: number) =>
+    Math.ceil((cueWord * WORD_MS + R.graphicSettleMs) / WORD_MS)
+  const input = [shot(0, graphic('a')), shot(10, graphic('b')), shot(40, graphic('c'))]
+
+  it('lets the next graphic start once the last cue has settled, not after the hold', () => {
+    const { shots } = paceGraphicShots(input, words, END_MS, 'graphics')
+    expect(shots.map((s) => s.startWord)).toEqual([0, settleWord(9), settleWord(39)])
+    expect(shots.map((s) => s.cueEndWord)).toEqual([9, 39, 139])
+  })
+
+  it('keeps the whole hold for the other choices', () => {
+    for (const pictures of ['film', 'new', undefined] as const) {
+      const { shots } = paceGraphicShots(input, words, END_MS, pictures)
+      expect(shots.map((s) => s.startWord)).toEqual([0, holdWord(9), holdWord(39)])
+    }
+  })
+
+  it('changes nothing when paced again', () => {
+    const once = pacePointShots(input, words, END_MS, 'graphics').shots
+    expect(pacePointShots(once, words, END_MS, 'graphics').shots).toEqual(once)
+  })
+
+  it('compiles to the cut the plan was paced to', () => {
+    const base = pointFixtureInput()
+    const { words: said, narrationEndMs } = layoutPointNarration(base.paragraphs)
+    const at = (startWord: number, title: string) => ({
+      startWord,
+      slot: graphic(title),
+      crop: 'centre' as const,
+      motion: 'static' as const,
+    })
+    const shots = [at(0, 'a'), at(20, 'b'), at(45, 'c'), at(70, 'd')]
+    const paced = pacePointShots(shots, said, narrationEndMs, 'graphics').shots
+    const timeline = compileShortMaster({ ...base, shots, pictures: 'graphics' })
+    expect(timeline.slots.map((s) => s.startMs)).toEqual(
+      paced.map((s, i) => (i === 0 ? 0 : said[s.startWord]!.startMs)),
+    )
+    const held = compileShortMaster({ ...base, shots })
+    expect(timeline.slots[1]!.startMs).toBeLessThan(held.slots[1]!.startMs)
+  })
+})
+
 describe('isCuedGraphic and sameGraphic', () => {
   it('knows a designed graphic and tells two apart by their code, title and data', () => {
     expect(isCuedGraphic(graphic('a'))).toBe(true)

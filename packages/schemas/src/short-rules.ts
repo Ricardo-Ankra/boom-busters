@@ -98,6 +98,8 @@ export const SHORT_RULES = {
   /** In "new for the Short" mode (decision 548): fresh 9:16 stills and Short-made graphics per Short. */
   newStillsMax: 8,
   newGraphicsMax: 3,
+  /** In "Graphics only" mode (decision 581): the most graphics in one Short, each a paid design. */
+  graphicsOnlyMax: 8,
   pointsMin: 3,
   pointsMax: 5,
   paragraphGapMs: 150,

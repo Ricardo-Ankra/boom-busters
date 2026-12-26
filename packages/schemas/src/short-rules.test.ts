@@ -41,6 +41,7 @@ describe('short rules', () => {
       newImagesMax: 4,
       newStillsMax: 8,
       newGraphicsMax: 3,
+      graphicsOnlyMax: 8,
       pointsMin: 3,
       pointsMax: 5,
       paragraphGapMs: 150,

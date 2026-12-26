@@ -18,6 +18,7 @@ export interface RuleFinding {
     | 'bridge-length'
     | 'transition'
     | 'new-images'
+    | 'graphics-only'
   message: string
   shotIndex?: number
   phase?: ShortPhase
@@ -37,7 +38,10 @@ export function checkShortRules(input: {
   timeline: Timeline
   paragraphs: readonly { text: string; phase: ShortPhase }[]
   newImageCount: number
-  /** 'new' counts stills and graphics against their own caps; absent is the film check. */
+  /**
+   * 'new' counts stills and graphics against their own caps; 'graphics' wants every shot a
+   * graphic, up to its own cap (decision 581); absent is the film check.
+   */
   pictures?: ShortPictures
   newGraphicCount?: number
 }): RuleFinding[] {
@@ -156,6 +160,22 @@ export function checkShortRules(input: {
       findings.push({
         rule: 'new-images',
         message: `The Short asks for ${newImageCount} new stills and ${newGraphicCount} new graphics; the rule book allows ${rules.newStillsMax} and ${rules.newGraphicsMax}`,
+      })
+    }
+  } else if (pictures === 'graphics') {
+    for (const [index, slot] of timeline.slots.entries()) {
+      if (slot.payload.kind === 'graphic-code') continue
+      const article = /^[aeiou]/.test(slot.type) ? 'an' : 'a'
+      findings.push({
+        rule: 'graphics-only',
+        shotIndex: index,
+        message: `Shot ${index + 1} is ${article} ${slot.type}, not a graphic; this Short is Graphics only`,
+      })
+    }
+    if (newGraphicCount > rules.graphicsOnlyMax) {
+      findings.push({
+        rule: 'new-images',
+        message: `The Short has ${newGraphicCount} graphics; the rule book allows ${rules.graphicsOnlyMax} in a Graphics only Short`,
       })
     }
   } else if (newImageCount > rules.newImagesMax) {

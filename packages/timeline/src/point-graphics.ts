@@ -1,5 +1,5 @@
 import { SHORT_RULES } from '@boom-busters/schemas'
-import type { GraphicCodeWord, TimelineSlot } from '@boom-busters/schemas'
+import type { GraphicCodeWord, ShortPictures, TimelineSlot } from '@boom-busters/schemas'
 
 /**
  * A point Short's designed graphics, paced by their words.
@@ -82,6 +82,11 @@ function cueEndOf(shots: readonly PaceableShot[], at: number, wordCount: number)
  *    dropped, joins it, as in 1. A graphic that ends up longer than
  *    `graphicShotMaxMs` is left whole; the rule book reports it.
  *
+ * In a Graphics only Short (`pictures: 'graphics'`, decision 581) every shot is
+ * a graphic timed to its own words, so the hold would put each one on screen
+ * after its line had started: there a graphic gives way once its last cue word
+ * has settled.
+ *
  * Shots are returned as copies with `startWord` and `cueEndWord` updated; the
  * input is not changed. Pacing a paced plan changes nothing.
  */
@@ -89,8 +94,10 @@ export function paceGraphicShots<T extends PaceableShot>(
   input: readonly T[],
   words: readonly { startMs: number }[],
   narrationEndMs: number,
+  pictures?: ShortPictures,
 ): { shots: T[]; report: GraphicPaceReport } {
   const R = SHORT_RULES
+  const holdMs = pictures === 'graphics' ? 0 : R.graphicHoldMs
   const shots = input.map((shot) => ({ ...shot }))
   const report: GraphicPaceReport = { merged: 0, held: 0, dropped: 0, moved: 0 }
   const startMsOf = (at: number): number =>
@@ -119,7 +126,7 @@ export function paceGraphicShots<T extends PaceableShot>(
       // The hold is never cut short: a graphic too long for the rule book is a
       // finding for the owner, not a graphic cut off before it can be read.
       const cueMs = words[cue]?.startMs ?? startMsOf(at)
-      const holdEndMs = cueMs + R.graphicSettleMs + R.graphicHoldMs
+      const holdEndMs = cueMs + R.graphicSettleMs + holdMs
       const nextStartMs = words[next.startWord]?.startMs ?? narrationEndMs
       if (nextStartMs >= holdEndMs) break
 
