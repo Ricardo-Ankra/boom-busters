@@ -6,7 +6,7 @@ import { barOf, questionFor } from '@/lib/publish-bar'
 import type { BarInput, BarPress } from '@/lib/publish-bar'
 import type { PublishItemModel, PublishModel } from '@/lib/publish-review'
 import { keyOf, opensFirst, uploadWaiting, viewOf } from '@/lib/publish-view'
-import type { StepId } from '@/lib/publish-view'
+import type { StepId, VideoView } from '@/lib/publish-view'
 import type { YoutubeTextComparison } from '@/lib/video-text'
 import type { ActionResult } from '../../actions'
 import { lineUpThePairs, markLineUpTestStarted } from '../line-up-actions'
@@ -33,7 +33,8 @@ import type { Ask, Notice } from './action-bar'
 import { Folded } from './step'
 import type { StepProps } from './step'
 import { TextStep } from './text-step'
-import { storedText, TypingProvider, unsavedText, useTyping } from './typing'
+import { ThumbnailsStep } from './thumbnails-step'
+import { storedText, TypingProvider, unsavedHeadline, unsavedText, useTyping } from './typing'
 import { VideoList } from './video-list'
 import { When } from './when'
 import { YoutubeTexts } from './youtube-texts'
@@ -132,7 +133,7 @@ function Screen({ projectId, model, live, canFinish = false }: Props) {
     0,
   )
   const item = model.items[at]
-  const view = views[at]
+  const view = views[at] && withTyping(views[at], unsavedHeadline(typing, model.items[at]!))
   if (!item || !view) {
     return (
       <p className="text-[13px] text-[var(--color-text-secondary)]">
@@ -371,7 +372,7 @@ function Screen({ projectId, model, live, canFinish = false }: Props) {
               ) : step === 'text' ? (
                 <TextStep {...stepProps} projectId={projectId} />
               ) : step === 'thumbnails' ? (
-                <section aria-label="Thumbnails" />
+                <ThumbnailsStep {...stepProps} />
               ) : (
                 <section aria-label="Schedule" />
               )}
@@ -392,13 +393,22 @@ function Screen({ projectId, model, live, canFinish = false }: Props) {
   )
 }
 
+/** Words typed on a picture and not saved would not go out: said with the other warnings. */
+const withTyping = (view: VideoView, headline: boolean): VideoView =>
+  headline
+    ? {
+        ...view,
+        warnings: [...view.warnings, 'The words on a picture are changed and not saved.'],
+      }
+    : view
+
 function Steps({
   view,
   item,
   step,
   onOpen,
 }: {
-  view: ReturnType<typeof viewOf>
+  view: VideoView
   item: PublishItemModel
   step: StepId
   onOpen: (step: StepId) => void

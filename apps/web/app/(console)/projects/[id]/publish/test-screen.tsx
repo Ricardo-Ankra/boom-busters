@@ -1,9 +1,14 @@
 import { render, screen, within } from '@testing-library/react'
 import { vi } from 'vitest'
-import type { TitleCandidateProp, TitlePlaceProp } from '@/lib/line-up-model'
+import type { LineUpProp, TitleCandidateProp, TitlePlaceProp } from '@/lib/line-up-model'
 import { FILM_ID, filmItem, publishModelWith, shortItem } from '@/lib/publish-item.fixture'
 import type { DeepPartial } from '@/lib/publish-item.fixture'
-import type { PublishItemModel, PublishModel, PublishRecordProp } from '@/lib/publish-review'
+import type {
+  PublishItemModel,
+  PublishModel,
+  PublishRecordProp,
+  ThumbnailProp,
+} from '@/lib/publish-review'
 import { PublishVideos } from './publish-videos'
 import { refresh, toast } from './test-actions'
 
@@ -65,6 +70,88 @@ export const readyShort = (record: RecordPatch = {}, item: DeepPartial<PublishIt
     record: { title: 'The signature', descriptionBody: 'EY would not sign.', ...record },
   })
 export const LIVE = { status: 'live' as const, youtubeVideoId: 'abc', publishAtIso: PAST }
+
+export const picture = (id: string, over: Partial<ThumbnailProp> = {}): ThumbnailProp => ({
+  id,
+  position: 0,
+  source: 'generated',
+  state: 'ready',
+  idea: 'person',
+  angle: 'He lied',
+  headline: 'GONE FOREVER',
+  highlight: 'GONE',
+  textSide: 'left',
+  depicts: ['Jan'],
+  warnings: [],
+  error: null,
+  url: `https://r2.test/${id}.png`,
+  hasImage: true,
+  hasPicture: true,
+  hasPrevious: false,
+  subject: 'Jan at a desk',
+  framing: 'Close',
+  inFlight: false,
+  pairedTitleId: null,
+  pairedTitle: null,
+  inLineUp: false,
+  locked: false,
+  ...over,
+})
+
+/**
+ * A film's record with places in order: `['a', 'p1']` is title a with picture
+ * p1, `['b', null]` a title that waits. `spare` pictures are in no place.
+ */
+export function placed(
+  pairs: (readonly [titleId: string, pictureId: string | null])[],
+  {
+    pictures = {},
+    spare = [],
+    locked = [],
+    phase = 'open',
+  }: {
+    pictures?: Record<string, Partial<ThumbnailProp>>
+    spare?: ThumbnailProp[]
+    /** Pairs that can no longer change, by place. */
+    locked?: number[]
+    phase?: LineUpProp['phase']
+  } = {},
+): RecordPatch {
+  const used = [...new Set(pairs.flatMap(([, id]) => (id ? [id] : [])))]
+  const places = pairs.map(([titleId, thumbnailId], place): TitlePlaceProp => {
+    const base = { place, titleId, title: `Title ${titleId}` }
+    return thumbnailId
+      ? { ...base, kind: 'pair', variantId: `v${place}`, thumbnailId }
+      : { ...base, kind: 'waiting' }
+  })
+  const variants = places
+    .filter((place) => place.kind === 'pair')
+    .map((place, position) => ({
+      id: place.variantId,
+      position,
+      thumbnailId: place.thumbnailId,
+      titleId: place.titleId,
+      title: place.title,
+      titleScore: 60,
+      titleScored: true,
+      thumbnailUrl: `https://r2.test/${place.thumbnailId}.png`,
+      thumbnailNumber: used.indexOf(place.thumbnailId) + 1,
+      result: null,
+      watchTimeShare: null,
+      locked: locked.includes(place.place),
+      onVideo: phase !== 'open' && position === 0,
+      warnings: [],
+    }))
+  return {
+    descriptionBody: 'How it happened.',
+    titles: ['a', 'b', 'c', 'd'].map((id) => {
+      const place = pairs.findIndex(([titleId]) => titleId === id)
+      return title(id, { place: place < 0 ? null : place, inLineUp: place >= 0 })
+    }),
+    thumbnails: [...used.map((id) => picture(id, { inLineUp: true, ...pictures[id] })), ...spare],
+    lineUp: { phase, places, variants, testType: null, heldResults: false },
+  }
+}
 
 export function show(items: PublishItemModel[], patch: Partial<PublishModel> = {}, live = true) {
   const model = publishModelWith(items, patch)

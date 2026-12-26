@@ -57,6 +57,24 @@ export function unsavedText(typed: TextTyping, stored: Required<TextTyping>): Te
   return out
 }
 
+/** The box of one field in a picture's tools. */
+export const pictureBox = (
+  pictureId: string,
+  field: 'headline' | 'highlight' | 'idea' | 'subject' | 'framing' | 'change',
+) => `picture:${pictureId}:${field}`
+
+/** Whether words on one of the film's pictures in use are typed and not saved. */
+export function unsavedHeadline(typing: Typing, item: PublishItemModel): boolean {
+  return (item.record?.thumbnails ?? []).some(
+    (pack) =>
+      pack.inLineUp &&
+      (['headline', 'highlight'] as const).some((field) => {
+        const typed = typing.box(pictureBox(pack.id, field))
+        return typed !== undefined && typed.trim() !== pack[field].trim()
+      }),
+  )
+}
+
 const TypingContext = React.createContext<Typing | null>(null)
 
 export function TypingProvider({ children }: { children: React.ReactNode }) {
