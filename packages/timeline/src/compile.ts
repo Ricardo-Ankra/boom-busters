@@ -414,8 +414,8 @@ export function compileTimelineWithReport(input: CompileInput): {
   const anchoredSlots = anchorSlots(input.slots, input.captions.words, spans)
   const ranges = anchorWordRanges(input.slots, input.captions.words, spans)
 
-  // The reading pause: a graphic whose next shot would cut away too soon after
-  // its last word makes the narration wait. Planned on the gap-only clock above,
+  // The reading pause: the narration waits until a graphic that is about to leave
+  // has had a second of silence. Planned on the gap-only clock above,
   // then merged into the same breakpoints, so slots, captions and music follow.
   const { pauses, report: readingHold } = planReadingPauses({
     slots: anchoredSlots,
@@ -424,7 +424,6 @@ export function compileTimelineWithReport(input: CompileInput): {
     spans,
     shiftAt,
     chapterBreaks,
-    withinChapterCapMs: DEFAULT_RISE_THRESHOLD_MS - pauseMs - 1,
   })
   // A clip with sound stops the narration the same way (decision 582).
   const clips = planClipPauses({

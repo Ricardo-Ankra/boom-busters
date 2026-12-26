@@ -17890,3 +17890,42 @@ for two minutes; and a run is followed through the change signal, not by reading
 the whole page every three seconds.
 
 No migration. The Vercel deploy carries all of it. Both channels.
+
+## One second of silence after every graphic (decision 584)
+
+The owner watched the published Mistral film and found the pauses long. Measured
+on its timeline (version 6): 110 s of 18 minutes had no narration. The paragraph
+pause (700 ms) was 36 s and the six chapter breaks 23 s. The other 51 s was the
+reading hold of decision 465(b), which stopped the narrator for up to 1.5 s after
+a graphic and was added on top of the paragraph pause, so 42 stops ran from 1.1
+to 2 s and no two were alike.
+
+- [x] `GRAPHIC_PAUSE_MS` (1000) in `packages/schemas/src/reading-hold.ts`. The
+      planner makes the silence from a graphic's last word to the next spoken
+      word one second, counting the breath and the paragraph pause already there.
+      `READING_PAUSE_CAP_MS` and `withinChapterCapMs` are gone: one second can
+      never reach the 2 s at which the music rises.
+- [x] A chart and a graphic with a figure get the same second as any other.
+- [x] The board's preview of a graphic ends when the film's does
+      (`PREVIEW_HOLD_MS`).
+- [x] Settings says so under **Pause between paragraphs**.
+
+Replayed on the Mistral timeline: 43 of 43 graphics followed by exactly 1,000 ms,
+22.2 s added in place of 51.1 s.
+
+Decisions made:
+
+- The length is the owner's, picked after the numbers. A simple bar chart takes
+  1.9 to 2.3 s of looking to answer a question from cold and a double one 3.3 to
+  3.9 s (Kim and Lombardino 2015), but our graphics build with the words and were
+  up for a median of 8 s. The pause only lets the last part land.
+- A paragraph pause set to a second or more is left alone, so the wait after a
+  graphic is then as long as the paragraph pause.
+- A graphic that stays up a second into the next sentence gets no pause, and one
+  whose last word is mid-clause still gets none.
+- A graphic that ends a chapter gets its second before the card covers it, which
+  makes the 800 ms lead 1,000. The breaks are otherwise unchanged.
+- The film's last graphic still holds 2 or 2.5 s. No narration waits for it.
+
+No migration and no timeline schema change: the Vercel deploy carries all of it.
+Both channels. Films already assembled keep their timing until assembled again.

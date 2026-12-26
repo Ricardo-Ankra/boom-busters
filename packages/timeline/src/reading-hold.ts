@@ -1,19 +1,21 @@
 import type { Caption, ClipSound } from '@boom-busters/schemas'
-import { READING_PAUSE_CAP_MS } from '@boom-busters/schemas'
+import { GRAPHIC_PAUSE_MS } from '@boom-busters/schemas'
 import type { ParagraphSpan, WordRange } from './anchor'
 
 export {
   FIGURE_HOLD_MS,
+  GRAPHIC_PAUSE_MS,
   holdShortfallMs,
   READING_HOLD_MS,
-  READING_PAUSE_CAP_MS,
 } from '@boom-busters/schemas'
 
 /**
- * The reading pause: when the next shot would cut away before a graphic has
- * been on screen long enough after its last word, the narration waits. This
- * module only plans where and for how long; the compiler inserts the pauses
- * into its piecewise clock shift, so captions, music and slots follow.
+ * The reading pause: when the next shot would cut away less than a second after
+ * a graphic's last word, the narration waits until the silence there is one
+ * second. It is one length after every graphic, because a pause that varied with
+ * the graphic (1.2 to 2 seconds) read as dead air. This module only plans where
+ * and for how long; the compiler inserts the pauses into its piecewise clock
+ * shift, so captions, music and slots follow.
  */
 
 /** True when the word closes a clause, so a pause after it sounds like a breath. */
@@ -41,7 +43,7 @@ export interface ReadingHoldReport {
 }
 
 export interface PlanReadingPausesInput {
-  /** Anchored starts on the pre-shift clock, in any order. */
+  /** Anchored starts on the pre-shift clock, in any order. A slot with a `holdMs` is a graphic. */
   slots: readonly { startMs: number; holdMs?: number }[]
   /** Each slot's covered words, as `anchorWordRanges` gives them. */
   ranges: readonly (WordRange | null)[]
@@ -55,8 +57,6 @@ export interface PlanReadingPausesInput {
    * covers the screen from then on, so a graphic cannot be read past it.
    */
   chapterBreaks?: ReadonlyMap<number, { cardStartMs?: number }>
-  /** Cap for a paragraph-end pause inside a chapter; the default is the plain cap. */
-  withinChapterCapMs?: number
 }
 
 export function planReadingPauses(input: PlanReadingPausesInput): {
@@ -85,17 +85,16 @@ export function planReadingPauses(input: PlanReadingPausesInput): {
     const spanIndex = spanIndexAt(spans, last.startMs)
     // A card opens a later chapter on the shifted clock before the next slot
     // does, and it covers the graphic from its first frame.
-    let endShifted = next + shiftAt(next)
+    let cardShifted = Infinity
     for (let i = spanIndex + 1; i < spans.length && spans[i]!.startMs <= next; i += 1) {
       const cardStartMs = chapterBreaks?.get(i)?.cardStartMs
       if (cardStartMs !== undefined) {
-        endShifted = Math.min(endShifted, cardStartMs)
+        cardShifted = cardStartMs
         break
       }
     }
-    const available = endShifted - (last.startMs + shiftAt(last.startMs))
-    const shortfall = slot.holdMs - available
-    if (shortfall <= 0) return
+    const lastEndShifted = last.endMs + shiftAt(last.startMs)
+    if (Math.min(next + shiftAt(next), cardShifted) - lastEndShifted >= GRAPHIC_PAUSE_MS) return
     if (!endsClause(last.text)) {
       report.midClause += 1
       return
@@ -105,13 +104,16 @@ export function planReadingPauses(input: PlanReadingPausesInput): {
     const paragraphEnd =
       span === undefined || following === undefined || following.startMs >= span.endMs
     let cutMs: number
+    let resumesMs: number
     if (paragraphEnd) {
       // The last paragraph of the film has no next paragraph to carry the pause.
       const nextSpan = spans[spanIndex + 1]
       if (nextSpan === undefined) return
       cutMs = nextSpan.startMs
+      resumesMs = following?.startMs ?? cutMs
     } else {
       cutMs = Math.round((last.endMs + following.startMs) / 2)
+      resumesMs = following.startMs
     }
     // The next shot starts before the cut (it was never anchored to a word), so
     // the pause would play as dead air under it and the hold would not be given.
@@ -119,13 +121,11 @@ export function planReadingPauses(input: PlanReadingPausesInput): {
       report.overlapped += 1
       return
     }
-    // A pause at a paragraph end inside a chapter adds to the paragraph gap, and
-    // a silence of the rising threshold or more would swell the music bed there.
-    const capMs =
-      paragraphEnd && !chapterBreaks?.has(spanIndex + 1)
-        ? Math.min(READING_PAUSE_CAP_MS, input.withinChapterCapMs ?? READING_PAUSE_CAP_MS)
-        : READING_PAUSE_CAP_MS
-    const pauseMs = Math.min(shortfall, capMs)
+    // The silence already there: the narrator's breath, plus the paragraph pause,
+    // or as much of a chapter break as falls before its card.
+    const silentMs = Math.min(resumesMs + shiftAt(resumesMs), cardShifted) - lastEndShifted
+    const pauseMs = GRAPHIC_PAUSE_MS - Math.max(0, silentMs)
+    if (pauseMs <= 0) return
     pauses.push({ slotIndex: index, cutMs, pauseMs, paragraphEnd })
     report.pauses += 1
     report.addedMs += pauseMs
