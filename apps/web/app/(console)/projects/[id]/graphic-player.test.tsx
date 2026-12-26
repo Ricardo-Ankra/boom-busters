@@ -318,18 +318,18 @@ describe('GraphicPlayback holds the ending as the render will', () => {
     return screen.findByTestId('player')
   }
 
-  it('plays a code design long enough for its last word to hold 2000 ms', async () => {
-    // The last word sits 600 ms before the end: 1400 ms short of the hold.
-    expect(await play({ code: LATE })).toHaveTextContent('frames:222')
+  it('plays a code design on for a second after its last word', async () => {
+    // The last word starts at 5400 and takes about 500 ms, so the film leaves at 6900.
+    expect(await play({ code: LATE })).toHaveTextContent('frames:207')
     expect(played).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        inputProps: expect.objectContaining({ durationInFrames: 222 }),
+        inputProps: expect.objectContaining({ durationInFrames: 207 }),
       }),
     )
   })
 
-  it('holds a chart, or a graphic citing a figure, for 2500 ms', async () => {
-    expect(await play({ code: LATE, noun: 'chart' })).toHaveTextContent('frames:237')
+  it('holds a chart for the same second', async () => {
+    expect(await play({ code: LATE, noun: 'chart' })).toHaveTextContent('frames:207')
   })
 
   it('leaves a scene at its own length', async () => {

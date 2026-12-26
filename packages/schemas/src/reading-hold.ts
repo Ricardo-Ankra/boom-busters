@@ -1,11 +1,18 @@
 import type { GraphicCodeWord } from './graphic-code'
 
-/** How long a narrated graphic holds after its last word, so it can be read. */
+/**
+ * The narrator's silence after a graphic, from the end of its last word: the same
+ * after every graphic. It takes the place of the breath or the paragraph pause that
+ * is already there, and is never added to it.
+ */
+export const GRAPHIC_PAUSE_MS = 1000
+/**
+ * How long the film's last graphic stays up from the start of its last word. No
+ * narration follows it, so nobody waits. The designer's rest check samples this far.
+ */
 export const READING_HOLD_MS = 2000
 /** The same hold for a chart or a counter, which needs longer to take in. */
 export const FIGURE_HOLD_MS = 2500
-/** The most any one pause may be stretched to give a graphic its hold. */
-export const READING_PAUSE_CAP_MS = 1500
 
 /** A silent card shows its first word this long after it starts. */
 export const CARD_FIRST_WORD_MS = 300

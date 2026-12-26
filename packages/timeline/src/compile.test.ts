@@ -861,7 +861,8 @@ describe('the reading pause', () => {
   /**
    * The first paragraph is "By June, the auditors could not find the money." at
    * 400 ms a word. Two graphics end on a comma ("June," and "auditors,") with
-   * the next shot a word or two behind, so each is given a capped pause.
+   * the next shot a word or two behind and 50 ms of breath after them, so each is
+   * given the 950 ms that makes a second.
    */
   function pausedInput(withHolds: boolean): CompileInput {
     const input = goldenInput()
@@ -906,12 +907,12 @@ describe('the reading pause', () => {
   it('stretches the graphic across its pause', () => {
     const plain = compileTimeline(pausedInput(false))
     const held = compileTimeline(pausedInput(true))
-    // The next shot's words were 800 ms in; the pause carries them 1500 later, and
+    // The next shot's words were 800 ms in; the pause carries them 950 later, and
     // the graphic holds the screen until they arrive.
-    expect(held.slots[0]!.durationMs).toBe(800 + 1500)
+    expect(held.slots[0]!.durationMs).toBe(800 + 950)
     expect(held.slots[0]!.durationMs).toBeGreaterThan(plain.slots[0]!.durationMs)
-    expect(held.slots[1]!.startMs).toBe(plain.slots[1]!.startMs + 1500)
-    expect(held.slots[2]!.startMs).toBe(plain.slots[2]!.startMs + 3000)
+    expect(held.slots[1]!.startMs).toBe(plain.slots[1]!.startMs + 950)
+    expect(held.slots[2]!.startMs).toBe(plain.slots[2]!.startMs + 1900)
   })
 
   it('shifts captions after a pause and not before', () => {
@@ -919,15 +920,15 @@ describe('the reading pause', () => {
     const held = compileTimeline(pausedInput(true)).captions.words
     const start = (words: typeof held, text: string) => words.find((w) => w.text === text)!.startMs
     expect(start(held, 'June,')).toBe(start(plain, 'June,'))
-    expect(start(held, 'the')).toBe(start(plain, 'the') + 1500)
-    expect(start(held, 'could')).toBe(start(plain, 'could') + 3000)
-    expect(start(held, 'EY')).toBe(start(plain, 'EY') + 3000)
+    expect(start(held, 'the')).toBe(start(plain, 'the') + 950)
+    expect(start(held, 'could')).toBe(start(plain, 'could') + 1900)
+    expect(start(held, 'EY')).toBe(start(plain, 'EY') + 1900)
   })
 
   it('moves a chapter card that follows a pause', () => {
     const plain = compileTimeline(pausedInput(false))
     const held = compileTimeline(pausedInput(true))
-    expect(held.overlays[0]!.startMs).toBe(plain.overlays[0]!.startMs + 3000)
+    expect(held.overlays[0]!.startMs).toBe(plain.overlays[0]!.startMs + 1900)
   })
 
   it('adds no pause when the next shot is unanchored and starts before the cut', () => {
@@ -943,7 +944,7 @@ describe('the reading pause', () => {
 
   it('reports pauses and added time', () => {
     const { readingHold, timeline } = compileTimelineWithReport(pausedInput(true))
-    expect(readingHold).toEqual({ pauses: 2, addedMs: 3000, midClause: 0, overlapped: 0 })
+    expect(readingHold).toEqual({ pauses: 2, addedMs: 1900, midClause: 0, overlapped: 0 })
     expect(timeline).toEqual(compileTimeline(pausedInput(true)))
   })
 
@@ -973,15 +974,15 @@ describe('the reading pause', () => {
 
   /**
    * Chapter one's last graphic covers "EY refused to sign the accounts." and its
-   * last word starts late in the paragraph, so a card at the chapter break
-   * (paragraph end plus the lead) would cover it too soon.
+   * last word runs to the paragraph's end, so the card at the chapter break
+   * (a lead of 800 ms later) would cover it before its second is up.
    */
   function carriedGraphicInput(over: Partial<CompileInput> = {}): CompileInput {
     const input = threeChapterInput(over)
     const still = input.slots[1]!
     input.captions.words = input.captions.words.map((w) => {
-      if (w.text === 'accounts.') return { ...w, startMs: 13_000, endMs: 13_350 }
-      if (w.text === 'days.') return { ...w, startMs: 20_000, endMs: 20_350 }
+      if (w.text === 'accounts.') return { ...w, startMs: 13_000, endMs: 14_000 }
+      if (w.text === 'days.') return { ...w, startMs: 20_000, endMs: 21_000 }
       return w
     })
     const graphic = (startMs: number, durationMs: number, coversText: string): CompileSlot => ({
@@ -1008,9 +1009,9 @@ describe('the reading pause', () => {
       slots: carriedGraphicInput().slots.map((slot) => ({ ...slot, holdMs: undefined })),
     })
     const { timeline, readingHold } = compileTimelineWithReport(carriedGraphicInput())
-    // 'accounts.' starts 13700 shifted and the card opens at 15500: 1800 of the
-    // 2000 needed, so 200 is added at the break. The next shot (14000, shifted
-    // to 18000) would have counted the whole card as reading time.
+    // 'accounts.' ends 800 ms before the card opens, so 200 is added at the break.
+    // The next shot comes after the card, and measuring to it would have counted
+    // the whole card as reading time.
     expect(readingHold.pauses).toBe(2)
     const [chapterOne, chapterTwo] = timeline.overlays
     expect(chapterOne!.startMs).toBe(plain.overlays[0]!.startMs + 200)
@@ -1031,7 +1032,7 @@ describe('the reading pause', () => {
     expect(timeline.overlays[0]!.startMs).toBe(secondEnd + CHAPTER_LEAD_MS + 200)
   })
 
-  it('none: a graphic closing a chapter keeps its measurement to the next shot', () => {
+  it('none: a break with no card is already longer than the second', () => {
     const { readingHold } = compileTimelineWithReport(
       carriedGraphicInput({ chapterMarking: 'none' }),
     )
@@ -1048,64 +1049,31 @@ describe('the reading pause', () => {
     expect(timeline.music?.cuePoints[1]!.tMs).toBe(timeline.overlays[0]!.startMs)
   })
 
-  it('caps a paragraph-end pause inside a chapter below the ducking rise', () => {
-    const input = goldenInput()
-    const still = input.slots[1]!
-    input.captions.words = input.captions.words.map((w) =>
-      w.text === 'money.' ? { ...w, startMs: 7900, endMs: 7950 } : w,
-    )
-    input.slots = [
-      {
-        ...still,
-        type: 'graphic',
-        startMs: 0,
-        durationMs: 8000,
-        coversText: 'By June, the auditors could not find the money.',
-        graphicCode: GRAPHIC,
-        // A 1500 ms shortfall once the 700 ms paragraph gap is counted.
-        holdMs: 2300,
-      },
-      { ...still, startMs: 8000, durationMs: 6000 },
-    ]
-    const { timeline, readingHold } = compileTimelineWithReport(input)
-    expect(readingHold.addedMs).toBe(DEFAULT_RISE_THRESHOLD_MS - PARAGRAPH_GAP_MS - 1)
-    const [first, second] = timeline.narration
-    const firstEnd = first!.startMs + first!.durationMs
-    expect(second!.startMs - firstEnd).toBeLessThan(DEFAULT_RISE_THRESHOLD_MS)
-    const bed = resolveBrandKit(DEFAULT_SETTINGS).music.bedGainDb
-    const risen = timeline.music!.duckingCurve.filter(
-      (point) => point.gainDb === bed && point.tMs > firstEnd && point.tMs < second!.startMs,
-    )
-    expect(risen).toEqual([])
-  })
-
-  it('caps the pause below the ducking rise by the format’s own gap', () => {
-    const input = { ...goldenInput(), paragraphPauseMs: 652 }
-    const still = input.slots[1]!
-    input.captions.words = input.captions.words.map((w) =>
-      w.text === 'money.' ? { ...w, startMs: 7900, endMs: 7950 } : w,
-    )
-    input.slots = [
-      {
-        ...still,
-        type: 'graphic',
-        startMs: 0,
-        durationMs: 8000,
-        coversText: 'By June, the auditors could not find the money.',
-        graphicCode: GRAPHIC,
-        holdMs: 2300,
-      },
-      { ...still, startMs: 8000, durationMs: 6000 },
-    ]
-    const { readingHold } = compileTimelineWithReport(input)
-    expect(readingHold.addedMs).toBe(DEFAULT_RISE_THRESHOLD_MS - 652 - 1)
-    expect(readingHold.addedMs).toBe(1347)
-  })
-
-  it('a mid-paragraph pause keeps the full cap', () => {
-    const { readingHold } = compileTimelineWithReport(pausedInput(true))
-    expect(readingHold.addedMs).toBe(2 * 1500)
-  })
+  it.each([700, 652])(
+    'a graphic ending a paragraph is followed by one second of silence, whatever the %i ms gap',
+    (paragraphPauseMs) => {
+      const input = { ...goldenInput(), paragraphPauseMs }
+      const still = input.slots[1]!
+      input.captions.words = input.captions.words.map((w) =>
+        w.text === 'money.' ? { ...w, startMs: 7600, endMs: 8000 } : w,
+      )
+      input.slots = [
+        {
+          ...still,
+          type: 'graphic',
+          startMs: 0,
+          durationMs: 8000,
+          coversText: 'By June, the auditors could not find the money.',
+          graphicCode: GRAPHIC,
+          holdMs: 2500,
+        },
+        { ...still, startMs: 8000, durationMs: 6000 },
+      ]
+      const { timeline } = compileTimelineWithReport(input)
+      const [first, second] = timeline.narration
+      expect(second!.startMs - (first!.startMs + first!.durationMs)).toBe(1000)
+    },
+  )
 
   it('leaves a timeline without holds unchanged', () => {
     const input = goldenInput()

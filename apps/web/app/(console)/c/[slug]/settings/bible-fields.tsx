@@ -1212,6 +1212,7 @@ function FormatsEditor({
                 <Label htmlFor={`${at}-pause`}>Pause between paragraphs (ms)</Label>
                 <NumberInput
                   id={`${at}-pause`}
+                  aria-describedby={`${at}-pause-hint`}
                   min={PARAGRAPH_PAUSE_MIN_MS}
                   max={PARAGRAPH_PAUSE_MAX_MS}
                   step={1}
@@ -1222,6 +1223,9 @@ function FormatsEditor({
                     setFormat(index, { paragraphPauseMs: number(event.target.value) })
                   }
                 />
+                <p id={`${at}-pause-hint`} className={mutedClass}>
+                  After a graphic the narrator waits at least 1 second.
+                </p>
                 <FieldIssues messages={issuesAt(issues, `${path}.paragraphPauseMs`)} />
               </div>
             </div>

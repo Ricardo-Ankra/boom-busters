@@ -1834,6 +1834,9 @@ describe('BibleTab, voice speed and pause', () => {
     const pause = format.getByLabelText('Pause between paragraphs (ms)')
     expect(pause).toHaveAttribute('min', '650')
     expect(pause).toHaveAttribute('max', '1500')
+    expect(pause).toHaveAccessibleDescription(
+      'After a graphic the narrator waits at least 1 second.',
+    )
     await userEvent.clear(pause)
     await userEvent.type(pause, '652')
     expect((pause as HTMLInputElement).validity.stepMismatch).toBe(false)
