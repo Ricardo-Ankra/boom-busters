@@ -1,7 +1,8 @@
 import { loadFont as loadArchivo } from '@remotion/google-fonts/Archivo'
 import { loadFont as loadInter } from '@remotion/google-fonts/Inter'
 import { loadFont as loadJetBrainsMono } from '@remotion/google-fonts/JetBrainsMono'
-import { loadFont as loadSourceSerif } from '@remotion/google-fonts/SourceSerif4'
+import { getInfo as sourceSerifInfo } from '@remotion/google-fonts/SourceSerif4'
+import { loadFontFromInfo } from '@remotion/google-fonts/from-info'
 import { cancelRender, continueRender, delayRender, getRemotionEnvironment } from 'remotion'
 import type { BrandKitTokens } from '@boom-busters/schemas'
 import { assertKnownFamily, googleFontsHref, nearestWeight } from './catalog'
@@ -22,8 +23,14 @@ const LOADERS: Record<string, () => { waitUntilDone: () => Promise<unknown> }> =
     loadArchivo('normal', { weights: ['500', '600', '700', '800'], subsets: ['latin'] }),
   'JetBrains Mono': () =>
     loadJetBrainsMono('normal', { weights: ['400', '500', '600', '700'], subsets: ['latin'] }),
+  // Registered under Google's name, not the package's "Source Serif Four":
+  // everything that sets this face asks for "Source Serif 4", and until
+  // decision 580 the headline card drew in whatever serif the machine had.
   'Source Serif 4': () =>
-    loadSourceSerif('normal', { weights: ['400', '600', '700'], subsets: ['latin'] }),
+    loadFontFromInfo({ ...sourceSerifInfo(), fontFamily: 'Source Serif 4' }, 'normal', {
+      weights: ['400', '600', '700'],
+      subsets: ['latin'],
+    }),
 }
 
 /**

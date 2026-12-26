@@ -14,7 +14,10 @@ function stubLoader(name: string) {
 vi.mock('@remotion/google-fonts/Inter', () => ({ loadFont: stubLoader('Inter') }))
 vi.mock('@remotion/google-fonts/Archivo', () => ({ loadFont: stubLoader('Archivo') }))
 vi.mock('@remotion/google-fonts/JetBrainsMono', () => ({ loadFont: stubLoader('JetBrains Mono') }))
-vi.mock('@remotion/google-fonts/SourceSerif4', () => ({ loadFont: stubLoader('Source Serif 4') }))
+vi.mock('@remotion/google-fonts/SourceSerif4', () => ({ getInfo: () => ({}) }))
+vi.mock('@remotion/google-fonts/from-info', () => ({
+  loadFontFromInfo: (info: { fontFamily: string }) => stubLoader(info.fontFamily)(),
+}))
 vi.mock('remotion', () => ({
   delayRender: remotion.delayRender,
   continueRender: remotion.continueRender,
