@@ -649,6 +649,21 @@ export async function planPointShots(
   }))
   // Graphics and pictures are paced now, so the studio shows the cut the render makes.
   const shots = pacePointShots(unpaced, narration.words, narration.narrationEndMs, pictures).shots
+  if (pictures === 'graphics') {
+    // Pacing can move a graphic planned just before the sign-off into it, where it would be
+    // designed, paid for and never seen. The one before it runs on instead.
+    while (signOff > 0 && shots.length > 1 && shots.at(-1)!.startWord >= signOff) shots.pop()
+    // Every shot here is a graphic to be designed, so one that is gone is said on the card.
+    const left = new Set<unknown>(shots.flatMap((shot) => [shot.slot, shot.pending]))
+    unpaced.forEach((shot, index) => {
+      if (left.has(shot.slot ?? shot.pending)) return
+      repairs.push({
+        action: 'dropped',
+        field: `shot ${index + 1}`,
+        reason: 'a graphic with too little time on screen to be read',
+      })
+    })
+  }
   // The last graphic plays on under the end card, but its motion is timed to the words before
   // the sign-off: a beat waiting for "tap the linked video" would land where nobody sees it.
   const last = shots.at(-1)

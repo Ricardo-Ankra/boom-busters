@@ -403,9 +403,24 @@ describeDb('point-short-runner', () => {
     // The setting is on the channel, which seeding does not reset.
     afterEach(() => choose('film'))
 
+    /** The fixture design under a name of its own: one design shown twice running is joined. */
+    const distinct = () => {
+      let made = 0
+      designer.designGraphic.mockImplementation(async (...args: unknown[]) => {
+        const result = await (designer.real as (...a: unknown[]) => Promise<{ code?: object }>)(
+          ...args,
+        )
+        made += 1
+        return result.code
+          ? { ...result, code: { ...result.code, title: `Graphic ${made}` } }
+          : result
+      })
+    }
+
     it('builds a Short whose every shot is a graphic', { timeout: 180_000 }, async () => {
       await storeApprovedSet()
       await choose('graphics')
+      distinct()
 
       const { result } = await engine.execute({ events: buildEvent(POINT_IDS[0]!) })
 
@@ -414,9 +429,9 @@ describeDb('point-short-runner', () => {
       const plan = PointPlanRecordSchema.parse(row!.pointPlan)
       expect(plan.pictures).toBe('graphics')
       const timeline = TimelineSchema.parse(row!.sourceTimeline)
-      expect(timeline.slots.map((slot) => slot.payload.kind)).toEqual(
-        timeline.slots.map(() => 'graphic-code'),
-      )
+      expect(timeline.slots.length).toBeGreaterThan(2)
+      expect(timeline.slots).toHaveLength(designer.designGraphic.mock.calls.length)
+      expect(timeline.slots.every((slot) => slot.payload.kind === 'graphic-code')).toBe(true)
       // No picture was bought: a graphic is designed, not generated.
       expect(generate).not.toHaveBeenCalled()
     })
@@ -427,6 +442,7 @@ describeDb('point-short-runner', () => {
       async () => {
         await storeApprovedSet()
         await choose('graphics')
+        distinct()
         designer.designGraphic.mockResolvedValueOnce({
           ok: false,
           issue: 'the figure is not cited',
@@ -440,6 +456,7 @@ describeDb('point-short-runner', () => {
         const stills = plan.shots.filter((shot) => shot.slot?.payload.kind === 'image')
         expect(stills).toHaveLength(1)
         expect(stills[0]!.graphicBrief).toBeDefined()
+        expect(plan.shots).toHaveLength(designer.designGraphic.mock.calls.length)
         const notes = noticesFor(await listProjectNotices(db, FIXTURE_PROJECT_ID), 'short', row!.id)
         expect(notes.map((note) => note.message).join(' ')).toMatch(
           /is a still: its graphic could not be made/,

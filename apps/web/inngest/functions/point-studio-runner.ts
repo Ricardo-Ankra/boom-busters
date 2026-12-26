@@ -27,7 +27,7 @@ import type {
 import { NonRetriableError } from 'inngest'
 import { db } from '@/lib/db'
 import { notify } from '@/lib/notify'
-import { recordRepairs } from '@/lib/notices'
+import { recordRepairs, retireNotices } from '@/lib/notices'
 import { inngest } from '../client'
 import { events } from '../events'
 import {
@@ -38,7 +38,7 @@ import {
   voicedParagraph,
 } from '../lib/point-build'
 import type { PendingOutcome } from '../lib/point-build'
-import { designShortGraphics, isShot } from '../lib/point-design'
+import { designShortGraphics, isShot, isStaleStillLine } from '../lib/point-design'
 import type { GraphicShotKey, PendingGraphicKey } from '../lib/point-design'
 
 /**
@@ -340,6 +340,11 @@ export const pointStudioRunner = inngest.createFunction(
             : candidate,
         )
         await updateShort(db, shortId, { pointPlan: { ...current.data, shots } })
+        if (fallback) {
+          await retireNotices({ projectId, subject: 'short', subjectId: shortId }, (message) =>
+            isStaleStillLine(message, shots),
+          )
+        }
         await settlePointWork(db, shortId, null)
         await notify({
           kind: 'heads-up',

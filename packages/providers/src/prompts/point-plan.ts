@@ -1,6 +1,7 @@
 import {
   CropFocusSchema,
   GRAPHIC_INTENT_REFS_MAX,
+  POINT_GRAPHIC_IDEA_MAX,
   PointShotMotionSchema,
   SHORT_RULES,
   ValidationError,
@@ -17,7 +18,7 @@ import { z } from 'zod'
 import { fillSlots, literalBibleText } from './bible'
 import { formatIssues, parseJsonCompletion } from './json'
 import { WHOLE_MEMORY_RULE } from './medium-swaps'
-import { ignoreRepairs } from './repair'
+import { ignoreRepairs, trimText } from './repair'
 import { peopleRules, referencesPrefix } from './shotlist'
 import type { Note } from './repair'
 import { outputBudget } from '../llm/types'
@@ -294,9 +295,10 @@ Every shot is a designed graphic, from the first frame to the end card. There ar
 The opening:
 - The first shot starts at word 0 and is what stops someone scrolling. It shows the Short's biggest number, large and moving from the first frame. When the script has no number, it shows the main claim as a drawn idea, never as a plain sentence. Give it the "punch" motion.
 - Say in its "idea" what is already on screen in the first half second. It must never open on an empty frame.
+- The opening graphic is the exception to the pacing below: its number is on screen from the start, before the voice says it. Do not stretch the shot to reach the sentence that says it; give it the opening line alone.
 
 Pacing:
-- A shot runs from its first word to the next shot's first word, so choose the words by their times below. Aim for 4 to 9 seconds a graphic. At most ${R.graphicsOnlyMax} graphics in all.
+- A shot runs from its first word to the next shot's first word, so choose the words by their times below. Aim for 4 to 9 seconds a graphic, and never under 4: the app drops one too short to read. At most ${R.graphicsOnlyMax} graphics in all.
 - Cut where a phrase starts: on the first word of a sentence, or the word after a comma, colon or semicolon. Never cut in the middle of a phrase.
 - A graphic animates in time with the words spoken over it: each figure lands as the narration says it. Give it every sentence that speaks its figures, as one shot.
 - The app keeps a graphic up ${settle} seconds after its last word so it can be read, taking that time from the next shot. So do not start a shot on a figure: leave a word or two before the first figure it draws.
@@ -306,7 +308,7 @@ Pacing:
 
 The graphics:
 - A library graphic is used by its number, exactly as listed. Never invent a number. Use one only when this script says what it draws; the app draws it again for the vertical frame.
-- A new graphic is {"kind": "graphic", "idea": string, "claims": [number], "fallback": string}. "idea" says what it must get across and what is drawn: objects, quantities, a sequence, a comparison, a place on a map. Never ask for a page of text or a list of sentences; the captions already carry the words.
+- A new graphic is {"kind": "graphic", "idea": string, "claims": [number], "fallback": string}. "idea" says what it must get across and what is drawn: objects, quantities, a sequence, a comparison, a place on a map. Never ask for a page of text or a list of sentences; the captions already carry the words. Write it in at most ${POINT_GRAPHIC_IDEA_MAX} characters.
 - "claims" lists the numbers of the claims below that it draws, at most ${GRAPHIC_INTENT_REFS_MAX}. A graphic that shows a figure cites the claim the figure comes from. A graphic over a line that states no figure may have an empty list, and then it shows no number at all.
 - "fallback" is a prompt for a single generated picture of the same moment, used only if the graphic cannot be drawn. Open it with the framing and the main subject ("Vertical 9:16 close-up of ..."). It shows a place, an object or a document, never a person.${
         input.bible.bible.medium === 'painting' ? `\n- ${WHOLE_MEMORY_RULE}` : ''
@@ -632,6 +634,8 @@ function parseGraphicsPointPlan(
     issues.push(`the plan has ${shots.length} graphics, over the limit of ${R.graphicsOnlyMax}`)
   }
 
+  // Words from the sign-off on are under the end card, so no graphic draws a figure said there.
+  const drawnTo = limits.bridgeWord ?? limits.wordCount
   const find = figureFinder(limits.words)
   for (const figure of figures) {
     const starts = find(figure)
@@ -642,13 +646,17 @@ function parseGraphicsPointPlan(
     }
     // With no claims to cite, the design's own fact check is what holds a number back.
     if (limits.claimCount === 0) continue
-    shots.forEach((shot, at) => {
-      if (shot.source.kind !== 'graphic' || shot.source.claims.length > 0) return
-      const to = shots[at + 1]?.startWord ?? limits.wordCount
-      if (starts.some((w) => w >= shot.startWord && w < to)) {
-        issues.push(`shot ${at + 1} draws '${figure}' but cites no claim for it`)
-      }
+    const over = shots.flatMap((shot, at) => {
+      const to = Math.min(shots[at + 1]?.startWord ?? drawnTo, drawnTo)
+      return starts.some((w) => w >= shot.startWord && w < to) ? [{ shot, at }] : []
     })
+    // A figure said twice is drawn once: a later graphic that cites nothing shows no number.
+    const cited = over.some(
+      ({ shot }) => shot.source.kind !== 'graphic' || shot.source.claims.length > 0,
+    )
+    if (over[0] && !cited) {
+      issues.push(`shot ${over[0].at + 1} draws '${figure}' but cites no claim for it`)
+    }
   }
   if (issues.length > 0) {
     throw new ValidationError(
@@ -663,12 +671,16 @@ function parseGraphicsPointPlan(
       reason: 'a graphic over the sign-off, which the end card covers',
     })
   }
-  return shots.map((shot) => ({
-    startWord: shot.startWord,
-    crop: shot.crop,
-    motion: shot.motion,
-    source: shot.source,
-  }))
+  return shots.map((shot, at) => {
+    let { source } = shot
+    // The stored plan holds a shorter idea than the answer may: a longer one would make the
+    // whole plan unreadable once saved.
+    if (source.kind === 'graphic' && source.idea.trim().length > POINT_GRAPHIC_IDEA_MAX) {
+      source = { ...source, idea: trimText(source.idea, POINT_GRAPHIC_IDEA_MAX) }
+      note({ action: 'trimmed', field: `shot ${at + 1}'s idea` })
+    }
+    return { startWord: shot.startWord, crop: shot.crop, motion: shot.motion, source }
+  })
 }
 
 /** What a film plan is checked against. */

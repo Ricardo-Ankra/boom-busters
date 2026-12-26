@@ -539,6 +539,14 @@ export async function designShortGraphics(
   }
 }
 
+/** A card line saying a still stands in for a graphic, which stops being true once one is drawn. */
+const STILL_LINE = /^Shot \d+ is a still: its graphic could not be made/
+
+/** Whether a line on the Short's card is one these shots no longer bear out. */
+export function isStaleStillLine(message: string, shots: readonly PointPlanShot[]): boolean {
+  return STILL_LINE.test(message) && !keptNotices(shots).includes(message)
+}
+
 /** What identifies a still across pacing: its stored file. A graphic has no such key. */
 function pictureKey(shot: PointPlanShot): string | null {
   const payload = shot.slot?.payload

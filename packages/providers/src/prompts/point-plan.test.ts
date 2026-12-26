@@ -1,4 +1,9 @@
-import { FIRST_CHANNEL_IN_USE, SHORT_RULES, ValidationError } from '@boom-busters/schemas'
+import {
+  FIRST_CHANNEL_IN_USE,
+  POINT_GRAPHIC_IDEA_MAX,
+  SHORT_RULES,
+  ValidationError,
+} from '@boom-busters/schemas'
 import type { PointScript } from '@boom-busters/schemas'
 import { describe, expect, it } from 'vitest'
 import { outputBudget } from '../llm/types'
@@ -704,6 +709,43 @@ describe('Graphics only (decision 581)', () => {
     expect(() => parsePointPlan(answer([g(0)], ['70%']), limits)).toThrow(
       /figure '70%' is not in the voiced words/,
     )
+  })
+
+  it('asks no citation for a figure said again in the sign-off, or drawn once already', () => {
+    const said = [...gl.words]
+    said[2] = '40'
+    said[27] = '40'
+    const inSignOff = { ...gl, words: said, bridgeWord: 25 }
+    expect(() => parsePointPlan(answer([g(0), g(12, [])], ['40']), inSignOff)).not.toThrow()
+    // Drawn with its claim in the first; the second mention shows no number.
+    said[14] = '40'
+    expect(() => parsePointPlan(answer([g(0), g(12, [])], ['40']), inSignOff)).not.toThrow()
+    expect(() => parsePointPlan(answer([g(0, []), g(12, [])], ['40']), inSignOff)).toThrow(
+      /shot 1 draws '40' but cites no claim/,
+    )
+  })
+
+  it('trims an idea to the length the stored plan holds, and says so', () => {
+    const long = `${'The pile of cash grows. '.repeat(40)}`.trim()
+    expect(long.length).toBeGreaterThan(POINT_GRAPHIC_IDEA_MAX)
+    const shot = g(0)
+    const { notes, note } = collect()
+    const shots = parsePointPlan(
+      answer([{ ...shot, source: { ...shot.source, idea: long } }]),
+      gl,
+      note,
+    )
+    const { source } = shots[0]!
+    if (source.kind !== 'graphic') throw new Error('unreachable')
+    expect(source.idea.length).toBeLessThanOrEqual(POINT_GRAPHIC_IDEA_MAX)
+    expect(source.idea.endsWith('.')).toBe(true)
+    expect(notes).toEqual([{ action: 'trimmed', field: "shot 1's idea" }])
+    expect(flat).toContain(`at most ${POINT_GRAPHIC_IDEA_MAX} characters`)
+  })
+
+  it('gives a graphic a least length, and exempts the opening from waiting for its figure', () => {
+    expect(flat).toContain('never under 4')
+    expect(flat).toContain('The opening graphic is the exception')
   })
 
   it('plans a script with no checked claims at all', () => {

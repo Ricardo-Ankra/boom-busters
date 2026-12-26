@@ -879,6 +879,39 @@ describe('planPointShots for New for the Short', () => {
     expect(result.plan.shots.at(-1)!.cueEndWord).toBe(bridgeWord - 1)
   })
 
+  it('says which graphics pacing dropped, and starts none over the sign-off', async () => {
+    vi.stubEnv('MOCK_PROVIDERS', '')
+    dbMocks.channelForProject.mockResolvedValue(newFrozen('graphics'))
+    const input = planInput()
+    const { narration, bridgeStartMs } = bridgeOf(input)
+    const bridgeWord = narration.findIndex((word) => word.startMs >= bridgeStartMs)
+    const graphic = (startWord: number) => ({
+      startWord,
+      crop: 'centre',
+      motion: 'static',
+      source: { kind: 'graphic', idea: `from ${startWord}`, claims: [1], fallback: 'a hall' },
+    })
+    answers.planPointShotsWith.mockResolvedValue({
+      // The second lasts two words; the last starts on the word before the sign-off.
+      shots: [graphic(0), graphic(20), graphic(22), graphic(bridgeWord - 1)],
+      repairs: [],
+    })
+
+    const result = await planPointShots('P', input)
+
+    if (!result.ok) throw new Error('expected a plan')
+    expect(result.plan.shots.every((shot) => shot.startWord < bridgeWord)).toBe(true)
+    const ideas = result.plan.shots.map((shot) =>
+      shot.pending?.kind === 'graphic' ? shot.pending.idea : null,
+    )
+    expect(ideas).toEqual(['from 0', 'from 22'])
+    expect(result.plan.shots.at(-1)!.cueEndWord).toBeLessThan(bridgeWord)
+    expect(result.repairs).toEqual([
+      expect.objectContaining({ action: 'dropped', field: 'shot 2' }),
+      expect.objectContaining({ action: 'dropped', field: 'shot 4' }),
+    ])
+  })
+
   it('plans Graphics only for a project with no checked claims', async () => {
     vi.stubEnv('MOCK_PROVIDERS', '1')
     dbMocks.channelForProject.mockResolvedValue(newFrozen('graphics'))

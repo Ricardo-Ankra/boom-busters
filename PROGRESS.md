@@ -17702,8 +17702,14 @@ This choice is how the idea gets tested.
       last graphic is timed to the words before it.
 - [x] A graphic that cannot be made becomes a still. The Short's card names the
       shot, and the studio offers **Redesign this graphic** on it.
-- [x] A plan remembers the choice it was made with, so switching the channel's
-      setting never makes an older Short warn about its pictures.
+- [x] A plan remembers the choice it was made with, so a Short made from now on is
+      checked by its own rules after the channel's setting changes.
+- [x] A redesign that succeeds takes its line off the Short's card.
+- [x] Reviewed by a fresh reader, whose six findings are fixed: an idea too long
+      for the stored plan is trimmed, a figure repeated in the sign-off asks for no
+      claim, a graphic too short to read is named on the card when it is dropped,
+      none is moved into the sign-off, the card line above, and the opening rule no
+      longer contradicts the pacing rules.
 - [x] The estimate prices eight designs and no stills.
 
 Decisions made: a film graphic is reused only when it was designed in code, not a
@@ -17711,7 +17717,10 @@ chart card, because only the designed ones move with the words. A graphic here
 cites six claims at most, the limit the stored brief can hold.
 
 Known limit: untried on real models. Each graphic is designed and reviewed on its
-own, so a Short of eight takes longer to build than one of three.
+own, so a Short of eight takes longer to build than one of three. In mock mode
+every new graphic is the same fixture, so neighbours join into one shot and a mock
+Short shows fewer graphics than a real one. A New for the Short plan made
+before this deploy is read as a film plan once its channel moves to Graphics only.
 
 **Ships with the Vercel deploy.** No migration, no stack deploy, no
 `deploy:remotion`.

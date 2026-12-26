@@ -10,8 +10,10 @@ import {
   getShort,
   insertTimeline,
   latestTimeline,
+  listProjectNotices,
   notices,
   renders,
+  replaceNotices,
   requireTestDatabase,
   scripts,
   seed,
@@ -29,6 +31,7 @@ import {
   DEFAULT_SETTINGS,
   EMPTY_BIBLE,
   FIRST_CHANNEL_ID,
+  noticesFor,
   PointFetchesRecordSchema,
   PointPlanRecordSchema,
   PointScriptRecordSchema,
@@ -589,12 +592,26 @@ describeDb('point-studio-runner', () => {
       { timeout: 120_000 },
       async () => {
         const before = await withFallback()
+        await replaceNotices(
+          db,
+          { projectId: FIXTURE_PROJECT_ID, subject: 'short', subjectId: shortId },
+          [
+            { kind: 'trimmed', message: 'Trimmed to fit: the title.' },
+            {
+              kind: 'stopped',
+              message: 'Shot 2 is a still: its graphic could not be made: the figure is not cited',
+            },
+          ],
+        )
         drawing('designed')
         expect(await claim('graphic')).toBe(true)
 
         const { result } = await engine.execute(request('graphic', 'Larger.', 1))
 
         expect(result).toMatchObject({ outcome: 'redesigned', shot: 1 })
+        // The line that sent the owner here is no longer true; the others still are.
+        const left = noticesFor(await listProjectNotices(db, FIXTURE_PROJECT_ID), 'short', shortId)
+        expect(left.map((notice) => notice.message)).toEqual(['Trimmed to fit: the title.'])
         const [, input] = designShortGraphics.mock.calls[0]!
         expect(input).toMatchObject({
           only: { pending: { kind: 'graphic', idea: IDEA } },
@@ -649,11 +666,18 @@ describeDb('point-studio-runner', () => {
           await updateShort(db, shortId, {
             pointPlan: {
               ...plan,
-              shots: plan.shots.map((shot, at) => {
-                if (at !== 1) return shot
-                const { graphicBrief: _b, shortDesign: _d, ...rest } = shot
-                return rest
-              }),
+              // Another failed graphic's still, so only the picture tells the two apart.
+              shots: plan.shots.map((shot, at) =>
+                at === 1
+                  ? {
+                      ...shot,
+                      slot: {
+                        ...shot.slot!,
+                        payload: { kind: 'image' as const, src: { r2Key: 'mock/other.png' } },
+                      },
+                    }
+                  : shot,
+              ),
             },
           })
           return designed(...args)
@@ -664,7 +688,7 @@ describeDb('point-studio-runner', () => {
 
         expect(result).toMatchObject({ outcome: 'skipped', reason: 'shot changed' })
         const plan = PointPlanRecordSchema.parse((await stored()).pointPlan)
-        expect(isStill(plan.shots[1]!)).toBe(true)
+        expect(plan.shots[1]!.slot!.payload).toMatchObject({ src: { r2Key: 'mock/other.png' } })
       },
     )
 
