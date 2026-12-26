@@ -1,7 +1,7 @@
 # Publish screen redesign: a list of videos and steps
 
 Date: 2026-12-26. Layout approved by the owner on a clickable mock-up the same
-day. This document is waiting for the owner's approval; nothing is built yet.
+day. Approved by the owner on 2026-12-26.
 Follows the Publish stage audit and decisions 575 and 579.
 
 Mock-up (private to the owner): https://claude.ai/artifact/7pntj4vA9xJeGgQArSMPeJ
