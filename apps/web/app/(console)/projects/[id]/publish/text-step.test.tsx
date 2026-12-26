@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { FILM_ID, filmItem, SHORT_ID, shortItem } from '@/lib/publish-item.fixture'
 import { actions, resetActions, toast } from './test-actions'
-import { bar, list, purple, readyShort, show, title, waiting } from './test-screen'
+import { bar, list, placed, purple, readyShort, show, title, waiting } from './test-screen'
 import type { RecordPatch } from './test-screen'
 
 beforeEach(resetActions)
@@ -84,6 +84,39 @@ describe('titles', () => {
     expect(actions.chooseTitleAction).toHaveBeenCalledWith('c')
     await press('Test 2: Title b')
     expect(actions.takeTitleOutAction).toHaveBeenCalledWith('b')
+  })
+
+  it('asks before it takes out a title that is on more than one pair (decision 585)', async () => {
+    const on = (pairs: [string, string][]) =>
+      filmItem({ record: { ...placed(pairs), descriptionBody: '' } })
+    const { refreshWith } = show([
+      on([
+        ['a', 'p1'],
+        ['a', 'p2'],
+        ['a', 'p3'],
+      ]),
+    ])
+    await press('On the video: Title a')
+    expect(actions.takeTitleOutAction).not.toHaveBeenCalled()
+    expect(bar().getByRole('status')).toHaveTextContent(
+      '"Title a" is on three pairs. Taking it out removes all three. The pictures stay.',
+    )
+    await answer('Take it out')
+    expect(actions.takeTitleOutAction).toHaveBeenCalledExactlyOnceWith('a')
+
+    refreshWith([
+      on([
+        ['a', 'p1'],
+        ['b', 'p2'],
+        ['b', 'p3'],
+      ]),
+    ])
+    await press('Test 2: Title b')
+    expect(bar().getByRole('status')).toHaveTextContent(
+      '"Title b" is on two pairs. Taking it out removes both. The pictures stay.',
+    )
+    await press('On the video: Title a')
+    expect(actions.takeTitleOutAction).toHaveBeenLastCalledWith('a')
   })
 
   it('with three chosen the others wait, and say why', () => {
