@@ -162,7 +162,7 @@ function props(overrides: Partial<Parameters<typeof PreviewScreen>[0]> = {}) {
 }
 
 describe('PreviewScreen', () => {
-  it('says what the film gets wrong, and blocks the master on a fault alone (decision 574)', () => {
+  it('says what the film gets wrong, and blocks the master on a fault alone (decision 582)', () => {
     const notes = ['the opening averages 5.0 s a shot against 2.5 s']
     const { unmount } = render(
       <PreviewScreen {...props({ checks: { fault: undefined, notes } })} />,

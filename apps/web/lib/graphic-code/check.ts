@@ -157,7 +157,7 @@ export function graphicCodeIssue(
     motion?: MotionIdentity
     /** The frames the design plays in: both by default, the 9:16 alone for a Short's own (decision 476). */
     frames?: GraphicFrameSet
-    /** A documentary's 16:9 frame has no caption band (decision 574): other films keep theirs. */
+    /** A documentary's 16:9 frame has no caption band (decision 582): other films keep theirs. */
     fullFrame?: boolean
   } = {},
 ): { code: GraphicCode } | { issue: string } {

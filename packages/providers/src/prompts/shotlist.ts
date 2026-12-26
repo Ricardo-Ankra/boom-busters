@@ -83,15 +83,15 @@ const graphicIntentRules = (beat: string): string => `${beat}
   first, and is empty when the beat rests on none. "intent" is at most ${GRAPHIC_INTENT_MAX} characters.`
 
 export const GRAPHIC_INTENT_RULES = graphicIntentRules(ANY_BEAT)
-/** The same rules for a documentary, whose graphics never retype the narrator (decision 574). */
+/** The same rules for a documentary, whose graphics never retype the narrator (decision 582). */
 export const DOCUMENTARY_INTENT_RULES = graphicIntentRules(EARNED_BEAT)
 
-/** The share of a documentary's narration its drawn shots should carry, and the most (decision 574). */
+/** The share of a documentary's narration its drawn shots should carry, and the most (decision 582). */
 export const DRAWN_SHARE_AIM = 0.2
 export const DRAWN_SHARE_MAX = 1 / 3
 
 /**
- * A documentary's rules for what is on screen (decision 574). The review of
+ * A documentary's rules for what is on screen (decision 582). The review of
  * the Mistral film found the pictures repeating the narrator: drawn shots took
  * more than a third of it, many of them the spoken sentence set in type, and
  * the same few rooms came back all film.
@@ -465,7 +465,7 @@ export function buildShotListRequest(input: {
   protagonist?: string
   /** The format's shot hold, a multiplier on the minimums; absent means 1. */
   shotHold?: number
-  /** The film tells a plot (`filmIsDocumentary`): its picture rules are sent (decision 574). */
+  /** The film tells a plot (`filmIsDocumentary`): its picture rules are sent (decision 582). */
   documentary?: boolean
   /** The format's fast opening; absent or null means the film is planned at one pace. */
   opening?: OpeningPace | null

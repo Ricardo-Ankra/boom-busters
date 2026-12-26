@@ -29,7 +29,7 @@ export function StockClip({
   trimStartMs?: number
   crop?: CropFocus
   /**
-   * Play the clip's own sound, for this many frames (decision 574). Only
+   * Play the clip's own sound, for this many frames (decision 582). Only
    * `ClipShot` asks, and only where the compiler stopped the narration.
    */
   heardFrames?: number

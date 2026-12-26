@@ -70,7 +70,7 @@ export interface RetypeInput {
    * intent, may show them.
    */
   logos?: readonly string[]
-  /** The film tells a plot (`filmIsDocumentary`): its graphics never retype the narrator (decision 574). */
+  /** The film tells a plot (`filmIsDocumentary`): its graphics never retype the narrator (decision 582). */
   documentary?: boolean
 }
 

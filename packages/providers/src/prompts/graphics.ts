@@ -142,12 +142,12 @@ export interface GraphicDesignInput {
   motion?: MotionIdentity
   /** A painted film, or one on the house paper ground: its graphics are told. Absent adds nothing. */
   painted?: PaintedGraphics
-  /** The film tells a plot (`filmIsDocumentary`): its graphics never retype the narrator (decision 574). */
+  /** The film tells a plot (`filmIsDocumentary`): its graphics never retype the narrator (decision 582). */
   documentary?: boolean
 }
 
 /**
- * Added after the seven rules for a documentary (decision 574). On the
+ * Added after the seven rules for a documentary (decision 582). On the
  * Mistral film a drawn shot in three was the narrator's sentence set in type
  * as it was spoken, which shows the viewer nothing they are not hearing.
  */
@@ -161,7 +161,7 @@ const DOCUMENTARY_GRAPHIC_RULES = `
    second, and the build goes on from there. One small line of type on an empty ground
    for a second or more is a black screen to the viewer.`
 
-/** What the insets mean where the 16:9 frame has a caption band, and where it has none (decision 574). */
+/** What the insets mean where the 16:9 frame has a caption band, and where it has none (decision 582). */
 const SAFE_AREA_BAND = `The
   captions sit below the bottom inset.`
 const SAFE_AREA_FULL = `In

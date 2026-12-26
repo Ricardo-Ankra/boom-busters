@@ -495,7 +495,7 @@ export function scriptLint(
       rhetoricalQuestions(sentences, questionAllowance, explains && chapter.index > 0),
     )
     if (explains) push(chapter.index, recordWords(sentences))
-    // Only a documentary's writer is told how to attribute (decision 574).
+    // Only a documentary's writer is told how to attribute (decision 582).
     if (!explains && opening?.intent !== 'calm') {
       push(chapter.index, namelessSources(sentences))
       push(chapter.index, attributionBudget(chapter.contentMd, sentences))

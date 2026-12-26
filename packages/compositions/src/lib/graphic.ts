@@ -93,7 +93,7 @@ const FIGURE_LABEL_GAP_PX = 6
  * owner saw graphic text under both on the WeWork Shorts.
  *
  * A film shows no burned-in captions unless the owner turns them on, so
- * `captions: false` gives a 16:9 frame its caption band back (decision 574):
+ * `captions: false` gives a 16:9 frame its caption band back (decision 582):
  * graphics on the Mistral film sat high with a fifth of the frame empty under
  * them. A 9:16 frame keeps the band whatever the option says.
  */

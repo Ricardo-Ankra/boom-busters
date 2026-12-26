@@ -249,7 +249,7 @@ export function compileShortTimeline(input: ShortCompileInput): Timeline {
       const startMs = Math.max(0, slot.startMs - windowStart)
       const endMs = Math.min(slot.startMs + slot.durationMs, windowEnd) - windowStart
       // A window that opens or closes inside the heard stretch would play part
-      // of a sentence, so there the clip is silent (decision 574).
+      // of a sentence, so there the clip is silent (decision 582).
       const [heard] = heardSpans([slot])
       const cutHeard =
         heard !== undefined &&
@@ -277,7 +277,7 @@ export function compileShortTimeline(input: ShortCompileInput): Timeline {
   }
 
   // YouTube blocks a Short of more than a minute worldwide while a claim on it is
-  // active, so footage the film only discusses stays out of one (decision 574).
+  // active, so footage the film only discusses stays out of one (decision 582).
   if (
     durationMs > CLAIMABLE_SHORT_MAX_MS &&
     slots.some((slot) => 'commentary' in slot.payload && slot.payload.commentary)

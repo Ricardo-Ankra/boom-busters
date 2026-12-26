@@ -1136,7 +1136,7 @@ describe('brand look graphicGround', () => {
   })
 })
 
-/** A clip that is heard (decision 574): the narrator stops, the person speaks, the narrator goes on. */
+/** A clip that is heard (decision 582): the narrator stops, the person speaks, the narrator goes on. */
 describe('a clip with its own sound', () => {
   const sound = { fromMs: 20_000, durationMs: 6_000, subtitle: 'We are not a French Google.' }
   const withClip = (over: Partial<CompileSlot> = {}): CompileInput => {

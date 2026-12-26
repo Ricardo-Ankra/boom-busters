@@ -323,7 +323,7 @@ describe('slotPlan', () => {
     expect(media?.externalUrl).toBeUndefined()
   })
 
-  it('carries an upload’s sound, its source line and what the Shorts must know (decision 574)', () => {
+  it('carries an upload’s sound, its source line and what the Shorts must know (decision 582)', () => {
     const upload = (rights: SlotCandidate['rights'], over: Partial<SlotCandidate> = {}) =>
       slotPlan({
         slots: [

@@ -2889,7 +2889,7 @@ describe('narration spelt out for the listener (decision 557)', () => {
   })
 })
 
-describe('which facts name their source aloud (decision 574)', () => {
+describe('which facts name their source aloud (decision 582)', () => {
   const chapters = (intent?: 'calm', bible = FIRST_CHANNEL_IN_USE) =>
     buildChapterRequest({
       bible,

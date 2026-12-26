@@ -940,7 +940,7 @@ describe('craftWarning', () => {
   })
 })
 
-describe('filmIsDocumentary (decision 574)', () => {
+describe('filmIsDocumentary (decision 582)', () => {
   it('is a tension film that tells a plot, never a calm one or one that explains', () => {
     expect(filmIsDocumentary('tension', { researchProfile: 'investigation' })).toBe(true)
     expect(filmIsDocumentary(undefined, undefined)).toBe(true)

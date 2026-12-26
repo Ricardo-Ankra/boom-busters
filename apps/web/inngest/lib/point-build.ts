@@ -150,7 +150,7 @@ export function planLibrary(
 ): { entries: PlanLibraryEntry[]; slots: TimelineSlot[] } {
   const chapterIds = masterChapterIds(master)
   const segments = [...master.narration].sort((a, b) => a.startMs - b.startMs)
-  // Footage the film only discusses never travels into a Short (decision 574).
+  // Footage the film only discusses never travels into a Short (decision 582).
   const slots = master.slots.filter((slot) => !isCommentary(slot))
 
   const entries = slots.map((slot, ref): PlanLibraryEntry => {

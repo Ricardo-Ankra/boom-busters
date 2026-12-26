@@ -1,7 +1,7 @@
 import sharp from 'sharp'
 
 /**
- * How much of a frame a graphic has drawn (decision 574): the share of pixels
+ * How much of a frame a graphic has drawn (decision 582): the share of pixels
  * that stand clear of the ground, which is whatever brightness most of the
  * frame has. A few small words on a dark ground are under 2%, and that is what
  * a viewer and YouTube's own first frame both read as a black screen.
