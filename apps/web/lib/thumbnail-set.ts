@@ -17,6 +17,7 @@ import {
   listCastMembers,
   listDismissedCastNames,
   listShotSlots,
+  listPlaces,
   listThumbnails,
   listTitleCandidates,
   listVariants,
@@ -229,10 +230,11 @@ export async function planThumbnailSet(input: {
 
   // Read once, before the first planning call: the replacement call sees the same list.
   const frame = mocked ? null : await titleFrameFor(projectId, project, frozen)
-  const candidates = mocked
+  const ranked = mocked
     ? []
     : rankTitles(
         (await listTitleCandidates(db, publishRecordId)).map((candidate) => ({
+          id: candidate.id,
           text: candidate.text,
           score: candidate.score,
           scored: candidate.scoredAt !== null,
@@ -244,6 +246,14 @@ export async function planThumbnailSet(input: {
           people: members.filter((member) => member.kind === 'real').map((member) => member.name),
         }),
       )
+  // A chosen title still waiting for a picture leads, in the order of its place (decision 581).
+  const waiting = (await listPlaces(db, publishRecordId)).flatMap((place) =>
+    place.kind === 'waiting' ? [place.titleId] : [],
+  )
+  const candidates = [
+    ...waiting.flatMap((id) => ranked.filter((title) => title.id === id)),
+    ...ranked.filter((title) => !waiting.includes(title.id)),
+  ]
 
   const planned = async (wanted: number, held: ThumbnailIdea[]): Promise<PlannedPackage[]> => {
     if (mocked) {

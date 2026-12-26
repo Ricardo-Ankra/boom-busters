@@ -1,8 +1,11 @@
 // @vitest-environment node
 
 import {
+  addTitleCandidate,
   claimTextJob,
+  chooseTitle,
   getPublishRecord,
+  listPlaces,
   listTitleCandidates,
   mergePublishMetadata,
   requireTestDatabase,
@@ -115,7 +118,7 @@ describeDb('publish-text-runner (decision 579)', () => {
         textJob: { state: 'done', error: '' },
       })
       expect(draft.tags[0]).toBe('mustafa suleyman')
-      // Nothing is chosen for the owner.
+      // The chosen titles wait for their pictures, so none is on the video yet.
       expect(draft.title).toBeUndefined()
     })
   })
@@ -224,7 +227,7 @@ describeDb('publish-text-runner (decision 579)', () => {
     })
   })
 
-  it("keeps the owner's saved title and own phrase through a run", async () => {
+  it("keeps a Short's saved title and own phrase through a run", async () => {
     await withTextWorld({ brief: RESEARCH }, async (world) => {
       model([['Suleyman Left']])
       const own = {
@@ -237,13 +240,64 @@ describeDb('publish-text-runner (decision 579)', () => {
         weak: true,
         source: 'owner' as const,
       }
-      await mergePublishMetadata(db, world.recordId, { title: 'My title', searchPhrase: own })
-      await claimTextJob(db, world.recordId, STAMP, 'x')
-      await run(event(world))
-      expect(await draftOf('master', world.projectId)).toMatchObject({
+      await mergePublishMetadata(db, world.shortRecordId, { title: 'My title', searchPhrase: own })
+      await claimTextJob(db, world.shortRecordId, STAMP, 'x')
+      await run(event(world, { targetType: 'short', targetId: world.shortId }))
+      expect(await draftOf('short', world.shortId)).toMatchObject({
         title: 'My title',
         searchPhrase: own,
       })
+    })
+  })
+
+  it('a full run chooses the best three for a film with nothing chosen', async () => {
+    await withTextWorld({ brief: RESEARCH }, async (world) => {
+      model([
+        ['Suleyman a', 'Suleyman b'],
+        ['Suleyman c', 'Suleyman d'],
+      ])
+      await claimTextJob(db, world.recordId, STAMP, 'x')
+      await run(event(world))
+      const titles = await listTitleCandidates(db, world.recordId)
+      const best = [...titles].sort((a, b) => b.score! - a.score!).slice(0, 3)
+      const chosen = (await listPlaces(db, world.recordId)).map((place) => place.titleId)
+      expect(chosen).toHaveLength(3)
+      expect(chosen.map((id) => titles.find((t) => t.id === id)!.score)).toEqual(
+        best.map((t) => t.score),
+      )
+    })
+  })
+
+  it("a full run leaves the owner's choice alone", async () => {
+    await withTextWorld({ brief: RESEARCH }, async (world) => {
+      const mine = await addTitleCandidate(db, world.recordId, { text: 'Mine', origin: 'owner' })
+      if (!mine.ok) throw new Error('setup failed')
+      await chooseTitle(db, world.recordId, mine.row.id)
+      model([['Suleyman a', 'Suleyman b']])
+      await claimTextJob(db, world.recordId, STAMP, 'x')
+      await run(event(world))
+      expect((await listPlaces(db, world.recordId)).map((p) => p.titleId)).toEqual([mine.row.id])
+    })
+  })
+
+  it("a full run chooses a Short's best title, and keeps a saved one", async () => {
+    await withTextWorld({ brief: RESEARCH }, async (world) => {
+      const again = new Date(STAMP.getTime() + 1)
+      const short = (requestedAt: Date) =>
+        event(world, {
+          targetType: 'short',
+          targetId: world.shortId,
+          requestedAt: requestedAt.toISOString(),
+        })
+      model([['Suleyman a', 'Suleyman b', 'Suleyman c']])
+      await claimTextJob(db, world.shortRecordId, STAMP, 'x')
+      await run(short(STAMP))
+      expect((await draftOf('short', world.shortId)).title).toBe('Suleyman c')
+
+      model([['Suleyman d', 'Suleyman e', 'Suleyman f']])
+      await claimTextJob(db, world.shortRecordId, again, 'x')
+      await run(short(again))
+      expect((await draftOf('short', world.shortId)).title).toBe('Suleyman c')
     })
   })
 })

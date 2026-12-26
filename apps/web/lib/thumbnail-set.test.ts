@@ -1,6 +1,7 @@
 // @vitest-environment node
 
 import {
+  chooseTitle,
   costLedger,
   deleteCastMember,
   dismissCastMember,
@@ -275,6 +276,7 @@ describeDb('thumbnail set (mock mode)', () => {
     tests.intent = null
     await db.delete(publishVariants).where(eq(publishVariants.publishRecordId, recordId))
     await resyncOnVideo(db, recordId)
+    await mergePublishMetadata(db, recordId, {}, ['waitingTitles'])
     await db.delete(titleCandidates).where(eq(titleCandidates.publishRecordId, recordId))
     await db.delete(thumbnails).where(eq(thumbnails.publishRecordId, recordId))
     await setThumbnailSettings(originalThumbnails)
@@ -561,6 +563,38 @@ describeDb('thumbnail set (mock mode)', () => {
         '"The higher one" (VidIQ 74)',
         '"The lower one" (VidIQ 55)',
         '"Not scored yet" (not scored)',
+      ])
+    })
+
+    it('the set is planned with the chosen titles first', async () => {
+      const scored = (text: string, score: number) => ({
+        publishRecordId: recordId,
+        text,
+        origin: 'search' as const,
+        score,
+        scoredAt: new Date(),
+      })
+      const rows = await db
+        .insert(titleCandidates)
+        .values([scored('The best score', 80), scored('Chosen one', 50), scored('Chosen two', 60)])
+        .returning()
+      const idOf = (text: string) => rows.find((row) => row.text === text)!.id
+      await chooseTitle(db, recordId, idOf('Chosen one'))
+      await chooseTitle(db, recordId, idOf('Chosen two'))
+      answer.callForAnswer.mockResolvedValue({
+        ok: true,
+        value: [planned('object'), planned('moment'), planned('figure')],
+        calls: 1,
+      })
+      await planThumbnailSet({ projectId: FIXTURE_PROJECT_ID, publishRecordId: recordId })
+      const { messages } = answer.callForAnswer.mock.calls[0]![0].request as {
+        messages: { content: string }[]
+      }
+      const written = messages.find((m) => m.content.startsWith('Titles already written'))!.content
+      expect(written.split('\n').slice(1, 4)).toEqual([
+        '"Chosen one" (VidIQ 50)',
+        '"Chosen two" (VidIQ 60)',
+        '"The best score" (VidIQ 80)',
       ])
     })
 
