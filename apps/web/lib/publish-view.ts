@@ -84,7 +84,7 @@ export function uploadDescription(
   const record = item.record
   const glosses = text.glosses ?? record?.chapterGlosses ?? {}
   return composeDescription({
-    body: text.body ?? record?.descriptionBody ?? model.hook,
+    body: (text.body ?? record?.descriptionBody ?? '').trim() || model.hook,
     chapters: isFilm(item)
       ? model.chapters.map((chapter) => ({ ...chapter, gloss: glosses[chapter.id] }))
       : [],

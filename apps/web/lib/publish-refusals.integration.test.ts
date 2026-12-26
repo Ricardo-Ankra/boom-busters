@@ -25,8 +25,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { schedulePublish } from '@/app/(console)/projects/[id]/publish-actions'
 import { db } from './db'
 import { publishModel } from './publish-review'
-import { viewOf } from './publish-view'
+import { uploadDescription, viewOf } from './publish-view'
 import type { MissingKey } from './publish-view'
+import { composeUploadText } from './upload-text'
 
 /**
  * Every reason the server refuses a schedule for is on the screen before the
@@ -261,5 +262,20 @@ describeDb('what the server refuses, the screen already says', () => {
     // Another moment: the film holds the first.
     const later = new Date(Date.now() + 4 * 86_400_000).toISOString()
     expect(await schedulePublish('short', id, later)).toEqual({ ok: true })
+  })
+
+  it('a film whose description was emptied goes out with the opening, as the screen warns', async () => {
+    const { recordId } = await film()
+    await mergePublishMetadata(db, recordId, { descriptionBody: '  ' })
+    const model = await publishModel(db, projectId, { presign: null })
+    const item = model.items[0]!
+    const composed = await composeUploadText(db, {
+      type: 'master',
+      projectId,
+      metadata: { descriptionBody: '  ' },
+    })
+    expect(composed).toMatchObject({ ok: true, description: expect.stringContaining(HOOK) })
+    expect(uploadDescription(item, model).description).toContain(HOOK)
+    expect(viewOf(item, model, new Date()).warnings[0]).toMatch(/the script's opening/)
   })
 })
