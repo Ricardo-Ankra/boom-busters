@@ -3,7 +3,8 @@
 import {
   getPublishRecord,
   latestTimeline,
-  mergePublishMetadata,
+  recordTextSent,
+  sentTextOf,
   type PublishRecordRow,
 } from '@boom-busters/db'
 import { mockProvidersEnabled } from '@boom-busters/providers'
@@ -98,7 +99,7 @@ export async function compareWithYoutube(
 
   const same = sameVideoText(live, next)
   if (same && target.record.metadata['youtubeTextPending'] === true) {
-    await mergePublishMetadata(db, target.record.id, { youtubeTextPending: false })
+    await recordTextSent(db, target.record.id, sentTextOf(target.record.metadata), next.description)
     revalidatePath(`/projects/${target.projectId}`)
   }
   return {
@@ -145,11 +146,9 @@ export async function updateOnYoutube(
     if (!written.ok) return { ok: false, error: written.error ?? 'YouTube refused the text.' }
   }
 
-  // Only after YouTube accepted: the record says what the video carries.
-  await mergePublishMetadata(db, target.record.id, {
-    description: next.description,
-    youtubeTextPending: false,
-  })
+  // Only after YouTube accepted: the record says what the video carries. Text
+  // saved meanwhile, in another tab, is not there yet and stays a To do.
+  await recordTextSent(db, target.record.id, sentTextOf(target.record.metadata), next.description)
   revalidatePath(`/projects/${target.projectId}`)
   return { ok: true }
 }

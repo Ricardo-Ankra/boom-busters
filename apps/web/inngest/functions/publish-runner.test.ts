@@ -564,6 +564,122 @@ describeDb('publish-runner', () => {
       },
     )
 
+    describe('text saved between the checks and the start (decision 585)', () => {
+      /** The checks have passed and the record is not taken yet: the draft is still open. */
+      const savedInBetween = (recordId: string, patch: Record<string, unknown>) => ({
+        id: 'check-budget',
+        handler: async () => {
+          await mergePublishMetadata(db, recordId, patch)
+          return { ok: true, wakeAtIso: null }
+        },
+      })
+
+      it('is what goes up', { timeout: 120_000 }, async () => {
+        await doneMasterRender()
+        const record = await draftRecord('master', FIXTURE_PROJECT_ID, {
+          uploadedThumbKeys: ['boom-busters/thumbs/a.png'],
+        })
+        await engine.executeStep('submit-upload', {
+          events: requestedEvent('master', FIXTURE_PROJECT_ID),
+          steps: [
+            savedInBetween(record.id, {
+              title: 'Saved in between',
+              descriptionBody: 'The last words.',
+              tags: ['last tag'],
+            }),
+          ],
+        })
+        const job = broker.submitMediaJob.mock.calls[0]![0] as Record<string, unknown>
+        expect(job['title']).toBe('Saved in between')
+        expect(job['description']).toMatch(/^The last words\./)
+        expect(job['tags']).toEqual(['last tag'])
+        const stored = await getPublishRecord(db, 'master', FIXTURE_PROJECT_ID)
+        expect(stored?.metadata['description']).toBe(job['description'])
+      })
+
+      /** The whole live path, with the wait for the upload answered at once. */
+      async function uploaded(
+        steps: { id: string; handler: () => unknown }[],
+        meanwhile: () => Promise<void> = async () => {},
+      ) {
+        const answering = new InngestTestEngine({
+          function: publishRunner,
+          transformCtx: (ctx) => ({
+            ...ctx,
+            step: {
+              ...ctx.step,
+              waitForEvent: (async () => {
+                await meanwhile()
+                return {
+                  name: 'media/job.completed',
+                  data: {
+                    projectId: FIXTURE_PROJECT_ID,
+                    jobId: newId<'run'>(),
+                    kind: 'upload-youtube',
+                    ok: true,
+                    result: { videoId: 'vid1', status: 'uploaded' },
+                  },
+                }
+              }) as never,
+            },
+          }),
+        })
+        const { result } = await answering.execute({
+          events: requestedEvent('master', FIXTURE_PROJECT_ID),
+          steps: [...steps, { id: 'set-thumbnail', handler: () => null }],
+        })
+        expect(result).toMatchObject({ outcome: 'scheduled' })
+        return (await getPublishRecord(db, 'master', FIXTURE_PROJECT_ID))!.metadata
+      }
+
+      it(
+        'is left as a To do when it cannot go up, and the checked text goes',
+        { timeout: 120_000 },
+        async () => {
+          await doneMasterRender()
+          const record = await draftRecord('master', FIXTURE_PROJECT_ID, {
+            uploadedThumbKeys: ['boom-busters/thumbs/a.png'],
+          })
+          const metadata = await uploaded([
+            savedInBetween(record.id, { descriptionBody: 'x'.repeat(4990) }),
+          ])
+          const job = broker.submitMediaJob.mock.calls[0]![0] as Record<string, unknown>
+          expect(job['description']).toMatch(/^Wirecard\./)
+          expect(metadata).toMatchObject({
+            youtubeTextPending: true,
+            description: job['description'],
+          })
+        },
+      )
+
+      it(
+        'is a To do when its save landed after the upload read the text',
+        { timeout: 120_000 },
+        async () => {
+          await doneMasterRender()
+          const record = await draftRecord('master', FIXTURE_PROJECT_ID, {
+            uploadedThumbKeys: ['boom-busters/thumbs/a.png'],
+          })
+          const metadata = await uploaded([], () =>
+            mergePublishMetadata(db, record.id, { tags: ['landed late'] }),
+          )
+          expect(metadata).toMatchObject({ tags: ['landed late'], youtubeTextPending: true })
+        },
+      )
+
+      it('leaves no To do when nothing was saved', { timeout: 120_000 }, async () => {
+        await doneMasterRender()
+        providers.mock = true
+        await draftRecord('master', FIXTURE_PROJECT_ID, {
+          uploadedThumbKeys: ['boom-busters/thumbs/a.png'],
+        })
+        await engine.execute({ events: requestedEvent('master', FIXTURE_PROJECT_ID) })
+        const stored = await getPublishRecord(db, 'master', FIXTURE_PROJECT_ID)
+        expect(stored?.status).toBe('scheduled')
+        expect(stored?.metadata).toMatchObject({ youtubeTextPending: false })
+      })
+    })
+
     describe('an upload that waited (decision 575)', () => {
       const HOUR = 3_600_000
       const slottedEvent = (targetType: 'master' | 'short', targetId: string) => {
@@ -620,6 +736,13 @@ describeDb('publish-runner', () => {
           expect(stored?.metadata).toMatchObject({ youtubeTextPending: false })
           expect(stored?.metadata).not.toHaveProperty('uploadWaitsUntil')
           expect((stored?.metadata as { description: string }).description).toBe(job['description'])
+          // When, not "tomorrow": the quota day can end later the same day.
+          expect(notify).toHaveBeenCalledWith(
+            expect.objectContaining({
+              title: 'Upload queued',
+              body: expect.stringMatching(/starts by itself after \d{4}-\d\d-\d\d \d\d:\d\d UTC/),
+            }),
+          )
         },
       )
 
