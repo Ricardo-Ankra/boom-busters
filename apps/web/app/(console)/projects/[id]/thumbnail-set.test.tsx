@@ -130,6 +130,8 @@ function record(over: Partial<PublishRecordProp> = {}): PublishRecordProp {
     thumbnailSetNote: '',
     planning: false,
     text: EMPTY_TEXT_PROP,
+    youtubeTextPending: false,
+    uploadWaitsUntilIso: null,
     testStartedAtIso: null,
     testEndedAtIso: null,
     ...over,
@@ -148,6 +150,8 @@ function item(over: Partial<PublishItemModel> = {}): PublishItemModel {
     inventedPeople: [],
     cohesion: null,
     thumbnailSetCostUsd: 0.45,
+    pictureCostUsd: null,
+    freePictures: 0,
     studioUrl: null,
     styleReferencesLeftOut: null,
     relatedLinkChecked: null,
@@ -183,6 +187,7 @@ function lineUpOf(packages: ThumbnailProp[]): PublishRecordProp['lineUp'] {
     variants: packages
       .filter((p) => p.inLineUp)
       .map((p, at) => ({ id: `v${at}`, thumbnailId: p.id }) as never),
+    places: [],
     testType: null,
     heldResults: false,
   }
@@ -486,7 +491,7 @@ describe('ThumbnailSet', () => {
         item={item({
           record: record({
             thumbnails: [pack({ inLineUp: true })],
-            lineUp: { phase: 'open', variants: [], testType: null, heldResults: false },
+            lineUp: { phase: 'open', variants: [], places: [], testType: null, heldResults: false },
           }),
         })}
       />,
@@ -502,7 +507,13 @@ describe('ThumbnailSet', () => {
         item={item({
           record: record({
             thumbnails: [pack({ source: 'uploaded', locked: true, inLineUp: true, idea: null })],
-            lineUp: { phase: 'published', variants: [], testType: null, heldResults: false },
+            lineUp: {
+              phase: 'published',
+              variants: [],
+              places: [],
+              testType: null,
+              heldResults: false,
+            },
           }),
         })}
       />,
@@ -569,6 +580,7 @@ describe('ThumbnailSet', () => {
     const lineUp = (phase: 'open' | 'uploading' | 'published' | 'testing', count: number) => ({
       phase,
       variants: Array.from({ length: count }, (_, at) => ({ id: `v${at}` }) as never),
+      places: [],
       testType: null,
       heldResults: false,
     })
@@ -600,7 +612,13 @@ describe('ThumbnailSet', () => {
         item={item({
           record: record({
             thumbnails: [pack({ locked: true, inLineUp: true })],
-            lineUp: { phase: 'published', variants: [], testType: null, heldResults: false },
+            lineUp: {
+              phase: 'published',
+              variants: [],
+              places: [],
+              testType: null,
+              heldResults: false,
+            },
           }),
         })}
       />,
@@ -630,7 +648,13 @@ describe('ThumbnailSet', () => {
       <ThumbnailSet
         item={item({
           record: record({
-            lineUp: { phase: 'uploading', variants: [], testType: null, heldResults: false },
+            lineUp: {
+              phase: 'uploading',
+              variants: [],
+              places: [],
+              testType: null,
+              heldResults: false,
+            },
           }),
         })}
       />,
@@ -1114,7 +1138,13 @@ describe('ThumbnailSet', () => {
         <ThumbnailSet
           item={item({
             record: record({
-              lineUp: { phase: 'uploading', variants: [], testType: null, heldResults: false },
+              lineUp: {
+                phase: 'uploading',
+                variants: [],
+                places: [],
+                testType: null,
+                heldResults: false,
+              },
               thumbnails: [pack({ headline: 'They lost $2 billion' })],
             }),
           })}
@@ -1234,6 +1264,7 @@ describe('the master’s uploader', () => {
             lineUp: {
               phase: 'uploading',
               variants: [],
+              places: [],
               testType: null,
               heldResults: false,
             },

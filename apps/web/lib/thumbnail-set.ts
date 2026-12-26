@@ -133,22 +133,24 @@ export async function thumbnailSetEstimateUsd(channelId: string, images: number)
 }
 
 /**
- * Both facts the Publish card needs from the thumbnail route, read once: the
- * price of `places` pictures (null when none are free) and the left-out label.
+ * What the Publish screen needs from the thumbnail route, read once: the price
+ * of `places` pictures (null when none are free), the price of one, and the
+ * left-out label.
  */
 export async function thumbnailRouteFacts(
   channelId: string,
   places: number,
-): Promise<{ costUsd: number | null; styleLeftOut: string | null }> {
+): Promise<{ costUsd: number | null; pictureCostUsd: number | null; styleLeftOut: string | null }> {
   const { settings, route, live } = await thumbnailRoute(channelId)
   const costUsd = places > 0 ? imageGenPrice(live, places, route.model, '2K') : null
+  const pictureCostUsd = imageGenPrice(live, 1, route.model, '2K')
   const unused =
     settings.thumbnails.references.some((reference) => reference.inUse) &&
     live.referenceLimits(route.model).styles <= 0
   const styleLeftOut = unused
     ? (live.models.find((model) => model.id === route.model)?.label ?? route.model)
     : null
-  return { costUsd, styleLeftOut }
+  return { costUsd, pictureCostUsd, styleLeftOut }
 }
 
 export type FilmStill = {

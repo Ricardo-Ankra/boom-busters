@@ -42,7 +42,9 @@ function item(phase: 'open' | 'published'): PublishItemModel {
       thumbnails: [],
       titles: [],
       text: EMPTY_TEXT_PROP,
-      lineUp: { phase, variants: [], testType: null, heldResults: false },
+      youtubeTextPending: false,
+      uploadWaitsUntilIso: null,
+      lineUp: { phase, variants: [], places: [], testType: null, heldResults: false },
     } as unknown as PublishRecordProp,
   } as PublishItemModel
 }

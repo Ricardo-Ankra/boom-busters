@@ -64,7 +64,7 @@ function variantOf(n: number, over: Partial<VariantProp> = {}): VariantProp {
 }
 
 function lineUp(over: Partial<LineUpProp> = {}): LineUpProp {
-  return { phase: 'open', variants: [], testType: null, heldResults: false, ...over }
+  return { phase: 'open', variants: [], places: [], testType: null, heldResults: false, ...over }
 }
 
 function item(lu: LineUpProp): PublishItemModel {

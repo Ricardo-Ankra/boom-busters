@@ -50,6 +50,46 @@ const open = { status: 'draft', testStartedAt: null, testEndedAt: null }
 const live = { status: 'live', testStartedAt: null, testEndedAt: null }
 
 describe('toLineUpProps', () => {
+  it("places carry their titles' words, the waiting ones in the place chosen for them", () => {
+    const out = toLineUpProps({
+      record: open,
+      candidates: [candidate('t1', 'One'), candidate('t2', 'Two'), candidate('t3', 'Three')],
+      thumbnails: [thumb('a', 0)],
+      variants: [variant('v1', 0, 'a', 't2')],
+      waiting: [{ titleId: 't1', place: 0 }],
+      frame: null,
+      urls: new Map(),
+    })
+    expect(out.lineUp.places).toEqual([
+      { kind: 'waiting', place: 0, titleId: 't1', title: 'One' },
+      {
+        kind: 'pair',
+        place: 1,
+        variantId: 'v1',
+        titleId: 't2',
+        thumbnailId: 'a',
+        title: 'Two',
+      },
+    ])
+    expect(out.titles.map((t) => [t.id, t.place])).toEqual([
+      ['t1', 0],
+      ['t2', 1],
+      ['t3', null],
+    ])
+  })
+
+  it('a title on several pairs is in its lowest place', () => {
+    const out = toLineUpProps({
+      record: open,
+      candidates: [candidate('t1', 'One')],
+      thumbnails: [thumb('a', 0), thumb('b', 1)],
+      variants: [variant('v2', 1, 'b', 't1'), variant('v1', 0, 'a', 't1')],
+      frame: null,
+      urls: new Map(),
+    })
+    expect(out.titles[0]!.place).toBe(0)
+  })
+
   it('marks the title and thumbnail a published video is on', () => {
     const out = toLineUpProps({
       record: live,

@@ -93,7 +93,7 @@ function variantOf(position: number, titleId: string): VariantProp {
 }
 
 function lineUp(over: Partial<LineUpProp> = {}): LineUpProp {
-  return { phase: 'open', variants: [], testType: null, heldResults: false, ...over }
+  return { phase: 'open', variants: [], places: [], testType: null, heldResults: false, ...over }
 }
 
 function record(over: Partial<PublishRecordProp> = {}): PublishRecordProp {
@@ -128,6 +128,8 @@ function record(over: Partial<PublishRecordProp> = {}): PublishRecordProp {
     thumbnailSetNote: '',
     planning: false,
     text: EMPTY_TEXT_PROP,
+    youtubeTextPending: false,
+    uploadWaitsUntilIso: null,
     testStartedAtIso: null,
     testEndedAtIso: null,
     ...over,
@@ -146,6 +148,8 @@ function item(over: Partial<PublishRecordProp> = {}): PublishItemModel {
     inventedPeople: [],
     cohesion: null,
     thumbnailSetCostUsd: null,
+    pictureCostUsd: null,
+    freePictures: 0,
     studioUrl: null,
     styleReferencesLeftOut: null,
     relatedLinkChecked: null,
@@ -173,6 +177,7 @@ function model(over: Partial<PublishModel> = {}): PublishModel {
     apiAuditPassed: false,
     dailyUploadBudget: 4,
     uploadsToday: 0,
+    uploadsResumeAtIso: null,
     masterDurationMs: 900_000,
     analytics: null,
     searchReports: { frozen: [], live: null, rankChecks: [], dismissed: [] },

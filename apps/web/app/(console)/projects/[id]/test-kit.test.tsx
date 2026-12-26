@@ -60,7 +60,14 @@ function variantOf(n: number, over: Partial<VariantProp> = {}): VariantProp {
 }
 
 function lineUp(over: Partial<LineUpProp> = {}): LineUpProp {
-  return { phase: 'published', variants: [], testType: null, heldResults: false, ...over }
+  return {
+    phase: 'published',
+    variants: [],
+    places: [],
+    testType: null,
+    heldResults: false,
+    ...over,
+  }
 }
 
 function build(
