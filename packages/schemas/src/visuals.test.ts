@@ -31,10 +31,11 @@ import {
   resolvePlannedScene,
   toPlannedScene,
   resolvePlannedBrief,
+  uploadLacksRights,
   visualsApprovalBlockedReason,
   visualsCoverage,
 } from './visuals'
-import type { ChartBrief, DesignableBrief, GraphicBrief, SlotRef } from './visuals'
+import type { ChartBrief, DesignableBrief, GraphicBrief, SlotCandidate, SlotRef } from './visuals'
 import type { GraphicCode } from './graphic-code'
 
 const CLAIM_A = '01HQ00000000000000000000AA'
@@ -634,6 +635,27 @@ describe('the visuals gate', () => {
 
     // The button the user clicked said "approve with 2 placeholders".
     expect(visualsApprovalBlockedReason(slots, 2)).toBeUndefined()
+  })
+
+  it('blocks while an upload does not say whose footage it is (decision 582)', () => {
+    const upload: SlotCandidate = {
+      id: 'u1',
+      provider: 'upload',
+      kind: 'video',
+      sourceUrl: 'upload://u1',
+      licence: 'Uploaded by owner',
+      chosen: true,
+    }
+    expect(uploadLacksRights([upload])).toBe(true)
+    expect(uploadLacksRights([{ ...upload, rights: { basis: 'own' } }])).toBe(false)
+    expect(uploadLacksRights([{ ...upload, rights: { basis: 'commentary' } }])).toBe(true)
+    // Not on screen, or not the producer's: nothing to ask.
+    expect(uploadLacksRights([{ ...upload, chosen: false }])).toBe(false)
+    expect(uploadLacksRights([{ ...upload, provider: 'pexels' }])).toBe(false)
+
+    expect(
+      visualsApprovalBlockedReason([{ status: 'resolved', rightsMissing: true }, slot('resolved')]),
+    ).toMatch(/1 upload does not say whose footage it is/)
   })
 
   it('approves a fully resolved board with no ceremony', () => {

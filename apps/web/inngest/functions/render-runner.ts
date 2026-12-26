@@ -20,6 +20,7 @@ import {
   estimateRenderCostUsd,
   JoinResultSchema,
   closingCardStartMs,
+  heldSpans,
   mergeQcReports,
   newId,
   parseEventData,
@@ -28,6 +29,7 @@ import {
   planRenderParts,
   QcReportSchema,
   withoutClosingCardFindings,
+  withoutHeldFrames,
   RenderPartsSchema,
   rendersInParts,
   serialiseError,
@@ -35,7 +37,7 @@ import {
   timelineDurationMs,
   TimelineSchema,
 } from '@boom-busters/schemas'
-import type { LoudnormMeasurement, QcReport, RenderPart } from '@boom-busters/schemas'
+import type { HeldSpan, LoudnormMeasurement, QcReport, RenderPart } from '@boom-busters/schemas'
 import type { GetStepTools } from 'inngest'
 import { mockProvidersEnabled } from '@boom-busters/providers'
 import { NonRetriableError, RetryAfterError } from 'inngest'
@@ -210,6 +212,8 @@ export const renderRunner = inngest.createFunction(
         timeoutMinutes: settings.render.timeoutMinutes,
         // Where the closing card starts (decision 482), for QC to leave alone.
         closingFromMs: closingCardStartMs(timeline),
+        // Where the film itself holds still (decision 582): no fault of the render.
+        held: heldSpans(timeline),
       }
     })
 
@@ -529,9 +533,13 @@ export const renderRunner = inngest.createFunction(
     // (above) fails the stage; an unmeasured master is a different thing
     // from a measured one with findings.
     // A run parked before decision 482 replays a setup without the card's start.
-    const qcReport = withoutClosingCardFindings(
-      QcReportSchema.parse(qcDone.data.result),
-      setup.closingFromMs ?? null,
+    // Nor, parked before decision 582, where its shots hold still.
+    const qcReport = withoutHeldFrames(
+      withoutClosingCardFindings(
+        QcReportSchema.parse(qcDone.data.result),
+        setup.closingFromMs ?? null,
+      ),
+      setup.held ?? null,
     )
 
     const ready = await step.run('master-ready', async () => {
@@ -586,6 +594,8 @@ interface PartsSetup {
   concurrency: number
   /** Absent on a run parked before decision 482. */
   closingFromMs?: number | null
+  /** Absent on a run parked before decision 582. */
+  held?: HeldSpan[]
 }
 
 type PartsOutcome =
@@ -1046,13 +1056,16 @@ async function renderInParts(
   // ---- Ready --------------------------------------------------------------
 
   const join = joined.result
-  const qcReport = withoutClosingCardFindings(
-    mergeQcReports(
-      reports.map((qc) => ({ qc })),
-      { integratedLufs: join.integratedLufs },
-      -14,
+  const qcReport = withoutHeldFrames(
+    withoutClosingCardFindings(
+      mergeQcReports(
+        reports.map((qc) => ({ qc })),
+        { integratedLufs: join.integratedLufs },
+        -14,
+      ),
+      setup.closingFromMs ?? null,
     ),
-    setup.closingFromMs ?? null,
+    setup.held ?? null,
   )
   const sum = spend(parts)
 

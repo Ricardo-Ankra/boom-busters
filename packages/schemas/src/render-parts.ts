@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { QcReportSchema, type LoudnormMeasurement, type QcReport } from './broker'
 import { UlidSchema } from './ids'
-import { timelineDurationMs, type Timeline } from './timeline'
+import { clipWaitMs, timelineDurationMs, type Timeline } from './timeline'
 
 /** A master up to this long renders as one piece; longer renders in parts. */
 export const RENDER_SINGLE_MAX_SEC = 1800
@@ -185,6 +185,56 @@ export function withoutClosingCardFindings(
         issue.atMs >= closingFromMs - CLOSING_CARD_QC_LEAD_MS
       ),
   )
+  return issues.length === report.issues.length
+    ? report
+    : { ...report, issues, passed: issues.length === 0 }
+}
+
+/** A stretch of the film that may hold still: one picture, card or drawing on screen. */
+export interface HeldSpan {
+  startMs: number
+  endMs: number
+}
+
+/**
+ * Where a held frame is the film's own doing (decision 582): under a still
+ * picture, a chart, a map, a graphic or a card. Moving footage is left out,
+ * so a clip that runs dry and freezes is still found, all but the first frame
+ * a heard clip waits on (`clipWaitMs`).
+ */
+export function heldSpans(timeline: Timeline): HeldSpan[] {
+  const cards = timeline.overlays.filter(
+    (overlay) => overlay.kind === 'chapterCard' || overlay.kind === 'titleCard',
+  )
+  const stills = timeline.slots.flatMap(({ startMs, durationMs, payload }) => {
+    if (payload.kind !== 'video') return [{ startMs, durationMs }]
+    const waitMs = clipWaitMs(payload)
+    return waitMs > 0 ? [{ startMs, durationMs: waitMs }] : []
+  })
+  return [...stills, ...cards].map(({ startMs, durationMs }) => ({
+    startMs,
+    endMs: startMs + durationMs,
+  }))
+}
+
+/** The scan reads a hold's edges to within a transition of the cut. */
+const HELD_EDGE_MS = 600
+
+/**
+ * A QC report without the holds the film asked for (decision 582), so a pass
+ * means something: 41 frozen stills buried the one clip that really stuck. A
+ * freeze goes only when one held shot contains it; one that runs across a cut
+ * is the render's fault and stays, as do silence, black and loudness.
+ */
+export function withoutHeldFrames(report: QcReport, spans: readonly HeldSpan[] | null): QcReport {
+  if (spans === null || spans.length === 0) return report
+  const issues = report.issues.filter((issue) => {
+    if (issue.kind !== 'glitch') return true
+    const endMs = issue.atMs + (issue.durationMs ?? 0)
+    return !spans.some(
+      (span) => issue.atMs >= span.startMs - HELD_EDGE_MS && endMs <= span.endMs + HELD_EDGE_MS,
+    )
+  })
   return issues.length === report.issues.length
     ? report
     : { ...report, issues, passed: issues.length === 0 }

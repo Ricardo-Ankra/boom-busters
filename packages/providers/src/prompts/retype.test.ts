@@ -130,6 +130,17 @@ describe('buildRetypeRequest', () => {
       claims,
     })
     expect(request.system).toContain(GRAPHIC_IS_THE_PRODUCERS_CHOICE)
+    // A documentary's graphic never retypes the narrator, whoever asked for it (decision 582).
+    const told = buildRetypeRequest({
+      bible: FIRST_CHANNEL_IN_USE,
+      caseTitle: 'WeWork',
+      brief: still,
+      targetType: 'graphic',
+      claims,
+      documentary: true,
+    })
+    expect(told.system).toContain(GRAPHIC_IS_THE_PRODUCERS_CHOICE)
+    expect(told.system).not.toContain('set as kinetic type')
     expect(request.system).not.toMatch(/fewer points/)
     expect(request.system).not.toMatch(/cannot honestly be a graphic/)
     expect(request.system.replace(/\s+/g, ' ')).toContain(

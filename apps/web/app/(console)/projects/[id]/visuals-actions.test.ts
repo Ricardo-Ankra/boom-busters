@@ -95,6 +95,7 @@ import {
   retypeToSocialAction,
   reuseSlotShotAction,
   saveHeadlineAction,
+  saveUploadDetailsAction,
   saveSocialCardAction,
   saveSocialPostAction,
   setHeadlineArticleAction,
@@ -974,6 +975,7 @@ describeDb('showing a set photo in a slot (decision 278)', () => {
       r2Key: key,
       summary: 'Photo Test Boardroom, east wall',
       licence: 'Generated set plate',
+      rights: { basis: 'own' },
       sourceUrl: `set://${setId}/east`,
     })
     expect(row!.status).toBe('resolved')
@@ -999,6 +1001,59 @@ describeDb('showing a set photo in a slot (decision 278)', () => {
         contentHash: 'north',
       }),
     ).toEqual({ ok: true })
+  })
+
+  it('records an upload’s source, and refuses an incomplete answer or a stretch past the end (decision 582)', async () => {
+    const clip: SlotCandidate = {
+      id: 'upload-clip',
+      provider: 'upload',
+      kind: 'video',
+      sourceUrl: 'upload://clip',
+      licence: 'Uploaded by owner',
+      durationMs: 20_000,
+      chosen: true,
+    }
+    const slot = (await getShotSlot(db, archivalId))!
+    await setSlotResolution(db, archivalId, {
+      candidates: [clip],
+      status: 'resolved',
+      answered: { brief: slot.brief, route: slot.route },
+    })
+    const save = (details: unknown, id = 'upload-clip') =>
+      saveUploadDetailsAction(FIXTURE_PROJECT_ID, archivalId, id, details)
+    const rights = {
+      basis: 'commentary',
+      sourceUrl: 'https://example.com/interview',
+      owner: 'France 24',
+      reason: 'The narration answers it',
+    }
+
+    expect(await save({ rights: { basis: 'commentary' }, sound: null })).toEqual({
+      ok: false,
+      error:
+        'Still needed: a link to where it came from, who made it, what the narration says about it.',
+    })
+    expect(await save({ rights: { ...rights, sourceUrl: 'a page' }, sound: null })).toEqual({
+      ok: false,
+      error: 'The link must be a full web address.',
+    })
+    expect(await save({ rights, sound: { fromMs: 0, durationMs: 30_000 } })).toEqual({
+      ok: false,
+      error: 'A heard clip runs 3 to 12 seconds.',
+    })
+    expect(await save({ rights, sound: { fromMs: 15_000, durationMs: 8_000 } })).toEqual({
+      ok: false,
+      error: 'This clip is 20.0 seconds long; that stretch runs past its end.',
+    })
+    expect((await save({ rights, sound: null }, 'gone')).ok).toBe(false)
+
+    const sound = { fromMs: 4_000, durationMs: 8_000 }
+    expect(await save({ rights, sound })).toEqual({ ok: true })
+    const stored = (await getShotSlot(db, archivalId))!
+    expect(stored.candidates[0]).toMatchObject({ rights, sound })
+    // The picture is the same picture, so nothing is owed a fetch.
+    expect(slotNeedsResolution(stored)).toBe(false)
+    expect(inngest.send).not.toHaveBeenCalled()
   })
 
   it('says so when the photo has left the set', async () => {

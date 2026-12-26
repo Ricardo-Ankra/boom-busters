@@ -15,17 +15,11 @@ import { GroundProvider } from '../lib/ground-context'
 import { mediaCrossOrigin } from '../lib/cross-origin'
 import { mediaEngine } from '../lib/media-engine'
 import { loadBrandFonts } from '../fonts/load'
-import {
-  materialisedUrl,
-  mediaUrl,
-  msToFrames,
-  previewMediaUrl,
-  punchScale,
-  transitionOpacity,
-} from '../lib/motion'
+import { materialisedUrl, mediaUrl, msToFrames, punchScale, transitionOpacity } from '../lib/motion'
 import { AnimatedMap } from './AnimatedMap'
 import { CardOverlay } from './CardOverlay'
 import { ChartReveal } from './ChartReveal'
+import { ClipShot, SourceCredit } from './ClipShot'
 import { containScale, EndCard, endCardSlotBox } from './EndCard'
 import type { EndCardSlotBox } from './EndCard'
 import { EndCta } from './EndCta'
@@ -40,7 +34,6 @@ import { LowerThird } from './LowerThird'
 import { MusicBed } from './MusicBed'
 import { RelatedArrow } from './RelatedArrow'
 import { SocialPost } from './SocialPost'
-import { StockClip } from './StockClip'
 import { SubscribeBadge } from './SubscribeBadge'
 import { Watermark } from './Watermark'
 
@@ -273,14 +266,9 @@ export function SlotView({ slot, brand }: { slot: TimelineSlot; brand: BrandKitT
         )
       ) : slot.payload.kind === 'video' ? (
         graded(
-          <StockClip
-            src={mediaUrl(slot.payload.src)}
-            {...(previewMediaUrl(slot.payload.src) !== undefined
-              ? { previewSrc: previewMediaUrl(slot.payload.src) }
-              : {})}
-            {...(slot.payload.trimStartMs !== undefined
-              ? { trimStartMs: slot.payload.trimStartMs }
-              : {})}
+          <ClipShot
+            payload={slot.payload}
+            brand={brand}
             {...(slot.crop !== undefined ? { crop: slot.crop } : {})}
           />,
         )
@@ -297,6 +285,9 @@ export function SlotView({ slot, brand }: { slot: TimelineSlot; brand: BrandKitT
       ) : (
         <AnimatedMap payload={slot.payload} brand={brand} durationInFrames={durationInFrames} />
       )}
+      {'credit' in slot.payload && slot.payload.credit !== undefined && box === null ? (
+        <SourceCredit text={slot.payload.credit} brand={brand} />
+      ) : null}
     </>
   )
   // In an end card's frame (decision 481) a photo or clip covers the box by

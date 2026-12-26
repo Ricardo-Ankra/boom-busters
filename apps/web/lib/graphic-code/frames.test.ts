@@ -274,6 +274,13 @@ const props = {
   logos: {},
 }
 
+/**
+ * The findings without the empty opening (decision 582): these fixtures are a
+ * few words on a bare ground, which is just what that finding is for.
+ */
+const others = (result: { findings: string[] }) =>
+  result.findings.filter((finding) => !finding.includes('nearly empty'))
+
 /** A browser is there to drive: Playwright's own download, or the path the host sets. */
 async function browserAvailable(): Promise<boolean> {
   try {
@@ -302,6 +309,39 @@ describe.skipIf(!(await browserAvailable()))(
       // A JPEG's magic number.
       expect(jpeg[0]).toBe(0xff)
       expect(jpeg[1]).toBe(0xd8)
+    }, 60_000)
+
+    it('says how long the 16:9 frame stays nearly empty, and tells the critic (decision 582)', async () => {
+      const panel = (from: number) => `function Graphic(props) {
+  const frame = Remotion.useCurrentFrame()
+  return (
+    <Remotion.AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center' }}>
+      <div style={{ width: '50%', height: '50%', background: props.brand.colors.textPrimary, opacity: frame >= ${from} ? 1 : 0 }} />
+    </Remotion.AbsoluteFill>
+  )
+}`
+      const inspect = (from: number, openDrawn = true) =>
+        browserFrames().inspect({
+          ...(openDrawn ? { openDrawn: true } : {}),
+          compiled: stored(panel(from)),
+          props,
+          durationMs: 3000,
+          shots: false,
+          measure: 'findings',
+        })
+      // Frame 50 is 1.7 s in.
+      const late = await inspect(50)
+      expect(late.emptyMs).toBe(1500)
+      expect(late.findings).toContain(
+        'the 16:9 frame is still nearly empty at 1.5 s; draw the subject from the first frame',
+      )
+      // Another channel's critic is not told; the board still knows.
+      const quiet = await inspect(50, false)
+      expect(quiet.emptyMs).toBe(1500)
+      expect(quiet.findings).toEqual([])
+      const prompt = await inspect(0)
+      expect(prompt.emptyMs).toBe(0)
+      expect(prompt.findings).toEqual([])
     }, 60_000)
 
     it('passes two lines set apart, and photographs the moments the review reads', async () => {
@@ -525,7 +565,7 @@ describe.skipIf(!(await browserAvailable()))(
         sheets: true,
       })
       expect(result.layoutIssue).toBeNull()
-      expect(result.findings).toEqual([])
+      expect(others(result)).toEqual([])
       expect(result.dense.map((shot) => [shot.orientation, shot.atMs])).toEqual([
         ['landscape', 250],
         ['landscape', 1250],
@@ -552,7 +592,7 @@ describe.skipIf(!(await browserAvailable()))(
       })
       expect(faulty.layoutIssue).toBeNull()
       expect(faulty.shots).toHaveLength(5)
-      expect(faulty.findings[0]).toMatch(/^at 0\.9 s in landscape, "Revenue" and "Loss" overlap/)
+      expect(others(faulty)[0]).toMatch(/^at 0\.9 s in landscape, "Revenue" and "Loss" overlap/)
 
       const dimmed = await browserFrames().inspect({
         compiled: stored(dim()),
@@ -561,7 +601,7 @@ describe.skipIf(!(await browserAvailable()))(
         shots: false,
         measure: 'findings',
       })
-      expect(dimmed.findings[0]).toMatch(/"Loss" reads at \d\.\d:1 on its ground; 3:1 is needed$/)
+      expect(others(dimmed)[0]).toMatch(/"Loss" reads at \d\.\d:1 on its ground; 3:1 is needed$/)
     }, 60_000)
 
     it('reports a collision in flight as a finding, not a refusal (spec 10.2)', async () => {
@@ -573,7 +613,7 @@ describe.skipIf(!(await browserAvailable()))(
         dense: [1250, 1300],
       })
       expect(result.layoutIssue).toBeNull()
-      expect(result.findings[0]).toMatch(
+      expect(others(result)[0]).toMatch(
         /^while moving, at 1\.[23] s in landscape, "Revenue" and "Loss" overlap/,
       )
       expect(result.dense).toHaveLength(4)
@@ -587,7 +627,7 @@ describe.skipIf(!(await browserAvailable()))(
         shots: false,
       })
       expect(result.layoutIssue).toBeNull()
-      expect(result.findings).toEqual([])
+      expect(others(result)).toEqual([])
     }, 60_000)
 
     it('reports settled text under the contrast bar as a finding (spec 10.3)', async () => {
@@ -598,7 +638,7 @@ describe.skipIf(!(await browserAvailable()))(
         shots: false,
       })
       expect(result.layoutIssue).toBeNull()
-      expect(result.findings[0]).toMatch(
+      expect(others(result)[0]).toMatch(
         /^at 0\.9 s in landscape, "Loss" reads at \d\.\d:1 on its ground; 3:1 is needed$/,
       )
     }, 60_000)

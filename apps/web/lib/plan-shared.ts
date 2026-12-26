@@ -68,6 +68,8 @@ export interface PlanChapterInput {
    */
   opening?: OpeningPace | null
   bodyShotSeconds?: number | null
+  /** The film tells a plot (`filmIsDocumentary`), read with the bible inside the step. */
+  documentary?: boolean
 }
 
 /**
@@ -123,6 +125,7 @@ export function chapterShotListRequest(input: PlanChapterInput): LLMTaskRequest 
         }
       : {}),
     ...(input.bodyShotSeconds ? { bodyShotSeconds: input.bodyShotSeconds } : {}),
+    ...(input.documentary ? { documentary: true } : {}),
   })
 }
 

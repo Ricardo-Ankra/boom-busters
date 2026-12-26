@@ -35,6 +35,7 @@ import {
   codeLogoLibrary,
   craftFindings,
   DirectorsBookSchema,
+  filmIsDocumentary,
   findingContext,
   JOB_STALE_MS,
   normaliseArticleUrl,
@@ -60,6 +61,7 @@ import {
   SlotRefusalSchema,
   SlotDraftStateSchema,
   StillRouteSchema,
+  uploadLacksRights,
   visualsApprovalBlockedReason,
   visualsCoverage,
   VisualsJobSchema,
@@ -87,6 +89,7 @@ import type {
 } from '@boom-busters/schemas'
 import { anchoredTimes, timedParagraphs } from '@/inngest/lib/shot-list'
 import { bodyPaceWarnings, narrationGaps, timingFindings } from '@/inngest/lib/timing-findings'
+import { boardFilmNotes } from './film-checks'
 import { stillCatalogue, stillModelOptions } from './model-catalogue'
 import type { StillModelOption } from './model-catalogue'
 import { presignGet, storageConfigured } from './storage'
@@ -100,6 +103,7 @@ import {
 } from './visual-assets'
 import {
   reuseView,
+  repeatedShotWarnings,
   sharedShotWarnings,
   timecode,
   type ReusableRow,
@@ -252,6 +256,8 @@ export interface SlotView {
   candidates: SlotCandidate[]
   /** How many more were fetched than the strip shows. */
   extraCandidates: number
+  /** It shows an upload whose footage nobody has named yet (decision 582); approval waits. */
+  rightsMissing: boolean
   /**
    * Whether the next fetch pass owes this slot work (staged-visuals design):
    * unresolved, or resolved for an older brief than the one it carries now.
@@ -1217,6 +1223,7 @@ export async function visualsReviewModel(
           : null,
       candidates: ordered.slice(0, CANDIDATES_SHOWN),
       extraCandidates: Math.max(0, ordered.length - CANDIDATES_SHOWN),
+      rightsMissing: uploadLacksRights(candidates),
       needsFetch: slotNeedsResolution(row),
       article:
         parsed.success && parsed.data.type === 'headline'
@@ -1512,6 +1519,7 @@ export async function visualsReviewModel(
           (member) => `${member.name} has no portrait yet, so stills of this character will vary.`,
         ),
       ...sharedShotWarnings(reusable),
+      ...repeatedShotWarnings(reusable),
       // A chapter the plan left with no shot at all (2026-12-17).
       ...emptyChapters,
       // Shots running well under the body pace; a note, never a blocker.
@@ -1519,6 +1527,12 @@ export async function visualsReviewModel(
         rows.map((_, at) => times[at]!),
         { bodyShotSeconds: paceFormat.bodyShotSeconds, opening: openingPaceOf(paceFormat) },
       ),
+      // What the whole film gets wrong that no card shows (decision 582).
+      ...boardFilmNotes({
+        shots: slots.map((slot, at) => ({ ...slot, candidates: reusable[at]!.candidates })),
+        format: paceFormat,
+        documentary: filmIsDocumentary(paceFormat.intent, bible),
+      }),
     ],
     repair: repairSummary(findingSlots, findings),
     articleClaims,

@@ -107,7 +107,8 @@ const answer = (over: Partial<PlannedGraphicCode> = {}): PlannedGraphicCode => (
 describe('graphicCodeIssue (decision 295)', () => {
   it('keeps a count-up whose passing values flicker by, citing its claim by id', () => {
     const planned = answer()
-    expect(graphicCodeIssue(planned, CONTEXT, slot(GRAPHIC))).toEqual({
+    const kept = graphicCodeIssue(planned, CONTEXT, slot(GRAPHIC))
+    expect(kept).toEqual({
       code: {
         version: 1,
         source: planned.source,

@@ -20,7 +20,7 @@ import { claimList, type ScriptClaim } from './script'
 import { formatIssues, parseJsonCompletion } from './json'
 import { capList, ignoreRepairs, trimField } from './repair'
 import type { Note } from './repair'
-import { GRAPHIC_INTENT_RULES, GRAPHIC_INTENT_SHAPE } from './shotlist'
+import { DOCUMENTARY_INTENT_RULES, GRAPHIC_INTENT_RULES, GRAPHIC_INTENT_SHAPE } from './shotlist'
 import { outputBudget } from '../llm/types'
 import type { LLMTaskRequest } from '../llm/types'
 
@@ -70,6 +70,8 @@ export interface RetypeInput {
    * intent, may show them.
    */
   logos?: readonly string[]
+  /** The film tells a plot (`filmIsDocumentary`): its graphics never retype the narrator (decision 582). */
+  documentary?: boolean
 }
 
 export function buildRetypeRequest(input: RetypeInput): LLMTaskRequest {
@@ -113,7 +115,7 @@ with real coordinates. "route" is true only when the story MOVES between
 them in order ([[example:shotlist-map-route-example]]).`
         : `${GRAPHIC_INTENT_SHAPE}
 
-${GRAPHIC_INTENT_RULES}
+${input.documentary ? DOCUMENTARY_INTENT_RULES : GRAPHIC_INTENT_RULES}
 
 ${GRAPHIC_IS_THE_PRODUCERS_CHOICE}`
 

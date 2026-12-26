@@ -688,6 +688,7 @@ export default async function ProjectPage({
           currentBedKey={preview.currentBedKey}
           estimatedCostUsd={preview.estimatedCostUsd}
           estimatedDraftCostUsd={preview.estimatedDraftCostUsd}
+          checks={preview.checks}
           live={!mockProvidersEnabled()}
           atGate={atGate && project.stage === 'assembly'}
           render={previewRender}

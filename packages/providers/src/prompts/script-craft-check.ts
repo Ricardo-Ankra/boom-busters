@@ -71,6 +71,8 @@ const TENSION_CHECKLIST = [
   'a withheld fact leaked',
   'a chapter that does not end on the hand-off its outline question needs',
   'a stand-alone caveat sentence',
+  'a source named aloud, or a hedge, on a plain fact nobody disputes (a founding, a deal, a price, an appointment): cut it',
+  'a run of launches, rounds, prices or scores in date order with nobody wanting or deciding anything',
   'metronomic sentences',
   'a row of bare facts, one to a sentence, with the reasons between them cut out',
   'tags that gasp at everything',
@@ -239,7 +241,13 @@ export function buildCraftCheckRequest(input: {
   ]
     .map((line) => `- ${line}`)
     .join('\n')
-  const ownership = ownershipBrief(input.outline, input.chapterIndex, input.claimCount, explaining)
+  const ownership = ownershipBrief(
+    input.outline,
+    input.chapterIndex,
+    input.claimCount,
+    explaining,
+    input.intent === 'calm',
+  )
   const contract = tensionContract(input.outline, input.chapterIndex, input.intent, {
     wordsPerMinute: input.wordsPerMinute,
     hasIntroLine: input.hasIntroLine === true,
@@ -276,7 +284,7 @@ export function buildCraftCheckRequest(input: {
 
 The rules the writer drafted under:
 
-${houseStyle(input.bible.bible, { openingQuestion: opening, explains: explaining, turnQuestion: input.chapterIndex > 0 })}
+${houseStyle(input.bible.bible, { openingQuestion: opening, explains: explaining, turnQuestion: input.chapterIndex > 0, calm: input.intent === 'calm' })}
 
 ${craftFor(input.intent, input.bible.bible)}${scriptRules(input.bible)}${readingRule(input.readingLevel)}
 

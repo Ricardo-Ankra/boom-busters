@@ -877,3 +877,18 @@ describe('the painted block (painted graphics theme)', () => {
     expect(system).toContain(paintedGraphicsBlock(GOUACHE, 'designer'))
   })
 })
+
+describe('a documentary graphic (decision 582)', () => {
+  it('is told to add to the narration and never retype it, and no other film is', () => {
+    const rules = buildGraphicRequest(input({ documentary: true })).system.replace(/\s+/g, ' ')
+    expect(rules).toContain('8. Add, never repeat.')
+    expect(rules).toContain("no line prints more than five of the narrator's words in a row")
+    expect(rules).toContain('9. Open drawn.')
+    expect(rules).toContain('Centre the composition in the room the insets leave and fill it')
+    expect(rules).not.toContain('entering as they are spoken')
+    const other = buildGraphicRequest(input({})).system
+    expect(other).not.toContain('Add, never repeat')
+    expect(other).not.toContain('room the insets leave')
+    expect(other).toContain('entering as they are spoken')
+  })
+})

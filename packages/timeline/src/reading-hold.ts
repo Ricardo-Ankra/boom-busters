@@ -1,4 +1,4 @@
-import type { Caption } from '@boom-busters/schemas'
+import type { Caption, ClipSound } from '@boom-busters/schemas'
 import { READING_PAUSE_CAP_MS } from '@boom-busters/schemas'
 import type { ParagraphSpan, WordRange } from './anchor'
 
@@ -132,6 +132,45 @@ export function planReadingPauses(input: PlanReadingPausesInput): {
   })
 
   return { pauses, report }
+}
+
+/** The breath either side of a heard clip, so it neither clips the narrator nor is clipped. */
+export const CLIP_BREATH_MS = 300
+
+/**
+ * Where the narration stops for each clip that is heard (decision 582): after
+ * the last word its slot covers. A slot with no words of its own, one whose
+ * next shot already starts before that word ends, and the film's last sentence
+ * (nothing follows for the narrator to come back to) keep the clip silent.
+ */
+export function planClipPauses(input: {
+  slots: readonly { startMs: number; media?: { kind: string; sound?: ClipSound } }[]
+  ranges: readonly (WordRange | null)[]
+  words: readonly Caption[]
+  spans: readonly ParagraphSpan[]
+}): (ReadingPause & { sound: ClipSound })[] {
+  const { slots, ranges, words, spans } = input
+  return slots.flatMap((slot, slotIndex) => {
+    const sound = slot.media?.kind === 'video' ? slot.media.sound : undefined
+    const range = ranges[slotIndex]
+    const last = range ? words[range.last] : undefined
+    if (!sound || !range || !last) return []
+    const spanIndex = spanIndexAt(spans, last.startMs)
+    const following = words[range.last + 1]
+    const paragraphEnd = following === undefined || following.startMs >= spans[spanIndex]!.endMs
+    const cutMs = paragraphEnd
+      ? spans[spanIndex + 1]?.startMs
+      : Math.round((last.endMs + following.startMs) / 2)
+    if (cutMs === undefined) return []
+    const cutAway = slots.some(
+      (other, index) =>
+        index !== slotIndex && other.startMs > slot.startMs && other.startMs < cutMs,
+    )
+    if (cutAway) return []
+    return [
+      { slotIndex, cutMs, pauseMs: sound.durationMs + 2 * CLIP_BREATH_MS, paragraphEnd, sound },
+    ]
+  })
 }
 
 function spanIndexAt(spans: readonly ParagraphSpan[], tMs: number): number {

@@ -1,5 +1,6 @@
 import { TimelineSchema, ValidationError } from '@boom-busters/schemas'
 import type { Timeline, TimelineSlot, WordTiming } from '@boom-busters/schemas'
+import { isCommentary, withoutClipSound } from './footage'
 import { offsetCaptions, snapToScript } from './snap'
 
 /**
@@ -57,14 +58,15 @@ export function masterChapterIds(master: Timeline): string[] {
  */
 export function teaserShotPool(master: Timeline, chapterId: string): TimelineSlot[] {
   const segments = master.narration.filter((segment) => segment.chapterId === chapterId)
-  if (segments.length === 0) return [...master.slots]
+  const liftable = master.slots.filter((slot) => !isCommentary(slot))
+  if (segments.length === 0) return liftable
 
   const windowStart = Math.min(...segments.map((segment) => segment.startMs))
   const windowEnd = Math.max(...segments.map((segment) => segment.startMs + segment.durationMs))
-  const overlapping = master.slots.filter(
+  const overlapping = liftable.filter(
     (slot) => slot.startMs < windowEnd && slot.startMs + slot.durationMs > windowStart,
   )
-  return overlapping.length > 0 ? overlapping : [...master.slots]
+  return overlapping.length > 0 ? overlapping : liftable
 }
 
 /**
@@ -146,6 +148,7 @@ export function compileTeaserMaster(input: {
       : startMs + paragraph.durationMs + TEASER_GAP_MS
     slots.push({
       ...picked,
+      payload: withoutClipSound(picked.payload),
       startMs,
       durationMs: slotEnd - startMs,
       transition: 'cut',

@@ -7,6 +7,7 @@ import type {
   TimelineSlot,
 } from '@boom-busters/schemas'
 import { buildDuckingCurve } from './ducking'
+import { heardSpans, withoutClipSound } from './footage'
 
 /**
  * The Short compiler (build spec section 7.2 item 7): a pure function from a
@@ -57,6 +58,9 @@ export interface ShortEndCardInput {
 
 const clip = (text: string, max: number): string =>
   text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`
+
+/** The longest a Short may run and still show footage somebody else owns. */
+export const CLAIMABLE_SHORT_MAX_MS = 60_000
 
 /** chapterId + paragraph range — the `shorts.segmentRef` column's shape. */
 export interface ShortSegmentRef {
@@ -244,10 +248,23 @@ export function compileShortTimeline(input: ShortCompileInput): Timeline {
       const clipFront = Math.max(0, windowStart - slot.startMs)
       const startMs = Math.max(0, slot.startMs - windowStart)
       const endMs = Math.min(slot.startMs + slot.durationMs, windowEnd) - windowStart
+      // A window that opens or closes inside the heard stretch would play part
+      // of a sentence, so there the clip is silent (decision 582).
+      const [heard] = heardSpans([slot])
+      const cutHeard =
+        heard !== undefined &&
+        (heard.startMs < windowStart || heard.startMs + heard.durationMs > windowEnd)
+      const kept = cutHeard ? withoutClipSound(slot.payload) : slot.payload
       const payload =
-        slot.payload.kind === 'video' && clipFront > 0
-          ? { ...slot.payload, trimStartMs: (slot.payload.trimStartMs ?? 0) + clipFront }
-          : slot.payload
+        kept.kind === 'video' && clipFront > 0
+          ? {
+              ...kept,
+              trimStartMs: (kept.trimStartMs ?? 0) + clipFront,
+              ...(kept.heard
+                ? { heard: { ...kept.heard, atMs: kept.heard.atMs - clipFront } }
+                : {}),
+            }
+          : kept
       return { ...slot, startMs, durationMs: endMs - startMs, payload }
     })
 
@@ -255,6 +272,19 @@ export function compileShortTimeline(input: ShortCompileInput): Timeline {
     throw new ValidationError(
       'no visual slot overlaps the segment window — the master timeline should cover its ' +
         'whole clock, so this points at a broken master, not a bad segment choice',
+      { field: 'segmentRef' },
+    )
+  }
+
+  // YouTube blocks a Short of more than a minute worldwide while a claim on it is
+  // active, so footage the film only discusses stays out of one (decision 582).
+  if (
+    durationMs > CLAIMABLE_SHORT_MAX_MS &&
+    slots.some((slot) => 'commentary' in slot.payload && slot.payload.commentary)
+  ) {
+    throw new ValidationError(
+      `this excerpt runs ${Math.round(durationMs / 1000)} s and shows footage somebody else owns. ` +
+        'YouTube blocks a Short over 60 s while a claim is open. Choose a shorter excerpt, or one without that shot.',
       { field: 'segmentRef' },
     )
   }
@@ -301,7 +331,7 @@ export function compileShortTimeline(input: ShortCompileInput): Timeline {
     ? {
         r2Key: input.music.r2Key,
         gainDb: master.brand.music.bedGainDb,
-        duckingCurve: buildDuckingCurve(narration, {
+        duckingCurve: buildDuckingCurve([...narration, ...heardSpans(slots)], {
           bedGainDb: master.brand.music.bedGainDb,
           duckDepthDb: master.brand.music.duckDepthDb,
         }),

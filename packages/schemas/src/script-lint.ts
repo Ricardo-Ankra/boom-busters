@@ -237,6 +237,47 @@ function framedAnswers(sentences: readonly string[]): Found {
     )
 }
 
+/** The message on a sentence whose spoken source names nobody. */
+export const NAMELESS_SOURCE =
+  'The source named here is nobody. State the fact plainly, or name who reported it.'
+
+/**
+ * A spoken source that names nobody: "according to news reports", "media
+ * reports put it at", "sources say". The Mistral film said it 13 times over
+ * facts nobody disputes. A named outlet passes, and so does "reports" used of
+ * a company's own accounts ("annual reports show").
+ */
+const NAMELESS =
+  /\baccording to (?:(?:several|multiple|various|some|recent|press|news|media) )*(?:reports?|sources|coverage)\b(?! (?:by|from|in)\b)|\b(?:news|media|press) reports? (?:puts?|says?|said|suggest(?:s|ed)?|claim(?:s|ed)?|had|have|describe[sd]?)\b|(?:^|[^\p{L}] ?)(?:sources|reports) (?:say|said|suggest(?:ed)?)\b/iu
+
+function namelessSources(sentences: readonly string[]): Found {
+  return sentences
+    .filter((sentence) => NAMELESS.test(stripNarrationMarkup(sentence)))
+    .map((sentence) => style(sentence, NAMELESS_SOURCE))
+}
+
+/** One spoken "according to" for every this many words of a chapter, rounded up. */
+export const ATTRIBUTION_WORDS = 200
+
+/**
+ * Too many spoken sources in one chapter, pinned to the first past the budget.
+ * Neither check reads a calm or an explaining film: who ran a study is part of
+ * the finding, and those writers are given another rule.
+ */
+function attributionBudget(contentMd: string, sentences: readonly string[]): Found {
+  const limit = Math.ceil(countWords(contentMd) / ATTRIBUTION_WORDS)
+  const attributed = sentences.filter((sentence) =>
+    /\baccording to\b/i.test(stripNarrationMarkup(sentence)),
+  )
+  if (attributed.length <= limit) return []
+  return [
+    style(
+      attributed[limit]!,
+      `"According to" ${attributed.length} times in this chapter. Keep it for accusations, opinions, estimates and what a company says about itself; state the rest plainly.`,
+    ),
+  ]
+}
+
 function sentenceRuns(sentences: readonly string[]): Found {
   const found: Found = []
   const counts = sentences.map(countWords)
@@ -454,6 +495,11 @@ export function scriptLint(
       rhetoricalQuestions(sentences, questionAllowance, explains && chapter.index > 0),
     )
     if (explains) push(chapter.index, recordWords(sentences))
+    // Only a documentary's writer is told how to attribute (decision 582).
+    if (!explains && opening?.intent !== 'calm') {
+      push(chapter.index, namelessSources(sentences))
+      push(chapter.index, attributionBudget(chapter.contentMd, sentences))
+    }
     if (chapter.index === 0 && fixedLineClosesOpening(opening)) {
       push(chapter.index, openingRunsOn(chapter.contentMd, sentences))
     }

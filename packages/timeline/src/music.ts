@@ -2,6 +2,7 @@ import { TimelineSchema } from '@boom-busters/schemas'
 import type { Timeline } from '@boom-busters/schemas'
 import { CHAPTER_HOLD_MS, CHAPTER_OVERLAP_MS } from './compile'
 import { buildDuckingCurve } from './ducking'
+import { heardSpans } from './footage'
 
 /**
  * Where the music is cued: the one rule for the compiler and for bed swaps
@@ -52,8 +53,8 @@ export function chapterCuePoints(
  * which is cheap and free").
  *
  * Cheap and free because nothing about the bed depends on the assembly
- * inputs: the ducking curve is a function of the NARRATION (where speech is,
- * where the silences are) and the brand's gain numbers, and the cue points
+ * inputs: the ducking curve is a function of the NARRATION and the clips that
+ * are heard (where speech is, where the silences are) and the brand's gain numbers, and the cue points
  * are the chapter starts — all of which the compiled timeline already
  * carries. So a swap is a pure function of the timeline itself, not a re-run
  * of the assembly stage: same curve for any bed, rebuilt here so a timeline
@@ -76,7 +77,7 @@ export function swapMusicBed(
       // with it rather than restarting the file on its fade-out (decision 256).
       ...(bed.durationMs ? { durationMs: bed.durationMs } : {}),
       gainDb: timeline.brand.music.bedGainDb,
-      duckingCurve: buildDuckingCurve(timeline.narration, {
+      duckingCurve: buildDuckingCurve([...timeline.narration, ...heardSpans(timeline.slots)], {
         bedGainDb: timeline.brand.music.bedGainDb,
         duckDepthDb: timeline.brand.music.duckDepthDb,
       }),

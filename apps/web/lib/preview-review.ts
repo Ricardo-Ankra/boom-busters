@@ -1,7 +1,21 @@
-import { listMusicBeds, latestRender, latestTimeline } from '@boom-busters/db'
+import {
+  channelForProject,
+  latestRender,
+  latestTimeline,
+  listMusicBeds,
+  listShotSlots,
+} from '@boom-busters/db'
 import type { Database, RenderRow } from '@boom-busters/db'
-import { estimateRenderCostUsd, timelineDurationMs, TimelineSchema } from '@boom-busters/schemas'
+import {
+  estimateRenderCostUsd,
+  filmIsDocumentary,
+  ShotBriefSchema,
+  SlotCandidateSchema,
+  timelineDurationMs,
+  TimelineSchema,
+} from '@boom-busters/schemas'
 import type { Timeline } from '@boom-busters/schemas'
+import { firstShotEmptyMs, openingFault, silencedClipNotes, timelineFilmNotes } from './film-checks'
 
 /**
  * What the Preview & render screen (build spec section 11.3, Gate 5a) needs
@@ -32,6 +46,15 @@ export interface PreviewModel {
   draft: RenderRow | undefined
   estimatedCostUsd: number
   estimatedDraftCostUsd: number
+  checks: FilmChecks
+}
+
+/** What the compiled film gets wrong before a render is paid for (decision 582). */
+export interface FilmChecks {
+  /** Why the master may not be rendered yet; undefined when it may. */
+  fault: string | undefined
+  /** Judgements the producer may accept as they are. */
+  notes: string[]
 }
 
 /**
@@ -85,7 +108,38 @@ export function emptyPreviewModel(): PreviewModel {
     draft: undefined,
     estimatedCostUsd: 0,
     estimatedDraftCostUsd: 0,
+    checks: { fault: undefined, notes: [] },
   }
+}
+
+async function filmChecks(
+  db: Database,
+  projectId: string,
+  timeline: Timeline,
+): Promise<FilmChecks> {
+  const [{ format, bible }, slots] = await Promise.all([
+    channelForProject(db, projectId),
+    listShotSlots(db, projectId),
+  ])
+  const briefs = slots.map((slot) => ShotBriefSchema.safeParse(slot.brief).data ?? null)
+  const shots = slots.map((slot) => ({
+    startMs: slot.startMs,
+    candidates: SlotCandidateSchema.array().safeParse(slot.candidates).data ?? [],
+  }))
+  return {
+    fault: openingFault(timeline, firstShotEmptyMs(timeline, briefs)),
+    notes: [
+      ...silencedClipNotes(timeline, shots),
+      ...timelineFilmNotes(timeline, format, filmIsDocumentary(format.intent, bible)),
+    ],
+  }
+}
+
+/** The render gate's own reading of the fault: a disabled button is a hint, not a guarantee. */
+export async function renderFault(db: Database, projectId: string): Promise<string | undefined> {
+  const row = await latestTimeline(db, projectId)
+  if (!row) return undefined
+  return (await filmChecks(db, projectId, TimelineSchema.parse(row.json))).fault
 }
 
 export async function previewModel(db: Database, projectId: string): Promise<PreviewModel> {
@@ -116,5 +170,6 @@ export async function previewModel(db: Database, projectId: string): Promise<Pre
     draft,
     estimatedCostUsd: estimateRenderCostUsd(durationMs / 1000),
     estimatedDraftCostUsd: estimateRenderCostUsd(durationMs / 1000, 'draft'),
+    checks: timeline ? await filmChecks(db, projectId, timeline) : { fault: undefined, notes: [] },
   }
 }
