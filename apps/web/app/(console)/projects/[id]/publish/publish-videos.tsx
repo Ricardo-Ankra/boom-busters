@@ -130,6 +130,18 @@ function Screen({ projectId, model, live, canFinish = false }: Props) {
       .map(keyOf),
   )
 
+  // Saved words stay on screen as typed until the page has read them back:
+  // cleared any sooner, the old text would show again for a moment.
+  const [saved, setSaved] = React.useState<{ key: string; record: unknown } | null>(null)
+  const { clearText } = typing
+  React.useEffect(() => {
+    if (!saved) return
+    const read = model.items.find((candidate) => keyOf(candidate) === saved.key)
+    if (read?.record === saved.record) return
+    clearText(saved.key)
+    setSaved(null)
+  }, [saved, model, clearText])
+
   const at = Math.max(
     model.items.findIndex((item) => keyOf(item) === openKey),
     0,
@@ -232,7 +244,7 @@ function Screen({ projectId, model, live, canFinish = false }: Props) {
       case 'save-text': {
         const stored = storedText(item)
         const typed = unsavedText(typing.text(key), stored)
-        const saved = await run(
+        const done = await run(
           press,
           () =>
             savePublishDraft(type, id, {
@@ -243,8 +255,8 @@ function Screen({ projectId, model, live, canFinish = false }: Props) {
             }),
           'Text saved',
         )
-        if (saved) typing.clearText(key)
-        return saved
+        if (done) setSaved({ key, record })
+        return done
       }
       case 'use-pictures':
         return run(press, () => lineUpThePairs(id), 'The pictures are in use')

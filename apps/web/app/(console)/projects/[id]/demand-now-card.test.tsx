@@ -4,22 +4,16 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DemandNowModel } from '@/lib/demand-now'
+import { FILM_ID, filmItem } from '@/lib/publish-item.fixture'
+import { actions, refresh, resetActions } from './publish/test-actions'
+import { bar, LIVE, show } from './publish/test-screen'
+// After the line above: it is what stands in for the server actions.
 import { DemandNowCard } from './demand-now-card'
 
-const recheckDemandAction = vi.fn()
-vi.mock('./demand-actions', () => ({
-  recheckDemandAction: (...args: unknown[]) => recheckDemandAction(...args),
-}))
+beforeEach(resetActions)
 
-const refresh = vi.fn()
-vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }))
-
-beforeEach(() => {
-  vi.clearAllMocks()
-  recheckDemandAction.mockResolvedValue({ ok: true, message: 'Demand re-checked.' })
-})
-
-const PROJECT = '01J0000000000000000000000A'
+const PROJECT = FILM_ID
+const idle = { live: true, disabled: false, runner: { act: vi.fn(), busy: false, pressed: null } }
 
 const CHECK: DemandCheck = {
   checkedAt: '2026-12-01T12:00:00Z',
@@ -51,7 +45,7 @@ const model = (overrides: Partial<DemandNowModel> = {}): DemandNowModel => ({
 
 describe('DemandNowCard', () => {
   it('with no checks shows the nudge and the button, and no table', () => {
-    render(<DemandNowCard projectId={PROJECT} model={model()} />)
+    render(<DemandNowCard {...idle} projectId={PROJECT} model={model()} />)
     expect(screen.getByText('Demand now')).toBeInTheDocument()
     expect(
       screen.getByText(/Research is \d+ days old\. Re-check before you publish\./),
@@ -61,7 +55,7 @@ describe('DemandNowCard', () => {
   })
 
   it('with a check shows both column heads, the note and the demand reason', () => {
-    render(<DemandNowCard projectId={PROJECT} model={model({ checks: [CHECK] })} />)
+    render(<DemandNowCard {...idle} projectId={PROJECT} model={model({ checks: [CHECK] })} />)
     expect(screen.getByRole('columnheader', { name: 'Then (13 Nov)' })).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: 'Now (1 Dec)' })).toBeInTheDocument()
     expect(
@@ -74,14 +68,14 @@ describe('DemandNowCard', () => {
   })
 
   it('with no target disables the button, says why in visible text and shows no nudge', () => {
-    render(<DemandNowCard projectId={PROJECT} model={model({ target: null })} />)
+    render(<DemandNowCard {...idle} projectId={PROJECT} model={model({ target: null })} />)
     expect(screen.getByRole('button', { name: 'Re-check demand' })).toBeDisabled()
     expect(screen.getByText("This project's research has no target keyword.")).toBeVisible()
     expect(screen.queryByText(/Re-check before you publish/)).not.toBeInTheDocument()
   })
 
   it('shows no nudge once the video is published, and keeps the button', () => {
-    render(<DemandNowCard projectId={PROJECT} model={model({ published: true })} />)
+    render(<DemandNowCard {...idle} projectId={PROJECT} model={model({ published: true })} />)
     expect(screen.queryByText(/Re-check before you publish/)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Re-check demand' })).toBeEnabled()
   })
@@ -89,6 +83,7 @@ describe('DemandNowCard', () => {
   it('notes that research judged the topic total when the model carries one', () => {
     render(
       <DemandNowCard
+        {...idle}
         projectId={PROJECT}
         model={model({ checks: [CHECK], topic: { searches: 300_000, terms: 4 } })}
       />,
@@ -107,21 +102,9 @@ describe('DemandNowCard', () => {
       field: UENO_FIELD,
       skipped: ['demand: VidIQ had no figures'],
     }
-    render(<DemandNowCard projectId={PROJECT} model={model({ checks: [none] })} />)
+    render(<DemandNowCard {...idle} projectId={PROJECT} model={model({ checks: [none] })} />)
     expect(screen.getByText('Not re-checked: VidIQ had no figures')).toBeInTheDocument()
     expect(screen.queryByText(/VidIQ failed/)).not.toBeInTheDocument()
-  })
-
-  it('tells the owner when the action throws', async () => {
-    recheckDemandAction.mockRejectedValue(new Error('network'))
-    const user = userEvent.setup()
-    render(<DemandNowCard projectId={PROJECT} model={model()} />)
-    await user.click(screen.getByRole('button', { name: 'Re-check demand' }))
-    await user.click(screen.getByRole('button', { name: 'Re-check now' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'The re-check did not finish. Reload to see whether it was saved before trying again.',
-    )
-    expect(refresh).not.toHaveBeenCalled()
   })
 
   it('shows both skips and the not-checked lines', () => {
@@ -131,32 +114,43 @@ describe('DemandNowCard', () => {
       field: null,
       skipped: ['demand: credit cap', 'field check: credit cap'],
     }
-    render(<DemandNowCard projectId={PROJECT} model={model({ checks: [skipped] })} />)
+    render(<DemandNowCard {...idle} projectId={PROJECT} model={model({ checks: [skipped] })} />)
     expect(screen.getByText('Skipped: demand: credit cap')).toBeInTheDocument()
     expect(screen.getByText('Skipped: field check: credit cap')).toBeInTheDocument()
     expect(screen.getByText('Not re-checked: credit cap')).toBeInTheDocument()
     expect(screen.getByText('Not checked: credit cap')).toBeInTheDocument()
   })
 
-  it('calls the action once with the project id after the confirm', async () => {
-    const user = userEvent.setup()
-    render(<DemandNowCard projectId={PROJECT} model={model()} />)
-    await user.click(screen.getByRole('button', { name: 'Re-check demand' }))
-    expect(screen.getByText('About 10 VidIQ credits.')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Re-check now' }))
-    expect(recheckDemandAction).toHaveBeenCalledTimes(1)
-    expect(recheckDemandAction).toHaveBeenCalledWith(PROJECT)
-    expect(await screen.findByText('Demand re-checked.')).toBeInTheDocument()
+  /** On the page, where the bar asks: after upload it is one of the folded parts. */
+  const onThePage = async () => {
+    show([filmItem({ record: LIVE })], { demandNow: model({ published: true }) })
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Re-check demand' }))
+    expect(bar().getByRole('status')).toHaveTextContent(/about 10 VidIQ credits/)
+    expect(actions.recheckDemandAction).not.toHaveBeenCalled()
+    await userEvent.setup().click(bar().getByRole('button', { name: 'Re-check now' }))
+  }
+
+  it('asks in the bar, then calls the action once with the project id', async () => {
+    actions.recheckDemandAction.mockResolvedValue({ ok: true, message: 'Measured again.' })
+    await onThePage()
+    expect(actions.recheckDemandAction).toHaveBeenCalledTimes(1)
+    expect(actions.recheckDemandAction).toHaveBeenCalledWith(PROJECT)
+    expect(await screen.findByText('Measured again.')).toBeInTheDocument()
     expect(refresh).toHaveBeenCalled()
   })
 
-  it('shows an action error as an alert', async () => {
-    recheckDemandAction.mockResolvedValue({ ok: false, error: 'Nothing was measured.' })
-    const user = userEvent.setup()
-    render(<DemandNowCard projectId={PROJECT} model={model()} />)
-    await user.click(screen.getByRole('button', { name: 'Re-check demand' }))
-    await user.click(screen.getByRole('button', { name: 'Re-check now' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Nothing was measured.')
+  it('says in the bar what the action refused', async () => {
+    actions.recheckDemandAction.mockResolvedValue({ ok: false, error: 'Nothing was measured.' })
+    await onThePage()
+    expect(await bar().findByRole('alert')).toHaveTextContent('Nothing was measured.')
     expect(refresh).not.toHaveBeenCalled()
+  })
+
+  it('tells the owner when the action throws', async () => {
+    actions.recheckDemandAction.mockRejectedValue(new Error('network'))
+    await onThePage()
+    expect(await bar().findByRole('alert')).toHaveTextContent(
+      'The re-check did not finish. Reload to see whether it was saved before trying again.',
+    )
   })
 })

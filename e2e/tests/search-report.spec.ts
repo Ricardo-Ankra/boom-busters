@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test'
 import { OUTCOME_COPY } from '@boom-busters/schemas'
 import type { SearchReport } from '@boom-busters/schemas'
 import { signIn } from './fixtures'
+import { unfold } from './publish-helpers'
 
 /**
  * The search report card on the publish screen: a live master with frozen
@@ -144,6 +145,8 @@ test.describe('the search report card', () => {
     await signIn(page)
     await page.goto(`/projects/${projectId}?stage=publish`)
 
+    // A film on YouTube is open first when nothing else waits; the report is folded.
+    await unfold(page, 'Search report and demand now')
     await expect(page.getByText('Search report', { exact: true })).toBeVisible({
       timeout: 30_000,
     })

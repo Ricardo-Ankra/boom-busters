@@ -13,6 +13,8 @@ import type { BaselineBasis, Checkpoint, SearchReport } from '@boom-busters/sche
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import type { SearchReportsModel } from '@/lib/publish-review'
+import { AskButton } from './publish/action-bar'
+import type { StepProps } from './publish/step'
 import {
   addTermToKeywordsAction,
   checkRankAction,
@@ -99,7 +101,10 @@ const GROUPS = [
 export function SearchReportCard({
   projectId,
   reports,
-}: {
+  live,
+  runner,
+  disabled,
+}: Pick<StepProps, 'live' | 'runner' | 'disabled'> & {
   projectId: string
   reports: SearchReportsModel
 }) {
@@ -113,7 +118,6 @@ export function SearchReportCard({
   const [fresh, setFresh] = React.useState<{ keyword: string; position: number | null } | null>(
     null,
   )
-  const [rankError, setRankError] = React.useState<string | null>(null)
 
   if (reports.live === null && reports.frozen.length === 0) return null
 
@@ -156,21 +160,19 @@ export function SearchReportCard({
     }
   }
 
-  const runRank = async () => {
-    setBusy('rank')
-    setRankError(null)
-    try {
-      const result = await checkRankAction(projectId)
-      if (result.ok && result.keyword !== undefined) {
+  const runRank = () =>
+    runner.act(
+      async () => {
+        const result = await checkRankAction(projectId)
+        if (!result.ok || result.keyword === undefined) {
+          return { ok: false, error: result.error ?? 'That did not work.' }
+        }
         setFresh({ keyword: result.keyword, position: result.position ?? null })
-        router.refresh()
-      } else {
-        setRankError(result.error ?? 'That did not work.')
-      }
-    } finally {
-      setBusy(null)
-    }
-  }
+        return { ok: true }
+      },
+      'Rank checked',
+      'check-rank',
+    )
 
   const verdict = (() => {
     if (view !== 'latest') {
@@ -241,10 +243,10 @@ export function SearchReportCard({
             report={report}
             reports={reports}
             fresh={fresh}
-            rankError={rankError}
-            busy={busy === 'rank'}
-            disabled={busy !== null}
-            onCheck={() => void runRank()}
+            live={live}
+            runner={runner}
+            disabled={disabled || busy !== null}
+            onCheck={runRank}
           />
         </div>
       </CardContent>
@@ -474,18 +476,15 @@ function RankBlock({
   report,
   reports,
   fresh,
-  rankError,
-  busy,
+  live,
+  runner,
   disabled,
   onCheck,
-}: {
+}: Pick<StepProps, 'live' | 'runner' | 'disabled'> & {
   report: SearchReport | null
   reports: SearchReportsModel
   fresh: { keyword: string; position: number | null } | null
-  rankError: string | null
-  busy: boolean
-  disabled: boolean
-  onCheck: () => void
+  onCheck: () => Promise<boolean>
 }) {
   const target = report?.targetKeyword ?? reports.live?.targetKeyword ?? null
   const latestCheck = reports.rankChecks[0]
@@ -513,15 +512,18 @@ function RankBlock({
       )}
       {target ? (
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" busy={busy} disabled={disabled} onClick={onCheck}>
-            {`Check where it ranks (${RANK_CREDITS} credits)`}
-          </Button>
+          <AskButton
+            live={live}
+            runner={runner}
+            press="check-rank"
+            sentence={`VidIQ searches YouTube for "${target}" for ${RANK_CREDITS} VidIQ credits and says where this video stands.`}
+            confirmLabel="Check it"
+            disabled={disabled}
+            run={onCheck}
+          >
+            Check where it ranks
+          </AskButton>
         </div>
-      ) : null}
-      {rankError ? (
-        <p role="alert" className="text-[12px] text-[var(--color-danger)]">
-          {rankError}
-        </p>
       ) : null}
       {reports.rankChecks.length > 0 ? (
         <ul className="flex flex-col gap-1">

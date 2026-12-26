@@ -94,7 +94,13 @@ export function TextStep(props: StepProps & { projectId: string }) {
                 />
               ) : null}
               {model.demandNow ? (
-                <DemandNowCard projectId={projectId} model={model.demandNow} />
+                <DemandNowCard
+                  projectId={projectId}
+                  model={model.demandNow}
+                  live={props.live}
+                  runner={props.runner}
+                  disabled={props.disabled}
+                />
               ) : null}
             </Folded>
           ) : null

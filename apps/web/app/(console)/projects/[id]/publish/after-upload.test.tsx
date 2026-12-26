@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { FILM_ID, SHORT_ID, filmItem } from '@/lib/publish-item.fixture'
 import type { DeepPartial } from '@/lib/publish-item.fixture'
 import type { PublishItemModel, PublishModel } from '@/lib/publish-review'
@@ -203,6 +203,11 @@ describe('the text on YouTube', () => {
 
   it('compares at any time, sends nothing, and closes again', async () => {
     actions.compareWithYoutube.mockResolvedValue(compared(true))
+    // Newer browsers answer a scroll with a promise.
+    Element.prototype.scrollIntoView = vi.fn(() => Promise.resolve()) as never
+    onTestFinished(() => {
+      delete (Element.prototype as Partial<Element>).scrollIntoView
+    })
     show([short()])
     const text = part('Text on YouTube')
     await click(text.getByRole('button', { name: 'Compare with YouTube' }))

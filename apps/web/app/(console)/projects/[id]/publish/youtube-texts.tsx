@@ -7,7 +7,10 @@ import type { VideoText, YoutubeTextComparison } from '@/lib/video-text'
 export function YoutubeTexts({ comparison }: { comparison: YoutubeTextComparison }) {
   // The press can come from the bar while this part is out of sight.
   const top = React.useRef<HTMLDivElement>(null)
-  React.useEffect(() => top.current?.scrollIntoView?.({ block: 'start' }), [])
+  React.useEffect(() => {
+    // In braces: newer browsers answer with a promise, which is no clean-up.
+    top.current?.scrollIntoView?.({ block: 'start' })
+  }, [])
   return (
     <div ref={top} className="flex scroll-mt-4 flex-col gap-3">
       <div className="grid gap-3 md:grid-cols-2">

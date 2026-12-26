@@ -247,7 +247,7 @@ describe('description and tags', () => {
 
   it('is text until it is edited, and is saved from the bar with only what changed', async () => {
     const user = userEvent.setup()
-    show([film(written)])
+    const { refreshWith } = show([film(written)])
     expect(panel().getByText('How it went.')).toBeInTheDocument()
     expect(panel().getByText('fraud, wirecard')).toBeInTheDocument()
     expect(panel().queryByRole('textbox', { name: /^(Description|Tags)/ })).not.toBeInTheDocument()
@@ -258,7 +258,11 @@ describe('description and tags', () => {
     expect(actions.savePublishDraft).toHaveBeenCalledWith('master', FILM_ID, {
       descriptionBody: 'How it went. Badly.',
     })
+    // The old words never come back while the page is still being read again.
+    expect(panel().getByRole('textbox', { name: 'Description' })).toHaveValue('How it went. Badly.')
+    refreshWith([film({ ...written, descriptionBody: 'How it went. Badly.' })])
     await waitFor(() => expect(list().queryByText('Unsaved text')).not.toBeInTheDocument())
+    expect(panel().getByText('How it went. Badly.')).toBeInTheDocument()
     expect(panel().queryByRole('textbox', { name: /^(Description|Tags)/ })).not.toBeInTheDocument()
   })
 
@@ -294,6 +298,20 @@ describe('description and tags', () => {
     expect(panel().getByLabelText('The description as YouTube gets it')).toHaveTextContent(
       /How it went\. .*0:00 The rise/,
     )
+  })
+
+  it("closes it with the channel's own disclaimer, and only a film's with the footer", async () => {
+    const own = { disclaimer: 'Not medical advice.', footer: 'New films on Fridays.' }
+    const { unmount } = show([film(written)], own)
+    const whole = () => panel().getByLabelText('The description as YouTube gets it')
+    expect(whole()).toHaveTextContent('Not medical advice.')
+    expect(whole()).toHaveTextContent('New films on Fridays.')
+    unmount()
+    show([readyShort()], own)
+    await openText()
+    expect(whole()).toHaveTextContent('Not medical advice.')
+    expect(whole()).not.toHaveTextContent('New films on Fridays.')
+    expect(whole()).not.toHaveTextContent('0:00 The rise')
   })
 
   it('says what the research check found, and when the words changed since', async () => {
@@ -412,6 +430,21 @@ describe('folded parts', () => {
     })
   })
 
+  it('takes no own title past 24, and says why', async () => {
+    const many = Array.from({ length: 24 }, (_, index) => title(`t${index}`))
+    show([film({ ...written, titles: many })])
+    expect(panel().getByRole('textbox', { name: 'Your own title' })).toBeDisabled()
+    expect(panel().getByText(/^24 titles at most/)).toBeInTheDocument()
+  })
+
+  it('while the video uploads everything can be read and nothing changed', () => {
+    show([film({ ...written, status: 'uploading' })])
+    expect(panel().getByRole('button', { name: 'Edit the description' })).toBeDisabled()
+    expect(panel().getByRole('button', { name: 'Use Title a' })).toBeDisabled()
+    expect(panel().getByRole('button', { name: 'Write the description and tags' })).toBeDisabled()
+    expect(purple()).toHaveLength(0)
+  })
+
   it('in mock mode the question says that nothing is spent', async () => {
     show([film(written)], {}, false)
     await open()
@@ -438,4 +471,34 @@ describe('folded parts', () => {
     expect(panel().getByText('Thumbnail, optional')).toBeInTheDocument()
     expect(panel().queryByText(/^Keyword check/)).not.toBeInTheDocument()
   })
+})
+
+it("a Short's thumbnails can be removed, and a wrong file is refused in words", async () => {
+  const user = userEvent.setup({ applyAccept: false })
+  show([
+    readyShort({
+      thumbs: [
+        { key: 'k1', url: 'https://r2.test/k1.png' },
+        { key: 'k2', url: null },
+      ],
+    }),
+  ])
+  await openText()
+  expect(panel().getByText('On the video')).toBeInTheDocument()
+  await user.click(panel().getAllByRole('button', { name: 'Remove' })[1]!)
+  expect(actions.removeThumbnail).toHaveBeenCalledWith('short', SHORT_ID, 'k2')
+  const file = new File(['x'], 'notes.pdf', { type: 'application/pdf' })
+  await user.upload(panel().getByLabelText('Choose an image…'), file)
+  expect(await panel().findByText(/Only PNG or JPEG/)).toBeInTheDocument()
+  expect(actions.uploadThumbnail).not.toHaveBeenCalled()
+})
+it('says so when a title could not be copied', async () => {
+  show([film()])
+  vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('denied'))
+  await press('Copy Title a')
+  await waitFor(() =>
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'The title could not be copied', variant: 'error' }),
+    ),
+  )
 })

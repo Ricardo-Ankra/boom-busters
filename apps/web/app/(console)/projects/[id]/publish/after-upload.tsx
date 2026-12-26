@@ -52,7 +52,7 @@ export function AfterUpload({
   /** Null while the bar is asking about the texts: Cancel closes them then. */
   onCloseComparison: (() => void) | null
 }) {
-  const { item, model, view, runner, disabled } = props
+  const { item, model, view, live, runner, disabled } = props
   const press = usePress()
   const film = item.targetType === 'master'
   const refresh =
@@ -138,9 +138,17 @@ export function AfterUpload({
       <div>
         {film && (hasReport || model.demandNow) ? (
           <Folded label="Search report and demand now">
-            <SearchReportCard projectId={projectId} reports={reports} />
+            <SearchReportCard
+              projectId={projectId}
+              reports={reports}
+              {...{ live, runner, disabled }}
+            />
             {model.demandNow ? (
-              <DemandNowCard projectId={projectId} model={model.demandNow} />
+              <DemandNowCard
+                projectId={projectId}
+                model={model.demandNow}
+                {...{ live, runner, disabled }}
+              />
             ) : null}
           </Folded>
         ) : null}
