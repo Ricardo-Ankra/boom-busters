@@ -1,13 +1,23 @@
 import {
+  PublishDraftSchema,
   THUMBNAIL_IDEAS,
   VARIANTS_MAX,
   duplicateVariant,
+  joinWaiting,
   onVideoVariant,
   phaseOf,
+  thumbnailInFlight,
+  titlePlaces,
   variantLocked,
 } from '@boom-busters/schemas'
-import type { RecordState, TestResult, ThumbnailIdea } from '@boom-busters/schemas'
-import { and, asc, eq, gte, isNotNull, isNull, or, sql } from 'drizzle-orm'
+import type {
+  RecordState,
+  TestResult,
+  ThumbnailIdea,
+  TitlePlace,
+  WaitingTitle,
+} from '@boom-busters/schemas'
+import { and, asc, eq, gte, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm'
 import type { Database } from './client'
 import { lockRecord } from './publish-lock'
 import type { Tx } from './publish-lock'
@@ -28,6 +38,10 @@ export const TEST_REMINDER_MAX_AGE_DAYS = 14
  * 2. **Positions stay closed up to 0, 1, 2.** The lock rules of the schemas
  *    package read position 0 as variant 1, so every write that moves a variant
  *    rewrites the whole set.
+ * 3. **`writePlaces` is the only writer of order.** The three places hold the
+ *    variants and the titles chosen before their picture exists
+ *    (`metadata.waitingTitles`); each is written with the other in view, so
+ *    neither can push the other out of its place (decision 581).
  *
  * This file queries the thumbnail and title tables through the schema objects
  * and imports neither `./thumbnails` helpers nor `./title-candidates`, because
@@ -57,9 +71,11 @@ async function loadState(
 ): Promise<{
   record: RecordState & { targetType: 'master' | 'short' }
   variants: VariantRow[]
+  waiting: WaitingTitle[]
 } | null> {
-  const [record] = await tx
+  const [found] = await tx
     .select({
+      waitingTitles: sql<unknown>`${publishRecords.metadata}->'waitingTitles'`,
       targetType: publishRecords.targetType,
       status: publishRecords.status,
       testStartedAt: publishRecords.testStartedAt,
@@ -67,8 +83,45 @@ async function loadState(
     })
     .from(publishRecords)
     .where(eq(publishRecords.id, publishRecordId))
-  if (!record) return null
-  return { record, variants: await listVariants(tx, publishRecordId) }
+  if (!found) return null
+  const { waitingTitles, ...record } = found
+  return {
+    record,
+    variants: await listVariants(tx, publishRecordId),
+    waiting: PublishDraftSchema.shape.waitingTitles.parse(waitingTitles ?? undefined),
+  }
+}
+
+type LoadedState = NonNullable<Awaited<ReturnType<typeof loadState>>>
+
+/** The ids of every title the record holds. */
+async function titleIdsOf(tx: Executor, publishRecordId: string): Promise<Set<string>> {
+  const rows = await tx
+    .select({ id: titleCandidates.id })
+    .from(titleCandidates)
+    .where(eq(titleCandidates.publishRecordId, publishRecordId))
+  return new Set(rows.map((row) => row.id))
+}
+
+async function placesOf(
+  tx: Executor,
+  publishRecordId: string,
+  state: LoadedState,
+): Promise<TitlePlace[]> {
+  const titleIds = await titleIdsOf(tx, publishRecordId)
+  return titlePlaces(phaseOf(state.record), state.variants, state.waiting, titleIds)
+}
+
+/** The record's three places: its variants and the titles still waiting for a picture. */
+export async function listPlaces(db: Executor, publishRecordId: string): Promise<TitlePlace[]> {
+  const state = await loadState(db, publishRecordId)
+  return state ? placesOf(db, publishRecordId, state) : []
+}
+
+/** The titles chosen for a place and still waiting: a clean-up must not delete them. */
+export async function waitingTitleIds(db: Executor, publishRecordId: string): Promise<string[]> {
+  const places = await listPlaces(db, publishRecordId)
+  return places.flatMap((p) => (p.kind === 'waiting' ? [p.titleId] : []))
 }
 
 /** The record's phase inputs and its variants, in position order. */
@@ -175,6 +228,168 @@ async function setPositions(tx: Tx, orderedIds: readonly string[]): Promise<void
   }
 }
 
+/** One place, as an order is written: a variant, or a title still waiting. */
+type PlaceRef = { variantId: string } | { titleId: string }
+
+const refsOf = (places: readonly TitlePlace[]): PlaceRef[] =>
+  places.map((p) => (p.kind === 'pair' ? { variantId: p.variantId } : { titleId: p.titleId }))
+
+/**
+ * Writes the order of the places: the variants' positions (closed up among
+ * themselves) and, in SQL, the waiting titles with the place each holds.
+ */
+async function writePlaces(
+  tx: Tx,
+  publishRecordId: string,
+  order: readonly PlaceRef[],
+): Promise<void> {
+  await setPositions(
+    tx,
+    order.flatMap((ref) => ('variantId' in ref ? [ref.variantId] : [])),
+  )
+  const waiting: WaitingTitle[] = order.flatMap((ref, place) =>
+    'titleId' in ref ? [{ titleId: ref.titleId, place }] : [],
+  )
+  await tx
+    .update(publishRecords)
+    .set({
+      metadata:
+        waiting.length === 0
+          ? sql`(${publishRecords.metadata} - 'waitingTitles'::text)`
+          : sql`(${publishRecords.metadata} || ${JSON.stringify({ waitingTitles: waiting })}::jsonb)`,
+    })
+    .where(eq(publishRecords.id, publishRecordId))
+}
+
+/**
+ * Inserts a variant and gives it its place: the one its title was waiting in,
+ * else the next. `order` is changed in place, for `writePlaces` afterwards.
+ */
+async function insertPair(
+  tx: Tx,
+  publishRecordId: string,
+  order: PlaceRef[],
+  pair: VariantInput,
+): Promise<void> {
+  const position = order.filter((ref) => 'variantId' in ref).length
+  const [row] = await tx
+    .insert(publishVariants)
+    .values({ publishRecordId, position, ...pair })
+    .returning({ id: publishVariants.id })
+  if (!row) throw new Error('The variant could not be created')
+  const waited = order.findIndex((ref) => 'titleId' in ref && ref.titleId === pair.titleId)
+  if (waited >= 0) order[waited] = { variantId: row.id }
+  else order.push({ variantId: row.id })
+}
+
+/**
+ * Gives waiting titles the pictures that are ready and in no pair, in the
+ * caller's transaction, under the record's lock. Ends with `syncOnVideo`.
+ * Until `final`, a title is left for the picture still being made for it.
+ * Nothing joins while the record's phase locks the line-up. Returns how many
+ * pairs were made.
+ */
+export async function joinWaitingTitles(
+  tx: Tx,
+  publishRecordId: string,
+  final = false,
+): Promise<number> {
+  const state = await loadState(tx, publishRecordId)
+  if (!state) return 0
+  let joined = 0
+  if (state.waiting.length > 0 && !variantLocked(state.record, state.variants.length)) {
+    const places = await placesOf(tx, publishRecordId, state)
+    const inPairs = new Set(state.variants.map((v) => v.thumbnailId))
+    const now = new Date()
+    const rows = await tx
+      .select()
+      .from(thumbnails)
+      .where(eq(thumbnails.publishRecordId, publishRecordId))
+    const unused = rows
+      .filter((row) => !inPairs.has(row.id))
+      .map((row) => ({
+        id: row.id,
+        position: row.position,
+        ready: row.state === 'ready' && row.composedKey !== null,
+        pending: thumbnailInFlight(row, now),
+        pairedTitleId: row.pairedTitleId,
+      }))
+    const joins = joinWaiting(places, unused, final)
+    if (joins.length > 0) {
+      await clearHeldResults(tx, publishRecordId, state)
+      const order = refsOf(places)
+      for (const { thumbnailId, titleId } of joins) {
+        await insertPair(tx, publishRecordId, order, { thumbnailId, titleId })
+      }
+      await writePlaces(tx, publishRecordId, order)
+      joined = joins.length
+    }
+  }
+  await syncOnVideo(tx, publishRecordId)
+  return joined
+}
+
+/**
+ * Chooses a title for the next free place. It waits there until a finished
+ * picture takes it, which may be at once. A title already chosen is fine.
+ */
+export async function chooseTitle(
+  db: Database,
+  publishRecordId: string,
+  titleId: string,
+): Promise<LineUpResult> {
+  return db.transaction(async (tx): Promise<LineUpResult> => {
+    await lockRecord(tx, publishRecordId)
+    const state = await loadState(tx, publishRecordId)
+    if (!state || state.record.targetType !== 'master') return { ok: false, reason: 'missing' }
+    if (!(await titleIdsOf(tx, publishRecordId)).has(titleId)) {
+      return { ok: false, reason: 'missing' }
+    }
+    const places = await placesOf(tx, publishRecordId, state)
+    if (places.some((p) => p.titleId === titleId)) return { ok: true }
+    if (variantLocked(state.record, state.variants.length)) return { ok: false, reason: 'locked' }
+    if (places.length >= VARIANTS_MAX) return { ok: false, reason: 'full' }
+
+    await clearHeldResults(tx, publishRecordId, state)
+    await writePlaces(tx, publishRecordId, [...refsOf(places), { titleId }])
+    await joinWaitingTitles(tx, publishRecordId)
+    return { ok: true }
+  })
+}
+
+/**
+ * Takes a title out of the places: it stops waiting, or every pair that uses
+ * it goes. The pictures stay. Refused when one of those pairs is locked.
+ */
+export async function takeTitleOut(
+  db: Database,
+  publishRecordId: string,
+  titleId: string,
+): Promise<LineUpResult> {
+  return db.transaction(async (tx): Promise<LineUpResult> => {
+    await lockRecord(tx, publishRecordId)
+    const state = await loadState(tx, publishRecordId)
+    if (!state) return { ok: false, reason: 'missing' }
+    const going = state.variants.filter((v) => v.titleId === titleId)
+    if (going.some((v) => variantLocked(state.record, v.position))) {
+      return { ok: false, reason: 'locked' }
+    }
+    const places = await placesOf(tx, publishRecordId, state)
+    if (going.length > 0) {
+      await clearHeldResults(tx, publishRecordId, state)
+      await tx.delete(publishVariants).where(
+        inArray(
+          publishVariants.id,
+          going.map((v) => v.id),
+        ),
+      )
+    }
+    await writePlaces(tx, publishRecordId, refsOf(places.filter((p) => p.titleId !== titleId)))
+    await syncOnVideo(tx, publishRecordId)
+    return { ok: true }
+  })
+}
+
 /** The thumbnail and the title both belong to this record, and the thumbnail is ready with an image. */
 async function checkPair(
   tx: Tx,
@@ -201,7 +416,7 @@ async function checkPair(
   return null
 }
 
-/** A thumbnail and a title become the next variant. */
+/** A thumbnail and a title become a variant: in the place the title waits in, else the next. */
 export async function addVariant(
   db: Database,
   publishRecordId: string,
@@ -211,15 +426,18 @@ export async function addVariant(
     await lockRecord(tx, publishRecordId)
     const state = await loadState(tx, publishRecordId)
     if (!state) return { ok: false, reason: 'missing' }
-    const position = state.variants.length
-    if (variantLocked(state.record, position)) return { ok: false, reason: 'locked' }
-    if (position >= VARIANTS_MAX) return { ok: false, reason: 'full' }
+    if (variantLocked(state.record, state.variants.length)) return { ok: false, reason: 'locked' }
+    const places = await placesOf(tx, publishRecordId, state)
+    const waits = places.some((p) => p.kind === 'waiting' && p.titleId === input.titleId)
+    if (places.length >= VARIANTS_MAX && !waits) return { ok: false, reason: 'full' }
     const refused = await checkPair(tx, publishRecordId, input)
     if (refused) return { ok: false, reason: refused }
     if (duplicateVariant(state.variants, input)) return { ok: false, reason: 'duplicate' }
 
     await clearHeldResults(tx, publishRecordId, state)
-    await tx.insert(publishVariants).values({ publishRecordId, position, ...input })
+    const order = refsOf(places)
+    await insertPair(tx, publishRecordId, order, input)
+    await writePlaces(tx, publishRecordId, order)
     await syncOnVideo(tx, publishRecordId)
     return { ok: true }
   })
@@ -233,7 +451,7 @@ async function variantRecordId(db: Executor, variantId: string): Promise<string 
   return row?.publishRecordId ?? null
 }
 
-/** Points a variant at another thumbnail and title. */
+/** Points a variant at another thumbnail and title. A title that was waiting stops waiting. */
 export async function saveVariant(
   db: Database,
   variantId: string,
@@ -254,13 +472,22 @@ export async function saveVariant(
     }
 
     await clearHeldResults(tx, publishRecordId, state)
+    const places = await placesOf(tx, publishRecordId, state)
+    await writePlaces(
+      tx,
+      publishRecordId,
+      refsOf(places.filter((p) => p.kind === 'pair' || p.titleId !== input.titleId)),
+    )
     await tx.update(publishVariants).set(input).where(eq(publishVariants.id, variantId))
     await syncOnVideo(tx, publishRecordId)
     return { ok: true }
   })
 }
 
-/** The variant becomes variant 1; the rest keep their order. Only while the record is open. */
+/**
+ * The variant takes the first place; the rest, waiting titles included, move
+ * down in order. Only while the record is open.
+ */
 export async function moveVariantFirst(db: Database, variantId: string): Promise<LineUpResult> {
   return db.transaction(async (tx): Promise<LineUpResult> => {
     const publishRecordId = await variantRecordId(tx, variantId)
@@ -270,20 +497,21 @@ export async function moveVariantFirst(db: Database, variantId: string): Promise
     const variant = state?.variants.find((v) => v.id === variantId)
     if (!state || !variant) return { ok: false, reason: 'missing' }
     if (phaseOf(state.record) !== 'open') return { ok: false, reason: 'locked' }
-    if (variant.position === 0) return { ok: true }
+    const places = await placesOf(tx, publishRecordId, state)
+    const isIt = (p: TitlePlace) => p.kind === 'pair' && p.variantId === variantId
+    if (places.findIndex(isIt) === 0) return { ok: true }
 
     await clearHeldResults(tx, publishRecordId, state)
-    const ordered = [variant, ...state.variants.filter((v) => v.id !== variantId)]
-    await setPositions(
-      tx,
-      ordered.map((v) => v.id),
-    )
+    await writePlaces(tx, publishRecordId, [
+      { variantId },
+      ...refsOf(places.filter((p) => !isIt(p))),
+    ])
     await syncOnVideo(tx, publishRecordId)
     return { ok: true }
   })
 }
 
-/** Takes a variant out; the ones after it close up. */
+/** Takes a variant out; the places after it close up. Its picture joins nothing by itself. */
 export async function removeVariant(db: Database, variantId: string): Promise<LineUpResult> {
   return db.transaction(async (tx): Promise<LineUpResult> => {
     const publishRecordId = await variantRecordId(tx, variantId)
@@ -295,10 +523,12 @@ export async function removeVariant(db: Database, variantId: string): Promise<Li
     if (variantLocked(state.record, variant.position)) return { ok: false, reason: 'locked' }
 
     await clearHeldResults(tx, publishRecordId, state)
+    const places = await placesOf(tx, publishRecordId, state)
     await tx.delete(publishVariants).where(eq(publishVariants.id, variantId))
-    await setPositions(
+    await writePlaces(
       tx,
-      state.variants.filter((v) => v.id !== variantId).map((v) => v.id),
+      publishRecordId,
+      refsOf(places.filter((p) => p.kind === 'waiting' || p.variantId !== variantId)),
     )
     await syncOnVideo(tx, publishRecordId)
     return { ok: true }
@@ -306,61 +536,64 @@ export async function removeVariant(db: Database, variantId: string): Promise<Li
 }
 
 /**
- * Fills the empty places from the thumbnails' own pairings, in card order: each
+ * Fills the free places from the thumbnails' own pairings, in card order: each
  * thumbnail that is ready with an image, is used by no variant and has a paired
- * title becomes the next variant, until three exist. A pair that would copy a
- * variant is skipped.
+ * title becomes the next variant, until the three places are taken. A waiting
+ * title holds its place, so it is not free; the picture made for it takes it.
+ * Returns how many were added.
  */
+async function fillPlaces(tx: Tx, publishRecordId: string): Promise<number> {
+  const state = await loadState(tx, publishRecordId)
+  if (!state) return 0
+  const titleIds = await titleIdsOf(tx, publishRecordId)
+  const order = refsOf(await placesOf(tx, publishRecordId, state))
+  const waits = (titleId: string) =>
+    order.some((ref) => 'titleId' in ref && ref.titleId === titleId)
+  const rows = await tx
+    .select()
+    .from(thumbnails)
+    .where(eq(thumbnails.publishRecordId, publishRecordId))
+    .orderBy(asc(thumbnails.position), asc(thumbnails.createdAt))
+
+  const inPairs = new Set(state.variants.map((v) => v.thumbnailId))
+  let added = 0
+  for (const row of rows) {
+    if (variantLocked(state.record, state.variants.length + added)) break
+    if (inPairs.has(row.id) || row.state !== 'ready' || !row.composedKey) continue
+    if (row.pairedTitleId === null || !titleIds.has(row.pairedTitleId)) continue
+    if (order.length >= VARIANTS_MAX && !waits(row.pairedTitleId)) continue
+    if (added === 0) await clearHeldResults(tx, publishRecordId, state)
+    await insertPair(tx, publishRecordId, order, {
+      thumbnailId: row.id,
+      titleId: row.pairedTitleId,
+    })
+    added += 1
+  }
+  if (added > 0) await writePlaces(tx, publishRecordId, order)
+  await syncOnVideo(tx, publishRecordId)
+  return added
+}
+
+/** Fills the free places from the thumbnails' own pairings (`fillPlaces`). */
 export async function lineUpPairs(
   db: Database,
   publishRecordId: string,
 ): Promise<{ added: number }> {
   return db.transaction(async (tx) => {
     await lockRecord(tx, publishRecordId)
-    const state = await loadState(tx, publishRecordId)
-    if (!state) return { added: 0 }
-    const rows = await tx
-      .select()
-      .from(thumbnails)
-      .where(eq(thumbnails.publishRecordId, publishRecordId))
-      .orderBy(asc(thumbnails.position), asc(thumbnails.createdAt))
-    const titleIds = new Set(
-      (
-        await tx
-          .select({ id: titleCandidates.id })
-          .from(titleCandidates)
-          .where(eq(titleCandidates.publishRecordId, publishRecordId))
-      ).map((row) => row.id),
-    )
+    return { added: await fillPlaces(tx, publishRecordId) }
+  })
+}
 
-    const variants = [...state.variants]
-    const toAdd: (VariantInput & { position: number })[] = []
-    for (const row of rows) {
-      if (variants.length + toAdd.length >= VARIANTS_MAX) break
-      const position = variants.length + toAdd.length
-      if (variantLocked(state.record, position)) break
-      if (row.state !== 'ready' || !row.composedKey) continue
-      if (row.pairedTitleId === null || !titleIds.has(row.pairedTitleId)) continue
-      const used = [...variants, ...toAdd].some((v) => v.thumbnailId === row.id)
-      if (used) continue
-      const next = { thumbnailId: row.id, titleId: row.pairedTitleId }
-      const refs = [...variants, ...toAdd].map((v, index) => ({
-        id: `ref-${index}`,
-        position: v.position,
-        thumbnailId: v.thumbnailId,
-        titleId: v.titleId,
-        result: null,
-      }))
-      if (duplicateVariant(refs, next)) continue
-      toAdd.push({ ...next, position })
-    }
-
-    if (toAdd.length > 0) {
-      await clearHeldResults(tx, publishRecordId, state)
-      await tx.insert(publishVariants).values(toAdd.map((entry) => ({ publishRecordId, ...entry })))
-    }
-    await syncOnVideo(tx, publishRecordId)
-    return { added: toAdd.length }
+/**
+ * The end of a set run: what still waits takes a finished picture whatever it
+ * was made for, then free places fill from the pictures' own titles.
+ */
+export async function settleSet(db: Database, publishRecordId: string): Promise<{ added: number }> {
+  return db.transaction(async (tx) => {
+    await lockRecord(tx, publishRecordId)
+    const joined = await joinWaitingTitles(tx, publishRecordId, true)
+    return { added: joined + (await fillPlaces(tx, publishRecordId)) }
   })
 }
 

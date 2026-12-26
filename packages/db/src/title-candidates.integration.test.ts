@@ -4,7 +4,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { createCase } from './cases'
 import { ensureFirstChannel } from './channels'
 import { createDb } from './client'
-import { addVariant } from './line-up'
+import { addVariant, chooseTitle } from './line-up'
 import { createProjectFromCase } from './projects'
 import { ensurePublishRecord } from './publish'
 import { cases, projects, publishRecords, shorts, thumbnails } from './schema'
@@ -257,6 +257,19 @@ suite('title candidates', () => {
       expect(left).toContain(planned.id)
       expect(left).not.toContain(stale.id)
       expect(thumb.id).toBeDefined()
+    })
+  })
+
+  it('new suggestions never delete a chosen title', async () => {
+    await withRecord(async (record) => {
+      const chosen = await added(record.id, 'Chosen before its picture', 'search')
+      const stale = await added(record.id, 'Never chosen', 'search')
+      expect(await chooseTitle(db, record.id, chosen.id)).toEqual({ ok: true })
+      await replaceSearchCandidates(db, record.id, ['Fresh idea'])
+      await removeUnusedSearchCandidates(db, record.id, [chosen.id])
+      const left = (await listTitleCandidates(db, record.id)).map((r) => r.id)
+      expect(left).toContain(chosen.id)
+      expect(left).not.toContain(stale.id)
     })
   })
 

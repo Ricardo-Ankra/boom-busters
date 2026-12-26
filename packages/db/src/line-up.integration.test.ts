@@ -1,4 +1,5 @@
 import { FIRST_CHANNEL_ID } from '@boom-busters/schemas'
+import type { TitlePlace } from '@boom-busters/schemas'
 import { eq } from 'drizzle-orm'
 import { afterAll, describe, expect, it } from 'vitest'
 import { createCase } from './cases'
@@ -6,9 +7,11 @@ import { ensureFirstChannel } from './channels'
 import { createDb } from './client'
 import {
   addVariant,
+  chooseTitle,
   lineUpDepicts,
   lineUpPairs,
   lineUpState,
+  listPlaces,
   listVariants,
   moveVariantFirst,
   recordLineUpOutcome,
@@ -16,7 +19,9 @@ import {
   resyncOnVideo,
   removeVariant,
   saveVariant,
+  settleSet,
   syncOnVideo,
+  takeTitleOut,
   variantFinishedTests,
   variantIdeaResults,
 } from './line-up'
@@ -25,6 +30,7 @@ import { ensurePublishRecord } from './publish'
 import { cases, projects, publishRecords, publishVariants, shorts, thumbnails } from './schema'
 import { insertShort } from './shorts'
 import { requireTestDatabase } from './test-database'
+import { addUploadedThumbnail, landComposedThumbnail } from './thumbnails'
 import { addTitleCandidate } from './title-candidates'
 
 /**
@@ -610,6 +616,236 @@ suite('the line-up', () => {
       const stored = await recordRow(record.id)
       expect(stored.metadata['title']).toBe('Title A')
       expect(stored.uploadedThumbKeys).toEqual([thumbs[0]!.composedKey])
+    })
+  })
+
+  describe('the three places', () => {
+    /** Four titles, by letter. */
+    async function titles(recordId: string) {
+      return {
+        a: (await title(recordId, 'Title A')).id,
+        b: (await title(recordId, 'Title B')).id,
+        c: (await title(recordId, 'Title C')).id,
+        d: (await title(recordId, 'Title D')).id,
+      }
+    }
+
+    /** A picture still being painted, made for this title. */
+    const painting = (recordId: string, position: number, pairedTitleId: string) =>
+      thumb(recordId, position, { state: 'painting', composedKey: null, pairedTitleId })
+
+    const land = (id: string) =>
+      landComposedThumbnail(db, id, { composedKey: `landed-${id}.jpg`, warnings: [] })
+
+    const shape = (places: TitlePlace[]) => places.map((p) => [p.kind, p.titleId])
+
+    it('a title chosen before any picture waits, in order', async () => {
+      await withRecord(async ({ id }) => {
+        const t = await titles(id)
+        for (const each of [t.a, t.b, t.c]) {
+          expect(await chooseTitle(db, id, each)).toEqual({ ok: true })
+        }
+        expect(await chooseTitle(db, id, t.a)).toEqual({ ok: true })
+        expect(shape(await listPlaces(db, id))).toEqual([
+          ['waiting', t.a],
+          ['waiting', t.b],
+          ['waiting', t.c],
+        ])
+        expect(await chooseTitle(db, id, t.d)).toEqual({ ok: false, reason: 'full' })
+        expect(await chooseTitle(db, id, 'no-such-title')).toEqual({ ok: false, reason: 'missing' })
+      })
+    })
+
+    it('a finished picture joins the title it was made for', async () => {
+      await withRecord(async ({ id }) => {
+        const t = await titles(id)
+        for (const each of [t.a, t.b, t.c]) await chooseTitle(db, id, each)
+        await painting(id, 0, t.a)
+        const forB = await painting(id, 1, t.b)
+        await land(forB.id)
+        expect(shape(await listPlaces(db, id))).toEqual([
+          ['waiting', t.a],
+          ['pair', t.b],
+          ['waiting', t.c],
+        ])
+        expect((await listVariants(db, id)).map((v) => [v.position, v.titleId])).toEqual([[0, t.b]])
+      })
+    })
+
+    it('the first title comes back to the video when its picture is repaired', async () => {
+      await withRecord(async ({ id }) => {
+        const t = await titles(id)
+        for (const each of [t.a, t.b, t.c]) await chooseTitle(db, id, each)
+        const forA = await thumb(id, 0, { state: 'failed', composedKey: null, pairedTitleId: t.a })
+        const forB = await painting(id, 1, t.b)
+        const forC = await painting(id, 2, t.c)
+        await land(forC.id)
+        await land(forB.id)
+        expect(shape(await listPlaces(db, id))).toEqual([
+          ['waiting', t.a],
+          ['pair', t.b],
+          ['pair', t.c],
+        ])
+        await land(forA.id)
+        expect((await listVariants(db, id)).map((v) => v.titleId)).toEqual([t.a, t.b, t.c])
+        const stored = await recordRow(id)
+        expect(stored.metadata['title']).toBe('Title A')
+        expect(stored.metadata).not.toHaveProperty('waitingTitles')
+        expect(stored.uploadedThumbKeys).toEqual([`landed-${forA.id}.jpg`])
+      })
+    })
+
+    it('two pictures landing at once take two titles', async () => {
+      await withRecord(async ({ id }) => {
+        const t = await titles(id)
+        await chooseTitle(db, id, t.a)
+        await chooseTitle(db, id, t.b)
+        const one = await painting(id, 0, t.d)
+        const two = await painting(id, 1, t.d)
+        await Promise.all([land(one.id), land(two.id)])
+        const variants = await listVariants(db, id)
+        expect(variants.map((v) => v.position)).toEqual([0, 1])
+        expect(variants.map((v) => v.titleId)).toEqual([t.a, t.b])
+        expect(new Set(variants.map((v) => v.thumbnailId))).toEqual(new Set([one.id, two.id]))
+      })
+    })
+
+    it('choosing a title takes a finished picture that is not in use', async () => {
+      await withRecord(async ({ id }) => {
+        const t = await titles(id)
+        const ready = await thumb(id, 0)
+        await chooseTitle(db, id, t.a)
+        expect(await listPlaces(db, id)).toMatchObject([
+          { kind: 'pair', titleId: t.a, thumbnailId: ready.id },
+        ])
+      })
+    })
+
+    it("the owner's own picture takes the title that waits", async () => {
+      await withRecord(async ({ id }) => {
+        const t = await titles(id)
+        await chooseTitle(db, id, t.a)
+        await addUploadedThumbnail(db, id, 'own.jpg')
+        expect(shape(await listPlaces(db, id))).toEqual([['pair', t.a]])
+        expect((await recordRow(id)).uploadedThumbKeys).toEqual(['own.jpg'])
+      })
+    })
+
+    it('taking a pair out does not bring it back', async () => {
+      await withRecord(async ({ id }) => {
+        const t = await titles(id)
+        const ready = await thumb(id, 0, { pairedTitleId: t.a })
+        await chooseTitle(db, id, t.a)
+        const [variant] = await listVariants(db, id)
+        expect(await removeVariant(db, variant!.id)).toEqual({ ok: true })
+        expect(await listPlaces(db, id)).toEqual([])
+        const [kept] = await db.select().from(thumbnails).where(eq(thumbnails.id, ready.id))
+        expect(kept?.state).toBe('ready')
+      })
+    })
+
+    it('taking a title out removes every pair that uses it', async () => {
+      await withRecord(async ({ id }) => {
+        const t = await titles(id)
+        await put(id, (await thumb(id, 0)).id, t.a)
+        await put(id, (await thumb(id, 1)).id, t.a)
+        expect(await takeTitleOut(db, id, t.a)).toEqual({ ok: true })
+        expect(await listVariants(db, id)).toEqual([])
+        await chooseTitle(db, id, t.b)
+        expect(await takeTitleOut(db, id, t.b)).toEqual({ ok: true })
+        expect(await listPlaces(db, id)).toEqual([])
+      })
+    })
+
+    it('the title on a published video cannot be taken out, and a waiting one can', async () => {
+      await withRecord(async ({ id }) => {
+        const t = await titles(id)
+        await put(id, (await thumb(id, 0)).id, t.a)
+        await db.update(publishRecords).set({ status: 'live' }).where(eq(publishRecords.id, id))
+        expect(await chooseTitle(db, id, t.b)).toEqual({ ok: true })
+        expect(await takeTitleOut(db, id, t.a)).toEqual({ ok: false, reason: 'locked' })
+        expect(await takeTitleOut(db, id, t.b)).toEqual({ ok: true })
+        expect(shape(await listPlaces(db, id))).toEqual([['pair', t.a]])
+      })
+    })
+
+    it('put on the video moves a waiting title down', async () => {
+      await withRecord(async ({ id }) => {
+        const t = await titles(id)
+        await chooseTitle(db, id, t.a)
+        await put(id, (await thumb(id, 0)).id, t.b)
+        expect(shape(await listPlaces(db, id))).toEqual([
+          ['waiting', t.a],
+          ['pair', t.b],
+        ])
+        const [b] = await listVariants(db, id)
+        expect(await moveVariantFirst(db, b!.id)).toEqual({ ok: true })
+        expect(shape(await listPlaces(db, id))).toEqual([
+          ['pair', t.b],
+          ['waiting', t.a],
+        ])
+      })
+    })
+
+    it('a waiting title given a picture by hand keeps its place, and counts to three', async () => {
+      await withRecord(async ({ id }) => {
+        const t = await titles(id)
+        for (const each of [t.a, t.b, t.c]) await chooseTitle(db, id, each)
+        const picture = await thumb(id, 0)
+        expect(await addVariant(db, id, { thumbnailId: picture.id, titleId: t.d })).toEqual({
+          ok: false,
+          reason: 'full',
+        })
+        await put(id, picture.id, t.b)
+        expect(shape(await listPlaces(db, id))).toEqual([
+          ['waiting', t.a],
+          ['pair', t.b],
+          ['waiting', t.c],
+        ])
+        const [b] = await listVariants(db, id)
+        await saveVariant(db, b!.id, { thumbnailId: picture.id, titleId: t.c })
+        expect(shape(await listPlaces(db, id))).toEqual([
+          ['waiting', t.a],
+          ['pair', t.c],
+        ])
+      })
+    })
+
+    it('settleSet fills free places and no more', async () => {
+      await withRecord(async ({ id }) => {
+        const t = await titles(id)
+        await chooseTitle(db, id, t.a)
+        // Still painting, so a waits; then the run dies and all three are found ready.
+        for (const [at, made] of [t.b, t.c, t.d].entries()) await painting(id, at, made)
+        await db
+          .update(thumbnails)
+          .set({ state: 'ready', composedKey: 'late.jpg' })
+          .where(eq(thumbnails.publishRecordId, id))
+        expect(await settleSet(db, id)).toEqual({ added: 3 })
+        expect(shape(await listPlaces(db, id))).toEqual([
+          ['pair', t.a],
+          ['pair', t.c],
+          ['pair', t.d],
+        ])
+        expect(await settleSet(db, id)).toEqual({ added: 0 })
+      })
+    })
+
+    it('nothing joins once a test has started', async () => {
+      await withRecord(async ({ id }) => {
+        const t = await titles(id)
+        await put(id, (await thumb(id, 0)).id, t.a)
+        const forB = await painting(id, 1, t.b)
+        await db.update(publishRecords).set({ status: 'live' }).where(eq(publishRecords.id, id))
+        await chooseTitle(db, id, t.b)
+        await db
+          .update(publishRecords)
+          .set({ testStartedAt: new Date() })
+          .where(eq(publishRecords.id, id))
+        await land(forB.id)
+        expect(await listVariants(db, id)).toHaveLength(1)
+        expect(await chooseTitle(db, id, t.c)).toEqual({ ok: false, reason: 'locked' })
+      })
     })
   })
 })
