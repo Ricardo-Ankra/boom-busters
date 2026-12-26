@@ -1,5 +1,4 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { FILM_ID, filmItem, SHORT_ID, shortItem } from '@/lib/publish-item.fixture'
 import type { PublishItemModel } from '@/lib/publish-review'
@@ -16,6 +15,7 @@ import {
   readyShort,
   show,
   textDone,
+  userEvent,
 } from './test-screen'
 
 beforeEach(resetActions)

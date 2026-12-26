@@ -1,9 +1,18 @@
 import { screen, waitFor, within } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { FILM_ID, filmItem, SHORT_ID, shortItem } from '@/lib/publish-item.fixture'
 import { actions, resetActions, toast } from './test-actions'
-import { bar, list, placed, purple, readyShort, show, title, waiting } from './test-screen'
+import {
+  bar,
+  list,
+  placed,
+  purple,
+  readyShort,
+  show,
+  title,
+  userEvent,
+  waiting,
+} from './test-screen'
 import type { RecordPatch } from './test-screen'
 
 beforeEach(resetActions)

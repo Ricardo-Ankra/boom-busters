@@ -1,4 +1,5 @@
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
+import realUserEvent from '@testing-library/user-event'
 import { vi } from 'vitest'
 import type { LineUpProp, TitleCandidateProp, TitlePlaceProp } from '@/lib/line-up-model'
 import { FILM_ID, filmItem, publishModelWith, shortItem } from '@/lib/publish-item.fixture'
@@ -10,7 +11,7 @@ import type {
   ThumbnailProp,
 } from '@/lib/publish-review'
 import { PublishVideos } from './publish-videos'
-import { refresh, toast } from './test-actions'
+import { actions, refresh, toast } from './test-actions'
 
 /** The whole screen for its component tests, with every server action stood in for. */
 
@@ -34,6 +35,46 @@ vi.mock('next/navigation', async () => ({
   useRouter: () => ({ refresh }),
 }))
 vi.mock('@/components/ui/toast', () => ({ useToast: () => ({ toast }) }))
+
+// Taken before a test can put fake timers in their place.
+const wait = globalThis.setTimeout.bind(globalThis)
+
+/** Waits for `done`, for a second at most: what a test asserts next says what is wrong. */
+async function until(done: () => boolean) {
+  for (let tries = 0; tries < 100 && !done(); tries += 1) {
+    await act(() => new Promise<void>((resolve) => wait(resolve, 10)))
+  }
+}
+const answered = () =>
+  Object.values(actions).every(({ mock }) =>
+    mock.settledResults.every(({ type }) => type !== 'incomplete'),
+  )
+
+/**
+ * A user who presses as a person does: not on a button that is still off, and
+ * looking only once the action has answered. Without it a slow machine presses
+ * the second button while the first press still holds the screen, and the press
+ * does nothing.
+ */
+export const userEvent = {
+  setup(options?: Parameters<typeof realUserEvent.setup>[0]) {
+    const user = realUserEvent.setup(options)
+    const calmly =
+      <A extends unknown[]>(press: (element: Element, ...rest: A) => Promise<void>) =>
+      async (element: Element, ...rest: A) => {
+        await until(() => !element.matches(':disabled'))
+        await press(element, ...rest)
+        await until(answered)
+      }
+    return {
+      ...user,
+      click: calmly(user.click),
+      upload: calmly((element: Element, file: File | File[]) =>
+        user.upload(element as HTMLElement, file),
+      ),
+    }
+  },
+}
 
 export const AHEAD = new Date(Date.now() + 2 * 86_400_000).toISOString()
 export const PAST = new Date(Date.now() - 2 * 86_400_000).toISOString()

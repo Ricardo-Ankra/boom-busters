@@ -1,5 +1,4 @@
 import { screen, waitFor, within } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { FILM_ID, SHORT_ID, filmItem } from '@/lib/publish-item.fixture'
 import type { DeepPartial } from '@/lib/publish-item.fixture'
@@ -7,15 +6,16 @@ import type { PublishItemModel, PublishModel } from '@/lib/publish-review'
 import { actions, resetActions } from './test-actions'
 import {
   AHEAD,
-  LIVE,
   bar,
   list,
+  LIVE,
   picture,
   placed,
   purple,
   readyShort,
   show,
   title,
+  userEvent,
 } from './test-screen'
 import type { RecordPatch } from './test-screen'
 import { whenWords } from './when'
