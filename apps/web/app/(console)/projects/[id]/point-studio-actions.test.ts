@@ -406,6 +406,49 @@ describeDb('point studio actions', () => {
       expect(sent()[0]).toMatchObject({ data: { op: 'graphic', note: null, shotIndex: 1 } })
     })
 
+    /** Shot 1 is a still standing in for a graphic that could not be made (decision 581). */
+    async function withFallback(): Promise<void> {
+      const plan = PointPlanRecordSchema.parse((await stored()).pointPlan)
+      const still = plan.shots.find((shot) => shot.slot?.payload.kind === 'image')!.slot
+      await updateShort(db, shortId, {
+        pointPlan: PointPlanRecordSchema.parse({
+          ...plan,
+          pictures: 'graphics',
+          shots: plan.shots.map((shot, at) =>
+            at === 1
+              ? {
+                  ...shot,
+                  pending: null,
+                  slot: still,
+                  shortDesign: { outcome: 'kept', issue: 'the figure is not cited' },
+                  graphicBrief: {
+                    type: 'graphic',
+                    coversText: 'nine days',
+                    description: 'The fall',
+                    intent: 'The fall',
+                    intentClaimIds: [],
+                    motion: { kind: 'static' },
+                    transition: 'cut',
+                  },
+                }
+              : shot,
+          ),
+        }),
+      })
+    }
+
+    it('takes a still standing in for a graphic, until the owner swaps it', async () => {
+      await withFallback()
+      expect(await savePointShot(shortId, 1, { ref: 0 }, 'centre', 'static')).toEqual({ ok: true })
+      expect(await redesignPointGraphic(shortId, 1, '')).toEqual({
+        ok: false,
+        error: 'Only a designed graphic can be redesigned.',
+      })
+      await withFallback()
+      expect(await redesignPointGraphic(shortId, 1, '')).toEqual({ ok: true })
+      expect(sent()[0]).toMatchObject({ data: { op: 'graphic', shotIndex: 1 } })
+    })
+
     it('refuses a shot that is no designed graphic, one out of the plan, and a long note', async () => {
       await withGraphic()
       expect(await redesignPointGraphic(shortId, 0, '')).toEqual({

@@ -3,7 +3,8 @@ import { channelPath, SECOND_SLUG, signIn } from './fixtures'
 
 /**
  * Short pictures (decision 548): the Models tab offers "From the film" by
- * default and "New for the Short", and the choice survives a reload.
+ * default, "New for the Short" and "Graphics only" (decision 581), and the
+ * choice survives a reload.
  *
  * Runs on the second channel, dropped and made again blank before and after,
  * because channels.spec.ts expects a second channel that starts empty and a
@@ -60,13 +61,30 @@ test('a channel chooses new pictures for its Shorts and keeps the choice', async
     page.getByText(/designs a graphic for each figure the Short says: up to 8 new stills and 3/),
   ).toBeVisible()
 
-  // A change straight after the load can be reset by hydration, so retry
-  // until the save lands.
+  // A change straight after the load can be reset by hydration, which then
+  // saves the old value and still says "Saved": retry until the new one holds.
   await expect(async () => {
     await select.selectOption('new')
     await expect(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 3_000 })
+    await expect(select).toHaveValue('new', { timeout: 1_000 })
   }).toPass({ timeout: 30_000 })
 
   await page.reload()
   await expect(page.getByRole('combobox', { name: 'Short pictures' })).toHaveValue('new')
+})
+
+test('a channel makes its Shorts from graphics alone and keeps the choice', async ({ page }) => {
+  await signIn(page)
+  await page.goto(modelsTab)
+
+  const select = page.getByRole('combobox', { name: 'Short pictures' })
+  await expect(page.getByText(/makes every shot a motion graphic/)).toBeVisible()
+  await expect(async () => {
+    await select.selectOption('graphics')
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 3_000 })
+    await expect(select).toHaveValue('graphics', { timeout: 1_000 })
+  }).toPass({ timeout: 30_000 })
+
+  await page.reload()
+  await expect(page.getByRole('combobox', { name: 'Short pictures' })).toHaveValue('graphics')
 })

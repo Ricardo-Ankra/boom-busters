@@ -215,3 +215,34 @@ describe('checkShortRules new-image caps by mode', () => {
     expect(newFindings({ pictures: 'film', newImageCount: 4 })).toEqual([])
   })
 })
+
+describe('checkShortRules for a Graphics only Short', () => {
+  const of = (extra: object, rule: string) =>
+    checkShortRules({ ...clean(), ...extra } as Parameters<typeof checkShortRules>[0]).filter(
+      (f) => f.rule === rule,
+    )
+
+  it('names every shot that is not a graphic, and only in this mode', () => {
+    const base = clean()
+    const drawn = base.timeline.slots.map((slot) => slot.payload.kind === 'graphic-code')
+    const findings = of({ pictures: 'graphics' }, 'graphics-only')
+    expect(findings.map((f) => f.shotIndex)).toEqual(
+      drawn.flatMap((isGraphic, index) => (isGraphic ? [] : [index])),
+    )
+    expect(findings.length).toBeGreaterThan(0)
+    expect(findings[0]!.message).toMatch(
+      /^Shot \d+ is an? [a-z]+, not a graphic; this Short is Graphics only$/,
+    )
+    expect(of({ pictures: 'new' }, 'graphics-only')).toEqual([])
+    expect(of({}, 'graphics-only')).toEqual([])
+  })
+
+  it('allows eight graphics and flags a ninth', () => {
+    expect(of({ pictures: 'graphics', newGraphicCount: 8 }, 'new-images')).toEqual([])
+    const [finding, ...rest] = of({ pictures: 'graphics', newGraphicCount: 9 }, 'new-images')
+    expect(rest).toEqual([])
+    expect(finding!.message).toBe(
+      'The Short has 9 graphics; the rule book allows 8 in a Graphics only Short',
+    )
+  })
+})

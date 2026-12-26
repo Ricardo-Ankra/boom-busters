@@ -10,8 +10,10 @@ import {
   getShort,
   insertTimeline,
   latestTimeline,
+  listProjectNotices,
   notices,
   renders,
+  replaceNotices,
   requireTestDatabase,
   scripts,
   seed,
@@ -29,6 +31,7 @@ import {
   DEFAULT_SETTINGS,
   EMPTY_BIBLE,
   FIRST_CHANNEL_ID,
+  noticesFor,
   PointFetchesRecordSchema,
   PointPlanRecordSchema,
   PointScriptRecordSchema,
@@ -515,6 +518,177 @@ describeDb('point-studio-runner', () => {
           state: 'failed',
           what: 'graphic',
         })
+      },
+    )
+
+    // Graphics only (decision 581): a graphic that could not be made is a still that keeps its brief.
+    const IDEA = 'The balance emptying in nine days'
+    const isStill = (shot: PointPlanRecord['shots'][number]) => shot.slot?.payload.kind === 'image'
+
+    /** The stored plan with shot 1 a still standing in for a graphic. */
+    async function withFallback(): Promise<PointPlanRecord> {
+      const plan = PointPlanRecordSchema.parse((await stored()).pointPlan)
+      const still = plan.shots.find(isStill)!.slot!
+      const next = PointPlanRecordSchema.parse({
+        ...plan,
+        pictures: 'graphics',
+        shots: plan.shots.map((shot, at) =>
+          at === 1
+            ? {
+                ...shot,
+                slot: {
+                  ...still,
+                  payload: { ...still.payload, src: { r2Key: 'mock/fallback.png' } },
+                },
+                pending: null,
+                shortDesign: { outcome: 'kept', issue: 'the figure is not cited' },
+                graphicBrief: {
+                  type: 'graphic',
+                  coversText: 'nine days',
+                  description: IDEA,
+                  intent: IDEA,
+                  intentClaimIds: [],
+                  motion: { kind: 'static' },
+                  transition: 'cut',
+                },
+              }
+            : shot,
+        ),
+      })
+      await updateShort(db, shortId, { pointPlan: next })
+      return next
+    }
+    /** The designer drawing the pending graphic it is handed, or failing to. */
+    const drawing = (outcome: 'designed' | 'kept') =>
+      designShortGraphics.mockImplementation(
+        async (_run: unknown, input: { plan: PointPlanRecord }) => {
+          const shot = input.plan.shots.find((s) => s.pending?.kind === 'graphic')!
+          const tried = {
+            ...shot,
+            ...(outcome === 'designed'
+              ? {
+                  pending: null,
+                  slot: graphicSlot('fresh code', 'Nine days'),
+                  shortDesign: { outcome: 'designed' },
+                  cueEndWord: shot.startWord + 2,
+                }
+              : { shortDesign: { outcome: 'kept', issue: 'the reviewer refused it' } }),
+          }
+          return {
+            ok: true,
+            changed: true,
+            kept: [],
+            tried: [tried],
+            plan: {
+              ...input.plan,
+              shots: input.plan.shots.map((s) => (s === shot ? tried : s)),
+            },
+          }
+        },
+      )
+
+    it(
+      'draws the graphic a still stands in for, from the brief it kept',
+      { timeout: 120_000 },
+      async () => {
+        const before = await withFallback()
+        await replaceNotices(
+          db,
+          { projectId: FIXTURE_PROJECT_ID, subject: 'short', subjectId: shortId },
+          [
+            { kind: 'trimmed', message: 'Trimmed to fit: the title.' },
+            {
+              kind: 'stopped',
+              message: 'Shot 2 is a still: its graphic could not be made: the figure is not cited',
+            },
+          ],
+        )
+        drawing('designed')
+        expect(await claim('graphic')).toBe(true)
+
+        const { result } = await engine.execute(request('graphic', 'Larger.', 1))
+
+        expect(result).toMatchObject({ outcome: 'redesigned', shot: 1 })
+        // The line that sent the owner here is no longer true; the others still are.
+        const left = noticesFor(await listProjectNotices(db, FIXTURE_PROJECT_ID), 'short', shortId)
+        expect(left.map((notice) => notice.message)).toEqual(['Trimmed to fit: the title.'])
+        const [, input] = designShortGraphics.mock.calls[0]!
+        expect(input).toMatchObject({
+          only: { pending: { kind: 'graphic', idea: IDEA } },
+          guidance: 'Larger.',
+        })
+        expect(input.only.pending).toBe(input.plan.shots[1].pending)
+        expect(input.plan.shots[1]).toMatchObject({
+          slot: null,
+          pending: { kind: 'graphic', idea: IDEA, claimIds: [] },
+        })
+        expect(input.plan.shots[1]).not.toHaveProperty('shortDesign')
+        const after = PointPlanRecordSchema.parse((await stored()).pointPlan)
+        expect(after.shots[1]).toMatchObject({
+          pending: null,
+          shortDesign: { outcome: 'designed' },
+          cueEndWord: before.shots[1]!.startWord + 2,
+          graphicBrief: { intent: IDEA },
+        })
+        expect(after.shots[1]!.slot!.payload).toMatchObject({ compiled: 'fresh code' })
+        expect(after.shots.filter((_, at) => at !== 1)).toEqual(
+          before.shots.filter((_, at) => at !== 1),
+        )
+      },
+    )
+
+    it('leaves the still when the graphic fails again', { timeout: 120_000 }, async () => {
+      const before = await withFallback()
+      drawing('kept')
+      expect(await claim('graphic')).toBe(true)
+
+      const { result } = await engine.execute(request('graphic', null, 1))
+
+      expect(result).toMatchObject({ outcome: 'skipped' })
+      const after = await stored()
+      expect(PointPlanRecordSchema.parse(after.pointPlan)).toEqual(before)
+      expect(PointFetchesRecordSchema.parse(after.pointFetches).state).toEqual({
+        state: 'failed',
+        what: 'graphic',
+        reason: 'Shot 2 keeps its still: the reviewer refused it',
+      })
+    })
+
+    it(
+      'does not write over a still the owner swapped while its graphic was drawn',
+      { timeout: 120_000 },
+      async () => {
+        await withFallback()
+        drawing('designed')
+        const designed = designShortGraphics.getMockImplementation()!
+        designShortGraphics.mockImplementation(async (...args: unknown[]) => {
+          const plan = PointPlanRecordSchema.parse((await stored()).pointPlan)
+          await updateShort(db, shortId, {
+            pointPlan: {
+              ...plan,
+              // Another failed graphic's still, so only the picture tells the two apart.
+              shots: plan.shots.map((shot, at) =>
+                at === 1
+                  ? {
+                      ...shot,
+                      slot: {
+                        ...shot.slot!,
+                        payload: { kind: 'image' as const, src: { r2Key: 'mock/other.png' } },
+                      },
+                    }
+                  : shot,
+              ),
+            },
+          })
+          return designed(...args)
+        })
+        expect(await claim('graphic')).toBe(true)
+
+        const { result } = await engine.execute(request('graphic', null, 1))
+
+        expect(result).toMatchObject({ outcome: 'skipped', reason: 'shot changed' })
+        const plan = PointPlanRecordSchema.parse((await stored()).pointPlan)
+        expect(plan.shots[1]!.slot!.payload).toMatchObject({ src: { r2Key: 'mock/other.png' } })
       },
     )
 

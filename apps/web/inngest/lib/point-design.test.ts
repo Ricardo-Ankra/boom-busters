@@ -603,6 +603,38 @@ describe('designShortGraphics: a graphic made for the Short (New for the Short)'
     expect(designedShot(result.plan.shots).pending).toEqual({ kind: 'still', prompt: FALLBACK })
   })
 
+  it('keeps the brief on a fallback in Graphics only alone, so it can be drawn again', async () => {
+    designGraphic.mockResolvedValue({ ok: false, issue: 'the figure is not cited' })
+    const inNew = await designOf({ plan: { ...PENDING, pictures: 'new' } })
+    if (!inNew.ok) throw new Error('unreachable')
+    expect(designedShot(inNew.plan.shots)).not.toHaveProperty('graphicBrief')
+    const alone = await designOf({ plan: { ...PENDING, pictures: 'graphics' } })
+    if (!alone.ok) throw new Error('unreachable')
+    const fell = designedShot(alone.plan.shots)
+    expect(fell.pending).toEqual({ kind: 'still', prompt: FALLBACK })
+    expect(fell.graphicBrief).toMatchObject({
+      intent: 'The pile of cash growing to four billion',
+      intentClaimIds: [CLAIM],
+    })
+    expect(alone.plan.pictures).toBe('graphics')
+  })
+
+  it('designs only the pending graphic it is given, wherever pacing puts it', async () => {
+    designGraphic.mockResolvedValue({ ok: true, code: SHORT_CODE })
+    const two = plan([pendingShot(0), pendingShot(30)])
+    const result = await designOf({ plan: two, only: { pending: two.shots[1]!.pending } })
+    if (!result.ok) throw new Error('unreachable')
+    expect(designGraphic).toHaveBeenCalledTimes(1)
+    expect(result.plan.shots[0]!.pending?.kind).toBe('graphic')
+    expect(result.tried).toHaveLength(1)
+    // The graphic before it is held past word 30, so this one starts later.
+    expect(result.tried[0]!.startWord).toBeGreaterThan(30)
+    expect(result.tried[0]).toMatchObject({
+      pending: null,
+      shortDesign: { outcome: 'designed' },
+    })
+  })
+
   it('does not try a pending graphic again once it has fallen back', async () => {
     designGraphic.mockResolvedValue({ ok: false, issue: 'no' })
     const first = await designOf({ plan: PENDING })

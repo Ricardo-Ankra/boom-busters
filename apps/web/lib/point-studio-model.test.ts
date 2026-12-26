@@ -195,8 +195,11 @@ describeDb('pointStudioModel', () => {
       .slice(0, 6)
     expect(keys).toHaveLength(6)
     const template = row.pointFetches!.candidates[0]!
+    // A plan made before plans remembered their choice (decision 581) follows the channel's.
+    const { pictures: _made, ...unstamped } = plan
     const sixNew = {
       ...row,
+      pointPlan: unstamped,
       pointFetches: {
         candidates: keys.map((r2Key) => ({ ...template, r2Key })),
         state: null,
@@ -208,6 +211,56 @@ describeDb('pointStudioModel', () => {
     expect(tooMany()).toBe(true)
     expect(tooMany('film')).toBe(true)
     expect(tooMany('new')).toBe(false)
+    expect(
+      pointFindings({ ...sixNew, pointPlan: { ...plan, pictures: 'film' } }, 'new').some(
+        (finding) => finding.rule === 'new-images',
+      ),
+    ).toBe(true)
+  })
+
+  it("checks a Short against the choice its plan was made with, not the channel's of today", async () => {
+    const row = (await getShort(db, shortId))!
+    const plan = PointPlanRecordSchema.parse(row.pointPlan)
+    const stills = (planOf: typeof plan, setting?: 'film' | 'new' | 'graphics') =>
+      pointFindings({ ...row, pointPlan: planOf }, setting).filter(
+        (finding) => finding.rule === 'graphics-only',
+      ).length
+
+    // Made before the plan remembered: switching the channel to Graphics only warns of nothing.
+    const { pictures: _made, ...unstamped } = plan
+    expect(stills(unstamped, 'graphics')).toBe(0)
+    expect(stills({ ...plan, pictures: 'film' }, 'graphics')).toBe(0)
+    // Made in Graphics only: its stills are named, whatever the channel is set to since.
+    expect(stills({ ...plan, pictures: 'graphics' }, 'film')).toBeGreaterThan(0)
+  })
+
+  it('says why a still stands in for a graphic, and says nothing of any other shot (decision 581)', async () => {
+    const row = (await getShort(db, shortId))!
+    const plan = PointPlanRecordSchema.parse(row.pointPlan)
+    const at = plan.shots.findIndex((shot) => shot.slot?.payload.kind === 'image')
+    const shots = plan.shots.map((shot, index) =>
+      index === at
+        ? {
+            ...shot,
+            shortDesign: { outcome: 'kept' as const, issue: 'the figure is not cited' },
+            graphicBrief: {
+              type: 'graphic' as const,
+              coversText: 'nine days',
+              description: 'The fall',
+              intent: 'The fall',
+              intentClaimIds: [],
+              motion: { kind: 'static' as const },
+              transition: 'cut' as const,
+            },
+          }
+        : shot,
+    )
+    await updateShort(db, shortId, { pointPlan: { ...plan, pictures: 'graphics', shots } })
+
+    const model = await studioOf()
+
+    expect(model.shots[at]!.fellBack).toBe('the figure is not cited')
+    expect(model.shots.filter((shot) => shot.fellBack !== undefined)).toHaveLength(1)
   })
 
   it('shows a pending graphic as a graphic with its words, and a pending still as new with its prompt', async () => {

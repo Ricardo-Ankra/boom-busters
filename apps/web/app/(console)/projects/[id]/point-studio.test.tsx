@@ -469,6 +469,28 @@ describe('PointStudio', () => {
     expect(screen.queryByLabelText('Shot 2: what should change? (optional)')).toBeNull()
   })
 
+  it('offers Redesign on a still standing in for a graphic, and says why it is a still (decision 581)', async () => {
+    const user = userEvent.setup()
+    const base = studioModel()
+    renderStudio(
+      studioModel({
+        shots: [
+          base.shots[0]!,
+          { ...base.shots[1]!, type: 'still', source: 'new', fellBack: 'the figure is not cited' },
+        ],
+      }),
+    )
+    expect(
+      screen.getByText('A still, because its graphic could not be made: the figure is not cited'),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: "Redesign shot 1's graphic" })).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: "Redesign shot 2's graphic" }))
+    expect(screen.getByText(/If no design comes back, the still stays\./)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Redesign it' }))
+    expect(actions.redesignPointGraphic).toHaveBeenCalledWith(SHORT_ID, 1, '')
+  })
+
   it('offers no Redesign on a graphic still to be made, and says why', () => {
     const base = studioModel()
     renderStudio(

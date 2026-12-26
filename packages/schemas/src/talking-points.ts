@@ -9,6 +9,8 @@ import {
   ShortTypeSchema,
 } from './short-rules'
 import { countWords } from './script'
+import { SHORT_PICTURES } from './settings'
+import type { ShortPictures } from './settings'
 import { TimelineSlotSchema } from './timeline'
 import { GraphicBriefSchema, SlotCandidateSchema } from './visuals'
 import { VOICE_SPEEDS } from './formats'
@@ -233,11 +235,13 @@ export const PointPendingSchema = z.discriminatedUnion('kind', [
   /**
    * A graphic made for the Short: designed from `idea` and the claims it rests
    * on, with `fallback` a still prompt used if no design passes its checks.
+   * A Graphics only Short may cite no claim, for words with no figure
+   * (decision 581); the planner's own checks hold the other modes to one.
    */
   z.object({
     kind: z.literal('graphic'),
     idea: z.string().min(4).max(POINT_GRAPHIC_IDEA_MAX),
-    claimIds: z.array(UlidSchema).min(1).max(8),
+    claimIds: z.array(UlidSchema).max(8),
     fallback: z.string().min(4).max(2000),
   }),
 ])
@@ -291,8 +295,25 @@ export const PointPlanRecordSchema = z.object({
     scriptVersion: z.number().int(),
     voiceHash: z.string(),
   }),
+  /**
+   * The Short pictures choice this plan was made with (decision 581), so a
+   * Short is paced and measured by its own choice after the channel's setting
+   * moves on. Absent on a plan stored before it was recorded.
+   */
+  pictures: z.enum(SHORT_PICTURES).optional(),
 })
 export type PointPlanRecord = z.infer<typeof PointPlanRecordSchema>
+
+/**
+ * The choice a plan is held to: its own, else the channel's setting. A plan
+ * with none was made before Graphics only existed, so it is never read as one.
+ */
+export function planPictures(
+  plan: Pick<PointPlanRecord, 'pictures'>,
+  setting?: ShortPictures,
+): ShortPictures {
+  return plan.pictures ?? (setting === 'new' ? 'new' : 'film')
+}
 
 /**
  * What the Short studio is doing on this Short right now: a fetch, a re-voice,

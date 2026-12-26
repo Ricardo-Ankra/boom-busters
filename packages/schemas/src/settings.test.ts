@@ -124,6 +124,14 @@ describe('SettingsSchema', () => {
     expect(patch.features).toEqual({ shortPictures: 'new' })
   })
 
+  it('accepts Graphics only as a Short pictures choice', () => {
+    const patch = SettingsPatchSchema.parse({ features: { shortPictures: 'graphics' } })
+    expect(patch.features).toEqual({ shortPictures: 'graphics' })
+    expect(SettingsPatchSchema.safeParse({ features: { shortPictures: 'cards' } }).success).toBe(
+      false,
+    )
+  })
+
   it('defaults apiAuditPassed false so publish shows the manual checklist', () => {
     expect(DEFAULT_SETTINGS.publish.apiAuditPassed).toBe(false)
   })
