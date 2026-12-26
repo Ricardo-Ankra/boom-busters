@@ -114,7 +114,7 @@ export function mapYoutubeError(input: YoutubeErrorInput): YoutubeErrorAction {
 export function describeYoutubeAction(action: YoutubeErrorAction): string {
   switch (action.kind) {
     case 'requeue-tomorrow':
-      return "YouTube's daily API quota is spent — requeued for tomorrow."
+      return "YouTube's daily limit is used up. The upload starts again by itself when it resets."
     case 'pause-queue':
       return `The channel hit its upload limit — the queue is paused ${action.hours} h.`
     case 'reconnect':

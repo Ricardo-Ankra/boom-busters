@@ -321,6 +321,35 @@ describe('the bar before upload', () => {
         null,
       ])
     })
+    it('says that a picked time has gone, before what the upload does (decision 585)', () => {
+      const gone = 'The time you picked is off now: in the past.'
+      const waits = short({ publishAtIso: AHEAD, uploadWaitsUntilIso: RESUME })
+      const again = ['start-again', 'Start the upload again']
+      const says = (...args: Parameters<typeof input>) => bar(...args).slice(0, 4)
+      expect(says(waits, 'schedule', { pickedIso: PAST }, { uploadsResumeAtIso: RESUME })).toEqual([
+        `${gone} Pick another above. Today's uploads are used up. This one starts by itself after`,
+        RESUME,
+        null,
+        again,
+      ])
+      expect(says(short({ publishAtIso: AHEAD }), 'schedule', { pickedIso: PAST })[0]).toBe(
+        `${gone} Pick another above. The upload is starting.`,
+      )
+      const refused = { publishAtIso: AHEAD, errorMessage: 'The render is gone' }
+      expect(says(short(refused), 'schedule', { pickedIso: PAST })).toEqual([
+        `${gone} Pick another above. The render is gone.`,
+        null,
+        null,
+        again,
+      ])
+      expect(
+        says(short({ ...refused, status: 'failed' }), 'schedule', { pickedIso: PAST })[0],
+      ).toBe(`${gone} Pick another above. The render is gone.`)
+      // Asked for once: the sentence after it already asks for another time.
+      expect(
+        says(short({ ...refused, publishAtIso: PAST }), 'schedule', { pickedIso: PAST })[0],
+      ).toBe(`${gone} The render is gone. Pick a new time above, or press Publish now.`)
+    })
     it('says when a waiting upload starts', () => {
       const waits = short({ publishAtIso: AHEAD, uploadWaitsUntilIso: RESUME })
       const again = ['start-again', 'Start the upload again']
@@ -561,7 +590,7 @@ describe('what a press asks', () => {
       'The upload starts now. YouTube makes it public on',
     )
     expect(ask('schedule', short(), { uploadsResumeAtIso: RESUME })?.sentence).toBe(
-      "Today's uploads are used up, so the upload starts by itself tomorrow. Make it public in Studio on",
+      "Today's uploads are used up, so the upload starts by itself when the daily limit resets. Make it public in Studio on",
     )
     expect(ask('schedule', short(), {}, null)).toBeNull()
   })

@@ -94,9 +94,14 @@ function usablePick({ item, model, pickedIso, now }: BarInput): string | null {
 }
 
 /** Said when a time was picked and has since passed or been taken. */
-function pickAgain({ item, model, pickedIso, now }: BarInput): string | null {
+function pickGone({ item, model, pickedIso, now }: BarInput): string | null {
   const off = pickedIso === null ? null : timeOffReason(item, model, now, pickedIso)
-  return off === null ? null : `The time you picked is off now: ${off}. Pick another above.`
+  return off === null ? null : `The time you picked is off now: ${off}.`
+}
+
+function pickAgain(input: BarInput): string | null {
+  const gone = pickGone(input)
+  return gone && `${gone} Pick another above.`
 }
 
 export const makeSetLabel = (free: number) =>
@@ -236,26 +241,33 @@ function scheduleBar(input: BarInput): Bar {
       main: { label: 'Schedule', press: 'schedule' },
     })
   }
+  // What the upload does follows; without this the picked time would only vanish.
+  const first = (gone: string | null, sentence: string) => (gone ? `${gone} ${sentence}` : sentence)
   const again: BarButton = { label: 'Start the upload again', press: 'start-again' }
   if (uploadWaiting(item, now)) {
     const until = record?.uploadWaitsUntilIso ?? null
-    if (until === null) return say('The upload is starting.', { main: again })
+    if (until === null) {
+      return say(first(pickAgain(input), 'The upload is starting.'), { main: again })
+    }
     return say(
-      model.uploadsResumeAtIso
-        ? "Today's uploads are used up. This one starts by itself after"
-        : 'The upload starts by itself after',
+      first(
+        pickAgain(input),
+        model.uploadsResumeAtIso
+          ? "Today's uploads are used up. This one starts by itself after"
+          : 'The upload starts by itself after',
+      ),
       { atIso: until, main: again },
     )
   }
   if (record && (record.status === 'failed' || record.publishAtIso !== null)) {
     const reason = ended(record.errorMessage ?? 'The upload did not start')
     if (record.publishAtIso && Date.parse(record.publishAtIso) > now.getTime()) {
-      return say(reason, {
+      return say(first(pickAgain(input), reason), {
         tone: 'danger',
         main: record.status === 'failed' ? { label: 'Retry upload', press: 'retry' } : again,
       })
     }
-    return say(`${reason} Pick a new time above, or press Publish now.`, {
+    return say(first(pickGone(input), `${reason} Pick a new time above, or press Publish now.`), {
       tone: 'danger',
       main: off,
     })
@@ -380,7 +392,7 @@ function questionInWords(press: BarPress, input: BarInput): Question | null {
       const pick = usablePick(input)
       if (!pick) return null
       const start = model.uploadsResumeAtIso
-        ? "Today's uploads are used up, so the upload starts by itself tomorrow."
+        ? "Today's uploads are used up, so the upload starts by itself when the daily limit resets."
         : model.apiAuditPassed
           ? 'The upload starts now.'
           : 'The upload starts now and stays private.'
