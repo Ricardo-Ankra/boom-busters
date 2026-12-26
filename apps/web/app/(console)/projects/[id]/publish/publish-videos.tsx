@@ -5,6 +5,7 @@ import { cn } from '@/lib/cn'
 import { barOf, questionFor } from '@/lib/publish-bar'
 import type { BarInput, BarPress } from '@/lib/publish-bar'
 import type { PublishItemModel, PublishModel } from '@/lib/publish-review'
+import { timeOffReason } from '@/lib/publish-slots'
 import { keyOf, opensFirst, uploadWaiting, viewOf } from '@/lib/publish-view'
 import type { StepId, VideoView } from '@/lib/publish-view'
 import type { YoutubeTextComparison } from '@/lib/video-text'
@@ -30,6 +31,7 @@ import {
 import { compareWithYoutube, updateOnYoutube } from '../youtube-text-actions'
 import { ActionBar, BarProvider, TONE } from './action-bar'
 import type { Ask, Notice } from './action-bar'
+import { ScheduleStep } from './schedule-step'
 import { Folded } from './step'
 import type { StepProps } from './step'
 import { TextStep } from './text-step'
@@ -145,7 +147,16 @@ function Screen({ projectId, model, live, canFinish = false }: Props) {
   const { key } = view
   const step = steps[key] ?? view.firstOpenStep
   const after = view.stage === 'after'
-  const pickedIso = picks[key] ?? null
+  // A talking-point Short starts on its suggested time, until another is picked.
+  const suggested =
+    item.record?.publishAtIso == null && item.suggestedPublishAtIso
+      ? timeOffReason(item, model, now, item.suggestedPublishAtIso) === null
+        ? item.suggestedPublishAtIso
+        : null
+      : null
+  const pickedIso = picks[key] ?? suggested
+  const usable =
+    pickedIso !== null && timeOffReason(item, model, now, pickedIso) === null ? pickedIso : null
   const moving = movingKey === key && item.record?.status === 'scheduled'
   const input: BarInput = {
     item,
@@ -374,7 +385,13 @@ function Screen({ projectId, model, live, canFinish = false }: Props) {
               ) : step === 'thumbnails' ? (
                 <ThumbnailsStep {...stepProps} />
               ) : (
-                <section aria-label="Schedule" />
+                <ScheduleStep
+                  {...stepProps}
+                  now={now}
+                  picked={usable}
+                  onPick={pick}
+                  moving={false}
+                />
               )}
               {comparison ? <YoutubeTexts comparison={comparison} /> : null}
             </div>

@@ -93,6 +93,12 @@ function usablePick({ item, model, pickedIso, now }: BarInput): string | null {
     : null
 }
 
+/** Said when a time was picked and has since passed or been taken. */
+function pickAgain({ item, model, pickedIso, now }: BarInput): string | null {
+  const off = pickedIso === null ? null : timeOffReason(item, model, now, pickedIso)
+  return off === null ? null : `The time you picked is off now: ${off}. Pick another above.`
+}
+
 export const makeSetLabel = (free: number) =>
   free === 1 ? 'Make one picture' : free === 2 ? 'Make two pictures' : 'Make a set of three'
 
@@ -254,7 +260,7 @@ function scheduleBar(input: BarInput): Bar {
       main: off,
     })
   }
-  return say('Pick a time above.', { main: off })
+  return say(pickAgain(input) ?? 'Pick a time above.', { main: off })
 }
 
 function afterBar(input: BarInput): Bar {
@@ -262,7 +268,7 @@ function afterBar(input: BarInput): Bar {
   const record = item.record!
   if (input.moving) {
     const pick = usablePick(input)
-    return say(pick ? 'New time:' : 'Pick a new time above.', {
+    return say(pick ? 'New time:' : (pickAgain(input) ?? 'Pick a new time above.'), {
       atIso: pick,
       main: { label: 'Move', press: 'move', ...(pick ? {} : { off: true }) },
       side: { label: 'Keep the time it has', press: 'stop-moving' },

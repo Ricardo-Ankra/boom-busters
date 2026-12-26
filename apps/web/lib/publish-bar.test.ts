@@ -314,7 +314,7 @@ describe('the bar before upload', () => {
     })
     it('drops a picked time that has passed', () => {
       expect(bar(short(), 'schedule', { pickedIso: PAST })).toEqual([
-        'Pick a time above.',
+        'The time you picked is off now: in the past. Pick another above.',
         null,
         null,
         off,
