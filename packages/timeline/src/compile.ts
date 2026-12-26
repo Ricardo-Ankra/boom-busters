@@ -33,7 +33,7 @@ import type {
 } from '@boom-busters/schemas'
 import { anchorSlots, anchorWordRanges } from './anchor'
 import type { ParagraphSpan } from './anchor'
-import { buildDuckingCurve, DEFAULT_RISE_THRESHOLD_MS } from './ducking'
+import { buildDuckingCurve } from './ducking'
 import { heardSpans } from './footage'
 import { chapterCuePoints } from './music'
 import { CLIP_BREATH_MS, planClipPauses, holdShortfallMs, planReadingPauses } from './reading-hold'

@@ -1224,7 +1224,7 @@ function FormatsEditor({
                   }
                 />
                 <p id={`${at}-pause-hint`} className={mutedClass}>
-                  After a graphic the narrator always waits 1 second, wherever it falls.
+                  After a graphic the narrator waits at least 1 second.
                 </p>
                 <FieldIssues messages={issuesAt(issues, `${path}.paragraphPauseMs`)} />
               </div>
