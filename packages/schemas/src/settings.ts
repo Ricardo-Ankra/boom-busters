@@ -668,7 +668,7 @@ export const PublishSettingsSchema = z.object({
 // Feature flags
 // ---------------------------------------------------------------------------
 
-export const SHORT_PICTURES = ['film', 'new'] as const
+export const SHORT_PICTURES = ['film', 'new', 'graphics'] as const
 export type ShortPictures = (typeof SHORT_PICTURES)[number]
 
 export const FeatureFlagsSchema = z.object({
@@ -688,7 +688,8 @@ export const FeatureFlagsSchema = z.object({
   /**
    * Where a point Short's pictures come from (decision 548): `film` reuses the
    * long form's stills and graphics; `new` draws fresh 9:16 stills and designs
-   * graphics for the Short.
+   * graphics for the Short; `graphics` makes every shot a designed graphic
+   * (decision 581).
    */
   shortPictures: z.enum(SHORT_PICTURES).default('film'),
 })

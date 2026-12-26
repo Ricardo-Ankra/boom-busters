@@ -17,6 +17,8 @@ import {
 } from '@boom-busters/schemas'
 import type {
   PointFetchesRecord,
+  PointPlanRecord,
+  PointPlanShot,
   PointScriptRecord,
   PointVoiceRecord,
   PointWork,
@@ -25,18 +27,19 @@ import type {
 import { NonRetriableError } from 'inngest'
 import { db } from '@/lib/db'
 import { notify } from '@/lib/notify'
-import { recordRepairs } from '@/lib/notices'
+import { recordRepairs, retireNotices } from '@/lib/notices'
 import { inngest } from '../client'
 import { events } from '../events'
 import {
   fetchPendingShots,
+  isFallbackStill,
   planPointShots,
   voiceOrReusePointParagraph,
   voicedParagraph,
 } from '../lib/point-build'
 import type { PendingOutcome } from '../lib/point-build'
-import { designShortGraphics, isShot } from '../lib/point-design'
-import type { GraphicShotKey } from '../lib/point-design'
+import { designShortGraphics, isShot, isStaleStillLine } from '../lib/point-design'
+import type { GraphicShotKey, PendingGraphicKey } from '../lib/point-design'
 
 /**
  * point-studio-runner (playbook Shorts design 6): the point Short studio's
@@ -67,6 +70,38 @@ const TITLES: Record<'voice' | 'plan' | 'graphic', string> = {
   voice: 'The re-voice stopped',
   plan: 'The re-plan stopped',
   graphic: 'The graphic redesign stopped',
+}
+
+/** What identifies a stored picture: its file, or its address when it has none of ours. */
+function pictureOf(shot: PointPlanShot | undefined): string | null {
+  const payload = shot?.slot?.payload
+  if (payload?.kind !== 'image') return null
+  return payload.src.r2Key ?? payload.src.externalUrl ?? null
+}
+
+/**
+ * The plan with the still at `at` turned back into the graphic it stands in for, waiting to be
+ * designed from the brief it kept (decision 581). Never stored: only the finished graphic is.
+ */
+function withGraphicPending(plan: PointPlanRecord, at: number): PointPlanRecord {
+  return {
+    ...plan,
+    shots: plan.shots.map((shot, index) => {
+      if (index !== at || !shot.graphicBrief) return shot
+      const { shortDesign: _tried, graphicBrief, ...rest } = shot
+      const idea = graphicBrief.intent ?? graphicBrief.coversText
+      return {
+        ...rest,
+        slot: null,
+        pending: {
+          kind: 'graphic' as const,
+          idea,
+          claimIds: graphicBrief.intentClaimIds ?? [],
+          fallback: idea,
+        },
+      }
+    }),
+  }
 }
 
 async function giveUp(
@@ -217,14 +252,22 @@ export const pointStudioRunner = inngest.createFunction(
       const plan = loaded.plan
       const target = shotIndex === undefined ? undefined : plan?.shots[shotIndex]
       const targetPayload = target?.slot?.payload
-      if (!plan || shotIndex === undefined || targetPayload?.kind !== 'graphic-code') {
+      // Graphics only: a still standing in for a graphic is drawn from the brief it kept.
+      const fallback = target !== undefined && isFallbackStill(target)
+      if (
+        !plan ||
+        !target ||
+        shotIndex === undefined ||
+        (targetPayload?.kind !== 'graphic-code' && !fallback)
+      ) {
         await fail('graphic-no-shot', 'graphic', 'That shot no longer plays a designed graphic.')
         return { projectId, shortId, outcome: 'skipped' as const, reason: 'no graphic' }
       }
-      const key: GraphicShotKey = {
-        startMs: target!.slot!.startMs,
-        compiled: targetPayload.compiled,
-      }
+      const planned = fallback ? withGraphicPending(plan, shotIndex) : plan
+      const key: GraphicShotKey | PendingGraphicKey =
+        targetPayload?.kind === 'graphic-code'
+          ? { startMs: target.slot!.startMs, compiled: targetPayload.compiled }
+          : { pending: planned.shots[shotIndex]!.pending }
       const designed = await designShortGraphics(
         (id, fn) =>
           step.run(id, async () => {
@@ -235,7 +278,7 @@ export const pointStudioRunner = inngest.createFunction(
           projectId,
           script,
           voice,
-          plan,
+          plan: planned,
           runId,
           sourceChapters: loaded.sourceChapters,
           prefix: 'redesign-graphic',
@@ -247,13 +290,17 @@ export const pointStudioRunner = inngest.createFunction(
         await fail('graphic-over-budget', 'graphic', `The redesign: ${gateWords(designed.gate)}`)
         return { projectId, shortId, outcome: 'over-budget' as const }
       }
-      // The redesigned shot plays new code by now: found by its slot's start.
-      const shot = designed.plan.shots.find(
-        (candidate) =>
-          candidate.slot?.startMs === key.startMs &&
-          candidate.slot.payload.kind === 'graphic-code' &&
-          candidate.shortDesign !== undefined,
-      )
+      // The redesigned shot plays new code by now: found by its slot's start. One drawn in
+      // place of a still had no slot to be found by, so it is the shot the designer tried.
+      const shot =
+        'startMs' in key
+          ? designed.plan.shots.find(
+              (candidate) =>
+                candidate.slot?.startMs === key.startMs &&
+                candidate.slot.payload.kind === 'graphic-code' &&
+                candidate.shortDesign !== undefined,
+            )
+          : designed.tried[0]
       if (shot?.shortDesign?.outcome !== 'designed') {
         // The design it has stays: a failed redesign never puts the film's back.
         const why =
@@ -261,17 +308,23 @@ export const pointStudioRunner = inngest.createFunction(
         await fail(
           'graphic-not-designed',
           'graphic',
-          `Shot ${shotIndex + 1} kept its graphic: ${why}`,
+          fallback
+            ? `Shot ${shotIndex + 1} keeps its still: ${why}`
+            : `Shot ${shotIndex + 1} kept its graphic: ${why}`,
         )
         return { projectId, shortId, outcome: 'skipped' as const, reason: why }
       }
 
       // Only this shot is written, and only if it still plays the code the
-      // redesign started from: the owner may have swapped it meanwhile.
+      // redesign started from, or shows the same still: the owner may have swapped it meanwhile.
       const stored = await step.run('store-graphic', async () => {
         const current = PointPlanRecordSchema.safeParse((await getShort(db, shortId))?.pointPlan)
         const now = current.success ? current.data.shots[shotIndex] : undefined
-        if (!current.success || !now || !isShot(now, key)) return false
+        if (!current.success || !now) return false
+        const unchanged = fallback
+          ? isFallbackStill(now) && pictureOf(now) === pictureOf(target)
+          : isShot(now, key)
+        if (!unchanged) return false
         const shots = current.data.shots.map((candidate, index) =>
           index === shotIndex
             ? {
@@ -279,10 +332,19 @@ export const pointStudioRunner = inngest.createFunction(
                 slot: shot.slot,
                 shortDesign: shot.shortDesign,
                 ...(shot.graphicBrief ? { graphicBrief: shot.graphicBrief } : {}),
+                // The still had no words to time; the graphic drawn for them does.
+                ...(fallback && shot.cueEndWord !== undefined
+                  ? { cueEndWord: shot.cueEndWord }
+                  : {}),
               }
             : candidate,
         )
         await updateShort(db, shortId, { pointPlan: { ...current.data, shots } })
+        if (fallback) {
+          await retireNotices({ projectId, subject: 'short', subjectId: shortId }, (message) =>
+            isStaleStillLine(message, shots),
+          )
+        }
         await settlePointWork(db, shortId, null)
         await notify({
           kind: 'heads-up',

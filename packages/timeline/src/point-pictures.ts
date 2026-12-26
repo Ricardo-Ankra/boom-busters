@@ -1,4 +1,5 @@
 import { SHORT_RULES } from '@boom-busters/schemas'
+import type { ShortPictures } from '@boom-busters/schemas'
 import { isCuedShot, paceGraphicShots } from './point-graphics'
 import type { GraphicPaceReport, PaceableShot } from './point-graphics'
 import { endsClause } from './reading-hold'
@@ -115,25 +116,27 @@ export function pacePictureShots<T extends PaceableShot>(
  * pictures by the narration's phrasing, again until neither changes anything:
  * a folded picture can leave one graphic's two shots side by side, which the
  * graphics pass then joins. The plan's planner, the assembly and the compiler
- * all pace through this, so each sees the same cut.
+ * all pace through this, so each sees the same cut. `pictures` is the choice the
+ * plan was made with: a Graphics only Short holds its graphics for less.
  */
 export function pacePointShots<T extends PaceableShot>(
   input: readonly T[],
   words: readonly Word[],
   narrationEndMs: number,
+  pictures?: ShortPictures,
 ): { shots: T[]; report: GraphicPaceReport & PicturePaceReport } {
   const report = { merged: 0, held: 0, dropped: 0, moved: 0, snapped: 0, folded: 0 }
   let shots: T[] = [...input]
   // Every pass that changes something removes a shot or fixes a cut on a
   // phrase start, so this ends; the bound only guards against a bug.
   for (let pass = 0; pass < input.length + 2; pass += 1) {
-    const graphics = paceGraphicShots(shots, words, narrationEndMs)
-    const pictures = pacePictureShots(graphics.shots, words, narrationEndMs)
-    shots = pictures.shots
-    for (const [key, value] of Object.entries({ ...graphics.report, ...pictures.report })) {
+    const graphics = paceGraphicShots(shots, words, narrationEndMs, pictures)
+    const others = pacePictureShots(graphics.shots, words, narrationEndMs)
+    shots = others.shots
+    for (const [key, value] of Object.entries({ ...graphics.report, ...others.report })) {
       report[key as keyof typeof report] += value
     }
-    if (pictures.report.snapped === 0 && pictures.report.folded === 0) break
+    if (others.report.snapped === 0 && others.report.folded === 0) break
   }
   return { shots, report }
 }

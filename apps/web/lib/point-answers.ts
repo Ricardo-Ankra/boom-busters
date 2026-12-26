@@ -73,7 +73,17 @@ export async function planPointShotsWith(
               claimCount: (input.claims ?? []).length,
               words: input.words.map((w) => w.text),
             }
-          : { wordCount: input.words.length, libraryCount: input.library.length },
+          : input.pictures === 'graphics'
+            ? {
+                wordCount: input.words.length,
+                libraryCount: input.library.length,
+                pictures: 'graphics',
+                library: input.library,
+                claimCount: (input.claims ?? []).length,
+                words: input.words.map((w) => w.text),
+                ...(input.bridgeWord === undefined ? {} : { bridgeWord: input.bridgeWord }),
+              }
+            : { wordCount: input.words.length, libraryCount: input.library.length },
         note,
       ),
     complete,

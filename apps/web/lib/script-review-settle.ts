@@ -47,6 +47,9 @@ export const FIXABLE_LINT: readonly string[] = [
   'words in a row',
   // "The record" in a science film (decision 555): a revision says the research or the studies.
   "is the app's word",
+  // A spoken source that names nobody, and too many spoken sources in a chapter.
+  'The source named here is nobody',
+  'times in this chapter. Keep it for accusations',
 ]
 
 /**

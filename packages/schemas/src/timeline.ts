@@ -165,9 +165,18 @@ export const TimelineMotionSchema = z.discriminatedUnion('kind', [
 ])
 export type TimelineMotion = z.infer<typeof TimelineMotionSchema>
 
+/** What the screen and the Shorts need to know about footage somebody else made (decision 582). */
+const footageNote = {
+  /** Printed small over the shot: "Source: France 2". */
+  credit: z.string().min(1).max(100).optional(),
+  /** Shown because the film discusses it. Shorts never lift it. */
+  commentary: z.literal(true).optional(),
+}
+
 export const ImagePayloadSchema = z.object({
   kind: z.literal('image'),
   src: MediaRefSchema,
+  ...footageNote,
   width: z.number().int().positive().optional(),
   height: z.number().int().positive().optional(),
 })
@@ -177,9 +186,36 @@ export const VideoPayloadSchema = z.object({
   src: MediaRefSchema,
   /** Offset into the source clip where playback starts. */
   trimStartMs: z.number().int().min(0).optional(),
-  /** Clip audio is never used — narration and music own the mix. */
+  /** The clip under narration is silent: narration and music own the mix there. */
   muted: z.literal(true),
+  /**
+   * The one stretch that is heard (decision 582). The compiler has stopped the
+   * narration for it and ducked the music under it.
+   */
+  heard: z
+    .object({
+      /** From the slot's start. */
+      atMs: z.number().int().min(0),
+      durationMs: z.number().int().positive(),
+      /** Where in the source it begins. */
+      fromMs: z.number().int().min(0),
+      subtitle: z.string().min(1).optional(),
+    })
+    .optional(),
+  ...footageNote,
 })
+
+/**
+ * How long a heard clip waits on its first frame. The picture runs up to the
+ * heard stretch in one piece, and where the source has less before it than the
+ * narrator has left to say, it holds its first frame for the rest rather than
+ * playing the same seconds twice.
+ */
+export function clipWaitMs(payload: z.infer<typeof VideoPayloadSchema>): number {
+  if (payload.heard === undefined) return 0
+  const leadMs = Math.max(0, payload.heard.fromMs - (payload.trimStartMs ?? 0))
+  return Math.max(0, payload.heard.atMs - leadMs)
+}
 
 /** Chart data is embedded, with the claims it came from — auditable forever. */
 export const ChartPayloadSchema = z.object({
@@ -340,7 +376,7 @@ export type TimelineSlotType = (typeof TIMELINE_SLOT_TYPES)[number]
  */
 export const SLOT_PAYLOAD_KINDS: Record<TimelineSlotType, readonly SlotPayload['kind'][]> = {
   stock: ['image', 'video'],
-  archival: ['image'],
+  archival: ['image', 'video'],
   still: ['image'],
   upload: ['image'],
   chart: ['chart', 'graphic-code'],

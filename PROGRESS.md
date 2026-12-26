@@ -17677,3 +17677,149 @@ because the specs share one seeded database.
 
 **The font fix reaches films only with `deploy:remotion`.** The Vercel deploy
 carries it to the console's previews. No migration. Both channels.
+
+## Shorts made of motion graphics alone (decision 581)
+
+Owner request, 2026-12-26, after the retention review: try Shorts that are
+motion graphics from start to finish. Design and plan:
+`docs/superpowers/specs/2026-12-26-short-graphics-only-design.md` and
+`docs/superpowers/plans/2026-12-26-short-graphics-only.md`.
+
+The review did not show that graphics hold viewers better. Once a shot's place in
+the video is allowed for, the difference in Shorts is within chance. One Short
+that opened on a graphic kept 78% of its viewers at 8 seconds, which is one video.
+This choice is how the idea gets tested.
+
+- [x] **Short pictures** in Settings has a third choice, **Graphics only**, for
+      each channel. The other two behave as before.
+- [x] Every shot is a designed graphic, eight at most. The first shows the
+      Short's biggest number, or its main claim when it has no number.
+- [x] A graphic may cover a line that states no figure. A new graphic drawn over
+      a figure must cite the claim the figure comes from.
+- [x] A graphic gives way 0.7 seconds after its last word, not 2.2, since the next
+      shot is timed to its own words too.
+- [x] No graphic is planned over the sign-off, which the end card covers, and the
+      last graphic is timed to the words before it.
+- [x] A graphic that cannot be made becomes a still. The Short's card names the
+      shot, and the studio offers **Redesign this graphic** on it.
+- [x] A plan remembers the choice it was made with, so a Short made from now on is
+      checked by its own rules after the channel's setting changes.
+- [x] A redesign that succeeds takes its line off the Short's card.
+- [x] Reviewed by a fresh reader, whose six findings are fixed: an idea too long
+      for the stored plan is trimmed, a figure repeated in the sign-off asks for no
+      claim, a graphic too short to read is named on the card when it is dropped,
+      none is moved into the sign-off, the card line above, and the opening rule no
+      longer contradicts the pacing rules.
+- [x] The estimate prices eight designs and no stills.
+
+Decisions made: a film graphic is reused only when it was designed in code, not a
+chart card, because only the designed ones move with the words. A graphic here
+cites six claims at most, the limit the stored brief can hold.
+
+Known limit: untried on real models. Each graphic is designed and reviewed on its
+own, so a Short of eight takes longer to build than one of three. In mock mode
+every new graphic is the same fixture, so neighbours join into one shot and a mock
+Short shows fewer graphics than a real one. A New for the Short plan made
+before this deploy is read as a film plan once its channel moves to Graphics only.
+
+**Ships with the Vercel deploy.** No migration, no stack deploy, no
+`deploy:remotion`.
+
+## The next film: people, evidence and pace (decision 582)
+
+From the owner's review of the Mistral film, 2026-12-24 and 2026-12-25. The
+film itself is not touched; everything here acts on the next one. "A
+documentary" below is `filmIsDocumentary`: a film that neither calms nor
+explains. The psychology channel's prompts are byte for byte what they were.
+
+Script
+
+- [x] Undisputed facts are stated plainly; a source is named aloud only for an
+      accusation, an opinion, a forecast, an estimate or a company's claim
+      about itself, and never as "news reports".
+- [x] A named person in a scene in the first 15 seconds, at least one scene
+      from the dossier in every chapter, three or more real quotations, and a
+      cap on claims per chapter.
+
+Pictures
+
+- [x] A drawn shot must compare, explain or reveal; about a fifth of the
+      narration, never over a third. The designer never retypes the narrator
+      and opens with the subject already drawn.
+- [x] The film's first shot is a person or a place. Sets, props and stock
+      searches are capped per chapter; a stock picture the film already shows
+      is offered last, and a moving clip ahead of a photograph.
+- [x] Maps keep their proportions, print whole place names that never overlap,
+      and draw their route clear of them (`geo/index.ts`, `AnimatedMap`).
+- [x] A documentary's graphics are told to fill the room the frame leaves them.
+      This branch had its own version of the full frame; decision 576 landed
+      first, for both channels and stored designs, so only that one is kept.
+
+Real footage
+
+- [x] Every upload says whose it is before the board can be approved
+      (`FootageRightsSchema`): mine, licensed, open, press, or somebody else's
+      work the narration discusses, which needs the link, the owner and the
+      reason. One answer fills every slot showing the same file.
+- [x] An uploaded clip can be heard: "Play with its own sound", 3 to 12 s. The
+      narrator finishes the shot's words and stops, the music ducks, the clip
+      plays with an optional subtitle, the narrator goes on.
+- [x] The source is printed on footage somebody else made. The teaser and the
+      suggested Shorts pictures leave it out, a chapter card never uses it, and
+      a Short over one minute that shows it does not compile.
+- [x] Fixed on the way: a video uploaded to a real-footage slot was accepted by
+      the board and refused by the timeline (`SLOT_PAYLOAD_KINDS.archival`).
+
+Checks (`film-checks.ts`)
+
+- [x] Visuals, under "For you to decide": slow opening and body, drawn shots
+      over a third, a room with too many shots, a map drawn twice, map labels,
+      a graphic that sets the sentence in type, a graphic nearly empty for its
+      first 1.5 s, heard clips over a tenth of the film.
+- [x] Assemble, "Before you render": pace, shot mix, clip share and a drawn
+      opening, read off the compiled film. One line holds the master back: a
+      film that opens on black (screen and server alike).
+- [x] After the render: a freeze inside one still, graphic, map or card is the
+      film's own and is dropped (`withoutHeldFrames`). On the Mistral master's
+      stored report this takes 310 findings to 24: four stock clips that stall
+      and twenty graphics that sit nearly black.
+
+Decisions made
+
+- Only two things block: an upload without its rights, and a film that opens
+  on black. Map labels cannot be cut off any more, so they need no gate.
+- "Nearly empty" is measured in the designer's own browser as pixels clear of
+  the ground, under 2%. Read against the Mistral film it finds 17 of the 18
+  graphics whose openings the render's black scan flagged. Counting words in
+  the markup found four, so that version was dropped. A design made before
+  this carries no measurement and gets no note.
+- Pace targets are the format's own when set, else 2.5 s for the first minute
+  and 5 s after it for a documentary. The planner follows the format's
+  settings only, because shorter shots mean more stills to buy; that is the
+  owner's switch in Settings.
+- A reused clip is silent: it is heard where it was first shown.
+- One score per film stays, at the owner's word.
+- The final review found the empty-opening finding, the source text beside
+  scenes, the two spoken-source checks and the stock order reaching every
+  channel. All four are a documentary's now, and master's
+  captured graphics prompts pass unedited. The board's and Assemble's checks
+  are for every film.
+- Whoever builds a ducking curve reads the heard clips with the narration
+  (`heardSpans`): the compiler, a bed swap and a Short. A Short plays a heard
+  clip whole or silent, never part of a sentence.
+- A clip with less picture before its words than the narrator has left to say
+  waits on its first frame (`clipWaitMs`) instead of playing those seconds twice.
+- A clip set to be heard that the compiler has to keep silent is named on the
+  Assemble screen.
+
+Not built
+
+- Maps drawn by the graphics designer: the map is still the house component,
+  now in the house motion.
+- Uploads made inside a Short's own studio are not asked for their rights yet.
+- A heard clip plays at the level it was uploaded at; nothing matches it to the
+  narrator.
+
+**Ships with three deploys, in this order: the broker stack, the Remotion
+site, then Vercel.** The broker bundles the timeline schema and an older one
+strips a clip's sound, which would leave a silent gap. No migration.

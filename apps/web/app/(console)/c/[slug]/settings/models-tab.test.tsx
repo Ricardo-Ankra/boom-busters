@@ -258,6 +258,24 @@ it('chooses where a Short gets its pictures, from the film by default, and saves
   })
 })
 
+it('offers Shorts made of graphics alone, and says what that means (decision 581)', async () => {
+  renderModelsTab()
+  expect(screen.getByRole('option', { name: 'Graphics only' })).toHaveValue('graphics')
+  expect(
+    screen.getByText(
+      'Graphics only makes every shot a motion graphic, opening on the biggest number: up to 8 graphics a Short, each designed on its own, so a Short takes longer to build. A graphic that cannot be made becomes a still you can redesign.',
+    ),
+  ).toBeInTheDocument()
+
+  await userEvent.selectOptions(
+    screen.getByRole('combobox', { name: 'Short pictures' }),
+    'graphics',
+  )
+  expect(saveSettings).toHaveBeenCalledWith('01J00000000000000000000001', {
+    features: { shortPictures: 'graphics' },
+  })
+})
+
 it('offers a Motion graphics route (decision 289)', () => {
   renderModelsTab()
   expect(screen.getByRole('combobox', { name: 'Motion graphics model' })).toHaveValue(

@@ -121,7 +121,7 @@ export function buildSeamCheckRequest(input: {
 
 The rules the writer drafted under:
 
-${houseStyle(input.bible.bible, { openingQuestion: input.intent !== 'calm', explains: explaining, turnQuestion: true })}
+${houseStyle(input.bible.bible, { openingQuestion: input.intent !== 'calm', explains: explaining, turnQuestion: true, calm: input.intent === 'calm' })}
 
 ${craftFor(input.intent, input.bible.bible)}${scriptRules(input.bible)}
 

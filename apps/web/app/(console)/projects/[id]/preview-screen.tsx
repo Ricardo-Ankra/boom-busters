@@ -9,6 +9,7 @@ import { captionsBurnedIn } from '@boom-busters/timeline'
 import { Captions, Clapperboard, Film, Music, Square } from 'lucide-react'
 import * as React from 'react'
 import { ConfirmButton } from '@/components/confirm-button'
+import type { FilmChecks } from '@/lib/preview-review'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { approveGate, stopProject } from '../actions'
@@ -125,6 +126,7 @@ export function PreviewScreen({
   currentBedKey,
   estimatedCostUsd,
   estimatedDraftCostUsd,
+  checks,
   live,
   atGate,
   render,
@@ -141,6 +143,8 @@ export function PreviewScreen({
   currentBedKey: string | null
   estimatedCostUsd: number
   estimatedDraftCostUsd: number
+  /** What the compiled film gets wrong before a render is paid for (decision 582). */
+  checks: FilmChecks
   /** Whether a broker is configured — false means renders run locally, free. */
   live: boolean
   /** Whether the preview gate is open, i.e. Render master would be heard. */
@@ -409,8 +413,11 @@ export function PreviewScreen({
 
         <CaptionsCard projectId={projectId} captionsOn={captionsOn} runner={runner} />
 
+        {checks.fault || checks.notes.length > 0 ? <FilmChecksCard checks={checks} /> : null}
+
         <RenderActionsCard
           projectId={projectId}
+          fault={checks.fault}
           durationMs={durationMs}
           estimatedCostUsd={estimatedCostUsd}
           estimatedDraftCostUsd={estimatedDraftCostUsd}
@@ -863,8 +870,46 @@ function FileStage({
  * while a master render is in flight. Playback, progress and the QC report
  * all live on the stage, not here.
  */
+/**
+ * What the compiled film gets wrong, beside the button that spends money on
+ * it (decision 582). One line may block the master; the rest are judgements,
+ * and rendering is how the producer accepts them.
+ */
+function FilmChecksCard({ checks }: { checks: FilmChecks }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-[14px]">Before you render</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-2 text-[13px]">
+        {checks.fault ? (
+          <p className="text-[var(--color-danger)]" role="alert">
+            {checks.fault}
+          </p>
+        ) : null}
+        {checks.notes.length > 0 ? (
+          <>
+            <ul
+              className="list-disc pl-5 text-[var(--color-text-secondary)]"
+              aria-label="Film checks"
+            >
+              {checks.notes.map((note) => (
+                <li key={note}>{note}</li>
+              ))}
+            </ul>
+            <p className="text-[12px] text-[var(--color-text-muted)]">
+              Notes, not faults. Change shots on the Visuals stage, or render the film as it is.
+            </p>
+          </>
+        ) : null}
+      </CardContent>
+    </Card>
+  )
+}
+
 function RenderActionsCard({
   projectId,
+  fault,
   durationMs,
   estimatedCostUsd,
   estimatedDraftCostUsd,
@@ -878,6 +923,8 @@ function RenderActionsCard({
   onMasterStarted,
 }: {
   projectId: string
+  /** The one finding that holds the master back; a draft may still be made. */
+  fault: string | undefined
   durationMs: number
   estimatedCostUsd: number
   estimatedDraftCostUsd: number
@@ -1014,7 +1061,7 @@ function RenderActionsCard({
                     : 'Renders on this machine in mock mode. Costs nothing and can take a few minutes.'
                 }
                 busy={pressed === 'master'}
-                disabled={busy}
+                disabled={busy || fault !== undefined}
                 onConfirm={async () => {
                   const ok = await act(
                     () => approveGate(projectId, 'preview'),

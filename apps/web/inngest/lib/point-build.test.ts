@@ -31,6 +31,7 @@ import {
   assemblePointShort,
   fetchPendingShot,
   fetchPendingShots,
+  isFallbackStill,
   planLibrary,
   planPointShots,
   pointParagraphAudio,
@@ -724,7 +725,7 @@ describe('planPointShots for New for the Short', () => {
     })
   })
 
-  function newFrozen(shortPictures: 'film' | 'new') {
+  function newFrozen(shortPictures: 'film' | 'new' | 'graphics') {
     return {
       ...frozenBible('photograph'),
       settings: {
@@ -737,6 +738,12 @@ describe('planPointShots for New for the Short', () => {
   function planInput() {
     const { script, voice } = builtInputs()
     return { script, voice, master: master(), sourceChapters: [0, 1], note: null }
+  }
+
+  /** The voiced words and where the sign-off starts. */
+  function bridgeOf(input: ReturnType<typeof planInput>) {
+    const layout = layoutPointNarration(pointParagraphAudio(input.script, input.voice))
+    return { narration: layout.words, bridgeStartMs: layout.bridgeStartMs! }
   }
 
   it('plans New for the Short with the cast, sets and numbered claims', async () => {
@@ -829,6 +836,100 @@ describe('planPointShots for New for the Short', () => {
       fallback: 'a trading floor',
     })
     expect(pendings[2]).toEqual({ kind: 'still', prompt: 'an empty desk' })
+  })
+
+  it('plans Graphics only from the claims, with no cast, and stamps the plan', async () => {
+    vi.stubEnv('MOCK_PROVIDERS', '')
+    dbMocks.channelForProject.mockResolvedValue(newFrozen('graphics'))
+    const graphic = (startWord: number, claims: number[]) => ({
+      startWord,
+      crop: 'centre',
+      motion: 'static',
+      source: { kind: 'graphic', idea: 'the fall', claims, fallback: 'a trading floor' },
+    })
+    answers.planPointShotsWith.mockResolvedValue({
+      shots: [graphic(0, [2]), graphic(20, [])],
+      repairs: [],
+    })
+    const input = planInput()
+
+    const result = await planPointShots('P', input)
+
+    if (!result.ok) throw new Error('expected a plan')
+    const { narration, bridgeStartMs } = bridgeOf(input)
+    const bridgeWord = narration.findIndex((word) => word.startMs >= bridgeStartMs)
+    expect(bridgeWord).toBeGreaterThan(20)
+    const sent = answers.planPointShotsWith.mock.calls[0]![1]
+    expect(sent).toMatchObject({
+      pictures: 'graphics',
+      claims: [
+        { n: 1, text: 'Shares fell ninety percent.' },
+        { n: 2, text: 'Nine days.' },
+      ],
+      bridgeWord,
+    })
+    expect(sent).not.toHaveProperty('cast')
+    expect(dbMocks.listCastMembers).not.toHaveBeenCalled()
+    expect(result.plan.pictures).toBe('graphics')
+    expect(result.plan.shots.map((shot) => shot.pending)).toEqual([
+      { kind: 'graphic', idea: 'the fall', claimIds: [CLAIM_B], fallback: 'a trading floor' },
+      { kind: 'graphic', idea: 'the fall', claimIds: [], fallback: 'a trading floor' },
+    ])
+    // The end card covers the sign-off, so the last graphic is not timed to its words.
+    expect(result.plan.shots.at(-1)!.cueEndWord).toBe(bridgeWord - 1)
+  })
+
+  it('says which graphics pacing dropped, and starts none over the sign-off', async () => {
+    vi.stubEnv('MOCK_PROVIDERS', '')
+    dbMocks.channelForProject.mockResolvedValue(newFrozen('graphics'))
+    const input = planInput()
+    const { narration, bridgeStartMs } = bridgeOf(input)
+    const bridgeWord = narration.findIndex((word) => word.startMs >= bridgeStartMs)
+    const graphic = (startWord: number) => ({
+      startWord,
+      crop: 'centre',
+      motion: 'static',
+      source: { kind: 'graphic', idea: `from ${startWord}`, claims: [1], fallback: 'a hall' },
+    })
+    answers.planPointShotsWith.mockResolvedValue({
+      // The second lasts two words; the last starts on the word before the sign-off.
+      shots: [graphic(0), graphic(20), graphic(22), graphic(bridgeWord - 1)],
+      repairs: [],
+    })
+
+    const result = await planPointShots('P', input)
+
+    if (!result.ok) throw new Error('expected a plan')
+    expect(result.plan.shots.every((shot) => shot.startWord < bridgeWord)).toBe(true)
+    const ideas = result.plan.shots.map((shot) =>
+      shot.pending?.kind === 'graphic' ? shot.pending.idea : null,
+    )
+    expect(ideas).toEqual(['from 0', 'from 22'])
+    expect(result.plan.shots.at(-1)!.cueEndWord).toBeLessThan(bridgeWord)
+    expect(result.repairs).toEqual([
+      expect.objectContaining({ action: 'dropped', field: 'shot 2' }),
+      expect.objectContaining({ action: 'dropped', field: 'shot 4' }),
+    ])
+  })
+
+  it('plans Graphics only for a project with no checked claims', async () => {
+    vi.stubEnv('MOCK_PROVIDERS', '1')
+    dbMocks.channelForProject.mockResolvedValue(newFrozen('graphics'))
+    claimMocks.pointGraphicContext.mockResolvedValue({ claims: [], logos: [], paragraphs: [] })
+
+    const result = await planPointShots('P', planInput())
+
+    if (!result.ok) throw new Error('expected a plan')
+    expect(result.plan.shots.length).toBeGreaterThan(0)
+    expect(result.plan.shots.every((shot) => shot.pending?.kind === 'graphic')).toBe(true)
+  })
+
+  it.each(['film', 'new'] as const)('stamps the choice a %s plan was made with', async (mode) => {
+    vi.stubEnv('MOCK_PROVIDERS', '1')
+    dbMocks.channelForProject.mockResolvedValue(newFrozen(mode))
+    const result = await planPointShots('P', planInput())
+    if (!result.ok) throw new Error('expected a plan')
+    expect(result.plan.pictures).toBe(mode)
   })
 
   it('plans from the film when the setting is film', async () => {
@@ -1134,5 +1235,50 @@ describe('pointRuleCounts', () => {
       shotOf(imageSlot(0, 'k/a')),
     ])
     expect(pointRuleCounts(plan, poolOf('k/a'), 'new').newGraphicCount).toBe(2)
+  })
+
+  it('counts only the graphics on screen in Graphics only: a fallback still is not one', () => {
+    const plan = planOf([
+      shotOf(graphicSlot('/* library */')),
+      shotOf(graphicSlot('/* made */'), { graphicBrief: brief }),
+      shotOf(imageSlot(0, 'k/fallback'), {
+        graphicBrief: brief,
+        shortDesign: { outcome: 'kept', issue: 'no design' },
+      }),
+    ])
+    expect(pointRuleCounts(plan, poolOf('k/fallback'), 'graphics')).toEqual({
+      newImageCount: 0,
+      newGraphicCount: 2,
+    })
+  })
+})
+
+describe('isFallbackStill', () => {
+  const brief = {
+    type: 'graphic' as const,
+    intent: 'The fall',
+    intentClaimIds: [],
+    coversText: 'the fall',
+  }
+  const fallback = {
+    startWord: 0,
+    crop: 'centre',
+    motion: 'static',
+    slot: imageSlot(0, 'k/fallback'),
+    pending: null,
+    graphicBrief: brief,
+    shortDesign: { outcome: 'kept', issue: 'no design' },
+  } as unknown as PointPlanRecord['shots'][number]
+
+  it('knows a still that stands in for a graphic, which keeps the brief to draw it from', () => {
+    expect(isFallbackStill(fallback)).toBe(true)
+  })
+
+  it('is not a plain still, a swapped one, or one still waiting for its picture', () => {
+    const { graphicBrief: _brief, shortDesign: _tried, ...plain } = fallback
+    expect(isFallbackStill(plain)).toBe(false)
+    const { graphicBrief: _gone, ...unbriefed } = fallback
+    expect(isFallbackStill(unbriefed)).toBe(false)
+    expect(isFallbackStill({ ...fallback, slot: null })).toBe(false)
   })
 })

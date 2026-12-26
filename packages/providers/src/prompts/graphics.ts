@@ -142,7 +142,36 @@ export interface GraphicDesignInput {
   motion?: MotionIdentity
   /** A painted film, or one on the house paper ground: its graphics are told. Absent adds nothing. */
   painted?: PaintedGraphics
+  /** The film tells a plot (`filmIsDocumentary`): its graphics never retype the narrator (decision 582). */
+  documentary?: boolean
 }
+
+/**
+ * Added after the seven rules for a documentary (decision 582). On the
+ * Mistral film a drawn shot in three was the narrator's sentence set in type
+ * as it was spoken, which shows the viewer nothing they are not hearing.
+ */
+const DOCUMENTARY_GRAPHIC_RULES = `
+8. Add, never repeat. The viewer hears the sentence, so do not set it in type. Words on
+   screen are labels, names, units and figures, a few at a time, and no line prints more
+   than five of the narrator's words in a row. What the viewer looks at is the
+   comparison, the mechanism or the change itself, drawn. The one exception is a real
+   quotation the narrator credits to a person: set the person's words, with their name.
+9. Open drawn. The subject of the graphic is on screen, large, within its first half
+   second, and the build goes on from there. One small line of type on an empty ground
+   for a second or more is a black screen to the viewer.`
+
+/** A documentary's graphics are told to use the room the insets leave (decision 582). */
+const FILL_THE_FRAME = ` Centre the
+  composition in the room the insets leave and fill it, never a small group with a fifth
+  of that room empty under it.`
+
+/** How type behaves: the narrator's words as they land, or, for a documentary, labels only. */
+const KINETIC_TYPE = `- Kinetic type, not paragraphs: a few words at a time, big, entering as they are spoken.
+  A line can build word by word.`
+const LABEL_TYPE = `- Type labels the drawing, it is not the script: a name, a unit or a figure, big, entering
+  with the thing it names. Where the example sets its sentence in type, take its motion and
+  leave its words.`
 
 /** A millisecond count as the prompt says it: "1.5 seconds", "6 seconds", "900 ms". */
 const secondsWord = (ms: number) => {
@@ -322,6 +351,7 @@ const systemTemplate = (
   frame: GraphicFrame = 'film',
   numbers = motionNumbers(motion),
   painted?: PaintedGraphics,
+  documentary = false,
 ): string => `You write ONE motion graphic for a documentary about [[example:direction-premise]], as a React
 component. The narration is recorded; your graphic plays over it ${PLAYS_IN[frame]}, and it lands the beat the narrator is speaking.
 
@@ -403,7 +433,7 @@ The sandbox your code runs in:
 - props.durationMs: the slot's length.
 - props.safeArea: {top, right, bottom, left}, insets in pixels for this frame size. The
   captions sit below the bottom inset; in 16:9 it is small when the film has none and
-  large when it has them, so read it and never assume its size.
+  large when it has them, so read it and never assume its size.${documentary ? FILL_THE_FRAME : ''}
 - props.logos: {[title]: {src, width, height}} for the marks in the Logos list, under
   their exact titles. A mark can be missing: draw it only when props.logos holds it.
 - props.data: on a chart slot, {series: [{label, unit, points: [{x, y}]}], takeaway,
@@ -451,7 +481,7 @@ ${FRAMES_RULE[frame]}
    Pad a full-frame layer by the insets, place anything absolutely positioned at or
    inside them, and bring an entrance in with opacity, scale or transform, never from
    outside the insets. Only a Remotion.AbsoluteFill spans the whole frame. The camera push is a scale about an anchor, and it carries a word near an edge outward as it grows: with the camera push at its full scale, keep every word inside props.safeArea, or anchor the push at the nearest edge, at every frame, the last one included.
-7. No overlap. No two pieces of text sit in the same place at once: give each its own place, or let the first go, so that one leaves before the next lands.
+7. No overlap. No two pieces of text sit in the same place at once: give each its own place, or let the first go, so that one leaves before the next lands.${documentary ? DOCUMENTARY_GRAPHIC_RULES : ''}
 The code is run at every 250 ms of the slot ${RUN_IN[frame]} before it is kept: a frame
 that throws, or takes more than 2 seconds, is refused. The last second shows the
 finished graphic, with words or figures on screen.
@@ -468,8 +498,7 @@ Craft. You are a motion designer, not a slide builder: the graphic is one idea t
 - A hook in the first half second: something on screen and moving before the first word
   lands, and it is part of the concept (the rule the figure will stand on, the mark the
   quote will open with), not decoration.
-- Kinetic type, not paragraphs: a few words at a time, big, entering as they are spoken.
-  A line can build word by word.
+${documentary ? LABEL_TYPE : KINETIC_TYPE}
 - One dominant idea with secondary detail: one thing is biggest, and the rest supports it.
 - Motion keyed to the spoken words: each new thing said gets its own change, whether an
   entrance, a highlight, a bar growing or a line drawing across.
@@ -551,6 +580,7 @@ export function buildGraphicRequest(input: GraphicDesignInput): LLMTaskRequest {
         input.frame ?? 'film',
         undefined,
         input.painted,
+        input.documentary,
       ),
       input.bible,
     ),

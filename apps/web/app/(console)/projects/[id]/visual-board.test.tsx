@@ -251,6 +251,7 @@ const stockSlot: SlotView = {
     },
   ],
   extraCandidates: 3,
+  rightsMissing: false,
   needsFetch: false,
   retype: null,
   refusal: null,
@@ -301,6 +302,7 @@ const chartSlot: SlotView = {
   stillEstimateUsd: null,
   candidates: [],
   extraCandidates: 0,
+  rightsMissing: false,
   needsFetch: false,
   retype: null,
   refusal: null,
@@ -342,6 +344,7 @@ const headlineSlot: SlotView = {
   stillEstimateUsd: null,
   candidates: [],
   extraCandidates: 0,
+  rightsMissing: false,
   needsFetch: false,
   retype: null,
   refusal: null,
@@ -412,6 +415,7 @@ const graphicSlot: SlotView = {
   stillEstimateUsd: null,
   candidates: [],
   extraCandidates: 0,
+  rightsMissing: false,
   needsFetch: false,
   retype: null,
   refusal: null,
@@ -479,6 +483,7 @@ const brokenSlot: SlotView = {
   stillEstimateUsd: null,
   candidates: [],
   extraCandidates: 0,
+  rightsMissing: false,
   needsFetch: true,
   retype: null,
   refusal: null,
@@ -642,6 +647,7 @@ describe('VisualBoard', () => {
       status: 'placeholder',
       candidates: [],
       extraCandidates: 0,
+      rightsMissing: false,
       brief: {
         type: 'archival',
         coversText: 'Founded in 1919 as a Wolverhampton builder.',
@@ -687,6 +693,7 @@ describe('VisualBoard', () => {
       status: 'placeholder',
       candidates: [],
       extraCandidates: 0,
+      rightsMissing: false,
       brief: {
         type: 'archival',
         coversText: 'Founded in 1919 as a Wolverhampton builder.',
@@ -738,6 +745,7 @@ describe('VisualBoard', () => {
       },
       candidates: [],
       extraCandidates: 0,
+      rightsMissing: false,
       // The slot's own price from the server (decision 324), never a constant.
       stillEstimateUsd: 0.134,
     }
@@ -770,6 +778,7 @@ describe('VisualBoard', () => {
       },
       candidates: [],
       extraCandidates: 0,
+      rightsMissing: false,
       stillEstimateUsd: 0,
     }
     render(
@@ -801,6 +810,7 @@ describe('VisualBoard', () => {
       },
       candidates: [],
       extraCandidates: 0,
+      rightsMissing: false,
       stillEstimateUsd: 0.134,
     })
     render(
@@ -844,6 +854,7 @@ describe('VisualBoard', () => {
       },
       candidates: [],
       extraCandidates: 0,
+      rightsMissing: false,
       stillEstimateUsd: 0.134,
     }
     render(
@@ -1717,6 +1728,7 @@ describe('the plan phase (staged-visuals design)', () => {
     status: 'unresolved',
     candidates: [],
     extraCandidates: 0,
+    rightsMissing: false,
     needsFetch: true,
   }
   const plannedStill: SlotView = {
@@ -1726,6 +1738,7 @@ describe('the plan phase (staged-visuals design)', () => {
     status: 'unresolved',
     candidates: [],
     extraCandidates: 0,
+    rightsMissing: false,
     needsFetch: true,
     stillEstimateUsd: 0.07,
     brief: {
@@ -2317,6 +2330,7 @@ describe('a refused still (decision 252)', () => {
     status: 'placeholder',
     candidates: [],
     extraCandidates: 0,
+    rightsMissing: false,
     needsFetch: true,
     brief: {
       type: 'still',
@@ -2395,6 +2409,7 @@ describe('the model select on a shot (decision 264)', () => {
     },
     candidates: [],
     extraCandidates: 0,
+    rightsMissing: false,
     route: null,
     derivedRoute: { provider: 'google', model: 'gemini-3-pro-image' },
   }
@@ -2575,6 +2590,7 @@ describe('the board edits the scene and shows the prompt sent (decision 287)', (
     },
     candidates: [],
     extraCandidates: 0,
+    rightsMissing: false,
     route: null,
     derivedRoute: { provider: 'google', model: 'gemini-3-pro-image' },
     scene: 'A desk.',
@@ -2841,6 +2857,7 @@ describe('reusing a shot (decision 261)', () => {
     } as SlotView['brief'],
     candidates: [],
     extraCandidates: 0,
+    rightsMissing: false,
     needsFetch: true,
   }
 
@@ -2881,6 +2898,7 @@ describe('reusing a shot (decision 261)', () => {
       status: 'unresolved',
       candidates: [],
       extraCandidates: 0,
+      rightsMissing: false,
       needsFetch: true,
     }
     const plannedTarget: SlotView = { ...placeholder, status: 'unresolved' }
@@ -2951,6 +2969,7 @@ describe('reusing a shot (decision 261)', () => {
       status: 'placeholder',
       candidates: [],
       extraCandidates: 0,
+      rightsMissing: false,
       needsFetch: true,
     }
     render(
@@ -3165,6 +3184,7 @@ const socialSlot: SlotView = {
   stillEstimateUsd: null,
   candidates: [],
   extraCandidates: 0,
+  rightsMissing: false,
   needsFetch: false,
   retype: null,
   refusal: null,

@@ -529,6 +529,8 @@ function ShotRow({
   const busy = busyOutside || acting
   const n = shot.index + 1
   const graphic = shot.type === 'graphic'
+  // A still standing in for a graphic can be drawn as one again (decision 581).
+  const redesignable = graphic || shot.fellBack !== undefined
   const framedCrop = hoverCrop ?? shot.crop
   const previewing = hoverCrop !== null && hoverCrop !== shot.crop
   const framing = { objectPosition: cropObjectPosition(framedCrop) }
@@ -587,6 +589,11 @@ function ShotRow({
               {shot.set ? ` · set: ${shot.set}` : ''}
             </span>
           ) : null}
+          {shot.fellBack !== undefined ? (
+            <span className="mt-1">
+              A still, because its graphic could not be made: {shot.fellBack}
+            </span>
+          ) : null}
         </div>
         <Button
           variant="outline"
@@ -636,7 +643,7 @@ function ShotRow({
           <span className="text-[12px] text-[var(--color-text-muted)]">
             Redesign is available once this graphic has been made.
           </span>
-        ) : graphic ? (
+        ) : redesignable ? (
           <Button
             variant="outline"
             aria-expanded={redesigning}
@@ -650,7 +657,7 @@ function ShotRow({
         ) : null}
       </div>
 
-      {graphic && redesigning ? (
+      {redesignable && redesigning ? (
         <form
           aria-label={`Shot ${n} redesign`}
           className="flex flex-col gap-2 rounded-[8px] border border-[var(--color-border)] p-3"
@@ -681,7 +688,7 @@ function ShotRow({
           </label>
           <p className="text-[12px] text-[var(--color-text-muted)]">
             {live
-              ? "The designer draws this graphic again from the Short's words for its 9:16 frame, then a reviewer checks it: a few minutes, on the graphics budget. The note is used once and not kept. If no design comes back, the graphic stays as it is."
+              ? `The designer draws this graphic again from the Short's words for its 9:16 frame, then a reviewer checks it: a few minutes, on the graphics budget. The note is used once and not kept. If no design comes back, ${graphic ? 'the graphic stays as it is' : 'the still stays'}.`
               : 'Mock mode: the fixture design runs through every check; no model is called and nothing is spent.'}
           </p>
           <div className="flex flex-wrap gap-2">

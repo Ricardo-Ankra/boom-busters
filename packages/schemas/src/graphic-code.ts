@@ -46,6 +46,9 @@ export const GraphicFactSchema = z.object({
   claimId: UlidSchema,
 })
 
+/** Still nearly empty this far in is a fault of the design, not an entrance (decision 582). */
+export const GRAPHIC_EMPTY_OPENING_MS = 1500
+
 export const GraphicCodeSchema = z.object({
   version: z.literal(GRAPHIC_CODE_VERSION),
   /** The designer's JSX, kept so a redesign can show the model what it replaces. */
@@ -65,6 +68,12 @@ export const GraphicCodeSchema = z.object({
    * from new.
    */
   motion: z.number().int().positive().optional(),
+  /**
+   * How far in the design's 16:9 frame is still nearly empty, as the browser
+   * saw it (decision 582). Absent when it fills at once, when no browser
+   * looked, and on a design stored before.
+   */
+  emptyMs: z.number().int().positive().optional(),
   /**
    * The concept and the storyboard the designer wrote before the code
    * (decision 388); absent on a design stored before them. Kept so the board

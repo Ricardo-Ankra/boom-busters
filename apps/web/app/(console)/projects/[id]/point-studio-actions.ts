@@ -29,6 +29,7 @@ import {
   BudgetExceededError,
   CropFocusSchema,
   PAINTED_NO_STOCK_REFUSAL,
+  planPictures,
   POINT_POOL_MAX,
   PointFetchesRecordSchema,
   PointPlanRecordSchema,
@@ -64,6 +65,7 @@ import { events } from '@/inngest/events'
 import {
   assemblePointShort,
   BRIDGE_LABEL,
+  isFallbackStill,
   pointRuleCounts,
   framedPrompt,
   pointParagraphAudio,
@@ -401,7 +403,9 @@ export async function redesignPointGraphic(
   if (!Number.isInteger(shotIndex) || shotIndex < 0 || shotIndex >= plan.data.shots.length) {
     return { ok: false, error: 'That shot is no longer in the plan.' }
   }
-  if (plan.data.shots[shotIndex]!.slot?.payload.kind !== 'graphic-code') {
+  // A still standing in for a graphic that could not be made is drawn from the brief it kept.
+  const target = plan.data.shots[shotIndex]!
+  if (target.slot?.payload.kind !== 'graphic-code' && !isFallbackStill(target)) {
     return { ok: false, error: 'Only a designed graphic can be redesigned.' }
   }
   try {
@@ -796,18 +800,15 @@ export async function assemblePoint(
   try {
     const channel = await channelForProject(db, short.projectId)
     const fetches = PointFetchesRecordSchema.safeParse((await getShort(db, shortId))?.pointFetches)
+    const pictures = planPictures(plan.data, channel.settings?.features?.shortPictures)
     const { timeline, plan: pacedPlan } = assemblePointShort({
       master: TimelineSchema.parse(timelineRow.json),
       script: script.data,
       voice: voice.data,
       plan: plan.data,
       bridge: { label: BRIDGE_LABEL, channelName: channel.name, handle: channel.handle ?? '' },
-      ...pointRuleCounts(
-        plan.data,
-        fetches.success ? fetches.data : null,
-        channel.settings?.features?.shortPictures,
-      ),
-      pictures: channel.settings?.features?.shortPictures ?? 'film',
+      ...pointRuleCounts(plan.data, fetches.success ? fetches.data : null, pictures),
+      pictures,
     })
     await updateShort(db, shortId, {
       sourceTimeline: timeline as unknown as Record<string, unknown>,

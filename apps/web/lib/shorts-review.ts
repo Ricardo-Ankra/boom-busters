@@ -381,7 +381,7 @@ export async function shortsModel(
   const stillEstimateUsd =
     teaserChannel && hasTeaser ? await stillSlotEstimateUsd(teaserChannel.channelId) : 0
   const medium: Medium = teaserChannel?.bible.medium ?? 'photograph'
-  // A point card's findings count follows the channel's choice of pictures.
+  // A point card's findings count follows the choice its plan was made with, or this for an old one.
   const pictures = teaserChannel?.settings?.features?.shortPictures ?? 'film'
 
   // One query for every card's render (decision 237), not one per card.

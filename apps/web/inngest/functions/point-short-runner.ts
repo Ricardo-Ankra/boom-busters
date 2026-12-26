@@ -11,6 +11,7 @@ import {
 import {
   noticesFor,
   parseEventData,
+  planPictures,
   PointScriptRecordSchema,
   serialiseError,
   TimelineSchema,
@@ -312,6 +313,8 @@ export const pointShortRunner = inngest.createFunction(
         pointId,
       })
       const plan: PointPlanRecord = finalPlan
+      // The choice this plan was made with, whatever the channel's is by now.
+      const pictures = planPictures(plan, channel.settings?.features?.shortPictures)
       const fetches: PointFetchesRecord = finalFetches
       const {
         timeline,
@@ -327,16 +330,15 @@ export const pointShortRunner = inngest.createFunction(
           channelName: channel.name,
           handle: channel.handle ?? '',
         },
-        ...(channel.settings?.features?.shortPictures === 'new'
-          ? pointRuleCounts(plan, fetches, 'new')
+        ...(pictures !== 'film'
+          ? pointRuleCounts(plan, fetches, pictures)
           : {
               newImageCount: hadPending
                 ? fetched.fetched + fallback.fetched
                 : countNewPictures(plan, fetches),
               newGraphicCount: plan.shots.filter((shot) => shot.graphicBrief !== undefined).length,
             }),
-        // Read here, inside the step: absent means the film's.
-        pictures: channel.settings?.features?.shortPictures ?? 'film',
+        pictures,
       })
       const saved = await savePointShort({
         projectId,

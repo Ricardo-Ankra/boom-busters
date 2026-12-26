@@ -113,13 +113,16 @@ export async function pointShortEstimateUsd(db: Database, channelId: string): Pr
   const { settings: workspace } = await getWorkspace(db)
   // With new pictures a Short draws up to the larger still cap and has each
   // figure it says designed as a graphic (design 2026-12-18): the caps, and the build call
-  // alone per graphic (no review, retry or fallback still).
-  const fresh = settings.features.shortPictures === 'new'
-  const stillCount = fresh ? SHORT_RULES.newStillsMax : NEW_IMAGES_PER_SHORT
-  const stills = stillCount * (await stillSlotEstimateUsd(channelId))
-  const graphics = fresh
-    ? SHORT_RULES.newGraphicsMax * graphicDesignEstimateUsd(settings, workspace)
-    : 0
+  // alone per graphic (no review, retry or fallback still). Graphics only (decision 581) has
+  // every shot designed and draws no still.
+  const { stills: stillCount, graphics: graphicCount } = {
+    film: { stills: NEW_IMAGES_PER_SHORT, graphics: 0 },
+    new: { stills: SHORT_RULES.newStillsMax, graphics: SHORT_RULES.newGraphicsMax },
+    graphics: { stills: 0, graphics: SHORT_RULES.graphicsOnlyMax },
+  }[settings.features.shortPictures]
+  const stills = stillCount === 0 ? 0 : stillCount * (await stillSlotEstimateUsd(channelId))
+  const graphics =
+    graphicCount === 0 ? 0 : graphicCount * graphicDesignEstimateUsd(settings, workspace)
   const narration = estimateTtsUsd({
     provider: settings.tts.provider,
     characters: NARRATION_CHARACTERS,

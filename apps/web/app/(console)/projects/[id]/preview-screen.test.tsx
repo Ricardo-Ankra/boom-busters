@@ -152,6 +152,7 @@ function props(overrides: Partial<Parameters<typeof PreviewScreen>[0]> = {}) {
     currentBedKey: 'boom-busters/music/bed.mp3',
     estimatedCostUsd: 0.24,
     estimatedDraftCostUsd: 0.06,
+    checks: { fault: undefined, notes: [] },
     live: true,
     atGate: true,
     render: null,
@@ -161,6 +162,22 @@ function props(overrides: Partial<Parameters<typeof PreviewScreen>[0]> = {}) {
 }
 
 describe('PreviewScreen', () => {
+  it('says what the film gets wrong, and blocks the master on a fault alone (decision 582)', () => {
+    const notes = ['the opening averages 5.0 s a shot against 2.5 s']
+    const { unmount } = render(
+      <PreviewScreen {...props({ checks: { fault: undefined, notes } })} />,
+    )
+    expect(screen.getByRole('list', { name: 'Film checks' })).toHaveTextContent(notes[0]!)
+    expect(screen.getByRole('button', { name: /Render master/ })).toBeEnabled()
+    unmount()
+
+    const fault = 'The film opens on black for 0.9 s.'
+    render(<PreviewScreen {...props({ checks: { fault, notes: [] } })} />)
+    expect(screen.getByRole('alert')).toHaveTextContent(fault)
+    expect(screen.getByRole('button', { name: /Render master/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /Render draft/ })).toBeEnabled()
+  })
+
   it('shows the player, the stats and the chapter runtimes', () => {
     render(<PreviewScreen {...props()} />)
     // 14 s at 30 fps.

@@ -348,7 +348,7 @@ function designInput(
     redesign?: boolean
     /** The exemplar to show: given, used as is (null for none); absent, the house one for the slot's technique. */
     exemplar?: Exemplar | null
-  } & Pick<FramesOptions, 'brand' | 'brandLook'> &
+  } & Pick<FramesOptions, 'brand' | 'brandLook' | 'documentary'> &
     ShortDesignOptions,
 ): {
   base: GraphicDesignInput
@@ -402,6 +402,7 @@ function designInput(
     ...(options.redesign && brief.code ? { current: currentDesign(brief.code) } : {}),
     ...(options.guidance ? { guidance: options.guidance } : {}),
     ...(painted ? { painted } : {}),
+    ...(options.documentary ? { documentary: true } : {}),
   }
   return { base, checkSlot: { brief, durationMs: slot.durationMs, words } }
 }
@@ -422,6 +423,11 @@ interface FramesOptions {
    * is painted. A flat ground when absent.
    */
   brandLook?: { graphicGround?: GraphicGround }
+  /**
+   * The film tells a plot (`filmIsDocumentary`): the designer is told never to
+   * retype the narrator and to open drawn.
+   */
+  documentary?: boolean
   /**
    * Told each refusal, review outcome, skip and failure, one line each, so the
    * app's logs say what the designer did (decision 389's follow-up).
@@ -475,6 +481,7 @@ function inspector(
           ? { graphicGround: 'paper' as const }
           : {}),
         ...(frames === 'both' ? {} : { frames }),
+        ...(options.documentary ? { openDrawn: true } : {}),
         ...mode,
         timeoutMs: Math.min(INSPECT_MAX_MS, left),
       })
@@ -597,7 +604,7 @@ export async function designGraphicWith(
             nearMiss = { code: checked.code, issue: inspected.layoutIssue }
             return refuse(inspected.layoutIssue)
           }
-          return checked.code
+          return withOpening(checked.code, inspected)
         } catch (error) {
           if (error instanceof ValidationError) lastRefusal = error.message
           throw error
@@ -707,6 +714,11 @@ export async function photographForCritic(
     options.motion.stillMaxMs,
   )
   return { photographed, metrics }
+}
+
+/** The design with how long it opens empty, as the browser saw it (decision 582), for the board. */
+function withOpening(code: GraphicCode, inspected: FramesResult | null): GraphicCode {
+  return inspected?.emptyMs ? { ...code, emptyMs: inspected.emptyMs } : code
 }
 
 /** The producer's steer for the fix: the redesign's own steer first, then the critic's fixes in order. */
@@ -876,7 +888,10 @@ export async function reviewGraphicWith(
     if (inspected === null) return kept('the fix could not be checked in the browser')
     if (inspected.layoutIssue) return kept(`the fix was refused: ${inspected.layoutIssue}`)
     options.log?.('review revised the design')
-    return { outcome: 'revised', code: { ...checked.code, review: 'revised', critique: report } }
+    return {
+      outcome: 'revised',
+      code: { ...withOpening(checked.code, inspected), review: 'revised', critique: report },
+    }
   } catch (error) {
     // The critic is still being written on the bridge (decision 514): not a failed review.
     if (error instanceof BridgeAnswerPending) throw error

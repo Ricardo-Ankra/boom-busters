@@ -7,7 +7,9 @@ import {
   partEstimateUsd,
   partsProgressPct,
   partWaves,
+  heldSpans,
   withoutClosingCardFindings,
+  withoutHeldFrames,
   planRenderParts,
   rendersInParts,
   settleRenderParts,
@@ -285,5 +287,80 @@ describe('withoutClosingCardFindings (decision 482)', () => {
     >[0]
     expect(closingCardStartMs(timeline)).toBe(1234)
     expect(closingCardStartMs({ ...timeline, overlays: [] })).toBeNull()
+  })
+})
+
+describe('withoutHeldFrames (decision 582)', () => {
+  const timeline = {
+    slots: [
+      { startMs: 0, durationMs: 5_000, payload: { kind: 'image' } },
+      { startMs: 5_000, durationMs: 7_000, payload: { kind: 'video' } },
+      { startMs: 12_000, durationMs: 6_000, payload: { kind: 'graphic-code' } },
+    ],
+    overlays: [
+      { kind: 'watermark', startMs: 0, durationMs: 18_000 },
+      { kind: 'chapterCard', startMs: 8_000, durationMs: 2_000 },
+    ],
+  } as unknown as Timeline
+  const freeze = (atMs: number, durationMs: number) => ({
+    kind: 'glitch' as const,
+    atMs,
+    durationMs,
+    detail: 'frozen',
+  })
+  const report = (issues: QcReport['issues']): QcReport => ({
+    passed: issues.length === 0,
+    integratedLufs: -14,
+    issues,
+  })
+
+  it('leaves moving footage and the watermark out of the spans', () => {
+    expect(heldSpans(timeline)).toEqual([
+      { startMs: 0, endMs: 5_000 },
+      { startMs: 12_000, endMs: 18_000 },
+      { startMs: 8_000, endMs: 10_000 },
+    ])
+  })
+
+  it('lets a heard clip hold its first frame while the narrator finishes, and no longer', () => {
+    const clip = (fromMs: number, trimStartMs: number) =>
+      ({
+        overlays: [],
+        slots: [
+          {
+            startMs: 5_000,
+            durationMs: 12_000,
+            payload: {
+              kind: 'video',
+              trimStartMs,
+              heard: { atMs: 4_000, durationMs: 6_000, fromMs },
+            },
+          },
+        ],
+      }) as unknown as Timeline
+    // 1 s of source before the words, 4 s of narration to cover: it waits 3 s.
+    expect(heldSpans(clip(1_000, 0))).toEqual([{ startMs: 5_000, endMs: 8_000 }])
+    expect(heldSpans(clip(20_000, 16_000))).toEqual([])
+  })
+
+  it('passes a film whose only freezes are its own stills, graphics and cards', () => {
+    const issues = [freeze(200, 4_900), freeze(8_100, 1_800), freeze(13_000, 5_200)]
+    expect(withoutHeldFrames(report(issues), heldSpans(timeline))).toEqual(report([]))
+  })
+
+  it('keeps a stuck clip, a freeze across a cut, and black, silence and loudness', () => {
+    const issues: QcReport['issues'] = [
+      freeze(5_700, 2_000),
+      freeze(3_000, 4_000),
+      { kind: 'black-frames', atMs: 12_000, durationMs: 2_000, detail: 'black' },
+      { kind: 'silence', atMs: 1_000, durationMs: 3_000, detail: 'silence' },
+      { kind: 'loudness', atMs: 0, detail: 'quiet' },
+    ]
+    expect(withoutHeldFrames(report(issues), heldSpans(timeline)).issues).toEqual(issues)
+  })
+
+  it('leaves the report alone on a run parked before the spans were stored', () => {
+    const original = report([freeze(200, 1_000)])
+    expect(withoutHeldFrames(original, null)).toBe(original)
   })
 })

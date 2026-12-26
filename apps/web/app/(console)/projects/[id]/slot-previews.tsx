@@ -11,7 +11,13 @@ import {
   formatFigure,
   hasSecondScale,
 } from '@boom-busters/compositions/chart'
-import { fitBounds, graticule, landPaths, projector } from '@boom-busters/compositions/geo'
+import {
+  frameBounds,
+  graticule,
+  landPaths,
+  placeLabels,
+  projector,
+} from '@boom-busters/compositions/geo'
 import {
   barLengthPx,
   barsGapPx,
@@ -101,6 +107,8 @@ export interface BrandChartColors {
 
 const WIDTH = 480
 const HEIGHT = 220
+/** The film's own proportions: a map judged on another shape is another map. */
+const MAP_HEIGHT = 270
 
 export function ChartPreview({ brief, colors }: { brief: ChartBrief; colors: BrandChartColors }) {
   const stacked = brief.chartKind === 'stacked'
@@ -418,19 +426,32 @@ export function ChartErrorCard({ message }: { message: string }) {
  * repo.
  */
 export function MapPreview({ brief, colors }: { brief: MapBrief; colors: BrandChartColors }) {
-  const bounds = fitBounds(brief.locations)
-  const { x, y } = projector(bounds, WIDTH, HEIGHT)
+  const bounds = frameBounds(brief.locations, WIDTH, MAP_HEIGHT)
+  const { x, y } = projector(bounds, WIDTH, MAP_HEIGHT)
   const { lons: lonLines, lats: latLines } = graticule(bounds)
+  const pins = brief.locations.map((location) => ({
+    x: x(location.lon),
+    y: y(location.lat),
+    label: location.label,
+  }))
+  const labels = placeLabels(pins, {
+    width: WIDTH,
+    height: MAP_HEIGHT,
+    size: 11,
+    margin: 18,
+    pin: 4,
+    route: brief.route,
+  })
 
   return (
     <svg
-      viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+      viewBox={`0 0 ${WIDTH} ${MAP_HEIGHT}`}
       role="img"
-      aria-label={`Map: ${brief.locations.map((location) => location.label).join(', ')}`}
+      aria-label={`Map: ${labels.map((label) => label.text).join(', ')}`}
       className="w-full rounded-[8px]"
       style={{ background: colors.surface }}
     >
-      {landPaths(bounds, WIDTH, HEIGHT).map((d, index) => (
+      {landPaths(bounds, WIDTH, MAP_HEIGHT).map((d, index) => (
         <path
           key={index}
           d={d}
@@ -447,7 +468,7 @@ export function MapPreview({ brief, colors }: { brief: MapBrief; colors: BrandCh
           x1={x(lon)}
           x2={x(lon)}
           y1={0}
-          y2={HEIGHT}
+          y2={MAP_HEIGHT}
           stroke={colors.textSecondary}
           strokeOpacity={0.12}
         />
@@ -464,11 +485,9 @@ export function MapPreview({ brief, colors }: { brief: MapBrief; colors: BrandCh
         />
       ))}
 
-      {brief.route && brief.locations.length > 1 ? (
+      {brief.route && pins.length > 1 ? (
         <polyline
-          points={brief.locations
-            .map((location) => `${x(location.lon)},${y(location.lat)}`)
-            .join(' ')}
+          points={pins.map((pin) => `${pin.x},${pin.y}`).join(' ')}
           fill="none"
           stroke={colors.accent}
           strokeWidth={2}
@@ -476,25 +495,26 @@ export function MapPreview({ brief, colors }: { brief: MapBrief; colors: BrandCh
         />
       ) : null}
 
-      {brief.locations.map((location) => (
-        <g key={location.label}>
-          <circle cx={x(location.lon)} cy={y(location.lat)} r={5} fill={colors.accent} />
+      {pins.map((pin, index) => (
+        <g key={`${pin.label}-${index}`}>
+          <circle cx={pin.x} cy={pin.y} r={4} fill={colors.accent} />
           <circle
-            cx={x(location.lon)}
-            cy={y(location.lat)}
-            r={9}
+            cx={pin.x}
+            cy={pin.y}
+            r={8}
             fill="none"
             stroke={colors.accent}
             strokeOpacity={0.4}
           />
           <text
-            x={Math.min(x(location.lon) + 12, WIDTH - 70)}
-            y={y(location.lat) + 4}
-            fontSize={11}
+            x={labels[index]!.x}
+            y={labels[index]!.y}
+            textAnchor={labels[index]!.anchor}
+            fontSize={labels[index]!.size}
             fill={colors.textPrimary}
             fontFamily="var(--font-mono, monospace)"
           >
-            {location.label}
+            {labels[index]!.text}
           </text>
         </g>
       ))}

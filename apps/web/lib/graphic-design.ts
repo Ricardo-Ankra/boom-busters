@@ -7,7 +7,7 @@ import {
   mockProvidersEnabled,
   type Exemplar,
 } from '@boom-busters/providers'
-import { resolveBrandKit, resolveMotionIdentity } from '@boom-busters/schemas'
+import { filmIsDocumentary, resolveBrandKit, resolveMotionIdentity } from '@boom-busters/schemas'
 import type { DesignableBrief, TechniqueKey } from '@boom-busters/schemas'
 import { BRIDGE_HOLD_MS, BRIDGE_STEP_BUDGET_MS } from '@/lib/answer-call'
 import type { AnswerRetry } from '@/lib/answer'
@@ -152,6 +152,7 @@ export async function designGraphic(
   return designGraphicWith(ledgered(context.projectId, inUse.channelId), context, slot, {
     ...options,
     bible: inUse,
+    documentary: filmIsDocumentary(channel.format.intent, inUse.bible),
     motion,
     exemplar: await channelExemplarFor(
       inUse.channelId,
@@ -222,6 +223,7 @@ export async function reviewGraphic(
     {
       ...rest,
       bible: inUse,
+      documentary: filmIsDocumentary(channel.format.intent, inUse.bible),
       motion,
       exemplar: await channelExemplarFor(
         inUse.channelId,

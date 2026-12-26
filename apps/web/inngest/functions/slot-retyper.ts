@@ -19,6 +19,7 @@ import type { Repair } from '@boom-busters/providers'
 import {
   BudgetExceededError,
   convertBrief,
+  filmIsDocumentary,
   GraphicBriefSchema,
   parseEventData,
   serialiseError,
@@ -172,7 +173,8 @@ export const slotRetyper = inngest.createFunction(
         // The logo library's index (decision 268, Plan B): a graphic drafted
         // here may name a mark the producer already holds.
         // Read here, inside the step that builds the request.
-        const bible = requireCompleteBible(await channelForProject(db, projectId))
+        const channel = await channelForProject(db, projectId)
+        const bible = requireCompleteBible(channel)
         const { channelId } = bible
         const logos = (await listLogos(db, channelId)).map((row) => ({
           id: row.id,
@@ -207,6 +209,7 @@ export const slotRetyper = inngest.createFunction(
                 targetType,
                 claims: claims.map((claim) => toScriptClaim(claim)),
                 logos: logos.map((logo) => logo.title),
+                documentary: filmIsDocumentary(channel.format.intent, bible.bible),
               }),
               parse: (text, note) => parseRetypedBrief(text, { targetType, claims, logos }, note),
               complete: completeForProject(projectId),

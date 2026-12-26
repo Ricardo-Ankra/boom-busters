@@ -44,10 +44,10 @@ export function GraphicCode({
   fallback?: ReactNode
 }) {
   const { width, height } = useVideoConfig()
+  const captionsOn = useContext(CaptionsOnContext)
   // Idempotent; @remotion/google-fonts handles delayRender internally.
   loadBrandFonts(brand.typography)
   const { colors } = brand
-  const captionsOn = useContext(CaptionsOnContext)
   const titleCard = fallback ?? <GraphicTitleCard title={payload.title} brand={brand} />
 
   let content: ReactNode = titleCard

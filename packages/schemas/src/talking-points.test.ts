@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest'
 import {
   POINT_GRAPHIC_IDEA_MAX,
   PointPendingSchema,
+  PointPlanRecordSchema,
   PointPlanShotSchema,
   PointVoiceParagraphSchema,
   hookIssues,
+  planPictures,
   pointScriptIssues,
   pointScriptLengthIssue,
   pointScriptWords,
@@ -220,6 +222,8 @@ describe('new pictures for a Short (decision 548)', () => {
         fallback: 'Vertical 9:16 wide of a lecture room',
       }).kind,
     ).toBe('graphic')
+    // A Graphics only Short may draw a line that states no figure (decision
+    // 581); New for the Short's own rule sits in the plan parser.
     expect(
       PointPendingSchema.safeParse({
         kind: 'graphic',
@@ -227,7 +231,7 @@ describe('new pictures for a Short (decision 548)', () => {
         claimIds: [],
         fallback: 'room at dusk',
       }).success,
-    ).toBe(false)
+    ).toBe(true)
   })
 
   it('caps depicts at four names and claims at eight', () => {
@@ -299,6 +303,44 @@ describe('new pictures for a Short (decision 548)', () => {
   it('caps new pictures per Short', () => {
     expect(SHORT_RULES.newStillsMax).toBe(8)
     expect(SHORT_RULES.newGraphicsMax).toBe(3)
+  })
+})
+
+describe('a plan made as Graphics only', () => {
+  const graphic = {
+    kind: 'graphic' as const,
+    idea: 'Two promises pull apart',
+    fallback: 'Vertical 9:16 frame of an empty office',
+  }
+  const plan = {
+    shots: [
+      {
+        startWord: 0,
+        crop: 'centre' as const,
+        motion: 'punch' as const,
+        slot: null,
+        pending: { ...graphic, claimIds: [] },
+      },
+    ],
+    plannedFor: { scriptVersion: 1, voiceHash: 'h' },
+  }
+
+  it('holds a graphic that cites no claim, for words with no figure', () => {
+    expect(PointPendingSchema.parse({ ...graphic, claimIds: [] })).toMatchObject({ claimIds: [] })
+  })
+
+  it('stores the choice it was made with, and still reads a plan from before it did', () => {
+    expect(PointPlanRecordSchema.parse({ ...plan, pictures: 'graphics' }).pictures).toBe('graphics')
+    expect(PointPlanRecordSchema.parse(plan).pictures).toBeUndefined()
+  })
+
+  it('reads the choice off the plan first, then the setting, never guessing Graphics only', () => {
+    expect(planPictures({ pictures: 'graphics' }, 'film')).toBe('graphics')
+    expect(planPictures({ pictures: 'film' }, 'new')).toBe('film')
+    expect(planPictures({}, 'new')).toBe('new')
+    expect(planPictures({}, 'graphics')).toBe('film')
+    expect(planPictures({}, 'film')).toBe('film')
+    expect(planPictures({}, undefined)).toBe('film')
   })
 })
 

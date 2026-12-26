@@ -3,11 +3,13 @@ import type {
   CropFocus,
   PointShotMotion,
   ShortPhase,
+  ShortPictures,
   Timeline,
   TimelineMotion,
   TimelineSlot,
   WordTiming,
 } from '@boom-busters/schemas'
+import { withoutClipSound } from './footage'
 import { graphicCueWords, pointGraphicWindow, sameGraphic } from './point-graphics'
 import { pacePointShots } from './point-pictures'
 import { offsetCaptions, snapToScript } from './snap'
@@ -105,6 +107,8 @@ export function compileShortMaster(input: {
   paragraphs: readonly PointParagraphAudio[]
   shots: readonly ResolvedPointShot[]
   bridge: { label: string; channelName: string; handle: string }
+  /** The choice the plan was made with, so the compile paces it as the plan was paced. */
+  pictures?: ShortPictures
 }): Timeline {
   if (input.paragraphs.length === 0) {
     throw new ValidationError(
@@ -141,7 +145,7 @@ export function compileShortMaster(input: {
 
   // Graphics are paced by their words and pictures by the phrasing before any
   // slot is laid out (decisions 474 and 475).
-  const shots = pacePointShots(input.shots, words, narrationEndMs).shots
+  const shots = pacePointShots(input.shots, words, narrationEndMs, input.pictures).shots
 
   const starts = shots.map((shot, index) => {
     const word = words[shot.startWord]
@@ -166,7 +170,7 @@ export function compileShortMaster(input: {
       )
     }
     const durationMs = endMs - startMs
-    let payload = shot.slot.payload
+    let payload = withoutClipSound(shot.slot.payload)
     if (payload.kind === 'graphic-code') {
       // The graphic plays on the Short's words, over the Short's shot. Its
       // planned length ends once its last cue has landed, as a long-form

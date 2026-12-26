@@ -497,12 +497,19 @@ export function ModelsTab({
                     >
                       <option value="film">From the film</option>
                       <option value="new">New for the Short</option>
+                      <option value="graphics">Graphics only</option>
                     </Select>
                   </div>
                   <p className="text-[12px] text-[var(--color-text-muted)]">
                     New for the Short draws every still in 9:16 and designs a graphic for each
                     figure the Short says: up to {SHORT_RULES.newStillsMax} new stills and{' '}
                     {SHORT_RULES.newGraphicsMax} graphics a Short.
+                  </p>
+                  <p className="text-[12px] text-[var(--color-text-muted)]">
+                    Graphics only makes every shot a motion graphic, opening on the biggest number:
+                    up to {SHORT_RULES.graphicsOnlyMax} graphics a Short, each designed on its own,
+                    so a Short takes longer to build. A graphic that cannot be made becomes a still
+                    you can redesign.
                   </p>
                 </div>
               ) : null}

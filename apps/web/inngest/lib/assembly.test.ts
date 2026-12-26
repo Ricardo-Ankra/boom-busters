@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { VoiceTakeRow } from '@boom-busters/db'
+import type { SlotCandidate } from '@boom-busters/schemas'
 import {
   SOCIAL_EXCERPT_NOT_VERBATIM,
   SOCIAL_FRAMES,
@@ -320,6 +321,48 @@ describe('slotPlan', () => {
     const media = plan.slots[0]!.media
     expect(media?.r2Key).toBe('boom-busters/media/abc.mp4')
     expect(media?.externalUrl).toBeUndefined()
+  })
+
+  it('carries an upload’s sound, its source line and what the Shorts must know (decision 582)', () => {
+    const upload = (rights: SlotCandidate['rights'], over: Partial<SlotCandidate> = {}) =>
+      slotPlan({
+        slots: [
+          slotRow({
+            candidates: [
+              {
+                id: 'upload-1',
+                provider: 'upload',
+                kind: 'video',
+                sourceUrl: 'upload://1',
+                r2Key: 'boom-busters/uploads/clip.mp4',
+                licence: 'Uploaded by owner',
+                chosen: true,
+                rights,
+                sound: { fromMs: 2_000, durationMs: 6_000 },
+                ...over,
+              },
+            ],
+          }),
+        ],
+        assetsById: new Map(),
+      }).slots[0]!.media
+    expect(
+      upload({
+        basis: 'commentary',
+        sourceUrl: 'https://example.com/a',
+        owner: 'France 24',
+        reason: 'answered',
+      }),
+    ).toMatchObject({
+      kind: 'video',
+      sound: { fromMs: 2_000, durationMs: 6_000 },
+      credit: 'Source: France 24',
+      commentary: true,
+    })
+    const own = upload({ basis: 'own' }, { kind: 'image' })
+    expect(own).not.toHaveProperty('sound')
+    expect(own).not.toHaveProperty('credit')
+    expect(own).not.toHaveProperty('commentary')
   })
 
   it('skips a slot ingestion could not secure bytes for, carrying the reason', () => {

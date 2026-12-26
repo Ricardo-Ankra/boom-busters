@@ -1,7 +1,7 @@
-import { addNotice, addNotices, replaceNotices } from '@boom-busters/db'
+import { addNotice, addNotices, listProjectNotices, replaceNotices } from '@boom-busters/db'
 import { describeRepairs } from '@boom-busters/providers'
 import type { Repair } from '@boom-busters/providers'
-import { serialiseError } from '@boom-busters/schemas'
+import { noticesFor, serialiseError } from '@boom-busters/schemas'
 import type { NewNotice, NoticeTarget } from '@boom-busters/schemas'
 import { db } from '@/lib/db'
 
@@ -45,6 +45,33 @@ export async function recordNotices(
     await addNotices(db, target, list)
   } catch (error) {
     console.error('[notices] could not record a notice', target, serialiseError(error))
+  }
+}
+
+/**
+ * A subject's open notices without those `stale` names, the rest left as they
+ * are: work that put one thing right must not retire what is still true of
+ * the others. Best-effort, as the others.
+ */
+export async function retireNotices(
+  target: NoticeTarget & { projectId: string },
+  stale: (message: string) => boolean,
+): Promise<void> {
+  try {
+    const open = noticesFor(
+      await listProjectNotices(db, target.projectId),
+      target.subject,
+      target.subjectId,
+    )
+    const kept = open.filter((notice) => !stale(notice.message))
+    if (kept.length === open.length) return
+    await replaceNotices(
+      db,
+      target,
+      kept.map(({ kind, message }) => ({ kind, message })),
+    )
+  } catch (error) {
+    console.error('[notices] could not retire a notice', target, serialiseError(error))
   }
 }
 

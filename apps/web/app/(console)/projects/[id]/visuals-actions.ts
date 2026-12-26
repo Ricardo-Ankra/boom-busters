@@ -24,6 +24,7 @@ import {
   setClaimSourceUrl,
   setSocialPostManual,
   retypeShotSlot,
+  saveUploadDetails,
   getWorkspace,
   setProjectDirection,
   setStillBatchStateFrom,
@@ -45,10 +46,14 @@ import {
   articleIsRenderable,
   claimHasSourcePage,
   claimCarriesPost,
+  CLIP_SOUND_MAX_MS,
+  CLIP_SOUND_MIN_MS,
+  ClipSoundSchema,
   convertBrief,
   DirectorsBookSchema,
   emphasisFits,
   excerptPlacement,
+  FootageRightsSchema,
   HERO_SLOTS_ENABLED,
   isFrontPage,
   logoForEntity,
@@ -62,6 +67,7 @@ import {
   parsePostUrl,
   phraseIn,
   REUSABLE_SLOT_TYPES,
+  rightsGaps,
   SetCameraSchema,
   ShotBriefSchema,
   ShotSlotTypeSchema,
@@ -79,6 +85,7 @@ import {
 } from '@boom-busters/compositions/social'
 import type { ShotSlotRow } from '@boom-busters/db'
 import type {
+  FootageRights,
   HeadlineBrief,
   SetPlateView,
   ShotBrief,
@@ -266,6 +273,75 @@ export async function chooseCandidateAction(
   const updated = await chooseSlotCandidate(db, slotId, candidateId)
   if (!updated) return { ok: false, error: 'That candidate is no longer on this slot.' }
 
+  refresh(projectId)
+  return { ok: true }
+}
+
+/** One line for the card: the first thing wrong with the details it sent. */
+function detailsError(error: z.ZodError): string {
+  const field = error.issues[0]?.path.join('.') ?? ''
+  if (field.startsWith('rights.sourceUrl')) return 'The link must be a full web address.'
+  if (field.startsWith('sound')) {
+    return `A heard clip runs ${CLIP_SOUND_MIN_MS / 1000} to ${CLIP_SOUND_MAX_MS / 1000} seconds.`
+  }
+  return 'Those details are not valid.'
+}
+
+const UploadDetailsSchema = z.object({
+  rights: FootageRightsSchema,
+  sound: ClipSoundSchema.nullable(),
+})
+
+/**
+ * Whose footage an upload is, and the stretch of it that is heard (decision
+ * 572). Free, and never refetches: the picture is the same picture. An
+ * incomplete answer is refused here rather than stored, so approval has one
+ * thing to look for.
+ */
+export async function saveUploadDetailsAction(
+  projectId: string,
+  slotId: string,
+  candidateId: string,
+  details: unknown,
+): Promise<ActionResult> {
+  await requireOwner()
+  const invalid = badIds(projectId, slotId)
+  if (invalid) return invalid
+
+  const parsed = UploadDetailsSchema.safeParse(details)
+  if (!parsed.success) return { ok: false, error: detailsError(parsed.error) }
+  const gaps = rightsGaps(parsed.data.rights)
+  if (gaps.length > 0) return { ok: false, error: `Still needed: ${gaps.join(', ')}.` }
+
+  const slot = await getShotSlot(db, slotId)
+  if (!slot || slot.projectId !== projectId) {
+    return { ok: false, error: 'This slot no longer exists.' }
+  }
+  const candidate = SlotCandidateSchema.safeParse(
+    slot.candidates.find((entry) => entry.id === candidateId),
+  )
+  if (!candidate.success || candidate.data.provider !== 'upload') {
+    return { ok: false, error: 'That upload is no longer on this slot.' }
+  }
+  const { sound } = parsed.data
+  if (sound) {
+    if (candidate.data.kind !== 'video') {
+      return { ok: false, error: 'Only a video has a sound of its own.' }
+    }
+    if (candidate.data.reusedFrom) {
+      return { ok: false, error: 'A reused clip stays silent; its first use can be heard.' }
+    }
+    const length = candidate.data.durationMs
+    if (length !== undefined && sound.fromMs + sound.durationMs > length) {
+      return {
+        ok: false,
+        error: `This clip is ${(length / 1000).toFixed(1)} seconds long; that stretch runs past its end.`,
+      }
+    }
+  }
+
+  const saved = await saveUploadDetails(db, slotId, candidateId, parsed.data)
+  if (!saved) return { ok: false, error: 'That upload is no longer on this slot.' }
   refresh(projectId)
   return { ok: true }
 }
@@ -1977,6 +2053,8 @@ async function attachOwnFile(input: {
   sourceUrl?: string
   /** Defaults to the producer's own upload; a generated set plate says so. */
   licence?: string
+  /** Known already for a picture the app made; asked on the card otherwise. */
+  rights?: FootageRights
 }): Promise<ActionResult> {
   const asset = await upsertAssetByHash(db, {
     kind: input.kind,
@@ -1986,9 +2064,19 @@ async function attachOwnFile(input: {
     ...input.dims,
   })
 
+  // The same file already answered for elsewhere in the film is not asked about again.
+  const id = `upload-${input.contentHash.slice(0, 12)}`
+  const rights =
+    input.rights ??
+    (await listShotSlots(db, input.projectId))
+      .flatMap((slot) => slot.candidates)
+      .map((entry) => SlotCandidateSchema.safeParse(entry))
+      .find((parsed) => parsed.success && parsed.data.id === id && parsed.data.rights)?.data?.rights
+
   const candidate: SlotCandidate = SlotCandidateSchema.parse({
-    id: `upload-${input.contentHash.slice(0, 12)}`,
+    id,
     provider: 'upload',
+    ...(rights ? { rights } : {}),
     kind: input.kind,
     // The address is kept as provenance where there is one; the bytes in R2
     // are what the render reads either way.
@@ -2163,6 +2251,7 @@ export async function showSetPhotoAction(input: {
     dims: { width: plate.width, height: plate.height },
     sourceUrl: `set://${set.id}/${plate.contentHash}`,
     licence: plate.origin === 'uploaded' ? 'Uploaded by owner' : 'Generated set plate',
+    ...(plate.origin === 'uploaded' ? {} : { rights: { basis: 'own' as const } }),
   })
 }
 

@@ -16,6 +16,8 @@ import {
   getPublishRecord,
   insertRender,
   listShotSlots,
+  saveUploadDetails,
+  setSlotResolution,
   mergePublishMetadata,
   publishRecords,
   replaceShotList,
@@ -334,6 +336,32 @@ describeDb('approving the visuals gate while a stretch re-plan runs', () => {
       error: 'Wait for the stretch re-plan to finish.',
     })
     expect(inngest.send).not.toHaveBeenCalled()
+  })
+
+  it('refuses while an upload does not say whose footage it is (decision 582)', async () => {
+    const [slot] = await listShotSlots(db, projectId)
+    await setSlotResolution(db, slot!.id, {
+      candidates: [
+        {
+          id: 'upload-1',
+          provider: 'upload',
+          kind: 'image',
+          sourceUrl: 'upload://1',
+          licence: 'Uploaded by owner',
+          chosen: true,
+        },
+      ],
+      status: 'resolved',
+      answered: { brief: slot!.brief, route: slot!.route },
+    })
+    const refused = await approveGate(projectId, 'visuals')
+    expect(refused).toEqual({
+      ok: false,
+      error:
+        '1 upload does not say whose footage it is. Fill in "Whose footage is this?" on each card first.',
+    })
+    await saveUploadDetails(db, slot!.id, 'upload-1', { rights: { basis: 'own' }, sound: null })
+    expect(await approveGate(projectId, 'visuals')).toEqual({ ok: true })
   })
 
   it('refuses after a re-speed until the shot list is re-planned', async () => {
