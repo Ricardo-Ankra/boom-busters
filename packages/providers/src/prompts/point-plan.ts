@@ -1,5 +1,6 @@
 import {
   CropFocusSchema,
+  GRAPHIC_INTENT_REFS_MAX,
   PointShotMotionSchema,
   SHORT_RULES,
   ValidationError,
@@ -62,6 +63,13 @@ export interface PointPlanCast {
 const isGraphicEntry = (e: Pick<PlanLibraryEntry, 'type' | 'payloadKind'>): boolean =>
   e.payloadKind === 'graphic-code' || e.type === 'chart'
 
+/**
+ * A film graphic a Graphics only Short may show: one designed in code, which is drawn again for
+ * 9:16. A chart card is left out, since only the designed ones move with the words.
+ */
+const isDesignedEntry = (e: Pick<PlanLibraryEntry, 'payloadKind'>): boolean =>
+  e.payloadKind === 'graphic-code'
+
 /** Milliseconds as the seconds the prompt speaks in: 1500 as "1.5". */
 const seconds = (ms: number): string => String(ms / 1000)
 
@@ -104,8 +112,11 @@ export function buildPointPlanRequest(input: {
   sets?: readonly { name: string; look: string; layout?: string }[]
   claims?: readonly { n: number; text: string }[]
   protagonist?: string
+  /** Graphics only: the word the sign-off starts at, which the end card covers. */
+  bridgeWord?: number
 }): LLMTaskRequest {
   if (input.pictures === 'new') return buildNewPointPlanRequest(input)
+  if (input.pictures === 'graphics') return buildGraphicsPointPlanRequest(input)
   const R = SHORT_RULES
   const libraryList = input.library
     .map(
@@ -249,6 +260,88 @@ Return exactly:
   }
 }
 
+/** The request in Graphics only (decision 581): every shot a graphic designed for 9:16. */
+function buildGraphicsPointPlanRequest(
+  input: Parameters<typeof buildPointPlanRequest>[0],
+): LLMTaskRequest {
+  const R = SHORT_RULES
+  const claims = input.claims ?? []
+  // Only designed graphics are offered; refs keep their master numbers.
+  const libraryList = input.library
+    .filter(isDesignedEntry)
+    .map(
+      (e) =>
+        `${e.ref}. ${e.type} (${e.payloadKind}), chapter ${e.chapterIndex}. Covered: ${e.covered} Brief: ${e.brief}`,
+    )
+    .join('\n')
+  const wordList = input.words
+    .map((w) => `${w.index} ${(w.startMs / 1000).toFixed(1)}s ${w.text}`)
+    .join('\n')
+  const last = input.words.length - 1
+  const settle = seconds(R.graphicSettleMs)
+  const bridgeLine =
+    input.bridgeWord === undefined
+      ? ''
+      : `\n- No shot starts at word ${input.bridgeWord} or later: those words are the sign-off, and the end card covers them.`
+
+  return {
+    task: 'shotlist',
+    system: fillSlots(
+      `Plan the shots of one vertical 9:16 Short told entirely in motion graphics. You are given its script, its voiced words with the time each is spoken, the claims the script makes, and a numbered library of the designed graphics the full video already has.
+
+Every shot is a designed graphic, from the first frame to the end card. There are no photographs, no footage and no generated pictures.
+
+The opening:
+- The first shot starts at word 0 and is what stops someone scrolling. It shows the Short's biggest number, large and moving from the first frame. When the script has no number, it shows the main claim as a drawn idea, never as a plain sentence. Give it the "punch" motion.
+- Say in its "idea" what is already on screen in the first half second. It must never open on an empty frame.
+
+Pacing:
+- A shot runs from its first word to the next shot's first word, so choose the words by their times below. Aim for 4 to 9 seconds a graphic. At most ${R.graphicsOnlyMax} graphics in all.
+- Cut where a phrase starts: on the first word of a sentence, or the word after a comma, colon or semicolon. Never cut in the middle of a phrase.
+- A graphic animates in time with the words spoken over it: each figure lands as the narration says it. Give it every sentence that speaks its figures, as one shot.
+- The app keeps a graphic up ${settle} seconds after its last word so it can be read, taking that time from the next shot. So do not start a shot on a figure: leave a word or two before the first figure it draws.
+- One idea to a graphic. When the idea changes, start a new graphic; when it builds, let the same graphic build.
+- Show each graphic once. Never split one across shots or bring it back.
+- Cuts only. No fades or dissolves.${bridgeLine}
+
+The graphics:
+- A library graphic is used by its number, exactly as listed. Never invent a number. Use one only when this script says what it draws; the app draws it again for the vertical frame.
+- A new graphic is {"kind": "graphic", "idea": string, "claims": [number], "fallback": string}. "idea" says what it must get across and what is drawn: objects, quantities, a sequence, a comparison, a place on a map. Never ask for a page of text or a list of sentences; the captions already carry the words.
+- "claims" lists the numbers of the claims below that it draws, at most ${GRAPHIC_INTENT_REFS_MAX}. A graphic that shows a figure cites the claim the figure comes from. A graphic over a line that states no figure may have an empty list, and then it shows no number at all.
+- "fallback" is a prompt for a single generated picture of the same moment, used only if the graphic cannot be drawn. Open it with the framing and the main subject ("Vertical 9:16 close-up of ..."). It shows a place, an object or a document, never a person.${
+        input.bible.bible.medium === 'painting' ? `\n- ${WHOLE_MEMORY_RULE}` : ''
+      }
+- Vary the graphics: no two in a row built the same way.
+- A figure is a quantity the claims state: a number, percentage, ratio, fraction or count. A year, a date, an ordinal or an age used as a label is not a figure.
+
+Motion: "punch" for the first shot, "static" for every other. Crop: "centre".
+
+Limits (the app checks them): startWord is a word number from the list below, 0 to ${last}, and each shot's startWord is greater than the one before.
+
+Return exactly:
+{"shots": [{"startWord": number, "crop": "centre", "motion": "static" | "punch", "source": {"kind": "library", "ref": number} | {"kind": "graphic", "idea": string, "claims": [number], "fallback": string}}], "figures": [string]}
+"figures" lists, as the words are voiced, every figure the script says.`,
+      input.bible,
+    ),
+    messages: [
+      {
+        role: 'user',
+        content: [
+          `Title: ${input.script.title}`,
+          input.script.paragraphs
+            .map((p) => `${p.phase.toUpperCase()} (chapter ${p.chapterIndex}): ${p.text}`)
+            .join('\n'),
+          `Claims (number, text):\n${claims.map((c) => `${c.n}. ${c.text}`).join('\n') || '(none)'}`,
+          `Library:\n${libraryList || '(no graphics: every graphic is new)'}`,
+          `Words (number, time, word):\n${wordList}`,
+          ...(input.note ? [`Note from the owner: ${input.note}`] : []),
+        ].join('\n\n'),
+      },
+    ],
+    maxTokens: outputBudget(3000),
+  }
+}
+
 const PlanSchema = z.object({
   shots: z
     .array(
@@ -311,6 +404,31 @@ function figureTokens(text: string): string[] {
     .replace(/[^\p{L}\p{N}\s]/gu, ' ')
     .split(/\s+/)
     .filter((t) => t !== '')
+}
+
+/**
+ * Finds a figure in the voiced words: the index of the word each occurrence starts at, none when
+ * the words never say it, or null when the figure is only punctuation and says nothing to check.
+ */
+function figureFinder(words: readonly string[]): (figure: string) => number[] | null {
+  // Voiced words as tokens, each remembering the word it came from.
+  const tokens: string[] = []
+  const owner: number[] = []
+  words.forEach((w, index) => {
+    for (const t of figureTokens(w)) {
+      tokens.push(t)
+      owner.push(index)
+    }
+  })
+  return (figure) => {
+    const phrase = figureTokens(figure)
+    if (phrase.length === 0) return null
+    const starts: number[] = []
+    for (let i = 0; i + phrase.length <= tokens.length; i++) {
+      if (phrase.every((t, k) => tokens[i + k] === t)) starts.push(owner[i]!)
+    }
+    return starts
+  }
 }
 
 const norm = (name: string): string => name.trim().toLowerCase()
@@ -400,27 +518,15 @@ function parseNewPointPlan(text: string, limits: NewPlanLimits): PlannedPointSho
   }
 
   if (figures.length > 0) {
-    // Voiced words as tokens, each remembering the word it came from.
-    const tokens: string[] = []
-    const owner: number[] = []
-    limits.words.forEach((w, index) => {
-      for (const t of figureTokens(w)) {
-        tokens.push(t)
-        owner.push(index)
-      }
-    })
+    const find = figureFinder(limits.words)
     const spans = shots.flatMap((shot, at) =>
       isGraphicShot[at]
         ? [{ from: shot.startWord, to: (shots[at + 1]?.startWord ?? limits.wordCount) - 1 }]
         : [],
     )
     for (const figure of figures) {
-      const phrase = figureTokens(figure)
-      if (phrase.length === 0) continue
-      const starts: number[] = []
-      for (let i = 0; i + phrase.length <= tokens.length; i++) {
-        if (phrase.every((t, k) => tokens[i + k] === t)) starts.push(owner[i]!)
-      }
+      const starts = find(figure)
+      if (starts === null) continue
       if (starts.length === 0) {
         issues.push(`figure '${figure}' is not in the voiced words`)
       } else if (
@@ -436,6 +542,126 @@ function parseNewPointPlan(text: string, limits: NewPlanLimits): PlannedPointSho
       `The point plan is not usable:\n${issues.map((i) => `- ${i}`).join('\n')}`,
       { field: 'point plan' },
     )
+  }
+  return shots.map((shot) => ({
+    startWord: shot.startWord,
+    crop: shot.crop,
+    motion: shot.motion,
+    source: shot.source,
+  }))
+}
+
+/**
+ * Graphics only (decision 581): checked whole, like New for the Short, with one repair. A graphic
+ * planned over the sign-off is dropped, since the end card covers those words and its design
+ * would be paid for and never seen.
+ */
+function parseGraphicsPointPlan(
+  text: string,
+  limits: GraphicsPlanLimits,
+  note: Note,
+): PlannedPointShot[] {
+  const R = SHORT_RULES
+  const raw = parseJsonCompletion(text, z.looseObject({}), 'point plan')
+  const parsed = NewPlanSchema.safeParse(raw)
+  if (!parsed.success) {
+    throw new ValidationError(`The point plan is malformed: ${formatIssues(parsed.error)}`, {
+      field: 'point plan',
+    })
+  }
+  const { figures } = parsed.data
+  const issues: string[] = []
+  const designed = new Set(limits.library.filter(isDesignedEntry).map((e) => e.ref))
+  if (parsed.data.shots[0]!.startWord !== 0) issues.push('the first shot must start at word 0')
+
+  const dropped: number[] = []
+  const shots = parsed.data.shots.filter((shot, at) => {
+    const { bridgeWord } = limits
+    const overBridge =
+      at > 0 &&
+      bridgeWord !== undefined &&
+      shot.startWord >= bridgeWord &&
+      shot.startWord < limits.wordCount
+    if (overBridge) dropped.push(at)
+    return !overBridge
+  })
+
+  const shown = new Set<number>()
+  shots.forEach((shot, at) => {
+    const label = `shot ${at + 1}`
+    const src = shot.source
+    if (shot.startWord >= limits.wordCount) {
+      issues.push(
+        `${label} starts at word ${shot.startWord}, but the Short has ${limits.wordCount}`,
+      )
+    }
+    if (at > 0 && shot.startWord <= shots[at - 1]!.startWord) {
+      issues.push(`${label} does not start after the shot before it`)
+    }
+    if (src.kind === 'still') {
+      issues.push(`${label} is a still; in Graphics only every shot is a graphic`)
+    } else if (src.kind === 'library') {
+      if (src.ref < 0 || src.ref >= limits.libraryCount) {
+        issues.push(
+          `${label} uses library picture ${src.ref}, but the library runs 0 to ${limits.libraryCount - 1}`,
+        )
+      } else if (!designed.has(src.ref)) {
+        issues.push(
+          `${label} uses library picture ${src.ref}, which is not one of the graphics listed`,
+        )
+      } else if (shown.has(src.ref)) {
+        issues.push(`${label} shows library graphic ${src.ref} again; each is shown once`)
+      }
+      shown.add(src.ref)
+    } else {
+      if (src.claims.length > GRAPHIC_INTENT_REFS_MAX) {
+        issues.push(`${label} cites more than ${GRAPHIC_INTENT_REFS_MAX} claims`)
+      }
+      for (const n of src.claims) {
+        if (n < 1 || n > limits.claimCount) {
+          issues.push(
+            limits.claimCount === 0
+              ? `${label} cites claim ${n}, but there are no claims; leave "claims" empty`
+              : `${label} cites claim ${n}, but the claims run 1 to ${limits.claimCount}`,
+          )
+        }
+      }
+    }
+  })
+  if (shots.length > R.graphicsOnlyMax) {
+    issues.push(`the plan has ${shots.length} graphics, over the limit of ${R.graphicsOnlyMax}`)
+  }
+
+  const find = figureFinder(limits.words)
+  for (const figure of figures) {
+    const starts = find(figure)
+    if (starts === null) continue
+    if (starts.length === 0) {
+      issues.push(`figure '${figure}' is not in the voiced words`)
+      continue
+    }
+    // With no claims to cite, the design's own fact check is what holds a number back.
+    if (limits.claimCount === 0) continue
+    shots.forEach((shot, at) => {
+      if (shot.source.kind !== 'graphic' || shot.source.claims.length > 0) return
+      const to = shots[at + 1]?.startWord ?? limits.wordCount
+      if (starts.some((w) => w >= shot.startWord && w < to)) {
+        issues.push(`shot ${at + 1} draws '${figure}' but cites no claim for it`)
+      }
+    })
+  }
+  if (issues.length > 0) {
+    throw new ValidationError(
+      `The point plan is not usable:\n${issues.map((i) => `- ${i}`).join('\n')}`,
+      { field: 'point plan' },
+    )
+  }
+  for (const at of dropped) {
+    note({
+      action: 'dropped',
+      field: `shot ${at + 1}`,
+      reason: 'a graphic over the sign-off, which the end card covers',
+    })
   }
   return shots.map((shot) => ({
     startWord: shot.startWord,
@@ -469,7 +695,21 @@ export interface NewPlanLimits {
   words: readonly string[]
 }
 
-export type PointPlanLimits = FilmPlanLimits | NewPlanLimits
+/** What a Graphics only plan is checked against. */
+export interface GraphicsPlanLimits {
+  wordCount: number
+  libraryCount: number
+  pictures: 'graphics'
+  /** The library entries, so a designed graphic can be told from any other picture. */
+  library: readonly PlanLibraryEntry[]
+  claimCount: number
+  /** The voiced words in order, to check the answer's figures against. */
+  words: readonly string[]
+  /** The word the sign-off starts at; absent when the narration has none. */
+  bridgeWord?: number
+}
+
+export type PointPlanLimits = FilmPlanLimits | NewPlanLimits | GraphicsPlanLimits
 
 /**
  * The plan as the model answered. A library number the list does not have, a
@@ -484,6 +724,7 @@ export function parsePointPlan(
   note: Note = ignoreRepairs,
 ): PlannedPointShot[] {
   if (limits.pictures === 'new') return parseNewPointPlan(text, limits)
+  if (limits.pictures === 'graphics') return parseGraphicsPointPlan(text, limits, note)
   const raw = parseJsonCompletion(text, z.looseObject({}), 'point plan')
   const parsed = PlanSchema.safeParse(raw)
   if (!parsed.success) {
@@ -546,6 +787,7 @@ export function mockPointPlan(
   claimCount?: number,
 ): PlannedPointShot[] {
   if (pictures === 'new') return mockNewPointPlan(words, claimCount ?? 0)
+  if (pictures === 'graphics') return mockGraphicsPointPlan(words, library, claimCount ?? 0)
   const crops: CropFocus[] = ['centre', 'left', 'right']
   const shots: PlannedPointShot[] = []
   // Every 8 words, about 3 s at the mock voice's pace: inside decision 475's
@@ -596,6 +838,37 @@ function mockNewPointPlan(
               prompt: 'MOCK vertical 9:16 frame, a stand-in picture',
               depicts: [],
               set: null,
+            },
+    })
+  }
+  return shots
+}
+
+/**
+ * Graphics only: a graphic every 12 words, or fewer spread over the words when that would pass
+ * the cap. The second is a film graphic when the film has one, so a mock run covers both kinds.
+ */
+function mockGraphicsPointPlan(
+  words: readonly { index: number; text: string; startMs: number }[],
+  library: readonly PlanLibraryEntry[],
+  claimCount: number,
+): PlannedPointShot[] {
+  const shots: PlannedPointShot[] = []
+  const reused = library.find(isDesignedEntry)
+  const step = Math.max(12, Math.ceil(words.length / SHORT_RULES.graphicsOnlyMax))
+  for (let at = 0, n = 0; at < words.length; at += step, n++) {
+    shots.push({
+      startWord: at,
+      crop: 'centre',
+      motion: n === 0 ? 'punch' : 'static',
+      source:
+        n === 1 && reused !== undefined
+          ? { kind: 'library', ref: reused.ref }
+          : {
+              kind: 'graphic',
+              idea: 'MOCK a graphic that shows the figure',
+              claims: claimCount >= 1 ? [1] : [],
+              fallback: 'MOCK vertical 9:16 frame, a stand-in picture',
             },
     })
   }

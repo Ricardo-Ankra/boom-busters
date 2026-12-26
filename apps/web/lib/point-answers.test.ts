@@ -60,3 +60,27 @@ describe('planPointShotsWith in New for the Short', () => {
     expect(complete).toHaveBeenCalledTimes(2)
   })
 })
+
+describe('planPointShotsWith in Graphics only (decision 581)', () => {
+  const graphicsInput = { ...input, pictures: 'graphics' as const, bridgeWord: 7 }
+
+  it('asks again for a plan with a still in it, and drops a graphic over the sign-off', async () => {
+    const bad = JSON.stringify({ shots: [graphic(0), still(5)], figures: ['20%'] })
+    const good = JSON.stringify({ shots: [graphic(0), graphic(5), graphic(8)], figures: ['20%'] })
+    const complete = vi.fn<AnswerComplete>()
+    complete.mockResolvedValueOnce({ text: bad }).mockResolvedValueOnce({ text: good })
+    const planned = await planPointShotsWith(complete, graphicsInput)
+    expect(complete).toHaveBeenCalledTimes(2)
+    expect(complete.mock.calls[1]![0].messages.at(-1)!.content).toContain('shot 2 is a still')
+    expect(planned.shots.map((shot) => shot.startWord)).toEqual([0, 5])
+    expect(planned.repairs).toHaveLength(1)
+  })
+
+  it('checks a figure against the voiced words', async () => {
+    const bad = JSON.stringify({ shots: [graphic(0)], figures: ['70%'] })
+    const complete = vi.fn<AnswerComplete>().mockResolvedValue({ text: bad })
+    await expect(planPointShotsWith(complete, graphicsInput)).rejects.toThrow(
+      /not in the voiced words/,
+    )
+  })
+})

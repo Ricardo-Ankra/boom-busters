@@ -545,3 +545,197 @@ describe('New for the Short', () => {
     expect(parsePointPlan(answer(shots), { ...nl, wordCount: 200 })).toEqual(shots)
   })
 })
+
+describe('Graphics only (decision 581)', () => {
+  const gLibrary: PlanLibraryEntry[] = [
+    ...library,
+    {
+      ref: 2,
+      type: 'chart',
+      payloadKind: 'graphic-code',
+      covered: 'Shares fell 20 per cent.',
+      brief: 'A falling share price chart',
+      chapterIndex: 1,
+    },
+    {
+      ref: 3,
+      type: 'chart',
+      payloadKind: 'chart',
+      covered: 'Nine days.',
+      brief: 'A nine day counter',
+      chapterIndex: 1,
+    },
+  ]
+  const claims = [
+    { n: 1, text: 'Shares fell 20 per cent in nine days.' },
+    { n: 2, text: 'The fund held 1.2 billion euros.' },
+  ]
+  const input = {
+    bible: FIRST_CHANNEL_IN_USE,
+    script,
+    words,
+    library: gLibrary,
+    sourceChapters: [0, 1],
+    note: 'Open on the billion',
+    pictures: 'graphics' as const,
+    claims,
+    bridgeWord: 26,
+  }
+  const r = buildPointPlanRequest(input)
+  const userText = r.messages.map((m) => m.content).join('\n')
+  const flat = [r.system, userText].join('\n').replace(/\s+/g, ' ')
+
+  const gl = {
+    wordCount: 30,
+    libraryCount: 4,
+    library: gLibrary,
+    pictures: 'graphics' as const,
+    claimCount: 2,
+    words: Array.from({ length: 30 }, (_, i) => `w${i}`),
+  }
+  const g = (startWord: number, claimsOf: number[] = [1]) => ({
+    startWord,
+    crop: 'centre',
+    motion: 'static',
+    source: {
+      kind: 'graphic',
+      idea: 'The fall',
+      claims: claimsOf,
+      fallback: 'Vertical 9:16 wide of an empty vault',
+    },
+  })
+  const answer = (shots: unknown[], figures: string[] = []) => JSON.stringify({ shots, figures })
+
+  it('asks for a graphic in every shot, and offers no other kind of picture', () => {
+    expect(flat).toContain('Every shot is a designed graphic')
+    expect(r.system).not.toContain('"kind": "still"')
+    expect(r.system).not.toContain('"kind": "stock"')
+    expect(r.system).not.toContain('"depicts"')
+    expect(flat).toContain('At most 8 graphics')
+    expect(flat).toContain('"figures": [string]')
+    expect(userText).toContain('Open on the billion')
+  })
+
+  it('offers only graphics drawn in code from the film, with their own numbers', () => {
+    expect(userText).toContain('2. chart (graphic-code), chapter 1.')
+    expect(userText).not.toContain('chart (chart)')
+    expect(userText).not.toContain('trading floor in panic')
+    expect(userText).toContain('1. Shares fell 20 per cent in nine days.')
+  })
+
+  it("opens on the Short's biggest number, or its main claim", () => {
+    expect(flat).toContain('biggest number')
+    expect(flat).toContain('main claim')
+    expect(flat).toContain('starts at word 0')
+  })
+
+  it('asks for the short settle and not the long hold', () => {
+    expect(flat).toContain('0.7 seconds')
+    expect(flat).not.toContain('2.2 seconds')
+  })
+
+  it('stops the graphics where the sign-off starts, when there is one', () => {
+    expect(flat).toContain('No shot starts at word 26 or later')
+    const { bridgeWord: _none, ...open } = input
+    expect(buildPointPlanRequest(open).system).not.toContain('or later')
+  })
+
+  it('keeps memories whole on a painted channel only', () => {
+    expect(r.system).not.toContain(WHOLE_MEMORY_RULE)
+    const painted = {
+      ...FIRST_CHANNEL_IN_USE,
+      bible: { ...FIRST_CHANNEL_IN_USE.bible, medium: 'painting' as const },
+    }
+    expect(buildPointPlanRequest({ ...input, bible: painted }).system).toContain(WHOLE_MEMORY_RULE)
+  })
+
+  it('says so when the film has no graphics or the script no claims', () => {
+    const bare = buildPointPlanRequest({ ...input, library, claims: [] })
+    const text = bare.messages.map((m) => m.content).join('\n')
+    expect(text).toContain('(no graphics: every graphic is new)')
+    expect(text).toContain('(none)')
+  })
+
+  it('takes new graphics and film graphics, and a line that states no figure', () => {
+    const shots = parsePointPlan(answer([g(0), lib(8, 2), g(16, [])]), gl)
+    expect(shots.map((s) => s.source.kind)).toEqual(['graphic', 'library', 'graphic'])
+    expect(shots[2]!.source).toMatchObject({ claims: [] })
+  })
+
+  it('refuses a still, a film picture and a film chart card', () => {
+    expect(() => parsePointPlan(answer([g(0), still(8)]), gl)).toThrow(/shot 2 is a still/)
+    expect(() => parsePointPlan(answer([g(0), lib(8, 1)]), gl)).toThrow(/shot 2 uses/)
+    expect(() => parsePointPlan(answer([g(0), lib(8, 3)]), gl)).toThrow(/shot 2 uses/)
+    expect(() => parsePointPlan(answer([g(0), lib(8, 9)]), gl)).toThrow(/library runs 0 to 3/)
+    expect(() => parsePointPlan(answer([g(0), stock(8)]), gl)).toThrow(ValidationError)
+  })
+
+  it('refuses the same film graphic twice', () => {
+    expect(() => parsePointPlan(answer([lib(0, 2), lib(8, 2)]), gl)).toThrow(
+      /shot 2 shows library graphic 2 again/,
+    )
+  })
+
+  it('refuses starts that do not open at word 0, move forward or fit the words', () => {
+    expect(() => parsePointPlan(answer([g(2)]), gl)).toThrow(/start at word 0/)
+    expect(() => parsePointPlan(answer([g(0), g(8), g(8)]), gl)).toThrow(/after the shot before/)
+    expect(() => parsePointPlan(answer([g(0), g(30)]), gl)).toThrow(/the Short has 30/)
+  })
+
+  it('refuses over eight graphics, a claim it was not given and more than six claims', () => {
+    const nine = Array.from({ length: 9 }, (_, i) => g(i * 3))
+    expect(() => parsePointPlan(answer(nine), gl)).toThrow(/9 graphics, over the limit of 8/)
+    expect(() => parsePointPlan(answer(nine.slice(0, 8)), gl)).not.toThrow()
+    expect(() => parsePointPlan(answer([g(0, [3])]), gl)).toThrow(/claim 3/)
+    expect(() =>
+      parsePointPlan(answer([g(0, [1, 2, 3, 4, 5, 6, 7])]), { ...gl, claimCount: 9 }),
+    ).toThrow(/more than 6 claims/)
+  })
+
+  it('makes a graphic drawn over a figure cite the claim the figure comes from', () => {
+    const said = [...gl.words]
+    said[9] = '20%'
+    const limits = { ...gl, words: said }
+    expect(() => parsePointPlan(answer([g(0), g(8, [])], ['20 per cent']), limits)).toThrow(
+      /shot 2 draws '20 per cent' but cites no claim/,
+    )
+    expect(() => parsePointPlan(answer([g(0), g(8)], ['20 per cent']), limits)).not.toThrow()
+    expect(() => parsePointPlan(answer([g(0), lib(8, 2)], ['20%']), limits)).not.toThrow()
+    expect(() => parsePointPlan(answer([g(0)], ['70%']), limits)).toThrow(
+      /figure '70%' is not in the voiced words/,
+    )
+  })
+
+  it('plans a script with no checked claims at all', () => {
+    const said = [...gl.words]
+    said[1] = '20%'
+    expect(() =>
+      parsePointPlan(answer([g(0, []), g(8, [])], ['20%']), { ...gl, claimCount: 0, words: said }),
+    ).not.toThrow()
+  })
+
+  it('leaves the sign-off to the end card, dropping a graphic planned over it', () => {
+    const { notes, note } = collect()
+    const shots = parsePointPlan(answer([g(0), g(8), g(26)]), { ...gl, bridgeWord: 26 }, note)
+    expect(shots.map((s) => s.startWord)).toEqual([0, 8])
+    expect(notes).toEqual([
+      expect.objectContaining({ action: 'dropped', field: 'shot 3' }) as Repair,
+    ])
+    expect(parsePointPlan(answer([g(0)]), { ...gl, bridgeWord: 0 }, note)).toHaveLength(1)
+  })
+
+  it('mocks a plan of graphics alone that its own checks accept, whatever the length', () => {
+    for (const length of [3, 30, 40, 200]) {
+      const w = Array.from({ length }, (_, i) => ({ index: i, text: `w${i}`, startMs: i * 400 }))
+      const limits = { ...gl, wordCount: length, words: w.map((x) => x.text) }
+      const shots = mockPointPlan(w, gLibrary, 'graphics', 2)
+      expect(shots.length).toBeLessThanOrEqual(SHORT_RULES.graphicsOnlyMax)
+      expect(shots.every((s) => s.source.kind !== 'still')).toBe(true)
+      expect(parsePointPlan(answer(shots), limits)).toEqual(shots)
+      const none = mockPointPlan(w, library, 'graphics', 0)
+      expect(
+        parsePointPlan(answer(none), { ...limits, library, libraryCount: 2, claimCount: 0 }),
+      ).toEqual(none)
+    }
+  })
+})
