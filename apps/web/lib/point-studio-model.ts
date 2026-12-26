@@ -10,6 +10,7 @@ import { mockProvidersEnabled } from '@boom-busters/providers'
 import {
   countWords,
   PointFetchesRecordSchema,
+  planPictures,
   PointPlanRecordSchema,
   PointScriptRecordSchema,
   PointVoiceRecordSchema,
@@ -34,7 +35,12 @@ import type {
 } from '@boom-busters/schemas'
 import { checkShortRules, layoutPointNarration } from '@boom-busters/timeline'
 import type { RuleFinding } from '@boom-busters/timeline'
-import { pointParagraphAudio, pointRuleCounts, pointVoiceHash } from '@/inngest/lib/point-build'
+import {
+  isFallbackStill,
+  pointParagraphAudio,
+  pointRuleCounts,
+  pointVoiceHash,
+} from '@/inngest/lib/point-build'
 import type { TeaserFetchedOptionProp, TeaserShotOption } from '@/lib/shorts-review'
 import {
   mockTeaserShotKey,
@@ -112,6 +118,8 @@ export interface PointStudioShot {
   set?: string
   /** A graphic made for the Short that has not been designed yet: there is nothing to redesign. */
   pendingGraphic?: true
+  /** Why this still stands in for a graphic (Graphics only): Redesign draws it from its brief. */
+  fellBack?: string
 }
 
 export interface PointStudioParagraph {
@@ -176,7 +184,10 @@ function srcOf(slot: TimelineSlot): { r2Key?: string; externalUrl?: string } | n
   return slot.payload.kind === 'image' || slot.payload.kind === 'video' ? slot.payload.src : null
 }
 
-/** The findings of one stored Short, from its compiled master. Empty for a draft. */
+/**
+ * The findings of one stored Short, from its compiled master. Empty for a draft. `setting` is
+ * the channel's choice of pictures, read only for a plan that does not say which it was made with.
+ */
 export function pointFindings(
   row: {
     sourceTimeline: unknown
@@ -184,13 +195,14 @@ export function pointFindings(
     pointPlan: unknown
     pointFetches: unknown
   },
-  pictures: ShortPictures = 'film',
+  setting: ShortPictures = 'film',
 ): RuleFinding[] {
   const timeline = TimelineSchema.safeParse(row.sourceTimeline)
   const script = PointScriptRecordSchema.safeParse(row.pointScript)
   const plan = PointPlanRecordSchema.safeParse(row.pointPlan)
   if (!timeline.success || !script.success || !plan.success) return []
   const fetches = PointFetchesRecordSchema.safeParse(row.pointFetches)
+  const pictures = planPictures(plan.data, setting)
   return checkShortRules({
     timeline: timeline.data,
     paragraphs: script.data.paragraphs,
@@ -352,6 +364,9 @@ export async function pointStudioModel(
           }
         : {}),
       ...(shot.pending?.kind === 'graphic' ? { pendingGraphic: true as const } : {}),
+      ...(isFallbackStill(shot) && shot.shortDesign?.outcome === 'kept'
+        ? { fellBack: shot.shortDesign.issue }
+        : {}),
     })
   }
   const inPlan = (slot: TimelineSlot): boolean =>

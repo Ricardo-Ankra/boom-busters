@@ -17677,3 +17677,41 @@ because the specs share one seeded database.
 
 **The font fix reaches films only with `deploy:remotion`.** The Vercel deploy
 carries it to the console's previews. No migration. Both channels.
+
+## Shorts made of motion graphics alone (decision 581)
+
+Owner request, 2026-12-26, after the retention review: try Shorts that are
+motion graphics from start to finish. Design and plan:
+`docs/superpowers/specs/2026-12-26-short-graphics-only-design.md` and
+`docs/superpowers/plans/2026-12-26-short-graphics-only.md`.
+
+The review did not show that graphics hold viewers better. Once a shot's place in
+the video is allowed for, the difference in Shorts is within chance. One Short
+that opened on a graphic kept 78% of its viewers at 8 seconds, which is one video.
+This choice is how the idea gets tested.
+
+- [x] **Short pictures** in Settings has a third choice, **Graphics only**, for
+      each channel. The other two behave as before.
+- [x] Every shot is a designed graphic, eight at most. The first shows the
+      Short's biggest number, or its main claim when it has no number.
+- [x] A graphic may cover a line that states no figure. A new graphic drawn over
+      a figure must cite the claim the figure comes from.
+- [x] A graphic gives way 0.7 seconds after its last word, not 2.2, since the next
+      shot is timed to its own words too.
+- [x] No graphic is planned over the sign-off, which the end card covers, and the
+      last graphic is timed to the words before it.
+- [x] A graphic that cannot be made becomes a still. The Short's card names the
+      shot, and the studio offers **Redesign this graphic** on it.
+- [x] A plan remembers the choice it was made with, so switching the channel's
+      setting never makes an older Short warn about its pictures.
+- [x] The estimate prices eight designs and no stills.
+
+Decisions made: a film graphic is reused only when it was designed in code, not a
+chart card, because only the designed ones move with the words. A graphic here
+cites six claims at most, the limit the stored brief can hold.
+
+Known limit: untried on real models. Each graphic is designed and reviewed on its
+own, so a Short of eight takes longer to build than one of three.
+
+**Ships with the Vercel deploy.** No migration, no stack deploy, no
+`deploy:remotion`.

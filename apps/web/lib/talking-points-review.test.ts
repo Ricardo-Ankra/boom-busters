@@ -145,6 +145,21 @@ describeDb('talkingPointsModel', () => {
     expect(await pointShortEstimateUsd(db, id)).toBeCloseTo(film, 10)
   })
 
+  it('prices a Graphics only Short at eight designs and no stills (decision 581)', async () => {
+    const id = await channelId()
+    const film = await pointShortEstimateUsd(db, id)
+    try {
+      await updateChannelSettings(db, id, { features: { shortPictures: 'graphics' } })
+      const graphic = (DERIVE_TOKENS.build.in + DERIVE_TOKENS.build.out) / 1_000_000
+      expect((await pointShortEstimateUsd(db, id)) - film).toBeCloseTo(
+        SHORT_RULES.graphicsOnlyMax * graphic - SHORT_RULES.newImagesMax * 0.14,
+        10,
+      )
+    } finally {
+      await updateChannelSettings(db, id, { features: { shortPictures: 'film' } })
+    }
+  })
+
   it('is empty before any proposal exists', async () => {
     expect(await talkingPointsModel(db, FIXTURE_PROJECT_ID)).toEqual(emptyTalkingPointsModel())
   })
