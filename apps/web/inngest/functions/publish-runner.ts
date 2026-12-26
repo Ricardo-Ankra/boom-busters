@@ -13,7 +13,9 @@ import {
   recordChannelYoutubeVerify,
   channelYoutubeReconnectNeeded,
   mergePublishMetadata,
+  recordTextSent,
   requestLinkComment,
+  sentTextOf,
   updatePublishRecord,
 } from '@boom-busters/db'
 import { beginUpload } from '@boom-busters/db'
@@ -308,11 +310,6 @@ export const publishRunner = inngest.createFunction(
           true,
         )
       }
-      // The record keeps the text that is sent, so YouTube will hold what the draft holds.
-      await mergePublishMetadata(db, record.id, {
-        description: text.description,
-        youtubeTextPending: false,
-      })
       return {
         ok: true as const,
         refusal: null,
@@ -375,10 +372,10 @@ export const publishRunner = inngest.createFunction(
         await setUploadWait(preflight.recordId, wakeAt)
         await notify({
           kind: 'heads-up',
-          title: 'Upload queued for tomorrow',
+          title: 'Upload queued',
           body:
             `The daily upload budget (${preflight.dailyBudget}) is spent; this ` +
-            `${targetType} uploads when the quota day resets.`,
+            `${targetType} starts by itself after ${utcMoment(wakeAt)}.`,
           href: `/projects/${projectId}?stage=publish`,
         })
       })
@@ -394,7 +391,7 @@ export const publishRunner = inngest.createFunction(
             error: { message: 'The upload budget was spent again before this item ran.' },
           })
           await setUploadWait(preflight.recordId, null)
-          // "Queued for tomorrow" made a promise; breaking it silently left
+          // "Queued" made a promise; breaking it silently left
           // an upload that never happened and nobody told (decision 236).
           await notify({
             kind: 'run-failed',
@@ -427,6 +424,34 @@ export const publishRunner = inngest.createFunction(
       return { targetType, targetId, outcome: 'already-uploading' as const }
     }
 
+    // The draft was open until the claim, so text saved after the checks is
+    // read here and goes up (decision 585). When it cannot, the checked text
+    // goes and the new text stays a To do.
+    const upload = await step.run('text-at-claim', async () => {
+      const checked = { metadata: preflight.metadata, sent: null }
+      const record = await getPublishRecord(db, targetType, targetId)
+      if (!record) return checked
+      const text = await composeUploadText(db, {
+        type: targetType,
+        projectId,
+        metadata: record.metadata,
+      })
+      if (!text.ok) return checked
+      const metadata = PublishMetadataSchema.safeParse({
+        ...record.metadata,
+        description: text.description,
+        tags: text.tags,
+      })
+      if (!metadata.success) return checked
+      // The record says from here on what is on its way.
+      const sent = sentTextOf(record.metadata)
+      await recordTextSent(db, record.id, sent, text.description)
+      return { metadata: metadata.data, sent }
+    })
+    /** Again once the video is on YouTube: a save under way at the claim may have landed since. */
+    const recordSent = () =>
+      recordTextSent(db, preflight.recordId, upload.sent, upload.metadata.description)
+
     // -----------------------------------------------------------------------
     // Mock path: the bookkeeping without YouTube
     // -----------------------------------------------------------------------
@@ -438,6 +463,7 @@ export const publishRunner = inngest.createFunction(
           youtubeVideoId: `mock-${targetId.slice(-8)}`,
           error: null,
         })
+        await recordSent()
         // Decision 538: a Short that goes public by itself (public now, or
         // scheduled ahead) earns the documentary link comment. A private
         // publish-now Short stays null: the owner uses the button once it is
@@ -450,7 +476,7 @@ export const publishRunner = inngest.createFunction(
         }
         await notify({
           kind: 'publish-success',
-          title: `Scheduled (mock): ${preflight.metadata.title}`,
+          title: `Scheduled (mock): ${upload.metadata.title}`,
           body: preflight.scheduledAhead
             ? `The ${targetType} is scheduled for ${preflight.publishAtIso} — mock mode, nothing reached YouTube.`
             : `The ${targetType} would upload immediately — mock mode, nothing reached YouTube.`,
@@ -546,9 +572,9 @@ export const publishRunner = inngest.createFunction(
             callbackUrl: brokerCallbackUrl(),
             videoS3Key: preflight.videoS3Key,
             accessToken,
-            title: preflight.metadata.title,
-            description: preflight.metadata.description,
-            tags: preflight.metadata.tags,
+            title: upload.metadata.title,
+            description: upload.metadata.description,
+            tags: upload.metadata.tags,
             privacyStatus: preflight.privacyStatus,
             ...(preflight.containsSyntheticMedia ? { containsSyntheticMedia: true } : {}),
             ...(bible.youtubeCategoryId !== null ? { categoryId: bible.youtubeCategoryId } : {}),
@@ -680,7 +706,7 @@ export const publishRunner = inngest.createFunction(
         })
         await notify({
           kind: 'run-failed',
-          title: `Upload failed: ${preflight.metadata.title}`,
+          title: `Upload failed: ${upload.metadata.title}`,
           body: describeYoutubeAction(action),
           href:
             action.kind === 'reconnect'
@@ -754,6 +780,7 @@ export const publishRunner = inngest.createFunction(
 
     await step.run('scheduled', async () => {
       await updatePublishRecord(db, preflight.recordId, { status: 'scheduled', error: null })
+      await recordSent()
       // Decision 538: as on the mock path above.
       if (
         targetType === 'short' &&
@@ -763,7 +790,7 @@ export const publishRunner = inngest.createFunction(
       }
       await notify({
         kind: 'publish-success',
-        title: `Scheduled: ${preflight.metadata.title}`,
+        title: `Scheduled: ${upload.metadata.title}`,
         body:
           preflight.privacyStatus === 'public'
             ? `Public on YouTube (${videoId}) — live as soon as processing finishes.`

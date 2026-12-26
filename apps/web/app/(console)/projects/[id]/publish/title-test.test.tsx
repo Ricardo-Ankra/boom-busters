@@ -1,12 +1,11 @@
 import { screen, within } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TestResult, TestType } from '@boom-busters/schemas'
 import type { LineUpProp, VariantProp } from '@/lib/line-up-model'
 import { FILM_ID, filmItem } from '@/lib/publish-item.fixture'
 import type { PublishItemModel } from '@/lib/publish-review'
 import { actions, resetActions } from './test-actions'
-import { AHEAD, LIVE, PAST, bar, placed, show } from './test-screen'
+import { AHEAD, bar, LIVE, PAST, placed, show, userEvent } from './test-screen'
 import type { RecordPatch } from './test-screen'
 
 beforeEach(resetActions)

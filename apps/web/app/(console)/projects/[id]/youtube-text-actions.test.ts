@@ -320,6 +320,33 @@ describeDb('Update on YouTube', () => {
     expect(await pending()).toBeUndefined()
   })
 
+  it('keeps the mark for text saved while the update was on its way (decision 585)', async () => {
+    const comparison = await compared()
+    youtube.writeVideoText.mockImplementationOnce(async () => {
+      await savePublishDraft('short', shortId, { tags: 'saved, meanwhile' })
+      return { ok: true }
+    })
+    expect(await updateOnYoutube('short', shortId, comparison)).toEqual({ ok: true })
+    expect(await pending()).toBe(true)
+    const stored = await getPublishRecord(db, 'short', shortId)
+    // The record still says what the video carries.
+    expect(stored?.metadata).toMatchObject({
+      tags: ['saved', 'meanwhile'],
+      description: comparison.next.description,
+    })
+  })
+
+  it('keeps it too for text saved while YouTube was read and found the same', async () => {
+    const { next } = await compared()
+    await mergePublishMetadata(db, recordId, { youtubeTextPending: true })
+    youtube.readVideoText.mockImplementationOnce(async () => {
+      await savePublishDraft('short', shortId, { tags: 'saved, meanwhile' })
+      return { ok: true, text: { title: 'x', ...next } }
+    })
+    expect((await compared()).same).toBe(true)
+    expect(await pending()).toBe(true)
+  })
+
   it('updating clears the mark, and so does finding both texts the same', async () => {
     await savePublishDraft('short', shortId, { tags: 'one, two' })
     expect(await updateOnYoutube('short', shortId, await compared())).toEqual({ ok: true })

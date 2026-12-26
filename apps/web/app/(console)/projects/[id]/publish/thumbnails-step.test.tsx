@@ -1,10 +1,9 @@
 import { screen, waitFor, within } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { FILM_ID, filmItem } from '@/lib/publish-item.fixture'
 import type { ThumbnailProp } from '@/lib/publish-review'
 import { actions, resetActions } from './test-actions'
-import { bar, list, picture, placed, purple, readyShort, show } from './test-screen'
+import { bar, list, picture, placed, purple, readyShort, show, userEvent } from './test-screen'
 
 beforeEach(resetActions)
 

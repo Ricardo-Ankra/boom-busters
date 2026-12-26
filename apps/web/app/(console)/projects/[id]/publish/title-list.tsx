@@ -165,6 +165,7 @@ function CopyButton({ text }: { text: string }) {
 }
 
 function TitleRow({
+  item,
   model,
   live,
   runner,
@@ -187,6 +188,7 @@ function TitleRow({
   // A title a test holds cannot change: a refresh that locks it closes the box.
   const typed = title.locked ? undefined : typing.box(box)
   const { id, text } = title
+  const pairs = item.record?.lineUp?.variants.filter(({ titleId }) => titleId === id).length ?? 0
 
   if (typed !== undefined) {
     const save = `edit-${id}`
@@ -223,11 +225,28 @@ function TitleRow({
   }
 
   const choose = `choose-${id}`
+  const takeOut = () => act(() => takeTitleOutAction(id), 'Title taken out', choose)
   const fixed = title.locked || copyOnly
   return (
     <Row chosen={chosen}>
       {fixed ? null : chosen && title.place === null ? (
         <InUse text={text} />
+      ) : title.place !== null && pairs > 1 ? (
+        // One press on one row would undo work on two or three thumbnails.
+        <AskButton
+          variant="selected"
+          aria-pressed
+          aria-label={`${placeLabel(title.place)}: ${text}`}
+          live={live}
+          runner={runner}
+          press={choose}
+          sentence={`"${text}" is on ${pairs === 2 ? 'two' : 'three'} pairs. Taking it out removes ${pairs === 2 ? 'both' : 'all three'}. The pictures stay.`}
+          confirmLabel="Take it out"
+          disabled={disabled}
+          run={takeOut}
+        >
+          {placeLabel(title.place)}
+        </AskButton>
       ) : title.place !== null ? (
         <Button
           variant="selected"
@@ -235,7 +254,7 @@ function TitleRow({
           aria-label={`${placeLabel(title.place)}: ${text}`}
           busy={pressed === choose}
           disabled={disabled}
-          onClick={() => void act(() => takeTitleOutAction(id), 'Title taken out', choose)}
+          onClick={() => void takeOut()}
         >
           {placeLabel(title.place)}
         </Button>

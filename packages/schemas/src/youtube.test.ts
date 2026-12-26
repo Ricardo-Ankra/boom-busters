@@ -128,7 +128,10 @@ describe('mapYoutubeError', () => {
   })
 
   it('every action has words for the notification', () => {
-    expect(describeYoutubeAction({ kind: 'requeue-tomorrow' })).toContain('requeued for tomorrow')
+    // The quota day ends at midnight Pacific, which can be later the same day (decision 585).
+    expect(describeYoutubeAction({ kind: 'requeue-tomorrow' })).toBe(
+      "YouTube's daily limit is used up. The upload starts again by itself when it resets.",
+    )
     expect(describeYoutubeAction({ kind: 'pause-queue', hours: 24 })).toContain('paused 24')
     expect(describeYoutubeAction({ kind: 'reconnect' })).toContain('reconnect')
   })

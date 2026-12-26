@@ -110,8 +110,8 @@ export function VideoList({
       </ul>
       <div className="mt-2 flex flex-col gap-3 border-t border-[var(--color-border)] px-3 py-3">
         <p className="text-[12px] text-[var(--color-text-secondary)]">
-          {model.uploadsToday} of {model.dailyUploadBudget} uploads used today. More than that waits
-          for tomorrow by itself.
+          {model.uploadsToday} of {model.dailyUploadBudget} uploads used today. More than that
+          waits, and starts by itself when the daily limit resets.
         </p>
         {canFinish ? (
           <ConfirmButton
