@@ -170,6 +170,18 @@ describe('projectControl', () => {
       expect(control.kind).toBe('working')
       expect(control).toMatchObject({ message: expect.stringContaining('below') })
     }
+    // The Publish screen is a list of videos with steps, not a slot per item.
+    expect(
+      projectControl(project('publish', 'awaiting_review'), false, {
+        hasDossier: true,
+        hasScript: true,
+        hasMaster: true,
+        hasShorts: true,
+        now: NOW,
+      }),
+    ).toMatchObject({
+      message: 'Open a video below and follow its steps. Each upload starts when you schedule it.',
+    })
   })
 
   it('does not offer Continue to Publish while the Shorts stage waits at the talking points', () => {

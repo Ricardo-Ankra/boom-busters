@@ -76,8 +76,8 @@ export function TitleList({ spare = false, ...props }: StepProps & { spare?: boo
               ? 'Until a test starts, one of these can still go into it.'
               : 'Copy one to change the title in Studio.'
             : film
-              ? 'Best first. Choose up to three: the first goes on the video, the others are tested against it.'
-              : 'Best first. Choose the one it goes out with.'}
+              ? 'Best first: a title that names the subject comes before a higher score. Choose up to three: the first goes on the video, the others are tested against it.'
+              : 'Best first: a title that names the subject comes before a higher score. Choose the one it goes out with.'}
         </Note>
       </div>
       <ul aria-label={spare ? 'Other titles' : 'Titles'} className="flex flex-col gap-2">

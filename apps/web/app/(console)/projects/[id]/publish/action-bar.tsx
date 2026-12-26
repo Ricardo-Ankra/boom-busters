@@ -167,12 +167,15 @@ export function ActionBar({
     )
   }
 
+  // The console's scrolling area keeps room at its bottom, 16 px on a desktop
+  // and 80 px on a phone, of which the navigation takes 57 and the phone's own
+  // safe area. The offsets cancel that room, so no strip of page shows below.
   return (
     <section
       ref={region}
       tabIndex={-1}
       aria-label="Next step"
-      className="sticky bottom-0 z-10 flex flex-col gap-3 rounded-b-[8px] border-t border-[var(--color-border-strong)] bg-[var(--color-surface-raised)] px-5 py-4 outline-none sm:flex-row sm:items-center sm:justify-between"
+      className="sticky bottom-[calc(env(safe-area-inset-bottom)-23px)] z-10 flex flex-col gap-3 rounded-b-[8px] border-t border-[var(--color-border-strong)] bg-[var(--color-surface-raised)] px-5 py-4 outline-none sm:flex-row sm:items-center sm:justify-between md:-bottom-4"
     >
       <div className="flex min-w-0 flex-col gap-1 text-[13px]">
         {notice ? (

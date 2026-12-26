@@ -52,8 +52,10 @@ export function ConsoleShell({
             This channel is archived. Its history stays readable.
           </p>
         ) : null}
-        {/* Bottom padding below md clears the fixed mobile bar. */}
-        <main className="flex-1 overflow-y-auto p-3 pb-20 md:p-4">
+        {/* Bottom padding below md clears the fixed mobile bar. `relative`, so
+            that visually hidden labels and file inputs stay inside this area:
+            placed against the document they made the whole console scroll. */}
+        <main className="relative flex-1 overflow-y-auto p-3 pb-20 md:p-4">
           <ChannelSlugProvider slug={channel.slug}>{children}</ChannelSlugProvider>
         </main>
       </div>

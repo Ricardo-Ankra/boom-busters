@@ -389,7 +389,8 @@ export function projectControl(
       if (project.stage === 'publish') {
         return {
           kind: 'working',
-          message: 'Pick a slot per item below — each upload starts when you schedule it.',
+          message:
+            'Open a video below and follow its steps. Each upload starts when you schedule it.',
         }
       }
       // Stranded: `isGateOpen` refused the gate bar because no run is waiting,
