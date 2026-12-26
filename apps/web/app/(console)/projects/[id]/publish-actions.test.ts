@@ -1370,13 +1370,39 @@ describeDb('a Test & Compare that is running', () => {
     }
   })
 
+  it('refuses to schedule while the title on the video has no picture', async () => {
+    const record = await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)
+    const [title] = await db
+      .insert(titleCandidates)
+      .values({ publishRecordId: record.id, text: 'Chosen first', origin: 'owner' })
+      .returning()
+    await mergePublishMetadata(db, record.id, {
+      waitingTitles: [{ titleId: title!.id, place: 0 }],
+    })
+    await lineUp(record.id, 'The second title', 'boom-busters/thumbs/second.png')
+    const render = await finishedRender()
+    const refusal = { ok: false, error: 'The title on the video has no finished picture yet.' }
+    const later = new Date(Date.now() + 3 * 86_400_000).toISOString()
+    try {
+      expect(await schedulePublish('master', FIXTURE_PROJECT_ID, later)).toEqual(refusal)
+      expect(await publishNow('master', FIXTURE_PROJECT_ID)).toEqual(refusal)
+      expect(inngestSeam.send).not.toHaveBeenCalled()
+    } finally {
+      await db.delete(renders).where(eq(renders.id, render.id))
+    }
+  })
+
   it("schedules with variant 1's title and thumbnail", async () => {
+    const later = new Date(Date.now() + 3 * 86_400_000).toISOString()
     const record = await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)
     // A title written by hand is not what goes up: the line-up's is.
-    await mergePublishMetadata(db, record.id, { title: 'A hand-written title' })
+    // Scheduling again clears the wait of the upload it replaces.
+    await mergePublishMetadata(db, record.id, {
+      title: 'A hand-written title',
+      uploadWaitsUntil: later,
+    })
     await lineUp(record.id, 'The title of variant one', 'boom-busters/thumbs/variant-one.png')
     const render = await finishedRender()
-    const later = new Date(Date.now() + 3 * 86_400_000).toISOString()
     try {
       expect(await schedulePublish('master', FIXTURE_PROJECT_ID, later)).toEqual({ ok: true })
 
@@ -1387,6 +1413,7 @@ describeDb('a Test & Compare that is running', () => {
       })
       const stored = await getPublishRecord(db, 'master', FIXTURE_PROJECT_ID)
       expect(stored?.metadata).toMatchObject({ title: 'The title of variant one' })
+      expect(stored?.metadata).not.toHaveProperty('uploadWaitsUntil')
       expect(stored?.uploadedThumbKeys).toEqual(['boom-busters/thumbs/variant-one.png'])
       expect(stored?.publishAt).not.toBeNull()
     } finally {

@@ -227,7 +227,7 @@ describeDb('publish-text-runner (decision 579)', () => {
     })
   })
 
-  it("keeps a Short's saved title and own phrase through a run", async () => {
+  it("keeps the owner's saved title and own phrase through a run", async () => {
     await withTextWorld({ brief: RESEARCH }, async (world) => {
       model([['Suleyman Left']])
       const own = {
@@ -240,10 +240,10 @@ describeDb('publish-text-runner (decision 579)', () => {
         weak: true,
         source: 'owner' as const,
       }
-      await mergePublishMetadata(db, world.shortRecordId, { title: 'My title', searchPhrase: own })
-      await claimTextJob(db, world.shortRecordId, STAMP, 'x')
-      await run(event(world, { targetType: 'short', targetId: world.shortId }))
-      expect(await draftOf('short', world.shortId)).toMatchObject({
+      await mergePublishMetadata(db, world.recordId, { title: 'My title', searchPhrase: own })
+      await claimTextJob(db, world.recordId, STAMP, 'x')
+      await run(event(world))
+      expect(await draftOf('master', world.projectId)).toMatchObject({
         title: 'My title',
         searchPhrase: own,
       })

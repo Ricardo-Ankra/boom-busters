@@ -8,7 +8,13 @@ import {
 import type { PlannedPackage } from '@boom-busters/schemas'
 import { and, asc, eq, inArray, isNotNull, sql } from 'drizzle-orm'
 import type { Database } from './client'
-import { joinWaitingTitles, lineUpState, listVariants, waitingTitleIds } from './line-up'
+import {
+  joinWaitingTitles,
+  lineUpState,
+  listVariants,
+  syncOnVideo,
+  waitingTitleIds,
+} from './line-up'
 import { lockRecord } from './publish-lock'
 import type { Tx } from './publish-lock'
 import { publishRecords, publishVariants, thumbnails, titleCandidates } from './schema'
@@ -343,8 +349,8 @@ export async function removeThumbnail(
  *   the new object is for deletion, and a `painting` row that already has a
  *   composite goes back to `ready`;
  * - otherwise the composite lands (`composedKey`, `warnings`, `ready`) and
- *   `joinWaitingTitles` gives it to a title that waits for one, and ends in the
- *   sync that re-points the record when this is variant 1's thumbnail.
+ *   `joinWaitingTitles` gives it to a title that waits for one, and
+ *   `syncOnVideo` re-points the record when this is variant 1's thumbnail.
  * `deleteKeys` are the objects to remove from storage afterwards: the old
  * composite when it is a different object.
  */
@@ -383,6 +389,7 @@ export async function landComposedThumbnail(
       })
       .where(eq(thumbnails.id, thumbnailId))
     await joinWaitingTitles(tx, row.publishRecordId)
+    await syncOnVideo(tx, row.publishRecordId)
     return { landed: true, deleteKeys: old !== null && !sameObject ? [old] : [] }
   })
 }

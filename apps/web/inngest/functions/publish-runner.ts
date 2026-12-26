@@ -38,6 +38,8 @@ import { db } from '@/lib/db'
 import { env } from '@/lib/env'
 import { brokerCallbackUrl, brokerConfigured, submitMediaJob } from '@/lib/broker'
 import { notify } from '@/lib/notify'
+import { titleWaitsReason } from '@/lib/publish-record-rules'
+import { nextQuotaDay } from '@/lib/quota-day'
 import { syntheticLikenesses } from '@/lib/publish-review'
 import { presignGet, storageConfigured } from '@/lib/storage'
 import { composeUploadText } from '@/lib/upload-text'
@@ -90,10 +92,11 @@ const MAX_ATTEMPTS = 3
 /** A slot this close counts as passed: YouTube publishes at once on a past `publishAt`. */
 const SLOT_MARGIN_MS = 2 * 60_000
 
-/** When uploads start again: the next Pacific quota day, plus slack for clock skew. */
-function nextQuotaDay(): Date {
-  return new Date(quotaDayStartUtc(new Date()).getTime() + 24 * 3600 * 1000 + 10 * 60 * 1000)
-}
+/** Says on the record when a sleeping upload starts by itself, or that it no longer waits. */
+const setUploadWait = (recordId: string, until: Date | null): Promise<void> =>
+  until
+    ? mergePublishMetadata(db, recordId, { uploadWaitsUntil: until.toISOString() })
+    : mergePublishMetadata(db, recordId, {}, ['uploadWaitsUntil'])
 
 /** Whether waiting until `wakeAt` would outlast the slot. */
 function slotMissedBy(publishAtIso: string, wakeAt: Date): boolean {
@@ -201,6 +204,7 @@ export const publishRunner = inngest.createFunction(
       const channel = await channelForProject(db, projectId)
       const refuse = async (message: string, tell = waited) => {
         await updatePublishRecord(db, record.id, { error: { message } })
+        await setUploadWait(record.id, null)
         if (tell) {
           await notify({
             kind: 'run-failed',
@@ -213,6 +217,8 @@ export const publishRunner = inngest.createFunction(
       }
 
       if (!record.publishAt) return refuse('No publish slot is chosen yet.')
+      const waits = targetType === 'master' ? await titleWaitsReason(record.id) : null
+      if (waits) return refuse(waits)
       const metadata = PublishMetadataSchema.safeParse(record.metadata)
       if (!metadata.success) {
         const badTags = metadata.error.issues.some((issue) => issue.path[0] === 'tags')
@@ -302,8 +308,11 @@ export const publishRunner = inngest.createFunction(
           true,
         )
       }
-      // The record keeps the text that is sent.
-      await mergePublishMetadata(db, record.id, { description: text.description })
+      // The record keeps the text that is sent, so YouTube will hold what the draft holds.
+      await mergePublishMetadata(db, record.id, {
+        description: text.description,
+        youtubeTextPending: false,
+      })
       return {
         ok: true as const,
         refusal: null,
@@ -340,7 +349,7 @@ export const publishRunner = inngest.createFunction(
       const { channelId } = await channelForProject(db, projectId)
       const started = await countUploadsSince(db, channelId, quotaDayStartUtc(new Date()))
       if (started < preflight.dailyBudget) return { ok: true as const, wakeAtIso: null }
-      return { ok: false as const, wakeAtIso: nextQuotaDay().toISOString() }
+      return { ok: false as const, wakeAtIso: nextQuotaDay(new Date()).toISOString() }
     })
 
     if (!budget.ok && budget.wakeAtIso !== null) {
@@ -362,16 +371,17 @@ export const publishRunner = inngest.createFunction(
         })
         return { targetType, targetId, outcome: 'slot-before-budget' as const }
       }
-      await step.run('note-queued', () =>
-        notify({
+      await step.run('note-queued', async () => {
+        await setUploadWait(preflight.recordId, wakeAt)
+        await notify({
           kind: 'heads-up',
           title: 'Upload queued for tomorrow',
           body:
             `The daily upload budget (${preflight.dailyBudget}) is spent; this ` +
             `${targetType} uploads when the quota day resets.`,
           href: `/projects/${projectId}?stage=publish`,
-        }),
-      )
+        })
+      })
       await step.sleepUntil('wait-quota-day', wakeAt)
       const retry = await step.run('recheck-budget', async () => {
         const { channelId } = await channelForProject(db, projectId)
@@ -383,6 +393,7 @@ export const publishRunner = inngest.createFunction(
           await updatePublishRecord(db, preflight.recordId, {
             error: { message: 'The upload budget was spent again before this item ran.' },
           })
+          await setUploadWait(preflight.recordId, null)
           // "Queued for tomorrow" made a promise; breaking it silently left
           // an upload that never happened and nobody told (decision 236).
           await notify({
@@ -409,6 +420,7 @@ export const publishRunner = inngest.createFunction(
 
     const claimed = await step.run('claim', async () => {
       const row = await beginUpload(db, preflight.recordId)
+      if (row) await setUploadWait(preflight.recordId, null)
       return row !== undefined
     })
     if (!claimed) {
@@ -608,7 +620,7 @@ export const publishRunner = inngest.createFunction(
       if (action.kind === 'requeue-tomorrow' || action.kind === 'pause-queue') {
         const wakeAt =
           action.kind === 'requeue-tomorrow'
-            ? nextQuotaDay()
+            ? nextQuotaDay(new Date())
             : new Date(Date.now() + action.hours * 3600 * 1000)
         // The new run would refuse the passed slot tomorrow: say it today.
         const slotMissed = slotted && slotMissedBy(preflight.publishAtIso, wakeAt)
@@ -620,6 +632,7 @@ export const publishRunner = inngest.createFunction(
             status: 'draft',
             error: { message },
           })
+          if (!slotMissed) await setUploadWait(preflight.recordId, wakeAt)
           await notify({
             kind: 'run-failed',
             title: slotMissed ? 'The upload did not run' : 'Upload deferred',
@@ -636,12 +649,13 @@ export const publishRunner = inngest.createFunction(
       }
 
       if (action.kind === 'retry' && (attempt ?? 0) < MAX_ATTEMPTS - 1) {
-        await step.run('retry-note', () =>
-          updatePublishRecord(db, preflight.recordId, {
+        await step.run('retry-note', async () => {
+          await updatePublishRecord(db, preflight.recordId, {
             status: 'draft',
             error: { message: describeYoutubeAction(action) },
-          }),
-        )
+          })
+          await setUploadWait(preflight.recordId, new Date(Date.now() + 10 * 60_000))
+        })
         await step.sleep('retry-wait', '10m')
         await step.sendEvent('retry-emit', [
           events.publishRequested.create({

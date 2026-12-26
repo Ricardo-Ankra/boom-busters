@@ -284,7 +284,8 @@ async function insertPair(
 
 /**
  * Gives waiting titles the pictures that are ready and in no pair, in the
- * caller's transaction, under the record's lock. Ends with `syncOnVideo`.
+ * caller's transaction, under the record's lock. Ends with `syncOnVideo` when
+ * it made a pair, and otherwise leaves the record as it was.
  * Until `final`, a title is left for the picture still being made for it.
  * Nothing joins while the record's phase locks the line-up. Returns how many
  * pairs were made.
@@ -322,10 +323,10 @@ export async function joinWaitingTitles(
         await insertPair(tx, publishRecordId, order, { thumbnailId, titleId })
       }
       await writePlaces(tx, publishRecordId, order)
+      await syncOnVideo(tx, publishRecordId)
       joined = joins.length
     }
   }
-  await syncOnVideo(tx, publishRecordId)
   return joined
 }
 

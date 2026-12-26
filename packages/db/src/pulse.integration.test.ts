@@ -7,8 +7,11 @@ import { createDb } from './client'
 import { FIXTURE_PROJECT_ID, fixtureCase, fixtureProject } from './fixtures'
 import { createProjectFromCase } from './projects'
 import { globalPulse, projectPulse } from './pulse'
+import { beginUpload, ensurePublishRecord, updatePublishRecord } from './publish'
 import { cases, projects, runs } from './schema'
+import { insertShort } from './shorts'
 import { requireTestDatabase } from './test-database'
+import { mergePublishMetadata } from './thumbnails'
 
 /**
  * The pulse against a real database: it must move when the page-visible
@@ -62,6 +65,28 @@ suite('pulse', () => {
     })
     const after = await projectPulse(db, FIXTURE_PROJECT_ID)
     expect(after).not.toBe(before)
+  })
+
+  it("moves when an upload changes state, the film's or a Short's", async () => {
+    const short = await insertShort(db, {
+      projectId: FIXTURE_PROJECT_ID,
+      title: 'A Short',
+      segmentRef: { chapterId: 'c1', fromParagraph: 0, toParagraph: 0 },
+    })
+    const film = await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)
+    const clip = await ensurePublishRecord(db, 'short', short.id)
+    let last = await projectPulse(db, FIXTURE_PROJECT_ID)
+    const moves = async (change: () => Promise<unknown>) => {
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      await change()
+      const next = await projectPulse(db, FIXTURE_PROJECT_ID)
+      expect(next).not.toBe(last)
+      last = next
+    }
+    await moves(() => mergePublishMetadata(db, film.id, { uploadWaitsUntil: 'x' }))
+    await moves(() => beginUpload(db, film.id))
+    await moves(() => updatePublishRecord(db, film.id, { status: 'scheduled' }))
+    await moves(() => beginUpload(db, clip.id))
   })
 
   it('answers empty for an unknown project rather than throwing', async () => {

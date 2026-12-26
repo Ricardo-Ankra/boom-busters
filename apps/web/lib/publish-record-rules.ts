@@ -1,6 +1,6 @@
 import 'server-only'
 import { NonRetriableError } from 'inngest'
-import { channelForProject, getProject, getShort } from '@boom-busters/db'
+import { channelForProject, getProject, getShort, listPlaces } from '@boom-busters/db'
 import type { PublishRecordRow } from '@boom-busters/db'
 import { TextJobSchema, textJobRunning } from '@boom-busters/schemas'
 import { FROZEN_BIBLE_INCOMPLETE_MESSAGE } from '@/lib/bible-gate'
@@ -45,6 +45,27 @@ export function editableReason(record: PublishRecordRow | undefined): string | n
  */
 export function textEditableReason(record: PublishRecordRow | undefined): string | null {
   return textLocked(record?.status) ? editableReason(record) : null
+}
+
+/**
+ * A description or tag saved now is not on YouTube until the owner sends it
+ * (decision 581): the video is there, with the text it went up with.
+ */
+export function textOnYoutube(record: PublishRecordRow | undefined): boolean {
+  return (
+    record?.youtubeVideoId != null && (record.status === 'scheduled' || record.status === 'live')
+  )
+}
+
+export const TITLE_ON_VIDEO_WAITS = 'The title on the video has no finished picture yet.'
+
+/**
+ * Why a film cannot go up as it stands, or null: its first title still waits
+ * for a picture, so the upload would carry another title (decision 581).
+ */
+export async function titleWaitsReason(publishRecordId: string): Promise<string | null> {
+  const [first] = await listPlaces(db, publishRecordId)
+  return first?.kind === 'waiting' ? TITLE_ON_VIDEO_WAITS : null
 }
 
 export const TEXT_RUN_BUSY = 'This text is being written now. Wait for it to finish.'

@@ -64,6 +64,7 @@ import {
   textRunReason,
 } from '@/lib/publish-action-guards'
 import type { ActionResult } from '@/lib/publish-action-guards'
+import { textOnYoutube, titleWaitsReason } from '@/lib/publish-record-rules'
 import { events } from '@/inngest/events'
 
 /**
@@ -159,6 +160,9 @@ export async function savePublishDraft(
     ? await latestScriptParagraphSources(db, projectId)
     : { scriptVersion: undefined }
 
+  const sendsText = [draft.descriptionBody, draft.tags, draft.hashtags, draft.chapterGlosses].some(
+    (field) => field !== undefined,
+  )
   await mergeDraft(record, {
     ...(parsed.data.title !== undefined ? { title: parsed.data.title } : {}),
     ...(draft.descriptionBody !== undefined ? { descriptionBody: body } : {}),
@@ -166,6 +170,7 @@ export async function savePublishDraft(
     ...(tags !== undefined ? { tags: parsed.data.tags } : {}),
     ...(hashtags !== undefined ? { hashtags: parsed.data.hashtags } : {}),
     ...(draft.chapterGlosses !== undefined ? { chapterGlosses: parsed.data.chapterGlosses } : {}),
+    ...(sendsText && textOnYoutube(record) ? { youtubeTextPending: true } : {}),
   })
 
   revalidatePath(`/projects/${projectId}`)
@@ -401,6 +406,8 @@ async function requestUpload(
         return { ok: false, error: 'A set is being made. Wait for it to finish.' }
       }
     }
+    const waits = existing ? await titleWaitsReason(existing.id) : null
+    if (waits) return { ok: false, error: waits }
     const render = await latestRender(db, projectId, 'master')
     if (render?.status !== 'done' || !render.outputS3Key) {
       return { ok: false, error: 'There is no finished master render to upload.' }
@@ -466,12 +473,14 @@ async function requestUpload(
   // event. A runner that fires between the two finds a claimable record.
   // `privacyStatus` is written every time so a failed publish-now that gets
   // re-scheduled onto a slot goes back to private-with-a-moment.
-  // A master's title stays as the sync wrote it: only the rest is merged.
+  // A master's title stays as the sync wrote it: only the rest is merged. An
+  // upload asleep on the daily budget is replaced by this one, so it waits no more.
   const { title: composedTitle, ...rest } = metadata.data
   await mergePublishMetadata(
     db,
     record.id,
     type === 'master' ? rest : { title: composedTitle, ...rest },
+    ['uploadWaitsUntil'],
   )
   await updatePublishRecord(db, record.id, {
     status: 'draft',

@@ -1,11 +1,12 @@
 import { sql } from 'drizzle-orm'
 import type { Database } from './client'
-import { projects, runEvents, runs } from './schema'
+import { projects, publishRecords, runEvents, runs, shorts } from './schema'
 
 /**
  * The pulse: an opaque token that changes whenever anything a pipeline
- * screen shows has changed — the project row, its run mirror, or a run
- * event. `LiveRefresh` polls this (a few hundred bytes) instead of
+ * screen shows has changed — the project row, its run mirror, a run event, or
+ * a publish record of its film or Shorts (decision 581: an upload is followed
+ * without reading the page again every few seconds). `LiveRefresh` polls this (a few hundred bytes) instead of
  * re-rendering the whole page every interval, because a full project-page
  * render reads ~400 KB out of Postgres and a 3-second loop of that was
  * most of a month's Neon transfer allowance (measured 2026-08-21).
@@ -25,7 +26,11 @@ export async function projectPulse(db: Database, projectId: string): Promise<str
       (select max(${runs.updatedAt}) from ${runs} where ${runs.projectId} = ${projectId}),
       (select max(${runEvents.occurredAt}) from ${runEvents}
          join ${runs} on ${runs.id} = ${runEvents.runId}
-         where ${runs.projectId} = ${projectId})
+         where ${runs.projectId} = ${projectId}),
+      (select max(${publishRecords.updatedAt}) from ${publishRecords}
+         where (${publishRecords.targetType} = 'master' and ${publishRecords.targetId} = ${projectId})
+            or (${publishRecords.targetType} = 'short' and ${publishRecords.targetId} in
+                 (select ${shorts.id} from ${shorts} where ${shorts.projectId} = ${projectId})))
     ))::text as pulse
   `)
   const pulse = (rows[0] as { pulse: string | null } | undefined)?.pulse
