@@ -31,6 +31,8 @@ import { compareWithYoutube, updateOnYoutube } from '../youtube-text-actions'
 import { ActionBar, BarProvider, TONE } from './action-bar'
 import type { Ask, Notice } from './action-bar'
 import { Folded } from './step'
+import type { StepProps } from './step'
+import { TextStep } from './text-step'
 import { storedText, TypingProvider, unsavedText, useTyping } from './typing'
 import { VideoList } from './video-list'
 import { When } from './when'
@@ -319,6 +321,15 @@ function Screen({ projectId, model, live, canFinish = false }: Props) {
     (other, index) => views[index]?.stage === 'uploading' || uploadWaiting(other, now),
   )
 
+  const stepProps: StepProps = {
+    item,
+    model,
+    view,
+    live,
+    runner,
+    disabled: runner.busy || view.stage === 'uploading',
+  }
+
   return (
     <div className="flex flex-col gap-4">
       {model.apiAuditPassed ? null : <PrivateForNow />}
@@ -358,7 +369,7 @@ function Screen({ projectId, model, live, canFinish = false }: Props) {
               {after ? (
                 <section aria-label="On YouTube" />
               ) : step === 'text' ? (
-                <section aria-label="Text" />
+                <TextStep {...stepProps} projectId={projectId} />
               ) : step === 'thumbnails' ? (
                 <section aria-label="Thumbnails" />
               ) : (

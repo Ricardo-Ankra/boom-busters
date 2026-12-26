@@ -21,6 +21,7 @@ export interface TextTyping {
 export interface Typing {
   text(videoKey: string): TextTyping
   setText(videoKey: string, patch: TextTyping, stored: Required<TextTyping>): void
+  /** Drops what was typed and closes the fields. */
   clearText(videoKey: string): void
   /** Small boxes: a title being edited, a headline, a picture's words. */
   box(name: string): string | undefined
@@ -28,6 +29,9 @@ export interface Typing {
 }
 
 const NOTHING: TextTyping = {}
+
+/** The box that is there while a text field is open for editing. */
+export const fieldBox = (videoKey: string, field: 'body' | 'tags') => `edit:${videoKey}:${field}`
 
 /** A video's saved text, as its fields show it. */
 export function storedText(item: PublishItemModel): Required<TextTyping> {
@@ -68,7 +72,14 @@ export function TypingProvider({ children }: { children: React.ReactNode }) {
           const glosses = { ...held.glosses, ...patch.glosses }
           return { ...all, [key]: unsavedText({ ...held, ...patch, glosses }, stored) }
         }),
-      clearText: (key) => setTexts((all) => ({ ...all, [key]: NOTHING })),
+      clearText: (key) => {
+        setTexts((all) => ({ ...all, [key]: NOTHING }))
+        setBoxes((all) => ({
+          ...all,
+          [fieldBox(key, 'body')]: undefined,
+          [fieldBox(key, 'tags')]: undefined,
+        }))
+      },
       box: (name) => boxes[name],
       setBox: (name, value) => setBoxes((all) => ({ ...all, [name]: value })),
     }),

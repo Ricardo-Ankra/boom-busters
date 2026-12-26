@@ -1,99 +1,10 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { TitleCandidateProp, TitlePlaceProp } from '@/lib/line-up-model'
-import {
-  FILM_ID,
-  filmItem,
-  publishModelWith,
-  SHORT_ID,
-  shortItem,
-} from '@/lib/publish-item.fixture'
-import type { DeepPartial } from '@/lib/publish-item.fixture'
-import type { PublishItemModel, PublishModel, PublishRecordProp } from '@/lib/publish-review'
-import { PublishVideos } from './publish-videos'
+import { FILM_ID, filmItem, SHORT_ID, shortItem } from '@/lib/publish-item.fixture'
+import type { PublishItemModel } from '@/lib/publish-review'
 import { actions, refresh, resetActions, toast } from './test-actions'
-
-vi.mock('../../actions', () => ({ approveGate: vi.fn(), stopProject: vi.fn() }))
-vi.mock('../publish-actions', async () => (await import('./test-actions')).publishActions)
-vi.mock('../text-actions', async () => (await import('./test-actions')).textActions)
-vi.mock('../title-actions', async () => (await import('./test-actions')).titleActions)
-vi.mock('../line-up-actions', async () => (await import('./test-actions')).lineUpActions)
-vi.mock('../thumbnail-actions', async () => (await import('./test-actions')).thumbnailActions)
-vi.mock('../youtube-text-actions', async () => (await import('./test-actions')).youtubeTextActions)
-vi.mock('../shorts-actions', async () => (await import('./test-actions')).shortsActions)
-vi.mock(
-  '../search-report-actions',
-  async () => (await import('./test-actions')).searchReportActions,
-)
-vi.mock('../demand-actions', async () => (await import('./test-actions')).demandActions)
-vi.mock('@/app/(console)/c/[slug]/settings/thumbnail-reference-actions', async () => ({
-  addWinnerToReferences: (await import('./test-actions')).actions.addWinnerToReferences,
-}))
-vi.mock('next/navigation', async () => ({
-  useRouter: () => ({ refresh: refresh }),
-}))
-vi.mock('@/components/ui/toast', () => ({ useToast: () => ({ toast }) }))
-
-const PROJECT = FILM_ID
-const AHEAD = new Date(Date.now() + 2 * 86_400_000).toISOString()
-const PAST = new Date(Date.now() - 2 * 86_400_000).toISOString()
-
-type RecordPatch = DeepPartial<PublishRecordProp>
-const title = (id: string, over: Partial<TitleCandidateProp> = {}): TitleCandidateProp => ({
-  id,
-  text: `Title ${id}`,
-  origin: 'search',
-  score: 60,
-  scored: true,
-  slotMisses: [],
-  pairedWith: null,
-  inLineUp: false,
-  place: null,
-  locked: false,
-  lateFigureMs: null,
-  ...over,
-})
-const waiting: TitlePlaceProp = { kind: 'waiting', place: 0, titleId: 'a', title: 'Title a' }
-const textDone = (record: RecordPatch = {}, item: DeepPartial<PublishItemModel> = {}) =>
-  filmItem({
-    ...item,
-    record: {
-      descriptionBody: 'How it happened.',
-      titles: [title('a', { place: 0 })],
-      lineUp: { places: [waiting] },
-      ...record,
-    },
-  })
-const readyShort = (record: RecordPatch = {}, item: DeepPartial<PublishItemModel> = {}) =>
-  shortItem({
-    ...item,
-    record: { title: 'The signature', descriptionBody: 'EY would not sign.', ...record },
-  })
-const LIVE = { status: 'live' as const, youtubeVideoId: 'abc', publishAtIso: PAST }
-
-function show(items: PublishItemModel[], patch: Partial<PublishModel> = {}, live = true) {
-  const model = publishModelWith(items, patch)
-  const view = render(<PublishVideos projectId={PROJECT} model={model} live={live} canFinish />)
-  return {
-    ...view,
-    refreshWith: (next: PublishItemModel[]) =>
-      view.rerender(
-        <PublishVideos
-          projectId={PROJECT}
-          model={publishModelWith(next, patch)}
-          live={live}
-          canFinish
-        />,
-      ),
-  }
-}
-const bar = () => within(screen.getByRole('region', { name: 'Next step' }))
-const list = () => within(screen.getByRole('region', { name: 'Videos' }))
-const purple = () =>
-  screen
-    .getAllByRole('button')
-    .filter((button) => /bg-\[var\(--color-accent\)\]/.test(button.className))
+import { AHEAD, bar, list, LIVE, purple, readyShort, show, textDone } from './test-screen'
 
 beforeEach(resetActions)
 
@@ -125,7 +36,7 @@ describe('the list', () => {
     await user.click(list().getByRole('button', { name: 'Mark project as Done' }))
     expect(actions.markProjectDone).not.toHaveBeenCalled()
     await user.click(list().getByRole('button', { name: 'Mark it Done' }))
-    expect(actions.markProjectDone).toHaveBeenCalledWith(PROJECT)
+    expect(actions.markProjectDone).toHaveBeenCalledWith(FILM_ID)
   })
 
   it('shows the private-uploads line only until the audit has passed', () => {

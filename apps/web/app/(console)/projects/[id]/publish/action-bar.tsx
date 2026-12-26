@@ -4,7 +4,9 @@ import type { Route } from 'next'
 import Link from 'next/link'
 import * as React from 'react'
 import { Button } from '@/components/ui/button'
+import type { ButtonProps } from '@/components/ui/button'
 import { cn } from '@/lib/cn'
+import { inMockWords } from '@/lib/publish-bar'
 import type { Bar, BarButton, BarPress, Question } from '@/lib/publish-bar'
 import type { Tone } from '@/lib/publish-view'
 import type { ActionRunner } from '../project-controls'
@@ -36,6 +38,37 @@ const PressContext = React.createContext<(press: BarPress) => void>(() => {})
 export const useAsk = () => React.useContext(AskContext)
 /** Any part of the open video presses what the bar can press. */
 export const usePress = () => React.useContext(PressContext)
+
+/** A button in the open video that asks in the bar before it runs. */
+export function AskButton({
+  live,
+  runner,
+  press,
+  sentence,
+  confirmLabel,
+  run,
+  ...props
+}: Omit<ButtonProps, 'onClick'> & {
+  live: boolean
+  runner: ActionRunner
+  press: string
+  /** What the press does and costs. */
+  sentence: string
+  confirmLabel: string
+  run: () => Promise<boolean>
+}) {
+  const ask = useAsk()
+  return (
+    <Button
+      variant="outline"
+      busy={runner.pressed === press}
+      {...props}
+      onClick={() =>
+        ask({ sentence: inMockWords(sentence, live), atIso: null, confirmLabel, press, run })
+      }
+    />
+  )
+}
 
 export function BarProvider({
   onAsk,
