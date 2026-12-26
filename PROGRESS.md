@@ -17890,3 +17890,29 @@ for two minutes; and a run is followed through the change signal, not by reading
 the whole page every three seconds.
 
 No migration. The Vercel deploy carries all of it. Both channels.
+
+## Five loose ends on the Publish screen (decision 585)
+
+The five small problems decision 583 left, found by its reviewer. Decision 584 is
+another branch's.
+
+- [x] Text saved while **Update on YouTube** is sending keeps its To do. The draft
+      is compared, under the record's lock, with the one that was sent
+      (`recordTextSent`); before, the end of the update cleared the mark whatever
+      had been saved.
+- [x] Text saved between an upload's checks and its start goes up. The run reads
+      the title and text once more after it has taken the record, when no more
+      can be saved. If the new text cannot be sent, the checked text goes and the
+      new text is a To do. The same comparison runs when the video is on YouTube.
+- [x] A picked time that passes, or is taken, is said on a waiting, refused or
+      failed upload too, before what that upload does.
+- [x] Taking out a title that is on two or three pairs asks first, in the bar.
+      One on a single pair still goes at one press.
+- [x] Nothing says "tomorrow" about the daily limit. It resets at midnight
+      Pacific, which can be later the same day. The bar and the notice give the
+      time, the question says "when the daily limit resets".
+
+Decision made: a run that was asleep or uploading when this deployed takes the
+new steps as it reaches them; nothing it stored before is read differently.
+
+No migration, no new Inngest function.
