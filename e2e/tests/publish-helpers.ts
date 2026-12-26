@@ -86,7 +86,7 @@ export async function expectFits(page: Page): Promise<void> {
     // While the video goes on below it, the bar stands on the navigation: a
     // strip of the page showing between the two reads as a second row.
     const gap = await bar(page).evaluate((section) => {
-      const nav = [...document.querySelectorAll('nav[aria-label="Primary"]')].find(
+      const nav = Array.from(document.querySelectorAll('nav[aria-label="Primary"]')).find(
         (one) => one.getBoundingClientRect().height > 0,
       )!
       const top = nav.getBoundingClientRect().top
