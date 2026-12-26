@@ -468,7 +468,10 @@ export function pointParagraphAudio(
 // Shot plan
 // ---------------------------------------------------------------------------
 
-/** What the planner is told in New for the Short: the cast, the sets and the numbered claims. */
+/**
+ * What the planner is told in New for the Short: the cast, the sets and the numbered claims.
+ * Graphics only is told the claims alone, since no shot shows a person or a set.
+ */
 interface NewPictureContext {
   cast: PointPlanCast[]
   sets: { name: string; look: string; layout?: string }[]
@@ -481,13 +484,14 @@ interface NewPictureContext {
 async function newPictureContext(
   projectId: string,
   sourceChapters: readonly number[],
+  pictures: 'new' | 'graphics',
 ): Promise<NewPictureContext> {
   // Loaded lazily: point-claims reaches the graphic compiler (esbuild), which the studio
   // and Shorts review pages, importing this module for its pure helpers, must not bundle.
   const { pointGraphicContext } = await import('./point-claims')
   const [members, sets, context] = await Promise.all([
-    listCastMembers(db, projectId),
-    listProjectSets(db, projectId),
+    pictures === 'new' ? listCastMembers(db, projectId) : [],
+    pictures === 'new' ? listProjectSets(db, projectId) : [],
     pointGraphicContext(projectId, sourceChapters),
   ])
   return {
@@ -582,14 +586,19 @@ export async function planPointShots(
   const frozen = requireCompleteBible(await channelForProject(db, projectId))
   // The channel's choice, read inside this step so a run parked before the setting existed is not
   // handed a field outside a step: absent means the film.
-  const fresh = frozen.settings?.features?.shortPictures === 'new'
-  let newContext: NewPictureContext | null = null
-  if (fresh) newContext = await newPictureContext(projectId, input.sourceChapters)
+  const pictures: ShortPictures = frozen.settings?.features?.shortPictures ?? 'film'
+  const newContext =
+    pictures === 'film' ? null : await newPictureContext(projectId, input.sourceChapters, pictures)
+  // The end card covers the sign-off, so a Graphics only plan is told where it starts.
+  const signOff =
+    narration.bridgeStartMs === null
+      ? -1
+      : words.findIndex((word) => word.startMs >= narration.bridgeStartMs!)
   let planned
   let repairs: Repair[] = []
   if (mockProvidersEnabled()) {
     planned = newContext
-      ? mockPointPlan(words, library.entries, 'new', newContext.claims.length)
+      ? mockPointPlan(words, library.entries, pictures, newContext.claims.length)
       : mockPointPlan(words, library.entries)
   } else {
     try {
@@ -600,9 +609,16 @@ export async function planPointShots(
         library: library.entries,
         sourceChapters: input.sourceChapters,
         note: input.note,
-        ...(newContext
+        ...(newContext && pictures === 'graphics'
           ? {
-              pictures: 'new' as const,
+              pictures,
+              claims: newContext.claims,
+              ...(signOff > 0 ? { bridgeWord: signOff } : {}),
+            }
+          : {}),
+        ...(newContext && pictures === 'new'
+          ? {
+              pictures,
               cast: newContext.cast,
               sets: newContext.sets,
               claims: newContext.claims,
@@ -632,11 +648,18 @@ export async function planPointShots(
     pending: pendingFor(shot.source, painted, newContext),
   }))
   // Graphics and pictures are paced now, so the studio shows the cut the render makes.
-  const shots = pacePointShots(unpaced, narration.words, narration.narrationEndMs).shots
+  const shots = pacePointShots(unpaced, narration.words, narration.narrationEndMs, pictures).shots
+  // The last graphic plays on under the end card, but its motion is timed to the words before
+  // the sign-off: a beat waiting for "tap the linked video" would land where nobody sees it.
+  const last = shots.at(-1)
+  if (pictures === 'graphics' && last && signOff > last.startWord) {
+    last.cueEndWord = Math.min(last.cueEndWord ?? signOff - 1, signOff - 1)
+  }
   return {
     ok: true,
     plan: {
       shots,
+      pictures,
       plannedFor: {
         scriptVersion: input.voice.scriptVersion,
         voiceHash: pointVoiceHash(input.voice),
@@ -801,16 +824,37 @@ export async function fetchPendingShots(
 }
 
 /**
+ * A still standing in for a graphic that could not be made in a Graphics only Short (decision
+ * 581). It keeps the brief, so the studio can offer to draw the graphic again; a picture the
+ * owner chose instead has none (`planWithChoice`).
+ */
+export function isFallbackStill(shot: PointPlanShot): boolean {
+  return (
+    shot.slot?.payload.kind === 'image' &&
+    shot.shortDesign?.outcome === 'kept' &&
+    shot.graphicBrief !== undefined
+  )
+}
+
+/**
  * The two counts the rule book's New cap reads, from the plan as stored. They follow the
  * planner's caps (decision 548): a fallback still, which replaces an allowed graphic, is not
  * counted as a new still, and a library graphic counts toward the graphic cap with a graphic
- * made for the Short. In film the rule book reads only `newImageCount`, as before.
+ * made for the Short. In film the rule book reads only `newImageCount`, as before. Graphics
+ * only (decision 581) has a cap on graphics alone, and counts those on screen.
  */
 export function pointRuleCounts(
   plan: PointPlanRecord,
   fetches: PointFetchesRecord | null,
   pictures: ShortPictures | undefined,
 ): { newImageCount: number; newGraphicCount: number } {
+  if (pictures === 'graphics') {
+    return {
+      newImageCount: 0,
+      newGraphicCount: plan.shots.filter((shot) => shot.slot?.payload.kind === 'graphic-code')
+        .length,
+    }
+  }
   if (pictures !== 'new') {
     return {
       newImageCount: countNewPictures(plan, fetches),
@@ -848,9 +892,9 @@ export function assemblePointShort(input: {
   plan: PointPlanRecord
   bridge: { label: string; channelName: string; handle: string }
   newImageCount: number
-  /** The channel's picture mode; absent means the film's, as before. */
+  /** The choice the plan was made with (`planPictures`); absent means the film's, as before. */
   pictures?: ShortPictures
-  /** Shots with a graphic made for the Short, for the rule book's cap in New. */
+  /** The Short's graphics, for the rule book's cap in New and in Graphics only. */
   newGraphicCount?: number
 }): { timeline: Timeline; findings: RuleFinding[]; plan: PointPlanRecord } {
   const paragraphs = pointParagraphAudio(input.script, input.voice)
@@ -866,7 +910,12 @@ export function assemblePointShort(input: {
   const narration = layoutPointNarration(paragraphs)
   const plan: PointPlanRecord = {
     ...input.plan,
-    shots: pacePointShots(input.plan.shots, narration.words, narration.narrationEndMs).shots,
+    shots: pacePointShots(
+      input.plan.shots,
+      narration.words,
+      narration.narrationEndMs,
+      input.pictures,
+    ).shots,
   }
   const shots = plan.shots.map((shot): ResolvedPointShot => ({
     startWord: shot.startWord,
@@ -880,6 +929,7 @@ export function assemblePointShort(input: {
     paragraphs,
     shots,
     bridge: input.bridge,
+    ...(input.pictures ? { pictures: input.pictures } : {}),
   })
   const findings = checkShortRules({
     timeline,

@@ -111,8 +111,8 @@ vi.mock('@/lib/graphic-design', async (importOriginal) => {
 })
 // One claim for the planner to cite, so the mock plan holds a graphic in New.
 vi.mock('../lib/point-claims', () => ({
-  pointGraphicContext: async () => ({
-    projectId: 'p',
+  pointGraphicContext: async (projectId: string) => ({
+    projectId,
     caseTitle: 'Case',
     claims: [{ id: '01J00000000000000000000001', text: 'The firm lost $4bn.' }],
     logos: [],
@@ -394,6 +394,59 @@ describeDb('point-short-runner', () => {
       expect(result).toMatchObject({ renderHeld: false })
     },
   )
+
+  describe('Graphics only (decision 581)', () => {
+    const choose = (shortPictures: 'film' | 'graphics') =>
+      updateChannelSettings(db, FIRST_CHANNEL_ID, {
+        features: { heroSlots: false, graphicReview: true, shortPictures },
+      })
+    // The setting is on the channel, which seeding does not reset.
+    afterEach(() => choose('film'))
+
+    it('builds a Short whose every shot is a graphic', { timeout: 180_000 }, async () => {
+      await storeApprovedSet()
+      await choose('graphics')
+
+      const { result } = await engine.execute({ events: buildEvent(POINT_IDS[0]!) })
+
+      expect(result).toMatchObject({ outcome: 'built' })
+      const [row] = await listShorts(db, FIXTURE_PROJECT_ID)
+      const plan = PointPlanRecordSchema.parse(row!.pointPlan)
+      expect(plan.pictures).toBe('graphics')
+      const timeline = TimelineSchema.parse(row!.sourceTimeline)
+      expect(timeline.slots.map((slot) => slot.payload.kind)).toEqual(
+        timeline.slots.map(() => 'graphic-code'),
+      )
+      // No picture was bought: a graphic is designed, not generated.
+      expect(generate).not.toHaveBeenCalled()
+    })
+
+    it(
+      'shows a still where a design failed, keeps its brief and says so',
+      { timeout: 180_000 },
+      async () => {
+        await storeApprovedSet()
+        await choose('graphics')
+        designer.designGraphic.mockResolvedValueOnce({
+          ok: false,
+          issue: 'the figure is not cited',
+        })
+
+        const { result } = await engine.execute({ events: buildEvent(POINT_IDS[0]!) })
+
+        expect(result).toMatchObject({ outcome: 'built' })
+        const [row] = await listShorts(db, FIXTURE_PROJECT_ID)
+        const plan = PointPlanRecordSchema.parse(row!.pointPlan)
+        const stills = plan.shots.filter((shot) => shot.slot?.payload.kind === 'image')
+        expect(stills).toHaveLength(1)
+        expect(stills[0]!.graphicBrief).toBeDefined()
+        const notes = noticesFor(await listProjectNotices(db, FIXTURE_PROJECT_ID), 'short', row!.id)
+        expect(notes.map((note) => note.message).join(' ')).toMatch(
+          /is a still: its graphic could not be made/,
+        )
+      },
+    )
+  })
 
   describe('New for the Short: graphics that fall back to a still', () => {
     const useNew = () =>

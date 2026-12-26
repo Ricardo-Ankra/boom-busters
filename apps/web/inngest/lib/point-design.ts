@@ -68,8 +68,18 @@ export interface GraphicShotKey {
   compiled: string
 }
 
+/**
+ * Which pending graphic a redesign means: the shot waiting for this very one. It is how a still
+ * standing in for a graphic is drawn again (decision 581), as it plays no code to be named by.
+ * Compared by reference, which pacing keeps: a shot's first word it may move.
+ */
+export interface PendingGraphicKey {
+  pending: PointPlanShot['pending']
+}
+
 /** Whether this shot is the graphic shot `key` names. */
-export function isShot(shot: PointPlanShot, key: GraphicShotKey): boolean {
+export function isShot(shot: PointPlanShot, key: GraphicShotKey | PendingGraphicKey): boolean {
+  if ('pending' in key) return shot.pending !== null && shot.pending === key.pending
   const payload = shot.slot?.payload
   return (
     payload?.kind === 'graphic-code' &&
@@ -132,7 +142,13 @@ async function filmBrief(
 /** The Short's clock: its words and length, and its plan paced as the compile paces it. */
 export function shortClock(script: PointScript, voice: PointVoiceRecord, plan: PointPlanRecord) {
   const narration = layoutPointNarration(pointParagraphAudio(script, voice))
-  const shots = pacePointShots(plan.shots, narration.words, narration.narrationEndMs).shots
+  // The choice the plan itself was made with: a plan without one was paced as the film's.
+  const shots = pacePointShots(
+    plan.shots,
+    narration.words,
+    narration.narrationEndMs,
+    plan.pictures,
+  ).shots
   return { narration, shots }
 }
 
@@ -273,6 +289,8 @@ export type ShortGraphicsResult =
       changed: boolean
       /** One line per graphic that kept the film's design, for the Short's card. */
       kept: string[]
+      /** The shots this call tried, as they came out, in order. */
+      tried: PointPlanShot[]
     }
   | { ok: false; gate: Record<string, unknown> }
 
@@ -305,7 +323,7 @@ export async function designShortGraphics(
      * graphic. Named by its slot, not its index, since pacing may merge
      * shots.
      */
-    only?: GraphicShotKey
+    only?: GraphicShotKey | PendingGraphicKey
     /** The owner's note for the designer, used once and not kept. */
     guidance?: string
     /** The point's own chapters, which a graphic made for the Short draws its claims from. */
@@ -316,6 +334,9 @@ export async function designShortGraphics(
   const clock = shortClock(input.script, input.voice, input.plan)
   const scriptText = input.script.paragraphs.map((paragraph) => paragraph.text).join('\n\n')
   const shots: PointPlanShot[] = []
+  const tried: PointPlanShot[] = []
+  // Only a Graphics only Short offers to draw a failed graphic again, so only it keeps the brief.
+  const keepBrief = input.plan.pictures === 'graphics'
   let n = 0
 
   for (const [at, shot] of clock.shots.entries()) {
@@ -395,7 +416,7 @@ export async function designShortGraphics(
 
     if (!('code' in second)) {
       const issue = designIssueText('pending' in second ? SHORT_GAVE_UP_ISSUE : second.issue)
-      shots.push(fellBack(shot, pendingGraphic, issue))
+      shots.push(fellBack(shot, pendingGraphic, issue, keepBrief ? ownBrief : null))
     } else {
       // The review, in a step of its own with its whole time (decision 389).
       // A skipped review keeps the design as it was.
@@ -446,7 +467,7 @@ export async function designShortGraphics(
         reviewFailure = `its review failed (${error.message.trim() || 'no reason given'})`
       }
       if (reviewFailure !== null) {
-        shots.push(fellBack(shot, pendingGraphic, reviewFailure))
+        shots.push(fellBack(shot, pendingGraphic, reviewFailure, keepBrief ? ownBrief : null))
       } else if (pendingGraphic) {
         const window = pointGraphicWindow(
           clock.shots,
@@ -495,6 +516,8 @@ export async function designShortGraphics(
       }
     }
 
+    tried.push(shots.at(-1)!)
+
     // What is designed so far, stored before the next graphic is asked for.
     const save = input.save
     if (save) {
@@ -507,7 +530,13 @@ export async function designShortGraphics(
   }
 
   // Every graphic that plays the film's, including those an earlier run tried.
-  return { ok: true, plan: { ...input.plan, shots }, changed: n > 0, kept: keptNotices(shots) }
+  return {
+    ok: true,
+    plan: { ...input.plan, shots },
+    changed: n > 0,
+    kept: keptNotices(shots),
+    tried,
+  }
 }
 
 /** What identifies a still across pacing: its stored file. A graphic has no such key. */
@@ -554,17 +583,20 @@ export function keptNotices(
 /**
  * A shot whose design could not be made. A graphic made for the Short becomes
  * the still it named to fall back on; the film's graphic keeps the film's
- * design, and a redesign keeps the one it has, saying why.
+ * design, and a redesign keeps the one it has, saying why. `brief`, when given,
+ * stays on the still, so the graphic can be drawn again from it.
  */
 function fellBack(
   shot: PointPlanShot,
   pendingGraphic: { fallback: string } | null,
   issue: string,
+  brief: GraphicBrief | null,
 ): PointPlanShot {
   return pendingGraphic
     ? {
         ...shot,
         pending: { kind: 'still', prompt: pendingGraphic.fallback },
+        ...(brief ? { graphicBrief: brief } : {}),
         shortDesign: { outcome: 'kept', issue },
       }
     : { ...shot, shortDesign: { outcome: 'kept', issue } }
