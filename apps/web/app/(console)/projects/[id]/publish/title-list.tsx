@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/cn'
 import { SLOT_LABEL, titleScoreLabel } from '@/lib/line-up-model'
-import type { TitleCandidateProp } from '@/lib/line-up-model'
+import type { TitleCandidateProp, VariantProp } from '@/lib/line-up-model'
 import { titlesLocked } from '@/lib/video-text'
 import { useCopyTitle } from '../line-up-parts'
 import {
@@ -27,11 +27,16 @@ export const TITLE_MAX = 100
 /** What the button of a film's chosen title says: where it goes. */
 export const placeLabel = (place: number) => (place === 0 ? 'On the video' : `Test ${place + 1}`)
 
+/** What a pair on YouTube is: the one the video carries, or a number in the test. */
+export const variantRole = ({ onVideo, position }: Pick<VariantProp, 'onVideo' | 'position'>) =>
+  onVideo ? placeLabel(0) : `Test ${position + 1}`
+
 const sameWords = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
 /**
  * Every title a video can go out with, best first, and which are in use: up to
- * three for a film, one for a Short. `spare` lists only those in no place.
+ * three for a film, one for a Short. `spare`, after upload, lists only those not
+ * in use: a film's can still go into a test, a Short's can only be copied.
  */
 export function TitleList({ spare = false, ...props }: StepProps & { spare?: boolean }) {
   const { item, disabled } = props
@@ -44,7 +49,7 @@ export function TitleList({ spare = false, ...props }: StepProps & { spare?: boo
 
   const inUse = (title: TitleCandidateProp) =>
     film ? title.place !== null : own !== null && sameWords(title.text, own)
-  const titles = spare ? all.filter((title) => title.place === null) : all
+  const titles = spare ? all.filter((title) => !inUse(title)) : all
   const kept = (title: TitleCandidateProp, index: number) =>
     index < TITLES_SHOWN_FIRST ||
     title.origin === 'owner' ||
@@ -55,20 +60,28 @@ export function TitleList({ spare = false, ...props }: StepProps & { spare?: boo
   const best = all[0]?.score != null ? all[0].id : null
 
   const full = film && (record?.lineUp?.places.length ?? 0) >= VARIANTS_MAX
-  const choosable = !disabled && (film || !titlesLocked('short', record ?? undefined))
+  const phase = record?.lineUp?.phase
+  const choosable =
+    !disabled &&
+    (film ? phase !== 'testing' && phase !== 'tested' : !titlesLocked('short', record ?? undefined))
+  if (spare && titles.length === 0) return null
 
   return (
     <section aria-label={spare ? 'Other titles' : 'Titles'} className="flex flex-col gap-2">
       <div>
         <PartHeading>{spare ? 'Other titles' : 'Titles'}</PartHeading>
         <Note>
-          {film
-            ? 'Best first. Choose up to three: the first goes on the video, the others are tested against it.'
-            : 'Best first. Choose the one it goes out with.'}
+          {spare
+            ? film
+              ? 'Until a test starts, one of these can still go into it.'
+              : 'Copy one to change the title in Studio.'
+            : film
+              ? 'Best first. Choose up to three: the first goes on the video, the others are tested against it.'
+              : 'Best first. Choose the one it goes out with.'}
         </Note>
       </div>
       <ul aria-label={spare ? 'Other titles' : 'Titles'} className="flex flex-col gap-2">
-        {film ? null : own === null ? (
+        {film || spare ? null : own === null ? (
           <Row>
             <Words text={item.label} />
             <span className="text-[13px] text-[var(--color-text-secondary)]">
@@ -91,6 +104,7 @@ export function TitleList({ spare = false, ...props }: StepProps & { spare?: boo
             best={title.id === best}
             chosen={inUse(title)}
             choosable={choosable && !full}
+            copyOnly={spare && !film}
           />
         ))}
       </ul>
@@ -159,11 +173,13 @@ function TitleRow({
   best,
   chosen,
   choosable,
+  copyOnly,
 }: StepProps & {
   title: TitleCandidateProp
   best: boolean
   chosen: boolean
   choosable: boolean
+  copyOnly: boolean
 }) {
   const { act, pressed } = runner
   const typing = useTyping()
@@ -207,9 +223,10 @@ function TitleRow({
   }
 
   const choose = `choose-${id}`
+  const fixed = title.locked || copyOnly
   return (
     <Row chosen={chosen}>
-      {title.locked ? null : chosen && title.place === null ? (
+      {fixed ? null : chosen && title.place === null ? (
         <InUse text={text} />
       ) : title.place !== null ? (
         <Button
@@ -240,7 +257,7 @@ function TitleRow({
         {titleScoreLabel(title)}
       </span>
       <span className="flex flex-wrap items-center">
-        {title.locked || title.scored ? null : (
+        {fixed || title.scored ? null : (
           <AskButton
             variant="ghost"
             aria-label={`Score ${text}`}
@@ -255,7 +272,7 @@ function TitleRow({
             Score
           </AskButton>
         )}
-        {title.locked ? null : (
+        {fixed ? null : (
           <Button
             variant="ghost"
             aria-label={`Edit ${text}`}
@@ -266,7 +283,7 @@ function TitleRow({
           </Button>
         )}
         <CopyButton text={text} />
-        {title.locked || chosen ? null : (
+        {fixed || chosen ? null : (
           <Button
             variant="ghost"
             aria-label={`Remove ${text}`}

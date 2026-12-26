@@ -40,7 +40,7 @@ describe('RetentionOverlay', () => {
     // The header carries the topline numbers and the snapshot's freshness.
     expect(screen.getByText(/15,320 views/)).toBeInTheDocument()
     expect(screen.getByText(/6m12s average view/)).toBeInTheDocument()
-    expect(screen.getByText(/snapshot 2026-08-27/)).toBeInTheDocument()
+    expect(screen.getByText(/as of 2026-08-27/)).toBeInTheDocument()
   })
 
   it('says plainly when YouTube has no curve yet, instead of an empty chart', () => {
@@ -51,7 +51,7 @@ describe('RetentionOverlay', () => {
         durationMs={900_000}
       />,
     )
-    expect(screen.getByRole('status')).toHaveTextContent(/no retention curve for this video yet/)
+    expect(screen.getByText(/YouTube has no curve for this video yet/)).toBeInTheDocument()
     expect(screen.queryByRole('img')).not.toBeInTheDocument()
   })
 })

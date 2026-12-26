@@ -1,4 +1,3 @@
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import type { MasterAnalytics } from '@/lib/publish-review'
 
 /**
@@ -7,6 +6,8 @@ import type { MasterAnalytics } from '@/lib/publish-review'
  * they leave" and "what was on screen there" are one picture. Server-rendered
  * SVG — the numbers change once a day, nothing here needs a client.
  */
+
+const HEADING = 'How many viewers are still watching'
 
 const WIDTH = 800
 const HEIGHT = 220
@@ -24,12 +25,16 @@ export function RetentionOverlay({
   analytics,
   chapters,
   durationMs,
+  action,
 }: {
-  analytics: MasterAnalytics
+  /** Null until the daily pass has seen the video live. */
+  analytics: MasterAnalytics | null
   chapters: { title: string; startMs: number }[]
   durationMs: number | null
+  /** The button beside the heading. */
+  action?: React.ReactNode
 }) {
-  const curve = analytics.retentionCurve ?? []
+  const curve = analytics?.retentionCurve ?? []
   const marks =
     durationMs && durationMs > 0
       ? chapters.map((chapter, index) => ({
@@ -43,27 +48,33 @@ export function RetentionOverlay({
     .map((point, index) => `${index === 0 ? 'M' : 'L'}${x(point.pct)},${y(point.ratio)}`)
     .join(' ')
 
-  const snapshotDay = analytics.snapshotDateIso.slice(0, 10)
+  const facts = analytics
+    ? [
+        analytics.views === null ? '' : `${analytics.views.toLocaleString('en-GB')} views`,
+        analytics.avgViewDurationSec === null
+          ? ''
+          : `${Math.floor(analytics.avgViewDurationSec / 60)}m${String(
+              Math.round(analytics.avgViewDurationSec % 60),
+            ).padStart(2, '0')}s average view`,
+        `as of ${analytics.snapshotDateIso.slice(0, 10)}, updated once a day`,
+      ].filter((fact) => fact !== '')
+    : []
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Retention vs chapters</CardTitle>
-        <CardDescription>
-          {analytics.views !== null ? `${analytics.views.toLocaleString('en-GB')} views` : null}
-          {analytics.avgViewDurationSec !== null
-            ? ` · ${Math.round(analytics.avgViewDurationSec / 60)}m${String(
-                analytics.avgViewDurationSec % 60,
-              ).padStart(2, '0')}s average view`
-            : null}
-          {` · snapshot ${snapshotDay}, updated daily`}
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-2">
+    <section aria-label={HEADING} className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-3">
+        <h3 className="text-[14px] font-semibold text-[var(--color-text-primary)]">{HEADING}</h3>
+        {action}
+      </div>
+      {facts.length > 0 ? (
+        <p className="text-[13px] text-[var(--color-text-secondary)]">{facts.join(' · ')}</p>
+      ) : null}
+      <div className="flex flex-col gap-2">
         {curve.length < 2 ? (
-          <p className="text-[13px] text-[var(--color-text-muted)]" role="status">
-            YouTube has no retention curve for this video yet — young videos report views first and
-            the curve a day or two later.
+          <p className="text-[13px] text-[var(--color-text-secondary)]">
+            {analytics
+              ? 'YouTube has no curve for this video yet. A new video gets its views first and the curve a day or two later.'
+              : 'The numbers come once a day, starting the day after the video goes public.'}
           </p>
         ) : (
           <>
@@ -131,7 +142,7 @@ export function RetentionOverlay({
             ) : null}
           </>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   )
 }

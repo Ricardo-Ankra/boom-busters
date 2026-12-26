@@ -28,11 +28,11 @@ export function Folded({
   children: React.ReactNode
 }) {
   return (
-    <details open={open} className="group border-t border-[var(--color-border)]">
+    <details open={open} className="border-t border-[var(--color-border)]">
       <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 text-[13px] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] focus-visible:outline-2 focus-visible:outline-[var(--color-accent)] [&::-webkit-details-marker]:hidden">
         <Plus
           aria-hidden
-          className="size-3.5 shrink-0 transition-transform duration-150 group-open:rotate-45 motion-reduce:transition-none"
+          className="size-3.5 shrink-0 transition-transform duration-150 motion-reduce:transition-none [details[open]>summary>&]:rotate-45"
         />
         <span>{label}</span>
       </summary>

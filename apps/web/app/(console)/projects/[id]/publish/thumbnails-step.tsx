@@ -17,7 +17,7 @@ import { usePress } from './action-bar'
 import { didNotFinish, PictureTools, RepairButton } from './picture-tools'
 import { Folded, Note, PartHeading } from './step'
 import type { StepProps } from './step'
-import { placeLabel } from './title-list'
+import { placeLabel, variantRole } from './title-list'
 import { useTyping } from './typing'
 
 /** Step 2 of a film: up to three titles with their pictures, and the pictures in no pair. */
@@ -64,7 +64,7 @@ export function SetNotes({ item }: Pick<StepProps, 'item'>) {
   )
 }
 
-export function MorePictures({ item, runner, disabled }: StepProps) {
+export function MorePictures({ item, runner, disabled, label }: StepProps & { label?: string }) {
   const press = usePress()
   const record = item.record
   if (item.freePictures === 0) return null
@@ -77,7 +77,7 @@ export function MorePictures({ item, runner, disabled }: StepProps) {
         disabled={disabled || making || record?.text.job?.running}
         onClick={() => press('make-set')}
       >
-        {makeSetLabel(item.freePictures)}
+        {label ?? makeSetLabel(item.freePictures)}
       </Button>
     </div>
   )
@@ -141,7 +141,11 @@ export function Pairs({
           {...props}
           pack={openPack}
           variant={openVariant}
-          role={placeLabel(open.place)}
+          role={
+            openVariant && record?.lineUp?.phase !== 'open'
+              ? variantRole(openVariant)
+              : placeLabel(open.place)
+          }
         />
       ) : null}
     </div>
@@ -207,10 +211,13 @@ export function PairCard({
 }) {
   const { item, runner, disabled } = props
   const { act, pressed } = runner
-  const role = placeLabel(place.place)
   const lineUp = item.record?.lineUp
   const variant =
     place.kind === 'pair' ? lineUp?.variants.find(({ id }) => id === place.variantId) : undefined
+  // Once a test has ended the winner is on the video, whichever place it holds.
+  const role = variant && lineUp?.phase !== 'open' ? variantRole(variant) : placeLabel(place.place)
+  // A pair on YouTube, or in a test, has nothing left to change.
+  const fixed = variant?.locked === true && pack?.locked === true
   const first = lineUp?.places[0]
   const open = lineUp?.phase === 'open'
   const making =
@@ -224,7 +231,9 @@ export function PairCard({
       aria-label={role}
       className={cn(
         CARD,
-        place.place === 0 ? 'border-[var(--color-accent-text)]' : 'border-[var(--color-border)]',
+        role === placeLabel(0)
+          ? 'border-[var(--color-accent-text)]'
+          : 'border-[var(--color-border)]',
       )}
     >
       <span className="text-[13px] font-semibold text-[var(--color-text-primary)]">{role}</span>
@@ -241,7 +250,7 @@ export function PairCard({
         ))}
       <div className="mt-auto flex flex-wrap gap-2 pt-1">
         {pack ? <RepairButton {...props} pack={pack} /> : null}
-        {pack ? (
+        {pack && !fixed ? (
           <Button
             variant={toolsOpen ? 'selected' : 'outline'}
             aria-expanded={toolsOpen}
@@ -318,6 +327,8 @@ export function SparePictures(props: StepProps) {
   const places = record?.lineUp?.places ?? []
   const waits = places.filter((place) => place.kind === 'waiting')
   const full = places.length >= VARIANTS_MAX && waits.length === 0
+  const phase = record?.lineUp?.phase
+  const closed = phase === 'testing' || phase === 'tested'
   // A title that waits takes the picture; the one it was made for comes first.
   const titleFor = (pack: ThumbnailProp) =>
     (waits.find((place) => place.titleId === pack.pairedTitleId) ?? waits[0])?.titleId
@@ -350,7 +361,7 @@ export function SparePictures(props: StepProps) {
                   variant="outline"
                   aria-label={`Use this picture: ${name}`}
                   busy={pressed === `use-${pack.id}`}
-                  disabled={disabled || full || pack.state !== 'ready' || !pack.hasImage}
+                  disabled={disabled || full || closed || pack.state !== 'ready' || !pack.hasImage}
                   onClick={() =>
                     void act(
                       () =>

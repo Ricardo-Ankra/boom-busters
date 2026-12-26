@@ -31,6 +31,7 @@ import {
 import { compareWithYoutube, updateOnYoutube } from '../youtube-text-actions'
 import { ActionBar, BarProvider, TONE } from './action-bar'
 import type { Ask, Notice } from './action-bar'
+import { AfterUpload, WentWrong } from './after-upload'
 import { ScheduleStep } from './schedule-step'
 import { Folded } from './step'
 import type { StepProps } from './step'
@@ -39,7 +40,6 @@ import { ThumbnailsStep } from './thumbnails-step'
 import { storedText, TypingProvider, unsavedHeadline, unsavedText, useTyping } from './typing'
 import { VideoList } from './video-list'
 import { When } from './when'
-import { YoutubeTexts } from './youtube-texts'
 
 /**
  * The Publish screen (design 2026-12-26, decision 581): the videos at the left,
@@ -169,6 +169,8 @@ function Screen({ projectId, model, live, canFinish = false }: Props) {
     now,
   }
 
+  const current = barOf(input)
+
   const openStep = (next: StepId) => {
     dropQuestion()
     setNotice(null)
@@ -191,20 +193,17 @@ function Screen({ projectId, model, live, canFinish = false }: Props) {
   const run = (press: BarPress, action: () => Promise<ActionResult>, success: string) =>
     runner.act(action, success, press)
 
-  const compare = async () => {
-    await run(
-      'update-youtube',
+  /** Both texts, side by side; `asks` when the bar then offers to send ours. */
+  const compare = async (asks: boolean) => {
+    await runner.act(
       async () => {
         const result = await compareWithYoutube(type, id)
         if (!result.ok) return result
         const { live: there, next, same } = result.comparison
-        if (same) {
-          setNotice({ words: 'YouTube already has this text.', bad: false })
-          return { ok: true }
-        }
-        const question = questionFor('update-youtube', input, live)
+        if (same) setNotice({ words: 'YouTube already has this text.', bad: false })
+        if (!asks || !same) setComparison(result.comparison)
+        const question = asks && !same ? questionFor('update-youtube', input, live) : null
         if (!question) return { ok: true }
-        setComparison(result.comparison)
         setAsk({
           ...question,
           press: 'update-youtube',
@@ -221,6 +220,7 @@ function Screen({ projectId, model, live, canFinish = false }: Props) {
         return { ok: true }
       },
       'Compared with YouTube',
+      asks ? 'update-youtube' : 'compare-youtube',
     )
   }
 
@@ -316,7 +316,7 @@ function Screen({ projectId, model, live, canFinish = false }: Props) {
         pick(null)
         return setMovingKey(null)
       case 'update-youtube':
-        return void compare()
+        return void compare(true)
     }
     const question = questionFor(press, input, live)
     if (question) setAsk({ ...question, press, run: () => perform(press) })
@@ -379,7 +379,27 @@ function Screen({ projectId, model, live, canFinish = false }: Props) {
             </header>
             <div className="flex flex-col gap-6 p-5">
               {after ? (
-                <section aria-label="On YouTube" />
+                <AfterUpload
+                  {...stepProps}
+                  projectId={projectId}
+                  now={now}
+                  moving={moving}
+                  onMove={() => {
+                    dropQuestion()
+                    setNotice(null)
+                    setMovingKey(key)
+                  }}
+                  picked={usable}
+                  onPick={pick}
+                  offered={current.main?.press ?? null}
+                  unsaved={unsaved.has(key)}
+                  comparison={comparison}
+                  onCompare={() => {
+                    dropQuestion()
+                    void compare(false)
+                  }}
+                  onCloseComparison={ask ? null : () => setComparison(null)}
+                />
               ) : step === 'text' ? (
                 <TextStep {...stepProps} projectId={projectId} />
               ) : step === 'thumbnails' ? (
@@ -393,10 +413,10 @@ function Screen({ projectId, model, live, canFinish = false }: Props) {
                   moving={false}
                 />
               )}
-              {comparison ? <YoutubeTexts comparison={comparison} /> : null}
+              {view.stage === 'before' ? <WentWrong {...stepProps} /> : null}
             </div>
             <ActionBar
-              bar={barOf(input)}
+              bar={current}
               ask={ask}
               notice={notice}
               runner={runner}

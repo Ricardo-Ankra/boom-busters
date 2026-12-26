@@ -115,8 +115,16 @@ const checkLabel = (gaps: number) =>
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`
 
+function OnePart(props: StepProps & { written: boolean }) {
+  return (
+    <Folded label={props.written ? 'Write one part again' : 'Write one part yourself'}>
+      <PartTools {...props} />
+    </Folded>
+  )
+}
+
 /** Each part of the text by itself: written again by the app, or by the owner. */
-export function OnePart({ written, ...props }: StepProps & { written: boolean }) {
+export function PartTools({ written, ...props }: StepProps & { written: boolean }) {
   const { item, model, view, live, runner, disabled } = props
   const { act, pressed } = runner
   const press = usePress()
@@ -140,7 +148,7 @@ export function OnePart({ written, ...props }: StepProps & { written: boolean })
   const shared = { live, runner }
 
   return (
-    <Folded label={written ? 'Write one part again' : 'Write one part yourself'}>
+    <>
       {withTitles ? (
         <div className="flex flex-wrap items-center gap-2">
           <Input
@@ -232,6 +240,6 @@ export function OnePart({ written, ...props }: StepProps & { written: boolean })
         ) : null}
       </div>
       {unsaved ? <Note>Save or undo your changes first.</Note> : null}
-    </Folded>
+    </>
   )
 }

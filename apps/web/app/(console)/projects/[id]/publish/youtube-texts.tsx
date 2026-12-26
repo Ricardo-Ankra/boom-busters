@@ -1,9 +1,15 @@
+'use client'
+
+import * as React from 'react'
 import type { VideoText, YoutubeTextComparison } from '@/lib/video-text'
 
 /** What YouTube has now beside what the app would put there (decision 575). */
 export function YoutubeTexts({ comparison }: { comparison: YoutubeTextComparison }) {
+  // The press can come from the bar while this part is out of sight.
+  const top = React.useRef<HTMLDivElement>(null)
+  React.useEffect(() => top.current?.scrollIntoView?.({ block: 'start' }), [])
   return (
-    <div className="flex flex-col gap-3">
+    <div ref={top} className="flex scroll-mt-4 flex-col gap-3">
       <div className="grid gap-3 md:grid-cols-2">
         <TextColumn heading="On YouTube now" text={comparison.live} />
         <TextColumn heading="From the app" text={comparison.next} />
