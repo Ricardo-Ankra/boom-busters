@@ -10,7 +10,7 @@ import {
   latestTalkingPointSet,
   unstampTalkingPointSet,
 } from '@boom-busters/db'
-import { SHORT_RULES, UlidSchema } from '@boom-busters/schemas'
+import { shortRulesFor, talkingPointSetFormat, UlidSchema } from '@boom-busters/schemas'
 import { revalidatePath } from 'next/cache'
 import { auth } from '@/auth'
 import { events } from '@/inngest/events'
@@ -182,7 +182,8 @@ export async function addTalkingPoint(projectId: string, note: string): Promise<
   await requireOwner()
   if (!(await ownedProject(projectId))) return { ok: false, error: 'Unknown project' }
   const latest = await latestTalkingPointSet(db, projectId)
-  if (latest && latest.points.length >= SHORT_RULES.pointsMax) {
+  const { pointsMax } = shortRulesFor(talkingPointSetFormat(latest?.points ?? []))
+  if (latest && latest.points.length >= pointsMax) {
     return {
       ok: false,
       error:
@@ -221,11 +222,12 @@ export async function removeTalkingPoint(
   const removed = latest?.points.find((point) => point.id === pointId)
   if (!latest || !removed)
     return { ok: false, error: 'That talking point is no longer in the set.' }
-  if (latest.points.length <= SHORT_RULES.pointsMin) {
+  const { pointsMin } = shortRulesFor(talkingPointSetFormat(latest.points))
+  if (latest.points.length <= pointsMin) {
     return {
       ok: false,
       error:
-        `A set needs at least ${SHORT_RULES.pointsMin} talking points. ` +
+        `A set needs at least ${pointsMin} talking point${pointsMin === 1 ? '' : 's'}. ` +
         'Redo one instead of removing it.',
     }
   }

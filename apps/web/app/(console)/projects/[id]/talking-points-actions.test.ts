@@ -394,6 +394,45 @@ describeDb('talking points actions', () => {
     })
   })
 
+  describe('the limits of a study set', () => {
+    async function proposeStudies(count: number) {
+      return insertTalkingPointSet(db, {
+        projectId: FIXTURE_PROJECT_ID,
+        scriptVersion: 1,
+        points: Array.from({ length: count }, (_, i) => ({
+          ...point(i + 1),
+          format: 'study' as const,
+          study: `Researchers ${i + 1} tested something.`,
+        })),
+        note: null,
+      })
+    }
+
+    it('lets a set of two go down to one, and not to none', async () => {
+      await proposeStudies(2)
+
+      expect(await removeTalkingPoint(FIXTURE_PROJECT_ID, ids[1]!)).toEqual({ ok: true })
+      expect((await latestTalkingPointSet(db, FIXTURE_PROJECT_ID))?.points).toHaveLength(1)
+
+      expect(await removeTalkingPoint(FIXTURE_PROJECT_ID, ids[0]!)).toEqual({
+        ok: false,
+        error: 'A set needs at least 1 talking point. Redo one instead of removing it.',
+      })
+      expect((await latestTalkingPointSet(db, FIXTURE_PROJECT_ID))?.points).toHaveLength(1)
+    })
+
+    it('keeps a story set at three', async () => {
+      await insertTalkingPointSet(db, {
+        projectId: FIXTURE_PROJECT_ID,
+        scriptVersion: 1,
+        points: [1, 2, 3].map((n) => ({ ...point(n), format: 'story' as const })),
+        note: null,
+      })
+
+      expect((await removeTalkingPoint(FIXTURE_PROJECT_ID, ids[0]!)).ok).toBe(false)
+    })
+  })
+
   describe('removeTalkingPoint', () => {
     it('writes a new version without the point, noted, with contiguous order', async () => {
       await propose(4)

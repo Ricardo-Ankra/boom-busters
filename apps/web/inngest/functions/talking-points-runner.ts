@@ -15,14 +15,21 @@ import {
 import type { Repair, TalkingPointsRedo } from '@boom-busters/providers'
 import {
   BudgetExceededError,
+  filmShortFormat,
   newId,
   OutlineSchema,
   parseEventData,
   serialiseError,
-  SHORT_RULES,
+  shortRulesFor,
+  talkingPointSetFormat,
   talkingPointSetIssues,
 } from '@boom-busters/schemas'
-import type { NoticeTarget, TalkingPoint, TalkingPointDraft } from '@boom-busters/schemas'
+import type {
+  NoticeTarget,
+  ShortFormat,
+  TalkingPoint,
+  TalkingPointDraft,
+} from '@boom-busters/schemas'
 import { NonRetriableError } from 'inngest'
 import { db } from '@/lib/db'
 import { completeForProject } from '@/lib/answer-call'
@@ -48,6 +55,10 @@ import { budgetGateData, markStageFailed, type GateContext } from '../lib/gates'
  * whole set again, `one` replaces a single point and keeps its order, `add`
  * appends one. Nothing is voiced or bought here; only the proposal call costs.
  *
+ * A new set takes its format from the film: studies for one that explains,
+ * story points for any other. `one` and `add` keep the current set's, so a set
+ * never mixes the two.
+ *
  * One step does the whole of it, load to insert: Inngest replays a finished
  * step's result, so nothing a later step needs is read outside it, and the
  * paid call and the row it pays for are never separated by a retry.
@@ -61,7 +72,7 @@ const FUNCTION_ID = 'talking-points-runner'
 type Request = ReturnType<typeof parseEventData<'shorts/points.requested'>>
 
 type Proposed =
-  | { ok: true; version: number }
+  | { ok: true; version: number; format?: ShortFormat }
   | { ok: false; gate: Record<string, unknown> }
   | { ok: false; refused: string }
 
@@ -70,8 +81,12 @@ function mockSinglePoint(
   request: Request,
   current: readonly TalkingPoint[],
   chapters: readonly { index: number; title: string; contentMd: string }[],
+  format: ShortFormat | undefined,
 ): TalkingPointDraft {
-  const base = mockTalkingPoints(chapters)[0]!
+  const base = mockTalkingPoints(chapters, format)[0]!
+  // A study set refuses two points on one study, so each stand-in names its own.
+  const study = (kind: string, order: number) =>
+    format === 'study' ? { study: `MOCK ${kind} STUDY ${order}: what else was tested.` } : {}
   if (request.mode === 'one') {
     const old = current.find((point) => point.id === request.pointId)!
     const { id: _id, ...fields } = old
@@ -81,6 +96,7 @@ function mockSinglePoint(
       question: `MOCK REPLACEMENT QUESTION ${old.order}: what does this stand-in ask instead?`,
       payoff: `MOCK REPLACEMENT PAYOFF ${old.order}: the stand-in answer.`,
       hook: `MOCK REPLACEMENT HOOK ${old.order}: a stand-in first line.`,
+      ...study('REPLACEMENT', old.order),
     }
   }
   const order = current.length + 1
@@ -89,13 +105,14 @@ function mockSinglePoint(
   const lead = [...chapters].sort((a, b) => leads(a.index) - leads(b.index))[0]?.index ?? 0
   return {
     ...base,
-    type: 'incomplete-mechanism',
+    type: format === 'study' ? 'result-first' : 'incomplete-mechanism',
     title: `MOCK ADDITION ${order}`,
     question: `MOCK ADDITION QUESTION ${order}: what does this extra stand-in ask?`,
     payoff: `MOCK ADDITION PAYOFF ${order}: the stand-in answer.`,
     hook: `MOCK ADDITION HOOK ${order}: a stand-in first line.`,
     sourceChapters: [lead],
     order,
+    ...study('ADDITION', order),
   }
 }
 
@@ -165,10 +182,11 @@ export const talkingPointsRunner = inngest.createFunction(
       }
 
       // Refused before the call: an answer to a full set would be bought and thrown away.
-      if (request.mode === 'add' && current.length >= SHORT_RULES.pointsMax) {
+      const { pointsMax } = shortRulesFor(talkingPointSetFormat(current))
+      if (request.mode === 'add' && current.length >= pointsMax) {
         return {
           ok: false,
-          refused: `the set already has ${current.length} talking points, the most allowed is ${SHORT_RULES.pointsMax}`,
+          refused: `the set already has ${current.length} talking points, the most allowed is ${pointsMax}`,
         }
       }
 
@@ -179,17 +197,23 @@ export const talkingPointsRunner = inngest.createFunction(
 
       // Read here, inside the step, before any mock branch: an incomplete frozen bible sends nothing.
       const frozen = requireCompleteBible(await channelForProject(db, projectId))
+      // A set with no format is from before there were two, and stays that way
+      // when one of its points is replaced or one is added.
+      const format =
+        request.mode === 'all' || current.length === 0
+          ? filmShortFormat(frozen.format.intent, frozen.bible)
+          : talkingPointSetFormat(current)
       let drafts: TalkingPointDraft[]
       let repairs: Repair[] = []
       if (mockProvidersEnabled()) {
         drafts =
           request.mode === 'all'
-            ? mockTalkingPoints(chapterSources)
-            : [mockSinglePoint(request, current, chapterSources)]
+            ? mockTalkingPoints(chapterSources, format)
+            : [mockSinglePoint(request, current, chapterSources, format)]
       } else {
         const redo: TalkingPointsRedo | undefined =
           request.mode === 'all'
-            ? current.length > 0
+            ? current.length > 0 && !request.fresh
               ? { mode: 'all', note: request.note, current }
               : undefined
             : request.mode === 'one'
@@ -205,6 +229,7 @@ export const talkingPointsRunner = inngest.createFunction(
               claims: (await scriptableClaims(db, projectId)).map((claim) => claim.text),
               ...(tension ? { tension } : {}),
               ...(redo ? { redo } : {}),
+              ...(format ? { format } : {}),
             },
             request.mode === 'all' ? 'set' : 'single',
             chapterSources.length,
@@ -220,18 +245,21 @@ export const talkingPointsRunner = inngest.createFunction(
         }
       }
 
+      // The stored format is the app's: a mock or a model never decides it.
+      const stored = drafts.map((draft) => ({ ...draft, ...(format ? { format } : {}) }))
       const merged: TalkingPoint[] =
         request.mode === 'all'
-          ? drafts.map((draft) => ({ id: newId(), ...draft }))
+          ? stored.map((draft) => ({ id: newId(), ...draft }))
           : request.mode === 'one'
             ? current.map((point) =>
                 point.id === request.pointId
-                  ? { id: newId(), ...drafts[0]!, order: point.order }
+                  ? { id: newId(), ...stored[0]!, order: point.order }
                   : point,
               )
-            : [...current, { id: newId(), ...drafts[0]!, order: current.length + 1 }]
+            : [...current, { id: newId(), ...stored[0]!, order: current.length + 1 }]
 
-      const issues = talkingPointSetIssues(merged, chapterSources.length)
+      // The whole set is checked, so a new point cannot repeat a study already in it.
+      const issues = talkingPointSetIssues(merged, chapterSources.length, format)
       if (issues.length > 0) return { ok: false, refused: issues.join('; ') }
 
       const row = await insertTalkingPointSet(db, {
@@ -241,7 +269,7 @@ export const talkingPointsRunner = inngest.createFunction(
         note: request.note,
       })
       await recordRepairs(target, repairs)
-      return { ok: true, version: row.version }
+      return { ok: true, version: row.version, ...(format ? { format } : {}) }
     }
 
     if (!proposed.ok && 'gate' in proposed) {

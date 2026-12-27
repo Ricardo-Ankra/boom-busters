@@ -285,7 +285,13 @@ export const ShortsRenderRequestedSchema = z.object({
  * stage at the points review.
  */
 export const ShortsPointsRequestedSchema = z.discriminatedUnion('mode', [
-  z.object({ ...projectRef, mode: z.literal('all'), note: z.string().nullable() }),
+  z.object({
+    ...projectRef,
+    mode: z.literal('all'),
+    note: z.string().nullable(),
+    /** Proposes from nothing: the current set is not shown to the model. */
+    fresh: z.boolean().optional(),
+  }),
   z.object({
     ...projectRef,
     mode: z.literal('one'),

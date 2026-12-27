@@ -47,6 +47,7 @@ function pointCard(n: number, over: Partial<TalkingPointCard> = {}): TalkingPoin
     id: `01HQ0000000000000000000P0${n}`,
     type: 'forensic-breakdown',
     typeLabel: 'Forensic breakdown',
+    study: null,
     title: `Point ${n} title`,
     question: `What did the auditors miss in year ${n}?`,
     payoff: `They never tested the cash balances in year ${n}.`,
@@ -115,6 +116,30 @@ describe('TalkingPointsScreen', () => {
     expect(first.getByText(/The missing number/)).toBeTruthy()
     expect(first.getByText(/The refusal/)).toBeTruthy()
     expect(within(cards[1]!).getByText('Contrarian thesis')).toBeTruthy()
+  })
+
+  it('shows a study card with its study line and a Study badge', () => {
+    render(
+      <TalkingPointsScreen
+        projectId={PROJECT}
+        model={model({
+          points: [
+            pointCard(1, {
+              type: 'result-first',
+              typeLabel: 'Study',
+              study: 'Two psychologists tested first glances.',
+            }),
+          ],
+        })}
+      />,
+    )
+
+    const card = within(screen.getByRole('article'))
+    expect(card.getByText('Study')).toBeTruthy()
+    expect(card.getByText('Study:')).toBeTruthy()
+    expect(card.getByText(/Two psychologists tested first glances/)).toBeTruthy()
+    expect(screen.queryByText('Result first')).toBeNull()
+    expect(screen.queryByText(/contrarian/i, { selector: 'p:not(li p)' })).toBeNull()
   })
 
   it('shows the hook, and the formula beside it only when one is set (decision 537)', () => {

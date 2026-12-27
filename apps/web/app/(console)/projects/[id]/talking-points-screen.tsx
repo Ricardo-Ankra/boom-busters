@@ -43,6 +43,8 @@ export function TalkingPointsScreen({
   const [note, setNote] = React.useState('')
   const locked = model.busy || acting
   const hasPoints = model.points.length > 0
+  // A study set has no types, so the example note must not speak of them.
+  const studies = model.points.some((point) => point.study !== null)
 
   return (
     <div className="flex flex-col gap-4">
@@ -95,7 +97,9 @@ export function TalkingPointsScreen({
           className={NOTE_BOX}
         />
         <p className="text-[12px] text-[var(--color-text-muted)]">
-          For example &quot;make one about the auditors&quot; or &quot;fewer contrarian ones&quot;.
+          {studies
+            ? 'For example "add the study about first impressions" or "lead with the most surprising one".'
+            : 'For example "make one about the auditors" or "fewer contrarian ones".'}{' '}
           The note goes with Redo talking points and with Add a point.
         </p>
         <div className="flex flex-wrap gap-2">
@@ -199,6 +203,7 @@ function PointCard({
           <CardTitle className="text-[15px]">{point.title}</CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col gap-2 text-[13px]">
+          {point.study === null ? null : <Field label="Study">{point.study}</Field>}
           <Field label="Question">{point.question}</Field>
           <Field label="Hook">
             {point.hook}

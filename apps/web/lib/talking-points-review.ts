@@ -57,6 +57,8 @@ export interface TalkingPointCard {
   hook: string
   /** The Short hook formula the hook follows; empty when none was named. */
   hookFormula: string
+  /** A study point's study in one line; null for a point that names none. */
+  study: string | null
   order: number
   sourceChapters: ChapterRef[]
   bridgeChapters: ChapterRef[]
@@ -90,13 +92,15 @@ export function talkingPointCards(
     .map((point) => ({
       id: point.id,
       type: point.type,
-      typeLabel: SHORT_TYPE_LABELS[point.type],
+      // A study point's stored type is a filler, so it is never worded.
+      typeLabel: point.format === 'study' ? 'Study' : SHORT_TYPE_LABELS[point.type],
       title: point.title,
       question: point.question,
       payoff: point.payoff,
       bridge: point.bridge,
       hook: point.hook,
       hookFormula: point.hookFormula,
+      study: point.study ?? null,
       order: point.order,
       sourceChapters: named(point.sourceChapters),
       bridgeChapters: named(point.bridgeChapters),

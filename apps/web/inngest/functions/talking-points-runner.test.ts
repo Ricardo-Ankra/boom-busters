@@ -27,6 +27,7 @@ import {
   talkingPointSetIssues,
 } from '@boom-busters/schemas'
 import type { TalkingPoint } from '@boom-busters/schemas'
+import type * as Db from '@boom-busters/db'
 import { InngestTestEngine } from '@inngest/test'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { FROZEN_BIBLE_INCOMPLETE_MESSAGE } from '@/lib/bible-gate'
@@ -43,6 +44,14 @@ import { talkingPointsRunner } from './talking-points-runner'
 
 const callLlm = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/llm', () => ({ callLlm }))
+
+// The real query unless a test hands in a film that explains.
+const channelForProject = vi.hoisted(() => vi.fn())
+vi.mock('@boom-busters/db', async (importOriginal) => {
+  const actual = await importOriginal<typeof Db>()
+  channelForProject.mockImplementation(actual.channelForProject)
+  return { ...actual, channelForProject: (...args: unknown[]) => channelForProject(...args) }
+})
 
 const describeDb = requireTestDatabase() ? describe : describe.skip
 
@@ -101,6 +110,25 @@ async function storeMockSet(count = 3): Promise<TalkingPoint[]> {
   return points
 }
 
+/** The fixture's channel read as one whose films explain: a tension format on a science bible. */
+async function scienceTensionFilm(): Promise<void> {
+  const actual = await vi.importActual<typeof Db>('@boom-busters/db')
+  channelForProject.mockImplementation(async (...args: unknown[]) => {
+    const channel = await actual.channelForProject(args[0] as never, args[1] as string)
+    return {
+      ...channel,
+      format: { ...channel.format, intent: 'tension' },
+      bible: { ...channel.bible, researchProfile: 'science' },
+    }
+  })
+}
+
+const latestPoints = async (): Promise<TalkingPoint[]> =>
+  (await latestTalkingPointSet(db, FIXTURE_PROJECT_ID))!.points
+
+/** The request the model was sent on its first call, as one string. */
+const sentRequest = (): string => JSON.stringify(callLlm.mock.calls[0])
+
 describeDb('talking-points-runner', () => {
   let engine: InngestTestEngine
 
@@ -108,6 +136,8 @@ describeDb('talking-points-runner', () => {
     engine = new InngestTestEngine({ function: talkingPointsRunner })
     vi.clearAllMocks()
     callLlm.mockReset()
+    const actual = await vi.importActual<typeof Db>('@boom-busters/db')
+    channelForProject.mockImplementation(actual.channelForProject)
     await seed(db)
     await truncateRunMirror(db)
     forgetRunRows()
@@ -318,5 +348,89 @@ describeDb('talking-points-runner', () => {
     } finally {
       vi.unstubAllEnvs()
     }
+  })
+
+  describe('the format of a set', () => {
+    it('stores studies for a film that explains, and keeps them on a redo and an add', async () => {
+      await scienceTensionFilm()
+
+      await engine.execute({ events: eventFor({ mode: 'all', note: null }) })
+
+      const first = await latestPoints()
+      for (const point of first) {
+        expect(point).toMatchObject({ format: 'study' })
+        expect(point.study).toBeTruthy()
+      }
+
+      await engine.execute({
+        events: eventFor({ mode: 'one', pointId: first[1]!.id, note: null }),
+      })
+      await engine.execute({ events: eventFor({ mode: 'add', note: null }) })
+
+      const after = await latestPoints()
+      expect(after).toHaveLength(4)
+      expect(after.map((p) => p.format)).toEqual(Array(4).fill('study'))
+      expect(new Set(after.map((p) => p.study)).size).toBe(4)
+      expect(talkingPointSetIssues(after, 3, 'study')).toEqual([])
+    })
+
+    it('stores story for any other film', async () => {
+      await engine.execute({ events: eventFor({ mode: 'all', note: null }) })
+
+      expect((await latestPoints()).map((p) => p.format)).toEqual(Array(3).fill('story'))
+    })
+
+    it('leaves a set with no format without one, even on a film that now explains', async () => {
+      await scienceTensionFilm()
+      const before = await storeMockSet()
+
+      await engine.execute({
+        events: eventFor({ mode: 'one', pointId: before[0]!.id, note: null }),
+      })
+      await engine.execute({ events: eventFor({ mode: 'add', note: null }) })
+
+      const after = await latestPoints()
+      expect(after).toHaveLength(4)
+      expect(after.filter((p) => p.format !== undefined || p.study !== undefined)).toEqual([])
+    })
+
+    it('asks again when a study point names no study', async () => {
+      vi.stubEnv('MOCK_PROVIDERS', '')
+      try {
+        await scienceTensionFilm()
+        const good = mockTalkingPoints(CHAPTER_ROWS, 'study')
+        callLlm.mockResolvedValueOnce({
+          text: JSON.stringify({ points: good.map(({ study: _study, ...rest }) => rest) }),
+        })
+        callLlm.mockResolvedValueOnce({ text: JSON.stringify({ points: good }) })
+
+        const { result } = await engine.execute({ events: eventFor({ mode: 'all', note: null }) })
+
+        expect(result).toMatchObject({ outcome: 'proposed', version: 1 })
+        expect(callLlm).toHaveBeenCalledTimes(2)
+        expect((await latestPoints()).every((p) => p.study !== undefined)).toBe(true)
+      } finally {
+        vi.unstubAllEnvs()
+      }
+    })
+
+    it('proposes afresh with no redo block, although a set exists', async () => {
+      vi.stubEnv('MOCK_PROVIDERS', '')
+      try {
+        await scienceTensionFilm()
+        await storeMockSet()
+        callLlm.mockResolvedValueOnce({
+          text: JSON.stringify({ points: mockTalkingPoints(CHAPTER_ROWS, 'study') }),
+        })
+
+        await engine.execute({ events: eventFor({ mode: 'all', note: null, fresh: true }) })
+
+        expect(sentRequest()).not.toContain('This is a redo')
+        expect(sentRequest()).not.toContain('POINT 1')
+        expect((await latestPoints()).map((p) => p.format)).toEqual(Array(3).fill('study'))
+      } finally {
+        vi.unstubAllEnvs()
+      }
+    })
   })
 })

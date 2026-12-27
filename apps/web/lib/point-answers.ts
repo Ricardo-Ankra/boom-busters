@@ -30,7 +30,7 @@ export async function proposeTalkingPointsWith(
 ): Promise<{ points: TalkingPointDraft[]; repairs: Repair[] }> {
   const answer = await callForAnswer({
     request: buildTalkingPointsRequest(input),
-    parse: (text, note) => parseTalkingPoints(text, chapterCount, expect, note),
+    parse: (text, note) => parseTalkingPoints(text, chapterCount, expect, note, input.format),
     complete,
   })
   const points = answerOrStop(answer, 'The talking points could not be proposed')

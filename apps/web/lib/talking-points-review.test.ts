@@ -90,6 +90,22 @@ describe('talkingPointCards', () => {
     expect(talkingPointCards([point(1, { type })], chapters)[0]!.typeLabel).toBe(label)
   })
 
+  it('calls a study card a study and carries its study line', () => {
+    const [study, plain] = talkingPointCards(
+      [
+        point(1, {
+          type: 'result-first',
+          format: 'study',
+          study: 'Who ran it and what it tested.',
+        }),
+        point(2),
+      ],
+      chapters,
+    )
+    expect(study).toMatchObject({ typeLabel: 'Study', study: 'Who ran it and what it tested.' })
+    expect(plain).toMatchObject({ typeLabel: 'Forensic breakdown', study: null })
+  })
+
   it('names a chapter the script no longer has by its number', () => {
     const cards = talkingPointCards([point(1, { sourceChapters: [7] })], chapters)
     expect(cards[0]!.sourceChapters[0]!.title).toBe('Chapter 8')
