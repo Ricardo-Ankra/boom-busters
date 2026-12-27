@@ -311,6 +311,8 @@ describe('hookIssues (decision 537)', () => {
   })
 })
 
+const CURIOSITY_RULE = `- It makes a stranger want to hear the rest. Lead with whichever is strangest in this study: the test itself, what the researchers needed to find out and why, or the most shocking thing that happened. An opening that only describes the set-up is not enough: "Students watched thirteen teachers and said how warm they seemed" gives nobody a reason to stay.`
+
 describe('mockPointScript', () => {
   it('has one paragraph per phase, 110 words, starting MOCK SHORT', () => {
     const mock = mockPointScript(point)
@@ -423,6 +425,12 @@ describe('the point script request of a format', () => {
       expect(system).toContain(part)
     }
     expect(system).toContain(STUDY_OPENING_RULES)
+    // The owner's main request: the opening has to make a stranger curious, and
+    // that rule is read before the ones about what the opening may not do.
+    expect(STUDY_OPENING_RULES.split('\n')[0]).toBe(CURIOSITY_RULE)
+    expect(system).toContain(
+      'phase "hook": the shocking claim, the test or the question that makes a stranger want the answer, clear on its own, by the opening rules below.',
+    )
     expect(system).toContain(STUDY_MODEL_SCRIPT)
     expect(system).toContain('Strangers watched a teacher for thirty seconds')
     expect(system).toContain('never copy its subject or its wording')

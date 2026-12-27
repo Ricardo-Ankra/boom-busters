@@ -391,6 +391,7 @@ describe('a rewrite with a format', () => {
 
   it("carries the format's opening rules and last-part rules", () => {
     expect(ask('study', 0)).toContain('It says what was judged')
+    expect(ask('study', 0)).toContain('It makes a stranger want to hear the rest.')
     expect(ask('story', 0)).toContain('The first sentence is 4 to 9 words')
     expect(ask('story', 0)).toContain('may take a second sentence')
     expect(ask('study', 4)).toContain('What it means')

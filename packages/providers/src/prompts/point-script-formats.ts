@@ -10,7 +10,8 @@ import { shortTellingRules } from './short-telling'
  * Short with no format is written from the prompt in `point-script.ts`.
  */
 
-export const STUDY_OPENING_RULES = `- One or two sentences, 30 words at most in all.
+export const STUDY_OPENING_RULES = `- It makes a stranger want to hear the rest. Lead with whichever is strangest in this study: the test itself, what the researchers needed to find out and why, or the most shocking thing that happened. An opening that only describes the set-up is not enough: "Students watched thirteen teachers and said how warm they seemed" gives nobody a reason to stay.
+- One or two sentences, 30 words at most in all.
 - A statement, or a question. A question must be one the Short answers.
 - It names who was involved and what they saw or did, so it makes sense to someone who knows nothing.
 - It says what was judged, never only that it was measured: "Their impressions of that teacher closely matched those of the students who'd had them all semester", never "Their scores matched". The opening never says score, scores, scored, ratings, accuracy or correlation, and speaks no decimal such as "point seven six".
@@ -76,7 +77,7 @@ function studyInstructions(): string {
   return `Write the narration for ${length('study')}, about one study: the talking point in the message. Tell that one study. A second is mentioned only if the first cannot be understood without it.
 
 One paragraph per phase, in this order:
-1. ${part('hook')}: the shocking claim or the question, clear on its own, by the opening rules below. Open on the point's opening draft unless it breaks one. No greeting, no channel name, no "in this video".
+1. ${part('hook')}: the shocking claim, the test or the question that makes a stranger want the answer, clear on its own, by the opening rules below. Open on the point's opening draft unless it breaks one. No greeting, no channel name, no "in this video".
 2. ${part('stakes')}: what the researchers wanted to find out and why, and how they set it up.
 3. ${part('delivery')}: who took part, what they saw or did, and what they were asked.
 4. ${part('resolution')}: what anyone would expect, then the result, joined by but.

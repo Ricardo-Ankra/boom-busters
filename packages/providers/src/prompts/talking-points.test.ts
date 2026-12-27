@@ -277,6 +277,7 @@ describe('the talking-points request for a study film', () => {
   it("carries the opening rules and the bible's formulas as ideas", () => {
     const { system } = formatted('study')
     expect(system).toContain(STUDY_OPENING_RULES)
+    expect(system).toContain('It makes a stranger want to hear the rest.')
     expect(system).toContain(shortHookFormulas(FIRST_CHANNEL_IN_USE))
     expect(system.replace(/\s+/g, ' ')).toContain('as ideas')
     expect(system).not.toContain('draft three hooks')
