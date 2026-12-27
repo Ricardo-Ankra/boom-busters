@@ -80,14 +80,28 @@ async function stillAtScripts(projectId: string): Promise<boolean> {
   return (await getProject(db, projectId))?.shortsPhase === 'scripts'
 }
 
-/** Takes the `drafting` mark off the stored script: its words are now the ones to read. */
-async function markRead(projectId: string, pointId: string): Promise<void> {
+/**
+ * Takes the `drafting` mark off the stored script: its words are now the ones to
+ * read. False when the point has no script stored. `unfinished` says the run
+ * stopped here, so a formatted script with no cold read on it was never read,
+ * which the screen says as it does of a read that was skipped.
+ */
+async function markRead(
+  projectId: string,
+  pointId: string,
+  { unfinished = false } = {},
+): Promise<boolean> {
   const row = await shortForPoint(db, projectId, pointId)
   const stored = PointScriptRecordSchema.safeParse(row?.pointScript)
-  if (!stored.success || !stored.data.drafting) return
+  if (!stored.success || stored.data.pointId !== pointId) return false
+  if (!stored.data.drafting) return true
   const script = { ...stored.data }
   delete script.drafting
+  if (unfinished && script.format && !script.coldRead) {
+    script.coldRead = { state: 'skipped', open: [] }
+  }
   await savePointProgress({ projectId, pointId, script })
+  return true
 }
 
 type Loaded = { state: 'exists' } | { state: 'unknown' } | { state: 'write'; point: TalkingPoint }
@@ -110,10 +124,14 @@ export const pointScriptRunner = inngest.createFunction(
       const pointId = event.data.event.data['pointId']
       if (typeof projectId !== 'string' || typeof pointId !== 'string') return
       if (!(await stillAtScripts(projectId))) return
-      await recordSkip(
-        { projectId, subject: 'short', subjectId: pointId },
-        `The Short was skipped: writing its script stopped: ${error.message}`,
-      )
+      // `write-script` stores the whole script, so a run that failed after it
+      // has one for the owner to read, and nothing was skipped.
+      if (!(await markRead(projectId, pointId, { unfinished: true }))) {
+        await recordSkip(
+          { projectId, subject: 'short', subjectId: pointId },
+          `The Short was skipped: writing its script stopped: ${error.message}`,
+        )
+      }
       await settleScripts(projectId).catch(() => false)
     },
     triggers: [events.shortsPointScriptRequested],

@@ -356,6 +356,52 @@ describeDb('point-script-runner', () => {
     expect(await stage()).toMatchObject(PARKED)
   })
 
+  const failOutright = async (pointId: string) => {
+    const { onFailure } = (
+      pointScriptRunner as unknown as {
+        opts: { onFailure: (input: unknown) => Promise<void> }
+      }
+    ).opts
+    await onFailure({
+      event: { data: { event: { data: { projectId: FIXTURE_PROJECT_ID, pointId } } } },
+      error: new Error('the database went away'),
+    })
+  }
+
+  // The run failed after `write-script`, so a whole script is there to read.
+  it.each([
+    ['study', undefined, { state: 'skipped', open: [] }],
+    ['study', { state: 'clear', open: [] }, { state: 'clear', open: [] }],
+    [undefined, undefined, undefined],
+  ] as const)(
+    'keeps a stored %s script when a run fails after writing it, cold read %o',
+    async (format, coldRead, left) => {
+      const points = await storeApprovedSet(format)
+      await storeScript(points[0]!)
+      await storeScript(points[1]!)
+      await savePointProgress({
+        projectId: FIXTURE_PROJECT_ID,
+        pointId: points[2]!.id,
+        script: PointScriptRecordSchema.parse({
+          ...mockPointScript(points[2]!),
+          scriptVersion: 1,
+          pointId: points[2]!.id,
+          ...(format ? { format } : {}),
+          ...(coldRead ? { coldRead } : {}),
+          drafting: true,
+        }),
+      })
+
+      await failOutright(POINT_IDS[2]!)
+
+      expect(await skipNotices(POINT_IDS[2]!)).toEqual([])
+      const script = await storedScript(POINT_IDS[2]!)
+      expect(script.drafting).toBeUndefined()
+      expect(script.coldRead).toEqual(left)
+      expect(await stage()).toMatchObject(PARKED)
+    },
+  )
+
   it('fails the stage when the budget refuses the script', async () => {
     await storeApprovedSet()
     vi.stubEnv('MOCK_PROVIDERS', '')
