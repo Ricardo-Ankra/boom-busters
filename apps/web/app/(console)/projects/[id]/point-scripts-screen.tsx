@@ -5,9 +5,11 @@ import { useRouter } from 'next/navigation'
 import { Loader2, Save } from 'lucide-react'
 import type { Notice, ShortPhase } from '@boom-busters/schemas'
 import { Notices } from '@/components/notices'
+import { ConfirmButton } from '@/components/confirm-button'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import type { PointScriptCard, PointScriptsModel } from '@/lib/point-scripts-review'
+import { shownScripts } from '@/lib/point-scripts-shown'
 import { formatRuntime } from '@/lib/short-length'
 import { approvePointScripts, writePointScriptAgain } from './point-scripts-actions'
 import { rewritePointScript, savePointScript } from './point-studio-actions'
@@ -30,7 +32,11 @@ const AREA_CLASS =
 
 /** A paragraph as typed, with the stored words it was typed over. */
 type Edit = { base: string; text: string }
-type Edits = Record<string, Record<number, Edit>>
+/** By point, then by the paragraph typed in: its place and part (`keyOf`). */
+type Edits = Record<string, Record<string, Edit>>
+
+/** Both, so words typed in one part are never laid over another after a rewrite. */
+const keyOf = (index: number, phase: ShortPhase): string => `${index}-${phase}`
 
 /** The save trims, so words that differ only at the ends are the same words. */
 const sameWords = (a: string, b: string): boolean => a.trim() === b.trim()
@@ -45,21 +51,32 @@ function withoutSaved(edits: Edits, cards: readonly PointScriptCard[]): Edits {
   for (const [pointId, typed] of Object.entries(edits)) {
     const stored = cards.find((card) => card.pointId === pointId)?.paragraphs
     kept[pointId] = {}
-    for (const [index, edit] of Object.entries(typed)) {
-      const now = stored?.[Number(index)]?.text
+    for (const [key, edit] of Object.entries(typed)) {
+      const now = stored?.find((paragraph, index) => keyOf(index, paragraph.phase) === key)?.text
       const moved = now !== undefined && now !== edit.base
       if (moved && (sameWords(edit.text, now) || sameWords(edit.text, edit.base))) changed = true
-      else kept[pointId][Number(index)] = edit
+      else kept[pointId][key] = edit
     }
   }
   return changed ? kept : edits
 }
 
-const isDirty = (card: PointScriptCard, typed: Record<number, Edit> | undefined): boolean =>
+const isDirty = (card: PointScriptCard, typed: Record<string, Edit> | undefined): boolean =>
   card.paragraphs.some((paragraph, index) => {
-    const edit = typed?.[index]
+    const edit = typed?.[keyOf(index, paragraph.phase)]
     return edit !== undefined && !sameWords(edit.text, paragraph.text)
   })
+
+/** Typed words whose paragraph a rewrite elsewhere has removed or moved to another part. */
+function stranded(
+  card: PointScriptCard,
+  typed: Record<string, Edit> | undefined,
+): [string, Edit][] {
+  const there = new Set(card.paragraphs.map((paragraph, index) => keyOf(index, paragraph.phase)))
+  return Object.entries(typed ?? {}).filter(
+    ([key, edit]) => !there.has(key) && !sameWords(edit.text, edit.base),
+  )
+}
 
 export function PointScriptsScreen({
   projectId,
@@ -89,7 +106,24 @@ export function PointScriptsScreen({
 
   const ready = model.cards.filter((card) => card.state === 'ready').length
   const writing = model.busy || model.cards.some((card) => card.state === 'writing')
-  const dirty = model.cards.some((card) => isDirty(card, edits[card.pointId]))
+  const dirty = model.cards.some(
+    (card) => isDirty(card, edits[card.pointId]) || stranded(card, edits[card.pointId]).length > 0,
+  )
+  const shown = shownScripts(model.cards)
+  const shorts = `${ready} ${ready === 1 ? 'Short' : 'Shorts'}`
+  const cost = `$${model.estimateUsd.toFixed(2)}`
+
+  const approve = () =>
+    act(
+      async () => {
+        const result = await approvePointScripts(projectId, shown)
+        // Refused because the stored scripts differ: show what they say now.
+        if (!result.ok) router.refresh()
+        return result
+      },
+      ready > 0 ? 'Building the Shorts' : 'Continued without them',
+      'approve',
+    )
 
   return (
     <div className="flex flex-col gap-4">
@@ -110,10 +144,21 @@ export function PointScriptsScreen({
             card={card}
             live={live}
             typed={edits[card.pointId]}
-            onType={(index, base, text) =>
+            frozen={approving}
+            onType={(key, base, text) =>
               setEdits((current) => ({
                 ...current,
-                [card.pointId]: { ...current[card.pointId], [index]: { base, text } },
+                [card.pointId]: { ...current[card.pointId], [key]: { base, text } },
+              }))
+            }
+            onDiscard={(keys) =>
+              setEdits((current) => ({
+                ...current,
+                [card.pointId]: Object.fromEntries(
+                  Object.entries(current[card.pointId] ?? {}).filter(
+                    ([key]) => !keys.includes(key),
+                  ),
+                ),
               }))
             }
             notices={notices.filter(
@@ -131,8 +176,7 @@ export function PointScriptsScreen({
         <div className="flex flex-col gap-1 text-[13px]">
           {ready > 0 ? (
             <p className="font-mono tabular-nums">
-              Estimated cost: ${model.estimateUsd.toFixed(2)} for the voice, pictures and build of{' '}
-              {ready} {ready === 1 ? 'Short' : 'Shorts'} (estimate)
+              Estimated cost: {cost} for the voice, pictures and build of {shorts} (estimate)
             </p>
           ) : (
             <p className="text-[var(--color-text-secondary)]">
@@ -145,25 +189,35 @@ export function PointScriptsScreen({
             </p>
           ) : dirty ? (
             <p className="text-[12px] text-[var(--color-text-muted)]">
-              Save or undo your edits first.
+              Save or discard your edits first.
             </p>
           ) : null}
         </div>
-        <Button
-          variant="primary"
-          size="lg"
-          disabled={approving || writing || dirty}
-          busy={pressed === 'approve'}
-          onClick={() =>
-            void act(
-              () => approvePointScripts(projectId),
-              ready > 0 ? 'Building the Shorts' : 'Continued without them',
-              'approve',
-            )
-          }
-        >
-          {ready > 0 ? 'Approve scripts' : 'Continue without these Shorts'}
-        </Button>
+        {ready > 0 ? (
+          <ConfirmButton
+            // Anything that changes what would be bought closes an open confirm.
+            key={`${shown}|${cost}|${writing}|${dirty}`}
+            label="Approve scripts"
+            confirmLabel={`Build ${shorts}`}
+            consequence={`This buys the voice, pictures and build of ${shorts}, about ${cost} (estimate).`}
+            variant="primary"
+            confirmVariant="primary"
+            size="lg"
+            disabled={approving || writing || dirty}
+            busy={pressed === 'approve'}
+            onConfirm={approve}
+          />
+        ) : (
+          <Button
+            variant="primary"
+            size="lg"
+            disabled={approving || writing || dirty}
+            busy={pressed === 'approve'}
+            onClick={() => void approve()}
+          >
+            Continue without these Shorts
+          </Button>
+        )}
       </div>
     </div>
   )
@@ -186,14 +240,19 @@ function ScriptCard({
   card,
   live,
   typed,
+  frozen,
   onType,
+  onDiscard,
   notices,
 }: {
   projectId: string
   card: PointScriptCard
   live: boolean
-  typed: Record<number, Edit> | undefined
-  onType: (index: number, base: string, text: string) => void
+  typed: Record<string, Edit> | undefined
+  /** An approval is on its way, so anything typed now would be lost. */
+  frozen: boolean
+  onType: (key: string, base: string, text: string) => void
+  onDiscard: (keys: string[]) => void
   notices: readonly Notice[]
 }) {
   const { act, busy, pressed } = useAction()
@@ -203,7 +262,10 @@ function ScriptCard({
     text,
     chapterIndex,
   }))
-  const texts = card.paragraphs.map((paragraph, index) => typed?.[index]?.text ?? paragraph.text)
+  const texts = card.paragraphs.map(
+    (paragraph, index) => typed?.[keyOf(index, paragraph.phase)]?.text ?? paragraph.text,
+  )
+  const lost = stranded(card, typed)
   const dirty = isDirty(card, typed)
   const shortId = card.shortId
 
@@ -226,6 +288,23 @@ function ScriptCard({
             </p>
           )}
           <Notices notices={notices} />
+
+          {lost.length > 0 ? (
+            <div className="flex flex-col gap-2 rounded-[8px] border border-[var(--color-warning)] p-3">
+              <p className="text-[var(--color-warning)]">
+                This script was rewritten since you typed, so these words of yours were not put into
+                it. Copy what you want to keep, then discard them.
+              </p>
+              {lost.map(([key, edit]) => (
+                <p key={key}>{edit.text}</p>
+              ))}
+              <div>
+                <Button variant="outline" onClick={() => onDiscard(lost.map(([key]) => key))}>
+                  Discard my words
+                </Button>
+              </div>
+            </div>
+          ) : null}
 
           {card.state === 'writing' ? (
             <p role="status" className="flex items-center gap-1.5 text-[var(--color-text-muted)]">
@@ -292,7 +371,10 @@ function ScriptCard({
                     value={texts[index] ?? ''}
                     rows={3}
                     maxLength={400}
-                    onChange={(event) => onType(index, paragraph.text, event.target.value)}
+                    disabled={frozen}
+                    onChange={(event) =>
+                      onType(keyOf(index, paragraph.phase), paragraph.text, event.target.value)
+                    }
                     className={AREA_CLASS}
                   />
                 </label>

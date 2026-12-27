@@ -47,7 +47,7 @@ export interface PointScriptsModel {
 }
 
 /** Said of a script with no reason on file once nothing is writing it (a budget stop, say). */
-const STOPPED = 'Writing this script stopped before it finished.'
+export const STOPPED_WRITING = 'Writing this script stopped before it finished.'
 
 export async function pointScriptsModel(
   db: Database,
@@ -97,7 +97,7 @@ export async function pointScriptsModel(
       estimatedRuntimeMs,
       overLength: ready && overShortLength(estimatedRuntimeMs, script.format),
       coldRead: ready ? (script.coldRead ?? null) : null,
-      failure: state === 'failed' ? (skip?.message ?? STOPPED) : null,
+      failure: state === 'failed' ? (skip?.message ?? STOPPED_WRITING) : null,
     })
   }
 

@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PointScriptCard } from '@/lib/point-scripts-review'
+import { shownScripts } from '@/lib/point-scripts-shown'
 import { PointScriptsScreen } from './point-scripts-screen'
 
 /**
@@ -147,7 +148,86 @@ describe('PointScriptsScreen', () => {
     ).toBeInTheDocument()
     await user.click(approve())
 
-    expect(approvePointScripts).toHaveBeenCalledWith(PROJECT)
+    // Nothing is bought on the first press.
+    expect(approvePointScripts).not.toHaveBeenCalled()
+    expect(
+      screen.getByText(/voice, pictures and build of 2 Shorts, about \$1\.25/),
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Build 2 Shorts' }))
+
+    expect(approvePointScripts).toHaveBeenCalledWith(
+      PROJECT,
+      shownScripts([card(1), card(2), failed(3)]),
+    )
+  })
+
+  it('goes back from the confirm without buying', async () => {
+    const user = userEvent.setup()
+    render(screenOf([card(1)]))
+
+    await user.click(approve())
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    expect(approve()).toBeEnabled()
+    expect(approvePointScripts).not.toHaveBeenCalled()
+  })
+
+  it('closes the confirm when the scripts change under it', async () => {
+    const user = userEvent.setup()
+    const view = render(screenOf([card(1)]))
+    await user.click(approve())
+
+    view.rerender(screenOf([card(1), card(2)]))
+
+    expect(screen.queryByRole('button', { name: 'Build 1 Short' })).toBeNull()
+    expect(approve()).toBeEnabled()
+  })
+
+  it('reads the page again when the server says the scripts changed', async () => {
+    const user = userEvent.setup()
+    approvePointScripts.mockResolvedValue({ ok: false, error: 'These scripts have changed.' })
+    render(screenOf([card(1)]))
+
+    await user.click(approve())
+    await user.click(screen.getByRole('button', { name: 'Build 1 Short' }))
+
+    await waitFor(() => expect(refresh).toHaveBeenCalled())
+  })
+
+  it('turns the text areas off while the approval is on its way', async () => {
+    const user = userEvent.setup()
+    approvePointScripts.mockReturnValue(new Promise(() => {}))
+    render(screenOf([card(1)]))
+
+    await user.click(approve())
+    await user.click(screen.getByRole('button', { name: 'Build 1 Short' }))
+
+    expect(article(1).getByRole('textbox', { name: 'Hook' })).toBeDisabled()
+  })
+
+  it.each([
+    ['is gone', paragraphs(1).slice(0, 4)],
+    [
+      'is now another part',
+      paragraphs(1).map((p, i) =>
+        i === 4 ? { ...p, phase: 'resolution' as const, label: 'What happened' } : p,
+      ),
+    ],
+  ])('keeps typed words apart when their paragraph %s', async (_, now) => {
+    const user = userEvent.setup()
+    const view = render(screenOf([card(1)]))
+    await user.type(article(1).getByRole('textbox', { name: 'What it means' }), ' More.')
+
+    view.rerender(screenOf([card(1, { paragraphs: now })]))
+
+    for (const box of article(1).getAllByRole('textbox')) {
+      expect((box as HTMLTextAreaElement).value).not.toContain('More.')
+    }
+    expect(article(1).getByText(/rewritten since you typed/)).toBeInTheDocument()
+    expect(article(1).getByText(/bridge paragraph in full\. More\./)).toBeInTheDocument()
+    expect(approve()).toBeDisabled()
+    await user.click(article(1).getByRole('button', { name: 'Discard my words' }))
+    expect(approve()).toBeEnabled()
   })
 
   it('keeps Approve off while a script is being written', () => {
@@ -257,7 +337,7 @@ describe('PointScriptsScreen', () => {
     expect(screen.queryByRole('button', { name: 'Approve scripts' })).toBeNull()
     await user.click(screen.getByRole('button', { name: 'Continue without these Shorts' }))
 
-    expect(approvePointScripts).toHaveBeenCalledWith(PROJECT)
+    expect(approvePointScripts).toHaveBeenCalledWith(PROJECT, shownScripts([failed(1)]))
   })
 
   it('reads the page again every 2.5 s while busy, and not otherwise', () => {

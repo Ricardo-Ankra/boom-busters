@@ -70,6 +70,16 @@ export async function settleScripts(projectId: string): Promise<boolean> {
   })
 }
 
+/**
+ * Whether the scripts screen is still the stage's checkpoint. Once the owner has
+ * approved, a run still in flight (after a budget stop) must not touch the
+ * point's notices: clearing the skip approval wrote would leave the stage
+ * waiting on a Short nobody builds.
+ */
+async function stillAtScripts(projectId: string): Promise<boolean> {
+  return (await getProject(db, projectId))?.shortsPhase === 'scripts'
+}
+
 /** Takes the `drafting` mark off the stored script: its words are now the ones to read. */
 async function markRead(projectId: string, pointId: string): Promise<void> {
   const row = await shortForPoint(db, projectId, pointId)
@@ -99,6 +109,7 @@ export const pointScriptRunner = inngest.createFunction(
       const projectId = event.data.event.data['projectId']
       const pointId = event.data.event.data['pointId']
       if (typeof projectId !== 'string' || typeof pointId !== 'string') return
+      if (!(await stillAtScripts(projectId))) return
       await recordSkip(
         { projectId, subject: 'short', subjectId: pointId },
         `The Short was skipped: writing its script stopped: ${error.message}`,
@@ -147,7 +158,9 @@ export const pointScriptRunner = inngest.createFunction(
     if (!drafted.ok) {
       const reason = drafted.skipped
       const ready = await step.run('point-skipped', async () => {
-        await recordSkip(target, `The Short "${point.title}" was skipped: ${reason}`)
+        if (await stillAtScripts(projectId)) {
+          await recordSkip(target, `The Short "${point.title}" was skipped: ${reason}`)
+        }
         return settleScripts(projectId)
       })
       return { projectId, pointId, outcome: 'skipped' as const, reason, stageReady: ready }
@@ -159,7 +172,7 @@ export const pointScriptRunner = inngest.createFunction(
       await markRead(projectId, pointId)
       // What the script's repairs trimmed, for the screen it is read on; the
       // build replaces it once the Short has a row of its own to carry it.
-      await recordRepairs(target, written.repairs)
+      if (await stillAtScripts(projectId)) await recordRepairs(target, written.repairs)
       return settleScripts(projectId)
     })
 

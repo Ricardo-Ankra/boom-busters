@@ -31,6 +31,7 @@ import { InngestTestEngine } from '@inngest/test'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type * as Tts from '@/lib/tts'
 import { db } from '@/lib/db'
+import { recordSkip } from '@/lib/notices'
 import { inngest } from '../client'
 import { savePointProgress } from '../lib/point-build'
 import { forgetRunRows } from '../middleware/run-mirror'
@@ -287,6 +288,44 @@ describeDb('point-script-runner', () => {
         expect.objectContaining({ kind: 'skipped', message: expect.stringContaining('no script') }),
       ])
       expect(await stage()).toMatchObject(PARKED)
+    },
+  )
+
+  it.each([
+    ['finishes a script', false],
+    ['cannot write one', true],
+  ])(
+    'leaves the notices alone when it %s after the set was approved',
+    { timeout: 180_000 },
+    async (_, unwritable) => {
+      await storeApprovedSet()
+      if (unwritable) await db.delete(scripts)
+      // A budget stop left this run in flight, and the owner approved without it.
+      await setProjectStage(db, FIXTURE_PROJECT_ID, {
+        stageStatus: 'running',
+        shortsPhase: 'review',
+      })
+      await recordSkip(
+        { projectId: FIXTURE_PROJECT_ID, subject: 'short', subjectId: POINT_IDS[2]! },
+        'Left out at approval.',
+      )
+
+      await runPoint(POINT_IDS[2]!)
+      const { onFailure } = (
+        pointScriptRunner as unknown as {
+          opts: { onFailure: (input: unknown) => Promise<void> }
+        }
+      ).opts
+      await onFailure({
+        event: {
+          data: { event: { data: { projectId: FIXTURE_PROJECT_ID, pointId: POINT_IDS[2] } } },
+        },
+        error: new Error('the database went away'),
+      })
+
+      expect(await skipNotices(POINT_IDS[2]!)).toEqual([
+        expect.objectContaining({ kind: 'skipped', message: 'Left out at approval.' }),
+      ])
     },
   )
 
