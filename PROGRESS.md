@@ -17969,9 +17969,11 @@ sound was still loud. Design:
 - [x] Two formats. A study Short (Human Psychology Explained) tells one study in
       about 55 s: Hook, Why they asked, The test, What happened, What it means.
       A story Short (Boom & Busters, and a calm psychology film) keeps its five
-      parts, at about 50 s. In both, a Short over 60 s is still built, and
-      renders only on **Render anyway**. Shorts made before this keep their old
-      rules and limits.
+      parts, at about 50 s. A study opens on the strongest curiosity it has: the
+      test itself, what the researchers needed to find out and why, or the most
+      shocking thing that happened. In both, a Short over 60 s is still built,
+      and renders only on **Render anyway**. Shorts made before this, and talking
+      points proposed before it, keep their old rules and limits.
 - [x] Every point Short's writer now gets the film's "spell it out" rules, must
       introduce a thing before mentioning it, ends on a whole sentence, and may
       use the claims behind the point's own sources as well as the script.
@@ -17981,7 +17983,8 @@ sound was still loud. Design:
       writer rewrites once; what is left shows on the card as a note.
 - [x] The stage stops at a **Scripts** screen before voice and pictures are
       bought. Edit or rewrite each script, then **Approve scripts**, which asks
-      a second time with the number of Shorts and the cost.
+      a second time with the number of Shorts and the cost. **Run the shorts
+      stage again** also goes back here when a Short still has no script.
 - [x] Sound: 700 ms between paragraphs, a clipped take is bought once more and
       faded if it is still loud, the video holds 500 ms after the last word, and
       a Graphics only Short has pictures on its last paragraph too.
@@ -18058,5 +18061,7 @@ Verification:
 
 After release (the owner's steps). The Vercel deploy carries all of it: no
 migration, no `deploy:remotion`, no broker redeploy. Do not schedule the five
-instant-dislike Shorts meanwhile. Then press **Plan these Shorts again** on that
-film, and read the scripts before approving them.
+instant-dislike Shorts meanwhile. Before planning them again, have both
+channels' live script rules read for an old loop or Short rule, once you have
+said that a read of the live database is fine. Then press **Plan these Shorts
+again** on that film, and read the scripts before approving them.
