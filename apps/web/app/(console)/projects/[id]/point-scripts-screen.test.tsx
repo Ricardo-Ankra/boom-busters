@@ -172,6 +172,25 @@ describe('PointScriptsScreen', () => {
     expect(approvePointScripts).not.toHaveBeenCalled()
   })
 
+  it('says the estimate once, and not beside an open confirm that says it', async () => {
+    const user = userEvent.setup()
+    const view = render(screenOf([card(1)]))
+    const line = () => screen.queryByText(/^Estimated cost/)
+
+    expect(line()).toHaveTextContent(
+      /^Estimated cost: \$1\.25 for the voice, pictures and build of 1 Short$/,
+    )
+    await user.click(approve())
+    expect(line()).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(line()).not.toBeNull()
+
+    // A change under the confirm closes it, so the line is back.
+    await user.click(approve())
+    view.rerender(screenOf([card(1), card(2)]))
+    expect(line()).not.toBeNull()
+  })
+
   it('closes the confirm when the scripts change under it', async () => {
     const user = userEvent.setup()
     const view = render(screenOf([card(1)]))

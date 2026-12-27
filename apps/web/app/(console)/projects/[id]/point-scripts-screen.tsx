@@ -102,6 +102,7 @@ export function PointScriptsScreen({
   const router = useRouter()
   const { act, busy: approving, pressed } = useAction()
   const [edits, setEdits] = React.useState<Edits>({})
+  const [confirmOpen, setConfirmOpen] = React.useState(false)
 
   React.useEffect(() => {
     setEdits((current) => withoutSaved(current, model.cards))
@@ -184,9 +185,12 @@ export function PointScriptsScreen({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-col gap-1 text-[13px]">
           {ready > 0 ? (
-            <p className="font-mono tabular-nums">
-              Estimated cost: {cost} for the voice, pictures and build of {shorts} (estimate)
-            </p>
+            // An open confirm names the cost itself, so this line waits.
+            confirmOpen ? null : (
+              <p className="font-mono tabular-nums">
+                Estimated cost: {cost} for the voice, pictures and build of {shorts}
+              </p>
+            )
           ) : (
             <p className="text-[var(--color-text-secondary)]">
               No script is ready, so nothing would be bought.
@@ -214,6 +218,7 @@ export function PointScriptsScreen({
             size="lg"
             disabled={approving || writing || dirty}
             busy={pressed === 'approve'}
+            onArmedChange={setConfirmOpen}
             onConfirm={approve}
           />
         ) : (
