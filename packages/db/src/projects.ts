@@ -13,7 +13,7 @@ import type {
 } from '@boom-busters/schemas'
 import type { Database } from './client'
 import { cases, channelBibles, channels, costLedger, dossiers, projects, scripts } from './schema'
-import type { ProjectRow, ProjectStage, StageStatus } from './schema'
+import type { ProjectRow, ProjectStage, ShortsPhase, StageStatus } from './schema'
 
 /**
  * Project queries for the pipeline screens (build spec section 11.3).
@@ -75,7 +75,7 @@ export interface ProjectSummary {
   hasActiveRun: boolean
   /** Which visuals checkpoint the project sits at (staged-visuals design). */
   visualsPhase: 'plan' | 'board' | null
-  shortsPhase: 'points' | 'review' | null
+  shortsPhase: ShortsPhase | null
   /** The format the project was started in; the Projects list resolves its switches from it. */
   formatKey: string
   /** The Director's Book as stored (decision 252); parse with `DirectorsBookSchema`. */
@@ -232,7 +232,7 @@ export async function setProjectStage(
      */
     cancelledAt?: Date | null
     /** The Shorts stage's checkpoint; `null` clears it, omitted leaves it. */
-    shortsPhase?: 'points' | 'review' | null
+    shortsPhase?: ShortsPhase | null
   },
 ): Promise<void> {
   await db
@@ -258,8 +258,8 @@ export async function claimShortsCheckpoint(
   db: Database,
   id: string,
   change: {
-    from: { shortsPhase: 'points' | 'review'; stageStatus: StageStatus }
-    to: { shortsPhase: 'points' | 'review'; stageStatus: StageStatus }
+    from: { shortsPhase: ShortsPhase; stageStatus: StageStatus }
+    to: { shortsPhase: ShortsPhase; stageStatus: StageStatus }
   },
 ): Promise<boolean> {
   const rows = await db

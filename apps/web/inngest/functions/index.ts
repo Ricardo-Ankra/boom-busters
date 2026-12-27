@@ -16,6 +16,7 @@ import { motionDerivationCancelled, motionExemplarDeriver } from './motion-exemp
 import { motionExemplarRefiner } from './motion-exemplar-refiner'
 import { motionReferenceReader } from './motion-reference-reader'
 import { searchSpaceAnalyser } from './search-space-analyser'
+import { pointScriptRunner } from './point-script-runner'
 import { pointShortRunner } from './point-short-runner'
 import { pointStudioRunner } from './point-studio-runner'
 import { publishRunner } from './publish-runner'
@@ -97,6 +98,7 @@ export const functions = [
   renderRunner,
   shortsRunner,
   talkingPointsRunner,
+  pointScriptRunner,
   pointShortRunner,
   pointStudioRunner,
   shortRenderRunner,
@@ -130,6 +132,7 @@ export {
   motionExemplarRefiner,
   motionReferenceReader,
   searchSpaceAnalyser,
+  pointScriptRunner,
   pointShortRunner,
   pointStudioRunner,
   publishRunner,

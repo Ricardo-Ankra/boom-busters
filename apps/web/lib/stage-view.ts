@@ -1,5 +1,5 @@
 import { PIPELINE_STAGES } from '@boom-busters/db'
-import type { ProjectStage, StageStatus } from '@boom-busters/db'
+import type { ProjectStage, ShortsPhase, StageStatus } from '@boom-busters/db'
 
 /**
  * What each stage of a project has, and whether it is still trustworthy.
@@ -228,7 +228,7 @@ export function stageViewsForProject(
     voiceTakes: number
     voiceBuiltFromScriptVersion: number | null
     /** Set once the Shorts stage has proposed points: the project has Shorts to show. */
-    shortsPhase?: 'points' | 'review' | null
+    shortsPhase?: ShortsPhase | null
   },
   liveRun = false,
   /** The format's switch, read from the channel's current bible. */

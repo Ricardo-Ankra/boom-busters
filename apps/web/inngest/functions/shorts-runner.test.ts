@@ -8,33 +8,37 @@ import {
   insertShort,
   insertTalkingPointSet,
   insertTimeline,
+  listProjectNotices,
   listShorts,
   notices,
   renders,
+  replaceNotices,
   requireTestDatabase,
   scripts,
   seed,
+  setProjectStage,
   shorts,
   talkingPointSets,
   timelines,
   truncateRunMirror,
 } from '@boom-busters/db'
-import { mockTalkingPoints } from '@boom-busters/providers'
-import { DEFAULT_SETTINGS, resolveBrandKit } from '@boom-busters/schemas'
+import { mockPointScript, mockTalkingPoints } from '@boom-busters/providers'
+import { DEFAULT_SETTINGS, PointScriptRecordSchema, resolveBrandKit } from '@boom-busters/schemas'
 import type { TalkingPoint, Timeline } from '@boom-busters/schemas'
 import { TEASER_CHAPTER_ID } from '@boom-busters/timeline'
 import { InngestTestEngine } from '@inngest/test'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@/lib/db'
 import { inngest } from '../client'
+import { savePointProgress } from '../lib/point-build'
 import { forgetRunRows } from '../middleware/run-mirror'
 import { shortsRunner } from './shorts-runner'
 
 /**
  * The shorts-runner against the real database (playbook Shorts design 3.1
  * and 3.5): it only decides what to ask for. With no approved talking-point
- * set it asks for a proposal; with one it asks for a build per point that has
- * no Short yet. Nothing here cuts a row, and legacy excerpt and teaser rows
+ * set it asks for a proposal; with one it asks for a script per point that has
+ * none, and for builds only once the set is past its scripts. Nothing here cuts a row, and legacy excerpt and teaser rows
  * are left as they are.
  */
 
@@ -135,6 +139,27 @@ A second paragraph.`,
   return points
 }
 
+async function storeScript(point: TalkingPoint, extra: { drafting?: true } = {}) {
+  await savePointProgress({
+    projectId: FIXTURE_PROJECT_ID,
+    pointId: point.id,
+    script: PointScriptRecordSchema.parse({
+      ...mockPointScript(point),
+      scriptVersion: 1,
+      pointId: point.id,
+      ...extra,
+    }),
+  })
+}
+
+/** The checkpoint the project sits at when master.ready fires. */
+const at = (shortsPhase: 'points' | 'scripts' | 'review') =>
+  setProjectStage(db, FIXTURE_PROJECT_ID, {
+    stage: 'shorts',
+    stageStatus: 'awaiting_review',
+    shortsPhase,
+  })
+
 async function builtPointShort(pointId: string) {
   return insertShort(db, {
     projectId: FIXTURE_PROJECT_ID,
@@ -165,6 +190,7 @@ describeDb('shorts-runner', () => {
     await db.delete(timelines)
     await db.delete(talkingPointSets)
     await db.delete(scripts)
+    await setProjectStage(db, FIXTURE_PROJECT_ID, { stageStatus: 'queued', shortsPhase: null })
 
     const [script] = await db
       .insert(scripts)
@@ -217,10 +243,11 @@ describeDb('shorts-runner', () => {
   )
 
   it(
-    'with an approved set of three and one built, builds the other two and moves to review',
+    'at review, with an approved set of three and one built, builds the other two',
     { timeout: 120_000 },
     async () => {
       await storeApprovedSet()
+      await at('review')
       await builtPointShort(POINT_IDS[0]!)
 
       const { result } = await run()
@@ -244,10 +271,11 @@ describeDb('shorts-runner', () => {
   )
 
   it(
-    'asks again for a point whose build was cut off, a draft row with no master',
+    'at review, asks again for a point whose build was cut off, a draft row with no master',
     { timeout: 120_000 },
     async () => {
       await storeApprovedSet()
+      await at('review')
       await insertShort(db, {
         projectId: FIXTURE_PROJECT_ID,
         title: 'Draft',
@@ -279,6 +307,81 @@ describeDb('shorts-runner', () => {
       expect(await listShorts(db, FIXTURE_PROJECT_ID)).toHaveLength(3)
     },
   )
+
+  const scriptRequest = (pointId: string) => ({
+    name: 'shorts/point.script.requested',
+    data: { projectId: FIXTURE_PROJECT_ID, pointId },
+  })
+
+  it('asks for the script of each point without one and waits at scripts', async () => {
+    const points = await storeApprovedSet()
+    await storeScript(points[0]!)
+    const target = {
+      projectId: FIXTURE_PROJECT_ID,
+      subject: 'short' as const,
+      subjectId: POINT_IDS[1]!,
+    }
+    await replaceNotices(db, target, [{ kind: 'skipped', message: 'Old news.' }])
+
+    const { result } = await run()
+
+    expect(result).toMatchObject({ outcome: 'scripts-requested', requested: 2 })
+    expect(sentEvents()).toEqual([scriptRequest(POINT_IDS[1]!), scriptRequest(POINT_IDS[2]!)])
+    expect(await getProject(db, FIXTURE_PROJECT_ID)).toMatchObject({
+      stage: 'shorts',
+      stageStatus: 'running',
+      shortsPhase: 'scripts',
+    })
+    // A skip from an earlier try would count the point as settled while it is being written.
+    expect(await listProjectNotices(db, FIXTURE_PROJECT_ID)).toEqual([])
+  })
+
+  it('asks again for a script whose run stopped before its cold read ended', async () => {
+    const points = await storeApprovedSet()
+    await storeScript(points[0]!)
+    await storeScript(points[1]!)
+    await storeScript(points[2]!, { drafting: true })
+    await at('scripts')
+
+    await run()
+
+    expect(sentEvents()).toEqual([scriptRequest(POINT_IDS[2]!)])
+  })
+
+  /** Review Focus 3: a re-fired master.ready must not re-write or buy anything. */
+  it('at scripts with every script written, sends nothing and waits', async () => {
+    for (const point of await storeApprovedSet()) await storeScript(point)
+    await at('scripts')
+
+    const { result } = await run()
+
+    expect(result).toMatchObject({ outcome: 'scripts-waiting' })
+    expect(sentEvents()).toEqual([])
+    expect(await getProject(db, FIXTURE_PROJECT_ID)).toMatchObject({
+      stageStatus: 'awaiting_review',
+      shortsPhase: 'scripts',
+    })
+  })
+
+  it('at points with a newer set than the approved one, sends nothing and waits there', async () => {
+    const points = await storeApprovedSet()
+    await insertTalkingPointSet(db, {
+      projectId: FIXTURE_PROJECT_ID,
+      scriptVersion: 1,
+      points,
+      note: null,
+    })
+    await at('points')
+
+    const { result } = await run()
+
+    expect(result).toMatchObject({ outcome: 'points-waiting' })
+    expect(sentEvents()).toEqual([])
+    expect(await getProject(db, FIXTURE_PROJECT_ID)).toMatchObject({
+      stageStatus: 'awaiting_review',
+      shortsPhase: 'points',
+    })
+  })
 
   it(
     'leaves legacy teaser and excerpt rows exactly as they are',

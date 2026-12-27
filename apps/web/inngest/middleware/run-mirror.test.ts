@@ -52,6 +52,10 @@ describe('stageOfFunction', () => {
     expect(stageOfFunction('voice-runner')).toBe('voice')
   })
 
+  it('does not take the point script runner for the Script stage', () => {
+    expect(stageOfFunction('point-script-runner')).toBeNull()
+  })
+
   it('returns null for non-runner functions', () => {
     expect(stageOfFunction('cancel-reconciler')).toBeNull()
     expect(stageOfFunction('voice-retaker')).toBeNull()

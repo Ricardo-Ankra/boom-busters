@@ -713,7 +713,8 @@ export default async function ProjectPage({
           projectId={project.id}
           shorts={shortCards.shorts}
           live={!mockProvidersEnabled()}
-          canAdvance={project.stage === 'shorts' && !liveRun}
+          // Nothing is built while the scripts are being read, so there is no handover.
+          canAdvance={project.stage === 'shorts' && project.shortsPhase !== 'scripts' && !liveRun}
           teaserNotices={noticesFor(notices, 'teaser')}
           openStudioId={openStudio ?? null}
           pointNotices={pointNotices}

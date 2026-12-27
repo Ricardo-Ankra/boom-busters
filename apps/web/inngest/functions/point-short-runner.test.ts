@@ -812,6 +812,44 @@ describeDb('point-short-runner', () => {
     },
   )
 
+  it.each(['points', 'scripts'] as const)(
+    'leaves the %s screen open when a late build finishes',
+    { timeout: 180_000 },
+    async (shortsPhase) => {
+      await storeApprovedSet()
+      await builtRow(POINT_IDS[0]!)
+      await builtRow(POINT_IDS[1]!)
+      await setProjectStage(db, FIXTURE_PROJECT_ID, {
+        stageStatus: 'awaiting_review',
+        shortsPhase,
+      })
+
+      const { result } = await engine.execute({ events: buildEvent(POINT_IDS[2]!) })
+
+      expect(result).toMatchObject({ outcome: 'built', stageReady: false })
+      expect(await getProject(db, FIXTURE_PROJECT_ID)).toMatchObject({ shortsPhase })
+    },
+  )
+
+  it(
+    'still settles a build parked from before there was a phase',
+    { timeout: 180_000 },
+    async () => {
+      await storeApprovedSet()
+      await builtRow(POINT_IDS[0]!)
+      await builtRow(POINT_IDS[1]!)
+      await setProjectStage(db, FIXTURE_PROJECT_ID, { stageStatus: 'running', shortsPhase: null })
+
+      const { result } = await engine.execute({ events: buildEvent(POINT_IDS[2]!) })
+
+      expect(result).toMatchObject({ stageReady: true })
+      expect(await getProject(db, FIXTURE_PROJECT_ID)).toMatchObject({
+        stageStatus: 'awaiting_review',
+        shortsPhase: 'review',
+      })
+    },
+  )
+
   it('skips a point whose script cannot be written, with its reason on the Short', async () => {
     await storeApprovedSet()
     await db.delete(scripts)

@@ -16,6 +16,7 @@ import { auth } from '@/auth'
 import { events } from '@/inngest/events'
 import { inngest } from '@/inngest/client'
 import { db } from '@/lib/db'
+import { recordRepairs } from '@/lib/notices'
 import { TALKING_POINTS_RUNNER } from '@/lib/talking-points-review'
 
 /**
@@ -73,16 +74,16 @@ export async function approveTalkingPoints(
     }
   }
 
-  // Win the points to review transition before anything is stamped or sent:
+  // Win the points to scripts transition before anything is stamped or sent:
   // a second approval arriving together loses here and sends nothing.
   const won = await claimShortsCheckpoint(db, projectId, {
     from: { shortsPhase: 'points', stageStatus: 'awaiting_review' },
-    to: { shortsPhase: 'review', stageStatus: 'running' },
+    to: { shortsPhase: 'scripts', stageStatus: 'running' },
   })
   if (!won) return { ok: false, error: 'These talking points are already being approved.' }
   const backToPoints = () =>
     claimShortsCheckpoint(db, projectId, {
-      from: { shortsPhase: 'review', stageStatus: 'running' },
+      from: { shortsPhase: 'scripts', stageStatus: 'running' },
       to: { shortsPhase: 'points', stageStatus: 'awaiting_review' },
     })
 
@@ -104,18 +105,24 @@ export async function approveTalkingPoints(
   const set = await approvedTalkingPointSet(db, projectId)
   const points = set?.points ?? []
   try {
+    // A skip left from an earlier try would count the point as settled while
+    // its script is being written.
+    for (const point of points) {
+      await recordRepairs({ projectId, subject: 'short', subjectId: point.id }, [])
+    }
+    // Scripts only: the owner reads them before any voice is bought.
     await inngest.send(
       points.map((point) =>
-        events.shortsPointBuildRequested.create({ projectId, pointId: point.id }),
+        events.shortsPointScriptRequested.create({ projectId, pointId: point.id }),
       ),
     )
   } catch (error) {
-    console.error('[talking-points] could not send the builds', error)
+    console.error('[talking-points] could not send the script requests', error)
     // Back to where the owner can press Approve again, and the stamp taken
-    // back: a later master.ready must not build a set that was never sent.
+    // back: a later master.ready must not write a set that was never sent.
     await unstampTalkingPointSet(db, projectId, version)
     await backToPoints()
-    return { ok: false, error: 'Could not reach Inngest to start building the Shorts.' }
+    return { ok: false, error: 'Could not reach Inngest to start writing the scripts.' }
   }
   refresh(projectId)
   return { ok: true }

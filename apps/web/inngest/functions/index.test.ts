@@ -91,6 +91,8 @@ const SINGLETONS: Record<string, { key: string; mode: 'cancel' } | null> = {
   //   time and one per point (`concurrency` keyed on the point): a duplicate
   //   must never cancel paid work, and one that queues behind a finished
   //   build finds its row and does nothing.
+  // - point-script-runner writes one point's script, keyed and limited the same
+  //   way for the same reasons.
   // - point-studio-runner redoes one Short's voice or plan, two at a time and
   //   one per Short (`concurrency` keyed on the Short): the action wins an
   //   atomic claim on the Short's slot of work before it sends, and a cancel
@@ -126,6 +128,7 @@ const SINGLETONS: Record<string, { key: string; mode: 'cancel' } | null> = {
   'stretch-replanner': null,
   'talking-points-runner': null,
   'point-short-runner': null,
+  'point-script-runner': null,
   'point-studio-runner': null,
 }
 

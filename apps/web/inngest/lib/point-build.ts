@@ -1104,6 +1104,8 @@ export async function writeOrReusePointScript(
   point: TalkingPoint,
   /** The step's bridge job (decision 495), for a script that has to be written. */
   job?: StepBridgeJob,
+  /** Marks a newly written script as not yet read cold; the caller takes the mark off. */
+  mark: { drafting?: true } = {},
 ): Promise<PointWriteResult> {
   const stored = (await storedRecords(projectId, point.id)).script
   if (stored) {
@@ -1127,6 +1129,7 @@ export async function writeOrReusePointScript(
         pointId: point.id,
         format: written.format,
         coldRead: written.coldRead,
+        ...mark,
       }),
     })
   }

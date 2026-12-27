@@ -277,6 +277,12 @@ export const PointScriptRecordSchema = PointScriptSchema.extend({
   /** The format the script was written under, so it is always judged by those rules. */
   format: ShortFormatSchema.optional(),
   coldRead: ColdReadSchema.optional(),
+  /**
+   * Set while the run that wrote the script is still reading it cold. The
+   * stored words may yet change, so the Shorts stage does not show them as
+   * ready. Absent on every other script.
+   */
+  drafting: z.literal(true).optional(),
 })
 export type PointScriptRecord = z.infer<typeof PointScriptRecordSchema>
 

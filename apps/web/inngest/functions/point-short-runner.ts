@@ -81,11 +81,13 @@ const FUNCTION_ID = 'point-short-runner'
 /**
  * The stage is ready for review once every approved point has a Short or a
  * recorded skip. A project the owner has already left the Shorts stage is not
- * touched.
+ * touched, nor is one whose talking points or scripts screen is open: a build
+ * finishing late must not close it. A null phase is a run from before phases.
  */
 async function settleStage(projectId: string): Promise<boolean> {
   const project = await getProject(db, projectId)
   if (project?.stage !== 'shorts') return false
+  if (project.shortsPhase !== null && project.shortsPhase !== 'review') return false
   const approved = await approvedTalkingPointSet(db, projectId)
   if (!approved) return false
   const open = await listProjectNotices(db, projectId)

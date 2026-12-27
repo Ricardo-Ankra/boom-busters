@@ -60,6 +60,9 @@ const STAGES: readonly ProjectStage[] = [
 ]
 
 export function stageOfFunction(functionId: string): ProjectStage | null {
+  // It writes a Short's script, not the film's: the name alone would file it
+  // under the Script stage. No stage, as the Short build beside it has none.
+  if (functionId === 'point-script-runner') return null
   const match = /(^|-)([a-z]+)-runner$/.exec(functionId)
   const candidate = match?.[2]
   return candidate && (STAGES as readonly string[]).includes(candidate)

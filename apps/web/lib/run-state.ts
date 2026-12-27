@@ -1,4 +1,4 @@
-import type { ProjectStage, StageStatus } from '@boom-busters/db'
+import type { ProjectStage, ShortsPhase, StageStatus } from '@boom-busters/db'
 
 /**
  * Is anything expected to change on this screen without the user doing
@@ -188,10 +188,11 @@ export interface ControlInputs {
   hasLiveShorts?: boolean
   /**
    * The Shorts stage's checkpoint. At `points` the owner is reviewing talking
-   * points and nothing is built, so neither "Continue to Publish" nor the
-   * empty-review rescue applies.
+   * points, and at `scripts` the scripts written from them. Nothing is built at
+   * either, so neither "Continue to Publish" nor the empty-review rescue
+   * applies.
    */
-  shortsPhase?: 'points' | 'review' | null
+  shortsPhase?: ShortsPhase | null
   now?: Date
 }
 
@@ -359,6 +360,14 @@ export function projectControl(
             message:
               'The talking points are ready for your review below. Nothing is built until ' +
               'you approve them.',
+          }
+        }
+        if (inputs.shortsPhase === 'scripts') {
+          return {
+            kind: 'working',
+            message:
+              'The scripts are ready to read below. Voice and pictures are bought once you ' +
+              'approve them.',
           }
         }
         if (!inputs.hasShorts) {
