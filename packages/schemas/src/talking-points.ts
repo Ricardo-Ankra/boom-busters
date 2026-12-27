@@ -152,12 +152,15 @@ export function hookIssues(hookText: string): string[] {
 
 const OPENING_SENTENCES_MAX = 2
 const OPENING_WORDS_MAX = 30
+/** A title's full stop, which does not end a sentence. */
+const TITLE_STOP = /\b(Dr|Mr|Mrs|Ms|Prof|St)\./g
 /**
  * The words and figures that say something was measured without saying what was
- * judged: a listener who has not seen the film asks "scores of what?".
+ * judged: a listener who has not seen the film asks "scores of what?". A
+ * decimal below one is a correlation figure; "2.5 seconds" is a quantity.
  */
 const OPENING_MEASURE =
-  /\b(?:scores|scored|ratings|accuracy|correlation)\b|\bpoint (?:zero|oh|one|two|three|four|five|six|seven|eight|nine)\b|\b0?\.\d/i
+  /\b(?:scores|scored|ratings|accuracy|correlation)\b|\bpoint (?:zero|oh|one|two|three|four|five|six|seven|eight|nine)\b|(?<!\d)0?\.\d/i
 
 /**
  * What is wrong with the opening of a Short of this format. A study's opening is
@@ -168,7 +171,7 @@ export function shortOpeningIssues(text: string, format: ShortFormat | undefined
   if (format !== 'study') return hookIssues(text)
   const issues: string[] = []
   const opening = text.trim()
-  const sentences = sentencesOf(opening).length
+  const sentences = sentencesOf(opening.replace(TITLE_STOP, '$1')).length
   if (sentences > OPENING_SENTENCES_MAX) {
     issues.push(`the opening runs ${sentences} sentences; keep it to two or fewer`)
   }

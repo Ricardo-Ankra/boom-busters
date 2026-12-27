@@ -438,6 +438,26 @@ describe('shortOpeningIssues, a study', () => {
     ])
   })
 
+  it.each(['The match was .76.', 'The match was 0.76.'])(
+    'refuses the correlation figure in %s',
+    (text) => {
+      expect(shortOpeningIssues(text, 'study')).toHaveLength(1)
+    },
+  )
+
+  it.each([
+    'Strangers watched a teacher for 2.5 seconds.',
+    'Strangers watched a teacher for 10.5 seconds.',
+  ])('takes the ordinary quantity in %s', (text) => {
+    expect(shortOpeningIssues(text, 'study')).toEqual([])
+  })
+
+  it("does not end a sentence at a title's full stop", () => {
+    const opening = 'Dr. Ambady filmed a teacher. Strangers judged them in silence.'
+    expect(shortOpeningIssues(opening, 'study')).toEqual([])
+    expect(shortOpeningIssues(`${opening} They agreed.`, 'study')).toHaveLength(1)
+  })
+
   it('holds a story and a Short with no format to the hook rules', () => {
     for (const text of ['Is this a question?', good]) {
       expect(shortOpeningIssues(text, 'story')).toEqual(hookIssues(text))
