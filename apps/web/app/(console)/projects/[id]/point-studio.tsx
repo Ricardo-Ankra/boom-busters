@@ -3,7 +3,7 @@
 import * as React from 'react'
 import { useRouter } from 'next/navigation'
 import { ImagePlus, Loader2, PenLine, RefreshCw, Save, Search, X } from 'lucide-react'
-import { SHORT_PHASE_WINDOWS, SHORT_RULES, cropObjectPosition } from '@boom-busters/schemas'
+import { cropObjectPosition, shortPhaseWindows, shortRulesFor } from '@boom-busters/schemas'
 import type { CropFocus, PointShotMotion, ShortPhase } from '@boom-busters/schemas'
 import { ConfirmButton } from '@/components/confirm-button'
 import { Button } from '@/components/ui/button'
@@ -42,19 +42,6 @@ import { ShortRewrite } from './short-rewrite'
  * the rule book's longest runtime asks for "Render anyway" (decision 500).
  */
 
-const PHASE_LABELS: Record<ShortPhase, string> = {
-  hook: 'Hook',
-  stakes: 'Stakes',
-  delivery: 'Delivery',
-  resolution: 'Resolution',
-  bridge: 'Loop',
-}
-
-/** The rule book's runtime, said once for the meter: "aim for 45 s, 35 to 55 s". */
-const RUNTIME_AIM =
-  `aim for ${SHORT_RULES.runtimeTargetMs / 1000} s, ` +
-  `${SHORT_RULES.runtimeMinMs / 1000} to ${SHORT_RULES.runtimeMaxMs / 1000} s`
-
 const CROPS: { value: CropFocus; label: string }[] = [
   { value: 'left', label: 'Left' },
   { value: 'centre', label: 'Centre' },
@@ -84,14 +71,15 @@ const AREA_CLASS =
 
 /** A paragraph's name in the rewrite: its phase, numbered when the phase has more than one. */
 function phaseLabel(
+  labels: Record<ShortPhase, string>,
   all: readonly { phase: ShortPhase }[],
   paragraph: { phase: ShortPhase },
   index: number,
 ): string {
   const same = all.filter((other) => other.phase === paragraph.phase).length
-  if (same < 2) return PHASE_LABELS[paragraph.phase]
+  if (same < 2) return labels[paragraph.phase]
   const nth = all.slice(0, index + 1).filter((other) => other.phase === paragraph.phase).length
-  return `${PHASE_LABELS[paragraph.phase]} ${nth}`
+  return `${labels[paragraph.phase]} ${nth}`
 }
 
 function seconds(ms: number): string {
@@ -145,14 +133,19 @@ export function PointStudio({
   const words = dirty
     ? texts.reduce((sum, text) => sum + text.split(/\s+/).filter(Boolean).length, 0)
     : studio.words
+  // The stored script's format decides every name and limit below.
+  const format = studio.format ?? undefined
+  const rules = shortRulesFor(format)
+  const windows = shortPhaseWindows(format)
+  const target = `${rules.runtimeTargetMs / 1000} s`
   const inWindow =
-    studio.estimatedRuntimeSec * 1000 >= SHORT_RULES.runtimeMinMs &&
-    studio.estimatedRuntimeSec * 1000 <= SHORT_RULES.runtimeMaxMs
-  // Decision 499: a stored script over the rule book's words or runtime is
-  // offered Tighten, one press to a reviewed proposal at about 45 s.
+    studio.estimatedRuntimeSec * 1000 >= rules.runtimeMinMs &&
+    studio.estimatedRuntimeSec * 1000 <= rules.runtimeMaxMs
+  // Decision 499: a stored script over the format's words or runtime is
+  // offered Tighten, one press to a reviewed proposal at its target length.
   // Exact milliseconds, the number the server's gate reads.
-  const overLength = overShortLength(studio.estimatedRuntimeMs)
-  const runsLong = studio.words > SHORT_RULES.wordsMax || overLength
+  const overLength = overShortLength(studio.estimatedRuntimeMs, format)
+  const runsLong = studio.words > rules.wordsMax || overLength
 
   return (
     <Card aria-label="Point Short studio">
@@ -235,27 +228,26 @@ export function PointStudio({
               }
             >
               {words} words
-              {dirty
-                ? ' (save to see the runtime)'
-                : `, about ${studio.estimatedRuntimeSec} s`}; {RUNTIME_AIM}
+              {dirty ? ' (save to see the runtime)' : `, about ${studio.estimatedRuntimeSec} s`};
+              aim for {target}, {`${rules.runtimeMinMs / 1000} to ${rules.runtimeMaxMs / 1000} s`}
             </p>
           </div>
           {studio.phases.map((block) => (
             <div
               key={block.phase}
               role="group"
-              aria-label={`${PHASE_LABELS[block.phase]} phase`}
+              aria-label={`${rules.labels[block.phase]} phase`}
               className="flex flex-col gap-1.5 rounded-[8px] border border-[var(--color-border)] p-3"
             >
               <div className="flex items-baseline justify-between text-[12px] text-[var(--color-text-muted)]">
                 <span className="font-semibold text-[var(--color-text-secondary)]">
-                  {PHASE_LABELS[block.phase]}
+                  {rules.labels[block.phase]}
                 </span>
-                <span>{SHORT_PHASE_WINDOWS[block.phase]}</span>
+                <span>{windows[block.phase]}</span>
               </div>
               {block.paragraphs.length === 0 ? (
                 <p className="text-[12px] text-[var(--color-text-muted)]">
-                  This script has no {block.phase} paragraph.
+                  This script has no &quot;{rules.labels[block.phase]}&quot; paragraph.
                 </p>
               ) : null}
               {flat.map((paragraph, index) =>
@@ -266,7 +258,7 @@ export function PointStudio({
                   >
                     <span className="flex flex-wrap items-center justify-between gap-2">
                       <span>
-                        {PHASE_LABELS[block.phase]} words, from{' '}
+                        {rules.labels[block.phase]} words, from{' '}
                         {paragraph.chapterTitle ?? `chapter ${paragraph.chapterIndex + 1}`}
                       </span>
                       <span className="text-[var(--color-text-muted)]">
@@ -323,8 +315,10 @@ export function PointStudio({
           ) : null}
           <ShortRewrite
             current={stored}
-            targets={stored.map((paragraph, index) => phaseLabel(stored, paragraph, index))}
-            labelOf={(paragraph, index, all) => phaseLabel(all, paragraph, index)}
+            targets={stored.map((paragraph, index) =>
+              phaseLabel(rules.labels, stored, paragraph, index),
+            )}
+            labelOf={(paragraph, index, all) => phaseLabel(rules.labels, all, paragraph, index)}
             live={live}
             held={
               dirty
@@ -338,8 +332,8 @@ export function PointStudio({
             tighten={
               runsLong
                 ? {
-                    label: `Tighten to ${SHORT_RULES.runtimeTargetMs / 1000} s`,
-                    why: `The saved script is ${studio.words} words, about ${studio.estimatedRuntimeSec} s. Shorts aim for ${SHORT_RULES.wordsMin} to ${SHORT_RULES.wordsMax} words, about ${SHORT_RULES.runtimeTargetMs / 1000} s.`,
+                    label: `Tighten to ${target}`,
+                    why: `The saved script is ${studio.words} words, about ${studio.estimatedRuntimeSec} s. Shorts aim for ${rules.wordsMin} to ${rules.wordsMax} words, about ${target}.`,
                     run: () => tightenPointScript(short.id),
                   }
                 : undefined
@@ -455,7 +449,7 @@ export function PointStudio({
                   <li key={index} className="text-[13px] text-[var(--color-warning)]">
                     {finding.message}
                     {finding.shotIndex !== undefined ? ` (shot ${finding.shotIndex + 1})` : ''}
-                    {finding.phase ? ` (${PHASE_LABELS[finding.phase]})` : ''}
+                    {finding.phase ? ` (${rules.labels[finding.phase]})` : ''}
                   </li>
                 ))}
               </ul>
@@ -473,7 +467,7 @@ export function PointStudio({
             confirmLabel="Cut it and start the render"
             consequence={
               (overLength
-                ? `The voice runs ${formatRuntime(studio.estimatedRuntimeMs)}, over the ${SHORT_RULES.runtimeMaxMs / 1000} s a Short may run; Tighten is the way to 45 s. `
+                ? `The voice runs ${formatRuntime(studio.estimatedRuntimeMs)}, over the ${rules.runtimeMaxMs / 1000} s a Short may run; Tighten is the way to ${target}. `
                 : '') +
               (staleCount > 0
                 ? 'Some paragraphs are not voiced for the current words yet, so the assemble will refuse until Re-voice has run.'

@@ -1,8 +1,8 @@
-import { and, asc, eq, inArray, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, ne, or, sql } from 'drizzle-orm'
 import type { Database } from './client'
 import { GroundedResearchSchema } from '@boom-busters/schemas'
 import type { GroundedResearch, LegalStatus, Series } from '@boom-busters/schemas'
-import { claimSupports, claims, dossiers } from './schema'
+import { chapters, claimRefs, claimSupports, claims, dossiers, scripts } from './schema'
 import type { ClaimConfidence, ClaimRow, ClaimSourceType, ClaimSupportRow } from './schema'
 
 /**
@@ -330,6 +330,58 @@ export async function scriptableClaims(db: Database, projectId: string): Promise
     .from(claims)
     .where(and(eq(claims.dossierId, dossier.id), eq(claims.quarantined, false)))
     .orderBy(asc(claims.createdAt))
+}
+
+/**
+ * The claims a Short's writer may use beside its chapters: those the latest
+ * script's source chapters cite, plus every other claim of the project that
+ * shares a source with one of them, so the writer can say who someone was or
+ * what they were asked. Never the whole project's, which would let another
+ * study or deal in, and never an unverified or quarantined one.
+ *
+ * Oldest first, then by id: a parked bridge run builds the request again, and
+ * it has to come out the same.
+ */
+export async function shortWriterClaims(
+  db: Database,
+  projectId: string,
+  chapterIndexes: readonly number[],
+): Promise<ClaimRow[]> {
+  if (chapterIndexes.length === 0) return []
+  const [script] = await db
+    .select({ id: scripts.id })
+    .from(scripts)
+    .where(eq(scripts.projectId, projectId))
+    .orderBy(desc(scripts.version))
+    .limit(1)
+  if (!script) return []
+
+  const usable = and(ne(claims.confidence, 'unverified'), eq(claims.quarantined, false))
+  const cited = await db
+    .select({ id: claims.id, sourceUrl: claims.sourceUrl })
+    .from(chapters)
+    .innerJoin(claimRefs, eq(claimRefs.chapterId, chapters.id))
+    .innerJoin(claims, eq(claims.id, claimRefs.claimId))
+    .where(
+      and(eq(chapters.scriptId, script.id), inArray(chapters.index, [...chapterIndexes]), usable),
+    )
+  if (cited.length === 0) return []
+
+  const ids = cited.map((claim) => claim.id)
+  const sources = cited.flatMap((claim) => (claim.sourceUrl ? [claim.sourceUrl] : []))
+  const rows = await db
+    .select({ claim: claims })
+    .from(claims)
+    .innerJoin(dossiers, eq(dossiers.id, claims.dossierId))
+    .where(
+      and(
+        eq(dossiers.projectId, projectId),
+        usable,
+        or(inArray(claims.id, ids), inArray(claims.sourceUrl, sources)),
+      ),
+    )
+    .orderBy(asc(claims.createdAt), asc(claims.id))
+  return rows.map((row) => row.claim)
 }
 
 /** Most quotes the self-check sees per claim, and the longest one it sees. */

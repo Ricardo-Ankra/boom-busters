@@ -354,3 +354,130 @@ describe('mockShortRewrite', () => {
     expect(mockShortRewrite(current, null).every((beat) => beat.text.startsWith('MOCK'))).toBe(true)
   })
 })
+
+// Taken before the formats: a Short with none is rewritten and tightened as it was.
+describe('the prompts of a Short with no format', () => {
+  const ask = (target: number | null) =>
+    buildShortRewriteRequest({
+      base,
+      current: { title: 'Old title', paragraphs: pointParagraphs('old') },
+      note: 'sharper',
+      target,
+      keepShape: false,
+    }).messages.at(-1)!.content
+
+  it('keeps the rewrite of the hook, of the bridge and of the whole script', () => {
+    expect(ask(0)).toMatchSnapshot('hook')
+    expect(ask(4)).toMatchSnapshot('bridge')
+    expect(ask(null)).toMatchSnapshot('whole')
+  })
+
+  it('keeps the Tighten note', () => {
+    expect(tightenNote(pointParagraphs('old'))).toMatchSnapshot()
+  })
+})
+
+describe('a rewrite with a format', () => {
+  const current = pointParagraphs('old')
+  const ask = (format: 'study' | 'story', target: number) =>
+    buildShortRewriteRequest({
+      base,
+      current: { title: 'Old title', paragraphs: current },
+      note: '',
+      target,
+      keepShape: false,
+      format,
+    }).messages.at(-1)!.content as string
+
+  it("carries the format's opening rules and last-part rules", () => {
+    expect(ask('study', 0)).toContain('It says what was judged')
+    expect(ask('study', 0)).toContain('It makes a stranger want to hear the rest.')
+    expect(ask('story', 0)).toContain('The first sentence is 4 to 9 words')
+    expect(ask('story', 0)).toContain('may take a second sentence')
+    expect(ask('study', 4)).toContain('What it means')
+    expect(ask('story', 4)).toContain('last line')
+    for (const format of ['study', 'story'] as const) {
+      expect(ask(format, 4)).not.toContain('lead straight into the hook')
+      expect(ask(format, 2)).toContain('from the chapters and the claims')
+    }
+  })
+
+  it("tightens to the format's length", () => {
+    const long = [{ text: Array(200).fill('word').join(' ') }]
+    expect(tightenNote(long, 'study')).toContain('135 to 160 words')
+    expect(tightenNote(long, 'study')).toContain('about 55 seconds')
+    expect(tightenNote(long, 'study')).not.toContain('loop line')
+    expect(tightenNote(long, 'story')).toContain('110 to 140 words')
+    expect(tightenNote(long, 'study').length).toBeLessThanOrEqual(REWRITE_NOTE_MAX)
+  })
+
+  const owned = current.map((p) =>
+    p.phase === 'hook'
+      ? { ...p, text: 'Their scores matched.' }
+      : p.phase === 'bridge'
+        ? { ...p, text: 'so the next time you' }
+        : p,
+  )
+
+  it('does not refuse an opening or a last line the owner wrote and it left alone', () => {
+    const result = parsePointRewrite(answer(owned), {
+      current: owned,
+      target: null,
+      chapterCount: 3,
+      format: 'study',
+    })
+    expect(result).toEqual(owned)
+  })
+
+  it('refuses a bad opening or last line the model wrote', () => {
+    const parse = () =>
+      parsePointRewrite(answer(owned), { current, target: null, chapterCount: 3, format: 'study' })
+    expect(parse).toThrow(/what was judged/)
+    expect(parse).toThrow(/complete sentence/)
+  })
+})
+
+describe('a rewrite of an earlier bridge paragraph, with a format', () => {
+  // Two bridge paragraphs; the owner's last one stops part-way.
+  const owned: PointScript['paragraphs'] = [
+    ...pointParagraphs('old').slice(0, 4),
+    { phase: 'bridge', text: 'This is the earlier bridge paragraph.', chapterIndex: 2 },
+    { phase: 'bridge', text: 'so the next time you', chapterIndex: 2 },
+  ]
+  const reworded = (text: string) => owned.map((p, at) => (at === 4 ? { ...p, text } : p))
+  const rewrite = (text: string) =>
+    parsePointRewrite(answer(reworded(text)), {
+      current: owned,
+      target: 4,
+      chapterCount: 3,
+      format: 'study',
+    })
+  const ask = (target: number) =>
+    buildShortRewriteRequest({
+      base,
+      current: { title: 'Old title', paragraphs: owned },
+      note: '',
+      target,
+      keepShape: false,
+      format: 'study',
+    }).messages.at(-1)!.content as string
+
+  it("is not refused for the owner's unfinished last line", () => {
+    expect(rewrite('A sharper earlier paragraph.')[4]!.text).toBe('A sharper earlier paragraph.')
+  })
+
+  it('is still refused for pointing away from the Short', () => {
+    for (const text of [
+      'The full story is on the channel.',
+      'The details are in the description.',
+      'See the link in the comments.',
+    ]) {
+      expect(() => rewrite(text)).toThrow(/points away from the Short/)
+    }
+  })
+
+  it('is not called the last line', () => {
+    expect(ask(4)).not.toContain('The rewritten paragraph is "What it means"')
+    expect(ask(5)).toContain('The rewritten paragraph is "What it means"')
+  })
+})

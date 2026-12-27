@@ -1,11 +1,13 @@
 import { estimateLlmUsd, estimateTtsUsd } from '@boom-busters/cost'
 import {
+  approvedTalkingPointSet,
   getChannelSettings,
   getLatestScript,
   getProject,
   getWorkspace,
   hasLiveRun,
   latestTalkingPointSet,
+  listShorts,
   listTalkingPointSets,
   channelForProject,
 } from '@boom-busters/db'
@@ -57,6 +59,8 @@ export interface TalkingPointCard {
   hook: string
   /** The Short hook formula the hook follows; empty when none was named. */
   hookFormula: string
+  /** A study point's study in one line; null for a point that names none. */
+  study: string | null
   order: number
   sourceChapters: ChapterRef[]
   bridgeChapters: ChapterRef[]
@@ -69,10 +73,39 @@ export interface TalkingPointsModel {
   history: { version: number; note: string | null; createdAt: string }[]
   estimateUsd: number
   busy: boolean
+  /** Built point Shorts this set would replace; 0 when none. */
+  replacing: number
+  /** There are Shorts to go back to: an approved set with at least one built point Short. */
+  keepable: boolean
+  /** The set on screen is the approved one those Shorts were built from. */
+  current: boolean
 }
 
 export function emptyTalkingPointsModel(): TalkingPointsModel {
-  return { version: 0, points: [], history: [], estimateUsd: 0, busy: false }
+  return {
+    version: 0,
+    points: [],
+    history: [],
+    estimateUsd: 0,
+    busy: false,
+    replacing: 0,
+    keepable: false,
+    current: false,
+  }
+}
+
+const IN_THE_WAY: Record<string, string> = {
+  scheduled: 'is scheduled',
+  uploading: 'is uploading',
+  uploaded: 'is uploaded',
+  live: 'is live',
+  draft: 'is waiting to upload',
+}
+
+/** Why one Short cannot be removed, as the start of a sentence. */
+export function inTheWayWords(short: { title: string; status: string }): string {
+  // Anything else left a video behind: a failed upload, say.
+  return `The Short "${short.title}" ${IN_THE_WAY[short.status] ?? 'is on YouTube'}`
 }
 
 /** Cards in `order`, with chapter indexes turned into the chapter's title. */
@@ -90,13 +123,15 @@ export function talkingPointCards(
     .map((point) => ({
       id: point.id,
       type: point.type,
-      typeLabel: SHORT_TYPE_LABELS[point.type],
+      // A study point's stored type is a filler, so it is never worded.
+      typeLabel: point.format === 'study' ? 'Study' : SHORT_TYPE_LABELS[point.type],
       title: point.title,
       question: point.question,
       payoff: point.payoff,
       bridge: point.bridge,
       hook: point.hook,
       hookFormula: point.hookFormula,
+      study: point.study ?? null,
       order: point.order,
       sourceChapters: named(point.sourceChapters),
       bridgeChapters: named(point.bridgeChapters),
@@ -109,6 +144,19 @@ export function talkingPointCards(
  * shot-plan calls at the scripting model's price, and one render.
  */
 export async function pointShortEstimateUsd(db: Database, channelId: string): Promise<number> {
+  return shortCostUsd(db, channelId, [SCRIPT_CALL, PLAN_CALL])
+}
+
+/** The same without the script call, for a Short whose script is already written and read. */
+export async function pointBuildEstimateUsd(db: Database, channelId: string): Promise<number> {
+  return shortCostUsd(db, channelId, [PLAN_CALL])
+}
+
+async function shortCostUsd(
+  db: Database,
+  channelId: string,
+  llmCalls: readonly { inputTokens: number; outputTokens: number }[],
+): Promise<number> {
   const settings = await getChannelSettings(db, channelId)
   const { settings: workspace } = await getWorkspace(db)
   // With new pictures a Short draws up to the larger still cap and has each
@@ -128,7 +176,7 @@ export async function pointShortEstimateUsd(db: Database, channelId: string): Pr
     characters: NARRATION_CHARACTERS,
   })
   const route = settings.modelRouting.scripting
-  const calls = [SCRIPT_CALL, PLAN_CALL].reduce(
+  const calls = llmCalls.reduce(
     (sum, call) =>
       sum +
       estimateLlmUsd({
@@ -151,13 +199,18 @@ export async function talkingPointsModel(
   const latest = await latestTalkingPointSet(db, projectId)
   if (!latest) return emptyTalkingPointsModel()
 
-  const [script, sets, liveRun, channel, project] = await Promise.all([
+  const [script, sets, liveRun, channel, project, approved, shorts] = await Promise.all([
     getLatestScript(db, projectId),
     listTalkingPointSets(db, projectId),
     hasLiveRun(db, projectId, { functionName: TALKING_POINTS_RUNNER }),
     channelForProject(db, projectId),
     getProject(db, projectId),
+    approvedTalkingPointSet(db, projectId),
+    listShorts(db, projectId),
   ])
+  // Worked out, not stored: Shorts built from an approved set, set against the one on screen.
+  const built = approved ? shorts.filter((short) => short.kind === 'point') : []
+  const onScreen = new Set(latest.points.map((point) => point.id))
   // The mirror lags a request by seconds; the claimed stage status does not.
   const busy = liveRun || (project?.shortsPhase === 'points' && project.stageStatus === 'running')
   const chapters = (script?.chapters ?? []).map((chapter) => ({
@@ -176,5 +229,8 @@ export async function talkingPointsModel(
     })),
     estimateUsd: latest.points.length * perShort,
     busy,
+    replacing: built.filter((short) => !short.pointId || !onScreen.has(short.pointId)).length,
+    keepable: built.length > 0,
+    current: built.length > 0 && latest.version === approved?.version,
   }
 }

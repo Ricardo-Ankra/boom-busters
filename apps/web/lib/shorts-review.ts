@@ -6,12 +6,15 @@ import {
   latestTimeline,
   listShorts,
   MOCK_KEY_PREFIX,
+  pointShortsInTheWay,
 } from '@boom-busters/db'
 import type { Database, RenderRow } from '@boom-busters/db'
 import { mockProvidersEnabled } from '@boom-busters/providers'
 import {
   estimateRenderCostUsd,
   PointScriptRecordSchema,
+  PointVoiceRecordSchema,
+  shortRulesFor,
   teaserTextHash,
   TeaserFetchesRecordSchema,
   TeaserScriptRecordSchema,
@@ -20,7 +23,9 @@ import {
   TimelineSchema,
 } from '@boom-busters/schemas'
 import type {
+  PointScriptRecord,
   Medium,
+  ShortFormat,
   ShortType,
   SlotCandidate,
   TeaserFetchState,
@@ -35,7 +40,8 @@ import {
 } from '@boom-busters/timeline'
 import { pointFindings, pointStudioModel } from '@/lib/point-studio-model'
 import type { PointStudioModel } from '@/lib/point-studio-model'
-import { narrationEndMs } from '@/lib/short-length'
+import { shortRuntimeMs } from '@/lib/short-length'
+import { inTheWayWords } from '@/lib/talking-points-review'
 import { slotFromTeaserCandidate, teaserCandidateReady } from '@/lib/teaser-fetch'
 import { stillSlotEstimateUsd } from '@/lib/visual-assets'
 
@@ -135,6 +141,43 @@ export interface PointCardModel {
   findings: number
   /** Written from an earlier script than the long form's latest. */
   scriptBehind: boolean
+  /** What the owner should look at before publishing: the cold read's and the voice's notes. */
+  notes: string[]
+}
+
+/**
+ * A point card's notes, recomputed from the stored records on every read, so a
+ * saved script (its cold read becomes `edited`) or a paragraph voiced again
+ * (its take loses `clippedEnd`) clears them by itself. A faded paragraph is
+ * named as the studio names it: its part's label, numbered when the part has
+ * more than one.
+ */
+function pointNotes(script: PointScriptRecord, storedVoice: unknown): string[] {
+  const notes: string[] = []
+  if (script.coldRead?.state === 'open') {
+    notes.push(
+      ...script.coldRead.open.map((item) => `A first-time listener may not follow: ${item}`),
+    )
+  }
+  if (script.coldRead?.state === 'skipped') notes.push('The first-listener check did not run.')
+
+  const voice = PointVoiceRecordSchema.safeParse(storedVoice)
+  if (!voice.success || voice.data.scriptVersion !== script.scriptVersion) return notes
+  const { labels } = shortRulesFor(script.format)
+  for (const [index, paragraph] of script.paragraphs.entries()) {
+    const take = voice.data.paragraphs[index]
+    // A take of earlier words is not what the paragraph will be heard as.
+    if (!take?.clippedEnd || take.textHash !== teaserTextHash(paragraph.text)) continue
+    const same = script.paragraphs.filter((other) => other.phase === paragraph.phase)
+    const name =
+      same.length < 2
+        ? labels[paragraph.phase]
+        : `${labels[paragraph.phase]} ${same.indexOf(paragraph) + 1}`
+    notes.push(
+      `"${name}" stopped mid-sound twice, so its ending was faded. Change its words and voice it again for a new take.`,
+    )
+  }
+  return notes
 }
 
 export interface ShortCardModel {
@@ -147,6 +190,8 @@ export interface ShortCardModel {
   relatedLinkChecked: boolean
   /** An excerpt slices the master; a teaser speaks its own narration. */
   kind: 'excerpt' | 'teaser' | 'point'
+  /** A point Short's format, from its stored script; its length is judged by it. */
+  format: ShortFormat | null
   chapterTitle: string | null
   fromParagraph: number
   toParagraph: number
@@ -172,10 +217,12 @@ export interface ShortCardModel {
 
 export interface ShortsModel {
   shorts: ShortCardModel[]
+  /** Why the point Shorts cannot be planned again, naming the Short; null when they can. */
+  replanBlocked: string | null
 }
 
 export function emptyShortsModel(): ShortsModel {
-  return { shorts: [] }
+  return { shorts: [], replanBlocked: null }
 }
 
 /** The window's length on the master clock: first piece start to last piece end, pauses included. */
@@ -405,10 +452,10 @@ export async function shortsModel(
         : null
     // A point Short is its whole compiled narration: a rewrite can change
     // the paragraph count without moving the stored segment, and the length
-    // gate reads where the narration ends (decision 500).
+    // gate reads the compiled runtime (decision 500).
     const durationMs =
       row.kind === 'point' && sourceParsed?.success
-        ? narrationEndMs(sourceParsed.data)
+        ? shortRuntimeMs(sourceParsed.data)
         : segmentDurationMs(sourceParsed?.success ? sourceParsed.data : master, row.segmentRef)
     const stale =
       row.kind === 'excerpt' && master !== null && !segmentInMaster(master, row.segmentRef)
@@ -430,6 +477,7 @@ export async function shortsModel(
       relatedLinkChecked: row.relatedLinkChecked,
       kind: row.kind,
       pointId: row.pointId ?? null,
+      format: pointScript?.success ? (pointScript.data.format ?? null) : null,
       chapterTitle: chapterTitles.get(row.segmentRef.chapterId) ?? null,
       fromParagraph: row.segmentRef.fromParagraph,
       toParagraph: row.segmentRef.toParagraph,
@@ -464,11 +512,16 @@ export async function shortsModel(
               }),
               findings: pointFindings(row, pictures).length,
               scriptBehind: sources.scriptVersion > pointScript.data.scriptVersion,
+              notes: pointNotes(pointScript.data, row.pointVoice),
             }
           : null,
       studio,
     })
   }
 
-  return { shorts }
+  const [held] = points.length > 0 ? await pointShortsInTheWay(db, projectId) : []
+  return {
+    shorts,
+    replanBlocked: held ? `${inTheWayWords(held)}, so these Shorts cannot be planned again.` : null,
+  }
 }

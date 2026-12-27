@@ -2,6 +2,7 @@
 
 import { createHash } from 'node:crypto'
 import {
+  approvedTalkingPointSet,
   ensurePublishRecord,
   getProject,
   earliestScheduledPointShort,
@@ -415,6 +416,14 @@ async function requestUpload(
   } else {
     const short = await getShort(db, targetId)
     if (!short) return { ok: false, error: 'Unknown Short' }
+    if (short.kind === 'point' && (await beingReplaced(projectId, short.pointId))) {
+      return {
+        ok: false,
+        error:
+          'These Shorts are being planned again, so this one cannot go out. Keep the current ' +
+          'Shorts first, or approve the new talking points.',
+      }
+    }
     const render = short.renderId ? await getRender(db, short.renderId) : undefined
     if (render?.status !== 'done' || !render.outputS3Key) {
       return { ok: false, error: 'This Short has no finished render to upload.' }
@@ -508,6 +517,20 @@ async function requestUpload(
 
   revalidatePath(`/projects/${projectId}`)
   return { ok: true }
+}
+
+/**
+ * Whether a new set of talking points stands to replace this Short: it is at
+ * the talking points, or has just been approved without it. A tab left open
+ * must not send out a Short that the approval then removes.
+ */
+async function beingReplaced(projectId: string, pointId: string | null): Promise<boolean> {
+  const project = await getProject(db, projectId)
+  if (project?.stage !== 'shorts') return false
+  if (project.shortsPhase === 'points') return true
+  if (project.shortsPhase !== 'scripts') return false
+  const approved = await approvedTalkingPointSet(db, projectId)
+  return !approved?.points.some((point) => point.id === pointId)
 }
 
 // ---------------------------------------------------------------------------
@@ -910,6 +933,13 @@ export async function advanceToPublish(projectId: string): Promise<ActionResult>
   if (!project) return { ok: false, error: 'Unknown project' }
   if (project.stage !== 'shorts') {
     return { ok: false, error: `This project is on the ${project.stage} stage, not shorts.` }
+  }
+  // The screen hides the button at these two, but a tab left open still has it.
+  if (project.shortsPhase === 'points' || project.shortsPhase === 'scripts') {
+    return {
+      ok: false,
+      error: 'Approve the talking points and scripts before moving on to Publish.',
+    }
   }
   if (await hasLiveRun(db, projectId)) {
     return { ok: false, error: 'A run is still in flight — let it finish first.' }

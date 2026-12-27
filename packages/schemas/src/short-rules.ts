@@ -15,6 +15,15 @@ export const SHORT_TYPES = [
 export const ShortTypeSchema = z.enum(SHORT_TYPES)
 export type ShortType = z.infer<typeof ShortTypeSchema>
 
+/**
+ * The two shapes a point Short is written in: a story (a plot, told in the five
+ * beats) or a study (one piece of research). A Short stored without a format
+ * was made before there were two, and keeps the numbers in `SHORT_RULES`.
+ */
+export const SHORT_FORMATS = ['story', 'study'] as const
+export const ShortFormatSchema = z.enum(SHORT_FORMATS)
+export type ShortFormat = z.infer<typeof ShortFormatSchema>
+
 export const SHORT_PHASES = ['hook', 'stakes', 'delivery', 'resolution', 'bridge'] as const
 export const ShortPhaseSchema = z.enum(SHORT_PHASES)
 export type ShortPhase = z.infer<typeof ShortPhaseSchema>
@@ -91,7 +100,8 @@ export const SHORT_RULES = {
   hookPunchByMs: 1_200,
   punchScale: 1.15,
   punchMs: 250,
-  tailMaxMs: 100,
+  /** The Short holds this long after its last word, so it does not stop dead. */
+  endHoldMs: 500,
   /** On the 1080 x 1920 frame. */
   safeArea: { x0: 60, x1: 960, y0: 380, y1: 1540 },
   newImagesMax: 4,
@@ -102,7 +112,11 @@ export const SHORT_RULES = {
   graphicsOnlyMax: 8,
   pointsMin: 3,
   pointsMax: 5,
-  paragraphGapMs: 150,
+  /**
+   * The film's own beat between paragraphs. At 150 a join was heard as 240 ms,
+   * less than the pause between two sentences inside a paragraph.
+   */
+  paragraphGapMs: 700,
   kenburnsIntensity: 0.3,
 } as const
 
@@ -111,13 +125,138 @@ function ruleSeconds(ms: number): string {
   return String(Math.round(ms / 100) / 10)
 }
 
+/** The numbers and labels that differ from one format to another. */
+export interface ShortFormatRules {
+  wordsMin: number
+  wordsMax: number
+  wordsRefuseAbove: number
+  runtimeMinMs: number
+  runtimeTargetMs: number
+  runtimeMaxMs: number
+  wpmMin: number
+  wpmMax: number
+  /** The pace a runtime is estimated at before a voice exists. */
+  estimateWpm: number
+  phaseEndMs: Record<ShortPhase, number>
+  bridgeMinMs: number
+  bridgeMaxMs: number
+  pointsMin: number
+  pointsMax: number
+  labels: Record<ShortPhase, string>
+}
+
+/** A Short with no format: the numbers above, so each is written once. */
+const UNFORMATTED_RULES: ShortFormatRules = {
+  wordsMin: SHORT_RULES.wordsMin,
+  wordsMax: SHORT_RULES.wordsMax,
+  wordsRefuseAbove: SHORT_RULES.wordsRefuseAbove,
+  runtimeMinMs: SHORT_RULES.runtimeMinMs,
+  runtimeTargetMs: SHORT_RULES.runtimeTargetMs,
+  runtimeMaxMs: SHORT_RULES.runtimeMaxMs,
+  wpmMin: SHORT_RULES.wpmMin,
+  wpmMax: SHORT_RULES.wpmMax,
+  estimateWpm: 160,
+  phaseEndMs: SHORT_RULES.phaseEndMs,
+  bridgeMinMs: SHORT_RULES.bridgeMinMs,
+  bridgeMaxMs: SHORT_RULES.bridgeMaxMs,
+  pointsMin: SHORT_RULES.pointsMin,
+  pointsMax: SHORT_RULES.pointsMax,
+  labels: {
+    hook: 'Hook',
+    stakes: 'Stakes',
+    delivery: 'Delivery',
+    resolution: 'Resolution',
+    bridge: 'Loop',
+  },
+}
+
+const FORMAT_RULES: Record<ShortFormat, ShortFormatRules> = {
+  story: {
+    ...UNFORMATTED_RULES,
+    wordsMin: 110,
+    wordsMax: 140,
+    wordsRefuseAbove: 155,
+    runtimeMinMs: 40_000,
+    runtimeTargetMs: 50_000,
+    runtimeMaxMs: 60_000,
+    phaseEndMs: {
+      hook: 7_000,
+      stakes: 14_000,
+      delivery: 36_000,
+      resolution: 48_000,
+      bridge: 55_000,
+    },
+    bridgeMinMs: 2_000,
+    bridgeMaxMs: 7_000,
+    // The last part no longer has to run into the opening.
+    labels: { ...UNFORMATTED_RULES.labels, bridge: 'Last line' },
+  },
+  study: {
+    wordsMin: 135,
+    wordsMax: 160,
+    wordsRefuseAbove: 165,
+    runtimeMinMs: 45_000,
+    runtimeTargetMs: 55_000,
+    // YouTube blocks a Short over a minute while a copyright claim on it is open.
+    runtimeMaxMs: 60_000,
+    wpmMin: 150,
+    wpmMax: 200,
+    // The pace measured on the first study film's five Shorts.
+    estimateWpm: 175,
+    phaseEndMs: {
+      hook: 10_000,
+      stakes: 24_000,
+      delivery: 36_000,
+      resolution: 50_000,
+      bridge: 60_000,
+    },
+    bridgeMinMs: 5_000,
+    bridgeMaxMs: 14_000,
+    // A film with few well-told studies is not padded.
+    pointsMin: 1,
+    pointsMax: 5,
+    labels: {
+      hook: 'Hook',
+      stakes: 'Why they asked',
+      delivery: 'The test',
+      resolution: 'What happened',
+      bridge: 'What it means',
+    },
+  },
+}
+
+/** The rules a Short is judged by: those of the format stored on it. */
+export function shortRulesFor(format: ShortFormat | undefined): ShortFormatRules {
+  return format === undefined ? UNFORMATTED_RULES : FORMAT_RULES[format]
+}
+
 /**
  * Each phase's window as the writer's prompt and the studio say it ("3.6 to 10
  * s"), read from `phaseEndMs` so neither can drift from the checks.
  */
-export const SHORT_PHASE_WINDOWS = Object.fromEntries(
-  SHORT_PHASES.map((phase, index) => {
-    const from = index === 0 ? 0 : SHORT_RULES.phaseEndMs[SHORT_PHASES[index - 1]!]
-    return [phase, `${ruleSeconds(from)} to ${ruleSeconds(SHORT_RULES.phaseEndMs[phase])} s`]
-  }),
-) as Record<ShortPhase, string>
+export function shortPhaseWindows(format: ShortFormat | undefined): Record<ShortPhase, string> {
+  const { phaseEndMs } = shortRulesFor(format)
+  return Object.fromEntries(
+    SHORT_PHASES.map((phase, index) => {
+      const from = index === 0 ? 0 : phaseEndMs[SHORT_PHASES[index - 1]!]
+      return [phase, `${ruleSeconds(from)} to ${ruleSeconds(phaseEndMs[phase])} s`]
+    }),
+  ) as Record<ShortPhase, string>
+}
+
+/** The windows of a Short with no format. */
+export const SHORT_PHASE_WINDOWS = shortPhaseWindows(undefined)
+
+/**
+ * How long a Short will run before it has a voice: the speech at the format's
+ * pace, the gap at each join between paragraphs, and the hold at the end.
+ */
+export function estimateShortRuntimeMs(input: {
+  words: number
+  paragraphs: number
+  format: ShortFormat | undefined
+}): number {
+  const speechMs = (input.words / shortRulesFor(input.format).estimateWpm) * 60_000
+  const gapsMs = Math.max(0, input.paragraphs - 1) * SHORT_RULES.paragraphGapMs
+  return Math.round(speechMs + gapsMs + SHORT_RULES.endHoldMs)
+}

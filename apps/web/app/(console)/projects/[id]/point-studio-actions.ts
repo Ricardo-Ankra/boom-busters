@@ -8,6 +8,7 @@ import {
   getProject,
   getRender,
   getShort,
+  isAssembledShort,
   latestScriptParagraphSources,
   latestTimeline,
   releasePointWork,
@@ -55,11 +56,10 @@ import type {
 } from '@boom-busters/schemas'
 import { revalidatePath } from 'next/cache'
 import { auth } from '@/auth'
-import { requireCompleteBible } from '@/inngest/lib/channel'
 import { callForAnswer } from '@/lib/answer'
 import { completeForProject } from '@/lib/answer-call'
 import { db } from '@/lib/db'
-import { narrationEndMs, overShortLength, shortLengthMessage } from '@/lib/short-length'
+import { overShortLength, shortLengthMessage, shortRuntimeMs } from '@/lib/short-length'
 import { inngest } from '@/inngest/client'
 import { events } from '@/inngest/events'
 import {
@@ -70,6 +70,7 @@ import {
   framedPrompt,
   pointParagraphAudio,
 } from '@/inngest/lib/point-build'
+import { pointWriterInput } from '@/inngest/lib/point-writer-input'
 import { pointWorkPending, pointWorkStaleBefore } from '@/lib/point-studio-model'
 import { ingestCandidateBytes } from '@/lib/stock-ingest'
 import { presignPictureUpload, storePictureUpload } from '@/lib/picture-upload'
@@ -167,6 +168,10 @@ async function renderStillMoving(short: { renderId: string | null }): Promise<bo
  * from, so an edit keeps it: bumping it would make the card claim the Short
  * is behind a script it is not, and would re-buy every unchanged paragraph
  * (the voice's idempotency key carries the version).
+ *
+ * The scripts screen saves through here too, on a Short not yet built. Once its
+ * set is approved the build is reading that draft, so a save from a tab left
+ * open on the screen is refused until the Short is assembled.
  */
 export async function savePointScript(
   shortId: string,
@@ -176,6 +181,15 @@ export async function savePointScript(
   const loaded = await loadPoint(shortId)
   if ('error' in loaded) return { ok: false, error: loaded.error }
   const { short } = loaded
+  if (!isAssembledShort(short)) {
+    const project = await getProject(db, short.projectId)
+    if (project?.stage !== 'shorts' || project.shortsPhase !== 'scripts') {
+      return {
+        ok: false,
+        error: 'This script was already approved. Edit it in the studio once the Short is built.',
+      }
+    }
+  }
   const running = workInFlight(short)
   if (running) return { ok: false, error: busyMessage(running) }
 
@@ -198,7 +212,12 @@ export async function savePointScript(
     return { ok: false, error: `That script is not valid: ${issues.join('; ')}.` }
 
   await updateShort(db, shortId, {
-    pointScript: { ...stored.data, paragraphs: script.data.paragraphs },
+    pointScript: {
+      ...stored.data,
+      paragraphs: script.data.paragraphs,
+      // The owner's words are not the ones any cold read was about.
+      ...(stored.data.format ? { coldRead: { state: 'edited', open: [] } } : {}),
+    },
     renderId: null,
   })
   revalidatePath(`/projects/${short.projectId}`)
@@ -238,11 +257,6 @@ export async function rewritePointScript(
 
   const latest = await getLatestScript(db, short.projectId)
   if (!latest) return { ok: false, error: 'There is no long-form script to write from.' }
-  const chapters = latest.chapters.map((chapter) => ({
-    index: chapter.index,
-    title: chapter.title,
-    contentMd: chapter.contentMd,
-  }))
   const point = (await approvedTalkingPointSet(db, short.projectId))?.points.find(
     (candidate) => candidate.id === short.pointId,
   )
@@ -253,28 +267,40 @@ export async function rewritePointScript(
     }
   }
 
+  // The script's own format, not the point's: a Short is judged by the rules it
+  // was written under.
+  const format = stored.data.format
+  const { format: _proposed, ...brief } = point
+
   try {
     // Read here, in the action that builds the request, before any mock branch.
-    const bible = requireCompleteBible(await channelForProject(db, short.projectId))
+    const input = await pointWriterInput(short.projectId, {
+      ...brief,
+      ...(format ? { format } : {}),
+    })
     if (mockProvidersEnabled()) {
       return { ok: true, paragraphs: mockShortRewrite(current, target) }
     }
-    const project = await getProject(db, short.projectId)
     const answer = await callForAnswer({
       request: buildShortRewriteRequest({
-        base: buildPointScriptRequest({
-          bible,
-          caseTitle: project?.title ?? '',
-          point,
-          chapters,
-        }),
+        base: buildPointScriptRequest(input),
         current: stored.data,
         note,
         target,
         keepShape: false,
+        ...(format ? { format } : {}),
       }),
       parse: (text, repair) =>
-        parsePointRewrite(text, { current, target, chapterCount: chapters.length }, repair),
+        parsePointRewrite(
+          text,
+          {
+            current,
+            target,
+            chapterCount: input.chapters.length,
+            ...(format ? { format } : {}),
+          },
+          repair,
+        ),
       complete: completeForProject(short.projectId),
     })
     if (!answer.ok) return { ok: false, error: `The rewrite stopped: ${answer.issue}` }
@@ -302,7 +328,7 @@ export async function tightenPointScript(shortId: string): Promise<RewriteResult
   if ('error' in loaded) return { ok: false, error: loaded.error }
   const stored = PointScriptRecordSchema.safeParse(loaded.short.pointScript)
   if (!stored.success) return { ok: false, error: 'This Short has no stored script to tighten.' }
-  return rewritePointScript(shortId, tightenNote(stored.data.paragraphs), null)
+  return rewritePointScript(shortId, tightenNote(stored.data.paragraphs, stored.data.format), null)
 }
 
 // ---------------------------------------------------------------------------
@@ -809,6 +835,7 @@ export async function assemblePoint(
       bridge: { label: BRIDGE_LABEL, channelName: channel.name, handle: channel.handle ?? '' },
       ...pointRuleCounts(plan.data, fetches.success ? fetches.data : null, pictures),
       pictures,
+      ...(script.data.format ? { format: script.data.format } : {}),
     })
     await updateShort(db, shortId, {
       sourceTimeline: timeline as unknown as Record<string, unknown>,
@@ -817,7 +844,7 @@ export async function assemblePoint(
       // The old render is a render of the old cut.
       renderId: null,
     })
-    runtimeMs = narrationEndMs(timeline)
+    runtimeMs = shortRuntimeMs(timeline)
   } catch (error) {
     await settlePointWork(db, shortId, null)
     if (error instanceof ValidationError) {
@@ -828,10 +855,13 @@ export async function assemblePoint(
   // Decision 499: a cut over the longest runtime is kept but not rendered
   // without the owner's "Render anyway"; the claim is given back here, as no
   // render runner will.
-  if (!options.overLength && overShortLength(runtimeMs)) {
+  if (!options.overLength && overShortLength(runtimeMs, script.data.format)) {
     await settlePointWork(db, shortId, null)
     revalidatePath(`/projects/${short.projectId}`)
-    return { ok: false, error: `The cut is saved. ${shortLengthMessage(runtimeMs)}` }
+    return {
+      ok: false,
+      error: `The cut is saved. ${shortLengthMessage(runtimeMs, script.data.format)}`,
+    }
   }
   // The `assemble` claim stays held through the send: the render runner gives
   // it back once the render is recorded (a stale one is released by the

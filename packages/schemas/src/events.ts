@@ -285,7 +285,13 @@ export const ShortsRenderRequestedSchema = z.object({
  * stage at the points review.
  */
 export const ShortsPointsRequestedSchema = z.discriminatedUnion('mode', [
-  z.object({ ...projectRef, mode: z.literal('all'), note: z.string().nullable() }),
+  z.object({
+    ...projectRef,
+    mode: z.literal('all'),
+    note: z.string().nullable(),
+    /** Proposes from nothing: the current set is not shown to the model. */
+    fresh: z.boolean().optional(),
+  }),
   z.object({
     ...projectRef,
     mode: z.literal('one'),
@@ -294,6 +300,15 @@ export const ShortsPointsRequestedSchema = z.discriminatedUnion('mode', [
   }),
   z.object({ ...projectRef, mode: z.literal('add'), note: z.string().nullable() }),
 ])
+
+/**
+ * Write one approved talking point's script and read it cold, buying no voice
+ * (study Shorts design); one run per point.
+ */
+export const ShortsPointScriptRequestedSchema = z.object({
+  ...projectRef,
+  pointId: UlidSchema,
+})
 
 /** Build one approved talking point into a Short (design 3.4); one run per point. */
 export const ShortsPointBuildRequestedSchema = z.object({
@@ -592,6 +607,7 @@ export const EVENT_SCHEMAS = {
   'render/draft.requested': RenderDraftRequestedSchema,
   'shorts/render.requested': ShortsRenderRequestedSchema,
   'shorts/points.requested': ShortsPointsRequestedSchema,
+  'shorts/point.script.requested': ShortsPointScriptRequestedSchema,
   'shorts/point.build.requested': ShortsPointBuildRequestedSchema,
   'shorts/point.studio.requested': ShortsPointStudioRequestedSchema,
   'teaser/rebuild.requested': TeaserRebuildRequestedSchema,

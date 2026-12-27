@@ -24,6 +24,7 @@ export function ConfirmButton({
   consequence,
   onConfirm,
   onArm,
+  onArmedChange,
   variant = 'outline',
   confirmVariant = 'danger',
   busy: busyOutside = false,
@@ -37,6 +38,8 @@ export function ConfirmButton({
   onConfirm: () => unknown | Promise<unknown>
   /** Called when the first click arms the control, e.g. to fetch what the consequence quotes. */
   onArm?: () => void
+  /** Told as the confirm opens and closes, however it closes; pass a stable function. */
+  onArmedChange?: (armed: boolean) => void
   confirmVariant?: ButtonProps['variant']
   /**
    * Busy from outside the two-step, merged with the internal await. The
@@ -61,6 +64,13 @@ export function ConfirmButton({
     if (focusTarget === 'trigger') triggerRef.current?.focus()
     if (focusTarget) setFocusTarget(null)
   }, [focusTarget, armed])
+
+  // In a cleanup, so a confirm taken off the screen while open reports closing too.
+  React.useEffect(() => {
+    if (!armed) return
+    onArmedChange?.(true)
+    return () => onArmedChange?.(false)
+  }, [armed, onArmedChange])
 
   if (!armed) {
     return (

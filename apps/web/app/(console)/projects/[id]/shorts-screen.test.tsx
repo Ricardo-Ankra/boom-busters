@@ -56,6 +56,11 @@ vi.mock('./shorts-actions', () => ({
 
 // The point Short studio's actions load next-auth too; the screen test only
 // needs the studio to open, so they are inert here.
+const planShortsAgain = vi.fn()
+vi.mock('./talking-points-actions', () => ({
+  planShortsAgain: (...args: unknown[]) => planShortsAgain(...args),
+}))
+
 vi.mock('./point-studio-actions', () => ({
   savePointScript: vi.fn(),
   revoicePoint: vi.fn(),
@@ -150,6 +155,7 @@ function card(overrides: Partial<ShortCardModel> = {}): ShortCardModel {
     relatedLinkChecked: false,
     kind: 'excerpt',
     pointId: null,
+    format: null,
     chapterTitle: 'The audit',
     fromParagraph: 1,
     toParagraph: 2,
@@ -264,6 +270,7 @@ describe('ShortsScreen', () => {
   /** A point Short's card and its studio (design 6); teaser cards keep theirs. */
   describe('point cards', () => {
     const studio: NonNullable<ShortCardModel['studio']> = {
+      format: null,
       phases: (['hook', 'stakes', 'delivery', 'resolution', 'bridge'] as const).map((phase) => ({
         phase,
         paragraphs: [
@@ -299,6 +306,7 @@ describe('ShortsScreen', () => {
           bridgeChapterTitles: ['The audit', 'The collapse'],
           findings: 2,
           scriptBehind: false,
+          notes: [],
           ...overrides,
         },
         studio,
@@ -312,6 +320,38 @@ describe('ShortsScreen', () => {
       expect(screen.getByText('2 rule book findings')).toBeInTheDocument()
       expect(
         screen.getByText('Point Short · its own narration, cut from the long form · 0:52'),
+      ).toBeInTheDocument()
+    })
+
+    it('calls a study Short a study, and says nothing of a loop on either format', () => {
+      const { unmount } = renderScreen([{ ...pointCard(), format: 'study' }])
+      expect(screen.getByText('Study')).toBeInTheDocument()
+      expect(screen.queryByText('Forensic breakdown')).not.toBeInTheDocument()
+      expect(screen.getByText('Ends on its last line, with no end card')).toBeInTheDocument()
+      unmount()
+
+      renderScreen([{ ...pointCard(), format: 'story' }])
+      expect(screen.getByText('Forensic breakdown')).toBeInTheDocument()
+      expect(screen.getByText('Ends on its last line, with no end card')).toBeInTheDocument()
+    })
+
+    it("shows the card's notes", () => {
+      renderScreen([
+        pointCard({
+          notes: [
+            'A first-time listener may not follow: who the two men are',
+            '"The test" stopped mid-sound twice, so its ending was faded. Change its words and voice it again for a new take.',
+          ],
+        }),
+      ])
+
+      expect(
+        screen.getByText('A first-time listener may not follow: who the two men are'),
+      ).toBeInTheDocument()
+      expect(
+        screen.getByText(
+          '"The test" stopped mid-sound twice, so its ending was faded. Change its words and voice it again for a new take.',
+        ),
       ).toBeInTheDocument()
     })
 
@@ -1010,5 +1050,47 @@ describe('ShortsScreen', () => {
     )
     expect(screen.queryByRole('region', { name: 'Teaser' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Build the teaser' })).not.toBeInTheDocument()
+  })
+})
+
+describe('Plan these Shorts again', () => {
+  const consequence =
+    'The current Shorts stay until you approve new talking points, and are then removed. ' +
+    'Proposing a new set costs one script call.'
+
+  it('asks first, saying what happens to the current Shorts', async () => {
+    const user = userEvent.setup()
+    planShortsAgain.mockResolvedValue({ ok: true })
+    renderScreen([card({ kind: 'point' })])
+
+    await user.click(screen.getByRole('button', { name: 'Plan these Shorts again' }))
+    expect(screen.getByText(consequence)).toBeInTheDocument()
+    expect(planShortsAgain).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: 'Plan again' }))
+    expect(planShortsAgain).toHaveBeenCalledTimes(1)
+  })
+
+  it('is disabled and names the Short in the way', () => {
+    const blocked = 'The Short "Held" is live, so these Shorts cannot be planned again.'
+    render(
+      <ShortsScreen
+        projectId="01J0000000000000000000000A"
+        shorts={[card({ kind: 'point' })]}
+        live={false}
+        replanBlocked={blocked}
+      />,
+    )
+
+    expect(screen.getByRole('button', { name: 'Plan these Shorts again' })).toBeDisabled()
+    expect(screen.getByText(blocked)).toBeInTheDocument()
+  })
+
+  it('is not offered where there is no point Short', () => {
+    renderScreen([card({ kind: 'excerpt' })])
+
+    expect(
+      screen.queryByRole('button', { name: 'Plan these Shorts again' }),
+    ).not.toBeInTheDocument()
   })
 })

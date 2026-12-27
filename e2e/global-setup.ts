@@ -2088,6 +2088,8 @@ export default async function globalSetup(): Promise<void> {
       ].map((point, index) => ({
         ...point,
         hookFormula: '',
+        // As the proposal runner records it for a film that does not explain.
+        format: 'story' as const,
         id: `${PLAYBOOK_POINT_ID_PREFIX}${index + 1}`,
         order: index + 1,
       }))

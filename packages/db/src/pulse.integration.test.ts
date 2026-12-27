@@ -74,6 +74,9 @@ suite('pulse', () => {
       segmentRef: { chapterId: 'c1', fromParagraph: 0, toParagraph: 0 },
     })
     const film = await ensurePublishRecord(db, 'master', FIXTURE_PROJECT_ID)
+    // The film's record has no foreign key, so the truncate keeps it and an
+    // earlier run leaves it `scheduled`; `beginUpload` acts on drafts only.
+    await updatePublishRecord(db, film.id, { status: 'draft' })
     const clip = await ensurePublishRecord(db, 'short', short.id)
     let last = await projectPulse(db, FIXTURE_PROJECT_ID)
     const moves = async (change: () => Promise<unknown>) => {

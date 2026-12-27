@@ -202,6 +202,25 @@ describe('projectControl', () => {
     }
   })
 
+  it('says the scripts are ready to read, and that nothing is bought yet', () => {
+    // Drafts are not Shorts, so without this the empty-review rescue would offer a restart.
+    for (const hasShorts of [false, true]) {
+      const control = projectControl(project('shorts', 'awaiting_review'), false, {
+        hasDossier: true,
+        hasScript: true,
+        hasMaster: true,
+        hasShorts,
+        shortsPhase: 'scripts',
+        now: NOW,
+      })
+      expect(control).toEqual({
+        kind: 'working',
+        message:
+          'The scripts are ready to read below. Voice and pictures are bought once you approve them.',
+      })
+    }
+  })
+
   /**
    * The production dead end of 2026-09-07: the script's Shorts marking had
    * silently failed, the old runner parked `awaiting_review` over zero rows,

@@ -1,4 +1,5 @@
-import type { Timeline } from '@boom-busters/schemas'
+import { timelineDurationMs } from '@boom-busters/schemas'
+import type { ShortFormat, Timeline } from '@boom-busters/schemas'
 import { describe, expect, it } from 'vitest'
 import { compileShortMaster } from './point'
 import { pointFixtureInput } from './point.fixture'
@@ -16,13 +17,17 @@ function clean() {
   }
 }
 
-/** Lengthen (or shorten) one narration paragraph and move the later ones with it. */
+/**
+ * Lengthen (or shorten) one narration paragraph and move the later ones with it.
+ * The last picture moves too, so the Short still ends its hold after the words.
+ */
 function stretch(timeline: Timeline, index: number, extraMs: number): Timeline {
   const copy = structuredClone(timeline)
   copy.narration.forEach((segment, i) => {
     if (i === index) segment.durationMs += extraMs
     if (i > index) segment.startMs += extraMs
   })
+  copy.slots.at(-1)!.startMs += extraMs
   return copy
 }
 
@@ -65,12 +70,15 @@ describe('checkShortRules', () => {
     const findings = checkShortRules({ ...base, timeline: stretch(base.timeline, 4, 15_000) })
     const runtime = findings.filter((f) => f.rule === 'runtime')
     expect(runtime).toHaveLength(1)
-    expect(runtime[0]!.message).toBe('The Short runs 55.8 s; the rule book wants 35 s to 55 s')
+    expect(runtime[0]!.message).toBe('The Short runs 58.5 s; the rule book wants 35 s to 55 s')
   })
 
   it('flags a runtime under the limit', () => {
     const base = clean()
-    const findings = checkShortRules({ ...base, timeline: stretch(base.timeline, 2, -6000) })
+    const timeline = stretch(base.timeline, 2, -8700)
+    // The earlier pictures still sit on the old clock; the last one alone follows the words.
+    timeline.slots = timeline.slots.slice(-1)
+    const findings = checkShortRules({ ...base, timeline })
     const runtime = findings.filter((f) => f.rule === 'runtime')
     expect(runtime).toHaveLength(1)
     expect(runtime[0]!.message).toContain('34.8 s')
@@ -78,11 +86,12 @@ describe('checkShortRules', () => {
 
   it('flags narration that is too slow', () => {
     const base = clean()
-    const finding = only(
-      checkShortRules({ ...base, timeline: stretch(base.timeline, 3, 4000) }),
-      'pace',
+    // Nine words fewer over the same voiced time; a longer take would run late.
+    const paragraphs = base.paragraphs.map((p) =>
+      p.phase === 'delivery' ? { ...p, text: p.text.split(' ').slice(0, -9).join(' ') } : p,
     )
-    expect(finding.message).toContain('147 words a minute')
+    const finding = only(checkShortRules({ ...base, paragraphs }), 'pace')
+    expect(finding.message).toContain('148 words a minute')
   })
 
   it('flags narration that is too fast', () => {
@@ -243,6 +252,58 @@ describe('checkShortRules for a Graphics only Short', () => {
     expect(rest).toEqual([])
     expect(finding!.message).toBe(
       'The Short has 9 graphics; the rule book allows 8 in a Graphics only Short',
+    )
+  })
+})
+
+describe('checkShortRules and the hold at the end', () => {
+  it('counts the hold in the runtime and not in the phases or the pace', () => {
+    const base = clean()
+    // The words end at 54.8 s; the hold takes the Short past 55 s.
+    const findings = checkShortRules({ ...base, timeline: studyTimeline({ endMs: 55_300 }) })
+    expect(findings.find((f) => f.rule === 'runtime')!.message).toContain('55.3 s')
+    const bridge = findings.find((f) => f.rule === 'phase-timing' && f.phase === 'bridge')
+    expect(bridge!.message).toContain('54.8 s')
+  })
+
+  it('does not count the hold against the last shot’s longest time', () => {
+    const base = clean()
+    const timeline = structuredClone(base.timeline)
+    timeline.slots.at(-1)!.durationMs = 5_500
+    expect(checkShortRules({ ...base, timeline }).filter((f) => f.rule === 'shot-length')).toEqual(
+      [],
+    )
+    timeline.slots.at(-1)!.durationMs = 5_600
+    timeline.slots.at(-1)!.startMs -= 100
+    expect(checkShortRules({ ...base, timeline }).map((f) => f.rule)).toContain('shot-length')
+  })
+})
+
+/** The fixture Short with its last take stretched until the Short ends at `endMs`. */
+function studyTimeline({ endMs }: { endMs: number }): Timeline {
+  const { timeline } = clean()
+  return stretch(timeline, 4, endMs - timelineDurationMs(timeline))
+}
+
+describe('checkShortRules by format', () => {
+  const of = (timeline: Timeline, format: ShortFormat | undefined) =>
+    checkShortRules({ ...clean(), timeline, ...(format ? { format } : {}) })
+
+  it('judges a study’s runtime by its own window', () => {
+    const rules = (format: ShortFormat | undefined) =>
+      of(studyTimeline({ endMs: 58_000 }), format).map((f) => f.rule)
+    expect(rules('study')).not.toContain('runtime')
+    expect(rules(undefined)).toContain('runtime')
+  })
+
+  it('names a late part and a long last part by the format’s labels', () => {
+    const late = of(stretch(clean().timeline, 1, 15_000), 'study')
+    expect(late.find((f) => f.rule === 'phase-timing' && f.phase === 'stakes')!.message).toBe(
+      '"Why they asked" runs 25.0 s; the rule book wants it done by 24 s',
+    )
+    const long = of(stretch(clean().timeline, 4, 12_000), 'study')
+    expect(long.find((f) => f.rule === 'bridge-length')!.message).toBe(
+      '"What it means" runs 15.7 s; the rule book wants 5 s to 14 s',
     )
   })
 })

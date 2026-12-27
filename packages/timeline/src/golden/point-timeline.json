@@ -94,28 +94,28 @@
     },
     {
       "r2Key": "boom-busters/voice/point-p1.wav",
-      "startMs": 2754,
+      "startMs": 3304,
       "durationMs": 6696,
       "chapterId": "0P01NTP01NTP01NTP01NTP01NT",
       "paragraphIndex": 1
     },
     {
       "r2Key": "boom-busters/voice/point-p2.wav",
-      "startMs": 9600,
+      "startMs": 10700,
       "durationMs": 18972,
       "chapterId": "0P01NTP01NTP01NTP01NTP01NT",
       "paragraphIndex": 2
     },
     {
       "r2Key": "boom-busters/voice/point-p3.wav",
-      "startMs": 28722,
+      "startMs": 30372,
       "durationMs": 8184,
       "chapterId": "0P01NTP01NTP01NTP01NTP01NT",
       "paragraphIndex": 3
     },
     {
       "r2Key": "boom-busters/voice/point-p4.wav",
-      "startMs": 37056,
+      "startMs": 39256,
       "durationMs": 3720,
       "chapterId": "0P01NTP01NTP01NTP01NTP01NT",
       "paragraphIndex": 4
@@ -175,709 +175,709 @@
       },
       {
         "text": "One",
-        "startMs": 2754,
-        "endMs": 3084,
-        "timestampMs": 2919,
+        "startMs": 3304,
+        "endMs": 3634,
+        "timestampMs": 3469,
         "confidence": null
       },
       {
         "text": "point",
-        "startMs": 3126,
-        "endMs": 3456,
-        "timestampMs": 3291,
+        "startMs": 3676,
+        "endMs": 4006,
+        "timestampMs": 3841,
         "confidence": null
       },
       {
         "text": "nine",
-        "startMs": 3498,
-        "endMs": 3828,
-        "timestampMs": 3663,
+        "startMs": 4048,
+        "endMs": 4378,
+        "timestampMs": 4213,
         "confidence": null
       },
       {
         "text": "billion",
-        "startMs": 3870,
-        "endMs": 4200,
-        "timestampMs": 4035,
+        "startMs": 4420,
+        "endMs": 4750,
+        "timestampMs": 4585,
         "confidence": null
       },
       {
         "text": "euros",
-        "startMs": 4242,
-        "endMs": 4572,
-        "timestampMs": 4407,
+        "startMs": 4792,
+        "endMs": 5122,
+        "timestampMs": 4957,
         "confidence": null
       },
       {
         "text": "was",
-        "startMs": 4614,
-        "endMs": 4944,
-        "timestampMs": 4779,
+        "startMs": 5164,
+        "endMs": 5494,
+        "timestampMs": 5329,
         "confidence": null
       },
       {
         "text": "supposed",
-        "startMs": 4986,
-        "endMs": 5316,
-        "timestampMs": 5151,
+        "startMs": 5536,
+        "endMs": 5866,
+        "timestampMs": 5701,
         "confidence": null
       },
       {
         "text": "to",
-        "startMs": 5358,
-        "endMs": 5688,
-        "timestampMs": 5523,
+        "startMs": 5908,
+        "endMs": 6238,
+        "timestampMs": 6073,
         "confidence": null
       },
       {
         "text": "sit",
-        "startMs": 5730,
-        "endMs": 6060,
-        "timestampMs": 5895,
+        "startMs": 6280,
+        "endMs": 6610,
+        "timestampMs": 6445,
         "confidence": null
       },
       {
         "text": "in",
-        "startMs": 6102,
-        "endMs": 6432,
-        "timestampMs": 6267,
+        "startMs": 6652,
+        "endMs": 6982,
+        "timestampMs": 6817,
         "confidence": null
       },
       {
         "text": "two",
-        "startMs": 6474,
-        "endMs": 6804,
-        "timestampMs": 6639,
+        "startMs": 7024,
+        "endMs": 7354,
+        "timestampMs": 7189,
         "confidence": null
       },
       {
         "text": "Philippine",
-        "startMs": 6846,
-        "endMs": 7176,
-        "timestampMs": 7011,
+        "startMs": 7396,
+        "endMs": 7726,
+        "timestampMs": 7561,
         "confidence": null
       },
       {
         "text": "bank",
-        "startMs": 7218,
-        "endMs": 7548,
-        "timestampMs": 7383,
+        "startMs": 7768,
+        "endMs": 8098,
+        "timestampMs": 7933,
         "confidence": null
       },
       {
         "text": "accounts.",
-        "startMs": 7590,
-        "endMs": 7920,
-        "timestampMs": 7755,
+        "startMs": 8140,
+        "endMs": 8470,
+        "timestampMs": 8305,
         "confidence": null
       },
       {
         "text": "Investors",
-        "startMs": 7962,
-        "endMs": 8292,
-        "timestampMs": 8127,
+        "startMs": 8512,
+        "endMs": 8842,
+        "timestampMs": 8677,
         "confidence": null
       },
       {
         "text": "held",
-        "startMs": 8334,
-        "endMs": 8664,
-        "timestampMs": 8499,
+        "startMs": 8884,
+        "endMs": 9214,
+        "timestampMs": 9049,
         "confidence": null
       },
       {
         "text": "a",
-        "startMs": 8706,
-        "endMs": 9036,
-        "timestampMs": 8871,
+        "startMs": 9256,
+        "endMs": 9586,
+        "timestampMs": 9421,
         "confidence": null
       },
       {
         "text": "promise.",
-        "startMs": 9078,
-        "endMs": 9408,
-        "timestampMs": 9243,
+        "startMs": 9628,
+        "endMs": 9958,
+        "timestampMs": 9793,
         "confidence": null
       },
       {
         "text": "So",
-        "startMs": 9600,
-        "endMs": 9930,
-        "timestampMs": 9765,
+        "startMs": 10700,
+        "endMs": 11030,
+        "timestampMs": 10865,
         "confidence": null
       },
       {
         "text": "the",
-        "startMs": 9972,
-        "endMs": 10302,
-        "timestampMs": 10137,
+        "startMs": 11072,
+        "endMs": 11402,
+        "timestampMs": 11237,
         "confidence": null
       },
       {
         "text": "auditors",
-        "startMs": 10344,
-        "endMs": 10674,
-        "timestampMs": 10509,
+        "startMs": 11444,
+        "endMs": 11774,
+        "timestampMs": 11609,
         "confidence": null
       },
       {
         "text": "asked",
-        "startMs": 10716,
-        "endMs": 11046,
-        "timestampMs": 10881,
+        "startMs": 11816,
+        "endMs": 12146,
+        "timestampMs": 11981,
         "confidence": null
       },
       {
         "text": "the",
-        "startMs": 11088,
-        "endMs": 11418,
-        "timestampMs": 11253,
+        "startMs": 12188,
+        "endMs": 12518,
+        "timestampMs": 12353,
         "confidence": null
       },
       {
         "text": "banks",
-        "startMs": 11460,
-        "endMs": 11790,
-        "timestampMs": 11625,
+        "startMs": 12560,
+        "endMs": 12890,
+        "timestampMs": 12725,
         "confidence": null
       },
       {
         "text": "directly.",
-        "startMs": 11832,
-        "endMs": 12162,
-        "timestampMs": 11997,
+        "startMs": 12932,
+        "endMs": 13262,
+        "timestampMs": 13097,
         "confidence": null
       },
       {
         "text": "The",
-        "startMs": 12204,
-        "endMs": 12534,
-        "timestampMs": 12369,
+        "startMs": 13304,
+        "endMs": 13634,
+        "timestampMs": 13469,
         "confidence": null
       },
       {
         "text": "banks",
-        "startMs": 12576,
-        "endMs": 12906,
-        "timestampMs": 12741,
+        "startMs": 13676,
+        "endMs": 14006,
+        "timestampMs": 13841,
         "confidence": null
       },
       {
         "text": "said",
-        "startMs": 12948,
-        "endMs": 13278,
-        "timestampMs": 13113,
+        "startMs": 14048,
+        "endMs": 14378,
+        "timestampMs": 14213,
         "confidence": null
       },
       {
         "text": "the",
-        "startMs": 13320,
-        "endMs": 13650,
-        "timestampMs": 13485,
+        "startMs": 14420,
+        "endMs": 14750,
+        "timestampMs": 14585,
         "confidence": null
       },
       {
         "text": "accounts",
-        "startMs": 13692,
-        "endMs": 14022,
-        "timestampMs": 13857,
+        "startMs": 14792,
+        "endMs": 15122,
+        "timestampMs": 14957,
         "confidence": null
       },
       {
         "text": "never",
-        "startMs": 14064,
-        "endMs": 14394,
-        "timestampMs": 14229,
+        "startMs": 15164,
+        "endMs": 15494,
+        "timestampMs": 15329,
         "confidence": null
       },
       {
         "text": "existed.",
-        "startMs": 14436,
-        "endMs": 14766,
-        "timestampMs": 14601,
+        "startMs": 15536,
+        "endMs": 15866,
+        "timestampMs": 15701,
         "confidence": null
       },
       {
         "text": "But",
-        "startMs": 14808,
-        "endMs": 15138,
-        "timestampMs": 14973,
+        "startMs": 15908,
+        "endMs": 16238,
+        "timestampMs": 16073,
         "confidence": null
       },
       {
         "text": "the",
-        "startMs": 15180,
-        "endMs": 15510,
-        "timestampMs": 15345,
+        "startMs": 16280,
+        "endMs": 16610,
+        "timestampMs": 16445,
         "confidence": null
       },
       {
         "text": "company",
-        "startMs": 15552,
-        "endMs": 15882,
-        "timestampMs": 15717,
+        "startMs": 16652,
+        "endMs": 16982,
+        "timestampMs": 16817,
         "confidence": null
       },
       {
         "text": "had",
-        "startMs": 15924,
-        "endMs": 16254,
-        "timestampMs": 16089,
+        "startMs": 17024,
+        "endMs": 17354,
+        "timestampMs": 17189,
         "confidence": null
       },
       {
         "text": "a",
-        "startMs": 16296,
-        "endMs": 16626,
-        "timestampMs": 16461,
+        "startMs": 17396,
+        "endMs": 17726,
+        "timestampMs": 17561,
         "confidence": null
       },
       {
         "text": "trustee,",
-        "startMs": 16668,
-        "endMs": 16998,
-        "timestampMs": 16833,
+        "startMs": 17768,
+        "endMs": 18098,
+        "timestampMs": 17933,
         "confidence": null
       },
       {
         "text": "and",
-        "startMs": 17040,
-        "endMs": 17370,
-        "timestampMs": 17205,
+        "startMs": 18140,
+        "endMs": 18470,
+        "timestampMs": 18305,
         "confidence": null
       },
       {
         "text": "the",
-        "startMs": 17412,
-        "endMs": 17742,
-        "timestampMs": 17577,
+        "startMs": 18512,
+        "endMs": 18842,
+        "timestampMs": 18677,
         "confidence": null
       },
       {
         "text": "trustee",
-        "startMs": 17784,
-        "endMs": 18114,
-        "timestampMs": 17949,
+        "startMs": 18884,
+        "endMs": 19214,
+        "timestampMs": 19049,
         "confidence": null
       },
       {
         "text": "had",
-        "startMs": 18156,
-        "endMs": 18486,
-        "timestampMs": 18321,
+        "startMs": 19256,
+        "endMs": 19586,
+        "timestampMs": 19421,
         "confidence": null
       },
       {
         "text": "documents.",
-        "startMs": 18528,
-        "endMs": 18858,
-        "timestampMs": 18693,
+        "startMs": 19628,
+        "endMs": 19958,
+        "timestampMs": 19793,
         "confidence": null
       },
       {
         "text": "Then",
-        "startMs": 18900,
-        "endMs": 19230,
-        "timestampMs": 19065,
+        "startMs": 20000,
+        "endMs": 20330,
+        "timestampMs": 20165,
         "confidence": null
       },
       {
         "text": "the",
-        "startMs": 19272,
-        "endMs": 19602,
-        "timestampMs": 19437,
+        "startMs": 20372,
+        "endMs": 20702,
+        "timestampMs": 20537,
         "confidence": null
       },
       {
         "text": "documents",
-        "startMs": 19644,
-        "endMs": 19974,
-        "timestampMs": 19809,
+        "startMs": 20744,
+        "endMs": 21074,
+        "timestampMs": 20909,
         "confidence": null
       },
       {
         "text": "turned",
-        "startMs": 20016,
-        "endMs": 20346,
-        "timestampMs": 20181,
+        "startMs": 21116,
+        "endMs": 21446,
+        "timestampMs": 21281,
         "confidence": null
       },
       {
         "text": "out",
-        "startMs": 20388,
-        "endMs": 20718,
-        "timestampMs": 20553,
+        "startMs": 21488,
+        "endMs": 21818,
+        "timestampMs": 21653,
         "confidence": null
       },
       {
         "text": "to",
-        "startMs": 20760,
-        "endMs": 21090,
-        "timestampMs": 20925,
+        "startMs": 21860,
+        "endMs": 22190,
+        "timestampMs": 22025,
         "confidence": null
       },
       {
         "text": "be",
-        "startMs": 21132,
-        "endMs": 21462,
-        "timestampMs": 21297,
+        "startMs": 22232,
+        "endMs": 22562,
+        "timestampMs": 22397,
         "confidence": null
       },
       {
         "text": "forged.",
-        "startMs": 21504,
-        "endMs": 21834,
-        "timestampMs": 21669,
+        "startMs": 22604,
+        "endMs": 22934,
+        "timestampMs": 22769,
         "confidence": null
       },
       {
         "text": "Nobody",
-        "startMs": 21876,
-        "endMs": 22206,
-        "timestampMs": 22041,
+        "startMs": 22976,
+        "endMs": 23306,
+        "timestampMs": 23141,
         "confidence": null
       },
       {
         "text": "noticed",
-        "startMs": 22248,
-        "endMs": 22578,
-        "timestampMs": 22413,
+        "startMs": 23348,
+        "endMs": 23678,
+        "timestampMs": 23513,
         "confidence": null
       },
       {
         "text": "at",
-        "startMs": 22620,
-        "endMs": 22950,
-        "timestampMs": 22785,
+        "startMs": 23720,
+        "endMs": 24050,
+        "timestampMs": 23885,
         "confidence": null
       },
       {
         "text": "first.",
-        "startMs": 22992,
-        "endMs": 23322,
-        "timestampMs": 23157,
+        "startMs": 24092,
+        "endMs": 24422,
+        "timestampMs": 24257,
         "confidence": null
       },
       {
         "text": "Then",
-        "startMs": 23364,
-        "endMs": 23694,
-        "timestampMs": 23529,
+        "startMs": 24464,
+        "endMs": 24794,
+        "timestampMs": 24629,
         "confidence": null
       },
       {
         "text": "the",
-        "startMs": 23736,
-        "endMs": 24066,
-        "timestampMs": 23901,
+        "startMs": 24836,
+        "endMs": 25166,
+        "timestampMs": 25001,
         "confidence": null
       },
       {
         "text": "shares",
-        "startMs": 24108,
-        "endMs": 24438,
-        "timestampMs": 24273,
+        "startMs": 25208,
+        "endMs": 25538,
+        "timestampMs": 25373,
         "confidence": null
       },
       {
         "text": "fell",
-        "startMs": 24480,
-        "endMs": 24810,
-        "timestampMs": 24645,
+        "startMs": 25580,
+        "endMs": 25910,
+        "timestampMs": 25745,
         "confidence": null
       },
       {
         "text": "ninety",
-        "startMs": 24852,
-        "endMs": 25182,
-        "timestampMs": 25017,
+        "startMs": 25952,
+        "endMs": 26282,
+        "timestampMs": 26117,
         "confidence": null
       },
       {
         "text": "percent",
-        "startMs": 25224,
-        "endMs": 25554,
-        "timestampMs": 25389,
+        "startMs": 26324,
+        "endMs": 26654,
+        "timestampMs": 26489,
         "confidence": null
       },
       {
         "text": "in",
-        "startMs": 25596,
-        "endMs": 25926,
-        "timestampMs": 25761,
+        "startMs": 26696,
+        "endMs": 27026,
+        "timestampMs": 26861,
         "confidence": null
       },
       {
         "text": "nine",
-        "startMs": 25968,
-        "endMs": 26298,
-        "timestampMs": 26133,
+        "startMs": 27068,
+        "endMs": 27398,
+        "timestampMs": 27233,
         "confidence": null
       },
       {
         "text": "days",
-        "startMs": 26340,
-        "endMs": 26670,
-        "timestampMs": 26505,
+        "startMs": 27440,
+        "endMs": 27770,
+        "timestampMs": 27605,
         "confidence": null
       },
       {
         "text": "and",
-        "startMs": 26712,
-        "endMs": 27042,
-        "timestampMs": 26877,
+        "startMs": 27812,
+        "endMs": 28142,
+        "timestampMs": 27977,
         "confidence": null
       },
       {
         "text": "regulators",
-        "startMs": 27084,
-        "endMs": 27414,
-        "timestampMs": 27249,
+        "startMs": 28184,
+        "endMs": 28514,
+        "timestampMs": 28349,
         "confidence": null
       },
       {
         "text": "opened",
-        "startMs": 27456,
-        "endMs": 27786,
-        "timestampMs": 27621,
+        "startMs": 28556,
+        "endMs": 28886,
+        "timestampMs": 28721,
         "confidence": null
       },
       {
         "text": "a",
-        "startMs": 27828,
-        "endMs": 28158,
-        "timestampMs": 27993,
+        "startMs": 28928,
+        "endMs": 29258,
+        "timestampMs": 29093,
         "confidence": null
       },
       {
         "text": "case.",
-        "startMs": 28200,
-        "endMs": 28530,
-        "timestampMs": 28365,
+        "startMs": 29300,
+        "endMs": 29630,
+        "timestampMs": 29465,
         "confidence": null
       },
       {
         "text": "Where",
-        "startMs": 28722,
-        "endMs": 29052,
-        "timestampMs": 28887,
+        "startMs": 30372,
+        "endMs": 30702,
+        "timestampMs": 30537,
         "confidence": null
       },
       {
         "text": "did",
-        "startMs": 29094,
-        "endMs": 29424,
-        "timestampMs": 29259,
+        "startMs": 30744,
+        "endMs": 31074,
+        "timestampMs": 30909,
         "confidence": null
       },
       {
         "text": "the",
-        "startMs": 29466,
-        "endMs": 29796,
-        "timestampMs": 29631,
+        "startMs": 31116,
+        "endMs": 31446,
+        "timestampMs": 31281,
         "confidence": null
       },
       {
         "text": "money",
-        "startMs": 29838,
-        "endMs": 30168,
-        "timestampMs": 30003,
+        "startMs": 31488,
+        "endMs": 31818,
+        "timestampMs": 31653,
         "confidence": null
       },
       {
         "text": "go?",
-        "startMs": 30210,
-        "endMs": 30540,
-        "timestampMs": 30375,
+        "startMs": 31860,
+        "endMs": 32190,
+        "timestampMs": 32025,
         "confidence": null
       },
       {
         "text": "Nowhere,",
-        "startMs": 30582,
-        "endMs": 30912,
-        "timestampMs": 30747,
+        "startMs": 32232,
+        "endMs": 32562,
+        "timestampMs": 32397,
         "confidence": null
       },
       {
         "text": "because",
-        "startMs": 30954,
-        "endMs": 31284,
-        "timestampMs": 31119,
+        "startMs": 32604,
+        "endMs": 32934,
+        "timestampMs": 32769,
         "confidence": null
       },
       {
         "text": "it",
-        "startMs": 31326,
-        "endMs": 31656,
-        "timestampMs": 31491,
+        "startMs": 32976,
+        "endMs": 33306,
+        "timestampMs": 33141,
         "confidence": null
       },
       {
         "text": "was",
-        "startMs": 31698,
-        "endMs": 32028,
-        "timestampMs": 31863,
+        "startMs": 33348,
+        "endMs": 33678,
+        "timestampMs": 33513,
         "confidence": null
       },
       {
         "text": "never",
-        "startMs": 32070,
-        "endMs": 32400,
-        "timestampMs": 32235,
+        "startMs": 33720,
+        "endMs": 34050,
+        "timestampMs": 33885,
         "confidence": null
       },
       {
         "text": "there.",
-        "startMs": 32442,
-        "endMs": 32772,
-        "timestampMs": 32607,
+        "startMs": 34092,
+        "endMs": 34422,
+        "timestampMs": 34257,
         "confidence": null
       },
       {
         "text": "The",
-        "startMs": 32814,
-        "endMs": 33144,
-        "timestampMs": 32979,
+        "startMs": 34464,
+        "endMs": 34794,
+        "timestampMs": 34629,
         "confidence": null
       },
       {
         "text": "balance",
-        "startMs": 33186,
-        "endMs": 33516,
-        "timestampMs": 33351,
+        "startMs": 34836,
+        "endMs": 35166,
+        "timestampMs": 35001,
         "confidence": null
       },
       {
         "text": "sheet",
-        "startMs": 33558,
-        "endMs": 33888,
-        "timestampMs": 33723,
+        "startMs": 35208,
+        "endMs": 35538,
+        "timestampMs": 35373,
         "confidence": null
       },
       {
         "text": "had",
-        "startMs": 33930,
-        "endMs": 34260,
-        "timestampMs": 34095,
+        "startMs": 35580,
+        "endMs": 35910,
+        "timestampMs": 35745,
         "confidence": null
       },
       {
         "text": "been",
-        "startMs": 34302,
-        "endMs": 34632,
-        "timestampMs": 34467,
+        "startMs": 35952,
+        "endMs": 36282,
+        "timestampMs": 36117,
         "confidence": null
       },
       {
         "text": "invented,",
-        "startMs": 34674,
-        "endMs": 35004,
-        "timestampMs": 34839,
+        "startMs": 36324,
+        "endMs": 36654,
+        "timestampMs": 36489,
         "confidence": null
       },
       {
         "text": "line",
-        "startMs": 35046,
-        "endMs": 35376,
-        "timestampMs": 35211,
+        "startMs": 36696,
+        "endMs": 37026,
+        "timestampMs": 36861,
         "confidence": null
       },
       {
         "text": "by",
-        "startMs": 35418,
-        "endMs": 35748,
-        "timestampMs": 35583,
+        "startMs": 37068,
+        "endMs": 37398,
+        "timestampMs": 37233,
         "confidence": null
       },
       {
         "text": "line,",
-        "startMs": 35790,
-        "endMs": 36120,
-        "timestampMs": 35955,
+        "startMs": 37440,
+        "endMs": 37770,
+        "timestampMs": 37605,
         "confidence": null
       },
       {
         "text": "for",
-        "startMs": 36162,
-        "endMs": 36492,
-        "timestampMs": 36327,
+        "startMs": 37812,
+        "endMs": 38142,
+        "timestampMs": 37977,
         "confidence": null
       },
       {
         "text": "years.",
-        "startMs": 36534,
-        "endMs": 36864,
-        "timestampMs": 36699,
+        "startMs": 38184,
+        "endMs": 38514,
+        "timestampMs": 38349,
         "confidence": null
       },
       {
         "text": "Who",
-        "startMs": 37056,
-        "endMs": 37386,
-        "timestampMs": 37221,
+        "startMs": 39256,
+        "endMs": 39586,
+        "timestampMs": 39421,
         "confidence": null
       },
       {
         "text": "signed",
-        "startMs": 37428,
-        "endMs": 37758,
-        "timestampMs": 37593,
+        "startMs": 39628,
+        "endMs": 39958,
+        "timestampMs": 39793,
         "confidence": null
       },
       {
         "text": "it",
-        "startMs": 37800,
-        "endMs": 38130,
-        "timestampMs": 37965,
+        "startMs": 40000,
+        "endMs": 40330,
+        "timestampMs": 40165,
         "confidence": null
       },
       {
         "text": "off",
-        "startMs": 38172,
-        "endMs": 38502,
-        "timestampMs": 38337,
+        "startMs": 40372,
+        "endMs": 40702,
+        "timestampMs": 40537,
         "confidence": null
       },
       {
         "text": "is",
-        "startMs": 38544,
-        "endMs": 38874,
-        "timestampMs": 38709,
+        "startMs": 40744,
+        "endMs": 41074,
+        "timestampMs": 40909,
         "confidence": null
       },
       {
         "text": "in",
-        "startMs": 38916,
-        "endMs": 39246,
-        "timestampMs": 39081,
+        "startMs": 41116,
+        "endMs": 41446,
+        "timestampMs": 41281,
         "confidence": null
       },
       {
         "text": "the",
-        "startMs": 39288,
-        "endMs": 39618,
-        "timestampMs": 39453,
+        "startMs": 41488,
+        "endMs": 41818,
+        "timestampMs": 41653,
         "confidence": null
       },
       {
         "text": "linked",
-        "startMs": 39660,
-        "endMs": 39990,
-        "timestampMs": 39825,
+        "startMs": 41860,
+        "endMs": 42190,
+        "timestampMs": 42025,
         "confidence": null
       },
       {
         "text": "video",
-        "startMs": 40032,
-        "endMs": 40362,
-        "timestampMs": 40197,
+        "startMs": 42232,
+        "endMs": 42562,
+        "timestampMs": 42397,
         "confidence": null
       },
       {
         "text": "below.",
-        "startMs": 40404,
-        "endMs": 40734,
-        "timestampMs": 40569,
+        "startMs": 42604,
+        "endMs": 42934,
+        "timestampMs": 42769,
         "confidence": null
       }
     ],
@@ -887,7 +887,7 @@
     {
       "type": "still",
       "startMs": 0,
-      "durationMs": 2754,
+      "durationMs": 3304,
       "transition": "cut",
       "motion": {
         "kind": "punch",
@@ -906,7 +906,7 @@
     },
     {
       "type": "stock",
-      "startMs": 2754,
+      "startMs": 3304,
       "durationMs": 2604,
       "transition": "cut",
       "motion": {
@@ -925,8 +925,8 @@
     },
     {
       "type": "archival",
-      "startMs": 5358,
-      "durationMs": 4242,
+      "startMs": 5908,
+      "durationMs": 4792,
       "transition": "cut",
       "motion": {
         "kind": "kenburns",
@@ -945,7 +945,7 @@
     },
     {
       "type": "map",
-      "startMs": 9600,
+      "startMs": 10700,
       "durationMs": 2604,
       "transition": "cut",
       "motion": {
@@ -971,7 +971,7 @@
     },
     {
       "type": "still",
-      "startMs": 12204,
+      "startMs": 13304,
       "durationMs": 2604,
       "transition": "cut",
       "motion": {
@@ -991,7 +991,7 @@
     },
     {
       "type": "stock",
-      "startMs": 14808,
+      "startMs": 15908,
       "durationMs": 4092,
       "transition": "cut",
       "motion": {
@@ -1010,7 +1010,7 @@
     },
     {
       "type": "archival",
-      "startMs": 18900,
+      "startMs": 20000,
       "durationMs": 2976,
       "transition": "cut",
       "motion": {
@@ -1030,7 +1030,7 @@
     },
     {
       "type": "still",
-      "startMs": 21876,
+      "startMs": 22976,
       "durationMs": 3348,
       "transition": "cut",
       "motion": {
@@ -1050,8 +1050,8 @@
     },
     {
       "type": "chart",
-      "startMs": 25224,
-      "durationMs": 3498,
+      "startMs": 26324,
+      "durationMs": 4048,
       "transition": "cut",
       "motion": {
         "kind": "draw-on"
@@ -1085,7 +1085,7 @@
     },
     {
       "type": "still",
-      "startMs": 28722,
+      "startMs": 30372,
       "durationMs": 4092,
       "transition": "cut",
       "motion": {
@@ -1105,8 +1105,8 @@
     },
     {
       "type": "still",
-      "startMs": 32814,
-      "durationMs": 4242,
+      "startMs": 34464,
+      "durationMs": 4792,
       "transition": "cut",
       "motion": {
         "kind": "kenburns",
@@ -1125,8 +1125,8 @@
     },
     {
       "type": "still",
-      "startMs": 37056,
-      "durationMs": 3720,
+      "startMs": 39256,
+      "durationMs": 4220,
       "transition": "cut",
       "motion": {
         "kind": "kenburns",
@@ -1147,7 +1147,7 @@
   "overlays": [
     {
       "kind": "relatedArrow",
-      "startMs": 37056,
+      "startMs": 39256,
       "durationMs": 3720,
       "props": {
         "label": "Watch the full story"
@@ -1155,7 +1155,7 @@
     },
     {
       "kind": "subscribeBadge",
-      "startMs": 37056,
+      "startMs": 39256,
       "durationMs": 3720,
       "props": {
         "channelName": "Boom & Busters",

@@ -4,8 +4,10 @@ import {
   ValidationError,
   talkingPointSetIssues,
 } from '@boom-busters/schemas'
-import type { TalkingPoint } from '@boom-busters/schemas'
+import type { ShortFormat, TalkingPoint } from '@boom-busters/schemas'
 import { describe, expect, it } from 'vitest'
+import { STUDY_OPENING_RULES } from './point-script-formats'
+import { shortHookFormulas } from './short-hooks'
 import { buildTalkingPointsRequest, mockTalkingPoints, parseTalkingPoints } from './talking-points'
 import type { Note, Repair } from './repair'
 
@@ -205,5 +207,183 @@ describe('mockTalkingPoints', () => {
     for (const p of mockTalkingPoints(two)) {
       expect([...p.sourceChapters, ...p.bridgeChapters].every((c) => c < 2)).toBe(true)
     }
+  })
+})
+
+describe('the talking-points request with no format', () => {
+  const tension = {
+    centralQuestion: 'Where did the money go?',
+    chapters: [{ index: 0, question: 'Who checked it?' }],
+  }
+
+  it('keeps the request for a first proposal', () => {
+    expect(
+      buildTalkingPointsRequest({
+        bible: FIRST_CHANNEL_IN_USE,
+        caseTitle: 'Wirecard',
+        chapters,
+        claims,
+        tension,
+      }),
+    ).toMatchSnapshot()
+  })
+
+  it('keeps the request for each kind of redo', () => {
+    expect(build({ mode: 'all', note: 'Lead with the audit', current })).toMatchSnapshot()
+    expect(
+      build({ mode: 'one', pointId: '01ABCDEFGHJKMNPQRSTVWXYZ02', note: null, current }),
+    ).toMatchSnapshot()
+    expect(build({ mode: 'add', note: null, current })).toMatchSnapshot()
+  })
+})
+
+const formatted = (format?: ShortFormat, redo?: Parameters<typeof build>[0]) =>
+  buildTalkingPointsRequest({
+    bible: FIRST_CHANNEL_IN_USE,
+    caseTitle: 'First impressions',
+    chapters,
+    claims,
+    ...(format ? { format } : {}),
+    ...(redo ? { redo } : {}),
+  })
+
+const studyPoint = (n: number, over: Record<string, unknown> = {}) => {
+  const { type: _type, ...rest } = point(n)
+  return { ...rest, study: `Researchers ${n} tested thing number ${n}.`, ...over }
+}
+const studies = (...items: unknown[]) => JSON.stringify({ points: items })
+const studyCurrent = [1, 2].map((n) => ({
+  id: `01ABCDEFGHJKMNPQRSTVWXYZ0${n}`,
+  ...studyPoint(n),
+  type: 'result-first',
+  format: 'study',
+})) as TalkingPoint[]
+
+describe('the talking-points request for a study film', () => {
+  it('asks for one study per point, one to five of them, most surprising first', () => {
+    const text = flat(formatted('study'))
+    expect(text).toContain('who ran it and what it tested')
+    expect(text).toContain('Return 1 to 5 points')
+    expect(text).toContain('most surprising result')
+    expect(text).toContain('who took part, what they saw or did, and what happened')
+    expect(text).toContain('No two points use the same study')
+    expect(text).toContain('about 55 seconds')
+    expect(text).toContain('"study": string')
+    expect(text).not.toContain('at least two different types')
+    expect(text).not.toContain('"type"')
+    expect(text).not.toContain('forensic-breakdown')
+  })
+
+  it("carries the opening rules and the bible's formulas as ideas", () => {
+    const { system } = formatted('study')
+    expect(system).toContain(STUDY_OPENING_RULES)
+    expect(system).toContain('It makes a stranger want to hear the rest.')
+    // The channel's script rules come after these, so the prompt says which win.
+    expect(system).toContain(
+      `${STUDY_OPENING_RULES}\nWhere a rule of the channel's sets the scene before the result, these rules win.`,
+    )
+    expect(system).toContain(shortHookFormulas(FIRST_CHANNEL_IN_USE))
+    expect(system.replace(/\s+/g, ' ')).toContain('as ideas')
+    expect(system).not.toContain('draft three hooks')
+  })
+
+  it('redoes without types or formats, and adds on another study', () => {
+    const text = flat(formatted('study', { mode: 'add', note: null, current: studyCurrent }))
+    expect(text).toContain('a study no current point uses')
+    expect(text).toContain('Researchers 2 tested thing number 2.')
+    expect(text).not.toContain('"type"')
+    expect(text).not.toContain('"format"')
+    expect(text).not.toContain('different type')
+    const one = flat(
+      formatted('study', {
+        mode: 'one',
+        pointId: studyCurrent[0]!.id,
+        note: null,
+        current: studyCurrent,
+      }),
+    )
+    expect(one).toContain('a study none of the others uses')
+  })
+
+  it('changes only the seconds for a story film', () => {
+    const redo = { mode: 'add' as const, note: null, current }
+    for (const args of [undefined, redo]) {
+      const legacy = formatted(undefined, args)
+      const story = formatted(
+        'story',
+        args && {
+          ...args,
+          current: args.current.map((p) => ({ ...p, format: 'story' as const })),
+        },
+      )
+      expect(story).toEqual({
+        ...legacy,
+        system: legacy.system.replace('about\n45 seconds', 'about\n50 seconds'),
+      })
+      expect(story.system).not.toEqual(legacy.system)
+    }
+  })
+})
+
+describe('parseTalkingPoints for a format', () => {
+  it('takes one study, fills the type and stamps the format', () => {
+    const points = parseTalkingPoints(studies(studyPoint(1)), 3, 'set', undefined, 'study')
+    expect(points).toEqual([
+      expect.objectContaining({
+        type: 'result-first',
+        format: 'study',
+        study: 'Researchers 1 tested thing number 1.',
+      }),
+    ])
+  })
+
+  it('replaces whatever format the model wrote with the app value', () => {
+    const answered = studies(studyPoint(1, { format: 'documentary', type: 'mystery' }))
+    expect(parseTalkingPoints(answered, 3, 'single', undefined, 'study')[0]).toMatchObject({
+      format: 'study',
+      type: 'result-first',
+    })
+    const story = studies(...[1, 2, 3].map((n) => point(n, { format: 'study', study: 'no' })))
+    const parsed = parseTalkingPoints(story, 3, 'set', undefined, 'story')
+    expect(parsed.map((p) => [p.format, p.study])).toEqual(Array(3).fill(['story', undefined]))
+    expect(parseTalkingPoints(story, 3, 'set')[0]!.format).toBeUndefined()
+  })
+
+  it('refuses a study point with no study line, in a set and on its own', () => {
+    const bare = studies(studyPoint(1, { study: undefined }))
+    for (const expected of ['set', 'single'] as const) {
+      expect(() => parseTalkingPoints(bare, 3, expected, undefined, 'study')).toThrow(
+        /does not name its study/,
+      )
+    }
+  })
+
+  it('refuses two points on one study', () => {
+    const twice = studies(studyPoint(1), studyPoint(2, { study: studyPoint(1).study }))
+    expect(() => parseTalkingPoints(twice, 3, 'set', undefined, 'study')).toThrow(/same study/)
+  })
+
+  it('trims an over-long study line and keeps the answer', () => {
+    const { notes, note } = collect()
+    const long = studies(studyPoint(1, { study: 'Researchers filmed teachers. '.repeat(20) }))
+    const [only] = parseTalkingPoints(long, 3, 'set', note, 'study')
+    expect(only!.study!.length).toBeLessThanOrEqual(200)
+    expect(notes).toContainEqual({ action: 'trimmed', field: 'point 1 study' })
+  })
+})
+
+describe('mockTalkingPoints for a study film', () => {
+  it('names a different study for each point and passes its own parser', () => {
+    const points = mockTalkingPoints(chapters, 'study')
+    expect(new Set(points.map((p) => p.study)).size).toBe(points.length)
+    for (const p of points) expect(p).toMatchObject({ format: 'study', type: 'result-first' })
+    expect(talkingPointSetIssues(points, chapters.length, 'study')).toEqual([])
+    expect(
+      parseTalkingPoints(JSON.stringify({ points }), chapters.length, 'set', undefined, 'study'),
+    ).toEqual(points)
+  })
+
+  it('leaves the story mock as it was', () => {
+    expect(mockTalkingPoints(chapters, 'story')).toEqual(mockTalkingPoints(chapters))
   })
 })

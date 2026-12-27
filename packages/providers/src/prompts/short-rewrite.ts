@@ -1,16 +1,17 @@
 import {
-  SHORT_RULES,
   ValidationError,
   pointScriptLengthIssue,
   pointScriptWords,
+  shortRulesFor,
 } from '@boom-busters/schemas'
-import type { PointScript, TeaserScript } from '@boom-busters/schemas'
+import type { PointScript, ShortFormat, TeaserScript } from '@boom-busters/schemas'
 import type { LLMTaskRequest } from '../llm/types'
-import { parsePointScript } from './point-script'
+import { POINTS_AWAY_ISSUE, lastPartOf, parsePointScript, pointsAway } from './point-script'
+import { STORY_LAST_LINE, STUDY_LAST_PART, STUDY_OPENING_RULES } from './point-script-formats'
 import { ignoreRepairs } from './repair'
 import type { Note } from './repair'
 import { parseTeaser } from './script'
-import { SHORT_HOOK_RULES, SHORT_LOOP_RULE } from './short-hooks'
+import { SHORT_HOOK_RULES, SHORT_LOOP_RULE, STORY_HOOK_RULES } from './short-hooks'
 
 /**
  * A Short's script rewritten by the model on the owner's note (decision 478).
@@ -39,6 +40,42 @@ interface RewriteParagraph {
   phase?: string
 }
 
+/**
+ * Whether the paragraph at `target` is a bridge paragraph heard before the last
+ * line. Only a formatted Short tells them apart: with no format the loop rules
+ * are read as they always were.
+ */
+function isEarlierBridge(
+  paragraphs: readonly RewriteParagraph[],
+  target: number,
+  format: ShortFormat | undefined,
+): boolean {
+  const paragraph = paragraphs[target]
+  return (
+    format !== undefined &&
+    paragraph?.phase === 'bridge' &&
+    paragraph !== lastPartOf(paragraphs, format)
+  )
+}
+
+/** What binds a rewritten opening or last part, by the Short's format. */
+function phaseRuleFor(phase: string | undefined, format: ShortFormat | undefined): string | null {
+  if (phase === 'hook') {
+    if (format === 'study') {
+      return `The rewritten paragraph is the opening. These rules hold:\n${STUDY_OPENING_RULES}`
+    }
+    const rules = format === 'story' ? STORY_HOOK_RULES : SHORT_HOOK_RULES
+    return `The hook rules hold for the rewritten paragraph (the channel's Short hook formulas are in the instructions above):\n${rules}`
+  }
+  if (phase !== 'bridge') return null
+  if (format === 'study') {
+    return `The rewritten paragraph is "${shortRulesFor(format).labels.bridge}": ${STUDY_LAST_PART}`
+  }
+  return format === 'story'
+    ? `The rewritten paragraph is the last line: ${STORY_LAST_LINE}`
+    : `The rewritten paragraph is the loop: ${SHORT_LOOP_RULE}`
+}
+
 export function buildShortRewriteRequest(input: {
   /** The writer's request for this kind of Short, built from the same inputs as the first draft. */
   base: LLMTaskRequest
@@ -47,6 +84,8 @@ export function buildShortRewriteRequest(input: {
   target: RewriteTarget
   /** Keep the paragraph count, order and chapters (a teaser). */
   keepShape: boolean
+  /** The point Short's format; absent for a teaser and for a Short with none. */
+  format?: ShortFormat
 }): LLMTaskRequest {
   const { current, target } = input
   const count = current.paragraphs.length
@@ -63,12 +102,12 @@ export function buildShortRewriteRequest(input: {
         : 'Rewrite the whole script. You may change how the paragraphs are divided, within the rules above.'
 
   const targetPhase = target !== null ? current.paragraphs[target]?.phase : undefined
+  // The rule for the last line is not said of a paragraph heard before it.
   const phaseRule =
-    targetPhase === 'hook'
-      ? `The hook rules hold for the rewritten paragraph (the channel's Short hook formulas are in the instructions above):\n${SHORT_HOOK_RULES}`
-      : targetPhase === 'bridge'
-        ? `The rewritten paragraph is the loop: ${SHORT_LOOP_RULE}`
-        : null
+    target !== null && isEarlierBridge(current.paragraphs, target, input.format)
+      ? null
+      : phaseRuleFor(targetPhase, input.format)
+  const sources = input.format === undefined ? 'the chapters' : 'the chapters and the claims'
 
   return {
     ...input.base,
@@ -77,7 +116,7 @@ export function buildShortRewriteRequest(input: {
       {
         role: 'user',
         content: [
-          'This script is already written. Rewrite it as the owner asks below. Every rule and limit above still holds, and every fact still comes from the chapters.',
+          `This script is already written. Rewrite it as the owner asks below. Every rule and limit above still holds, and every fact still comes from ${sources}.`,
           `Current script:\n${JSON.stringify({ title: current.title, paragraphs: current.paragraphs })}`,
           note === ''
             ? "The owner's note: none. Write it again, sharper, in a different way."
@@ -149,7 +188,12 @@ function checkTarget(target: RewriteTarget, count: number): void {
 /** A point Short's rewrite: parsed and checked as a first draft is, then spliced. */
 export function parsePointRewrite(
   text: string,
-  input: { current: PointScript['paragraphs']; target: RewriteTarget; chapterCount: number },
+  input: {
+    current: PointScript['paragraphs']
+    target: RewriteTarget
+    chapterCount: number
+    format?: ShortFormat
+  },
   note: Note = ignoreRepairs,
 ): PointScript['paragraphs'] {
   checkTarget(input.target, input.current.length)
@@ -157,24 +201,34 @@ export function parsePointRewrite(
   // rewrite; a whole rewrite is held to both, except a hook or loop paragraph
   // it leaves word for word, which the owner may have written.
   const phase = input.target === null ? null : input.current[input.target]?.phase
+  // An earlier bridge paragraph is not held to the last-line check, which would
+  // read the owner's own last line and could refuse the rewrite for it.
+  const earlier =
+    input.target !== null && isEarlierBridge(input.current, input.target, input.format)
   const script = parsePointScript(text, input.chapterCount, note, {
     checkLength: false,
     checkHook: input.target === null || phase === 'hook',
-    checkLoop: input.target === null || phase === 'bridge',
+    checkLoop: input.target === null || (phase === 'bridge' && !earlier),
     ...(input.target === null
       ? {
           keptHook: input.current.find((p) => p.phase === 'hook')?.text,
-          keptLoop: input.current.find((p) => p.phase === 'bridge')?.text,
+          keptLoop: lastPartOf(input.current, input.format)?.text,
         }
       : {}),
+    ...(input.format ? { format: input.format } : {}),
   })
   const issue = rewriteShapeIssue(input.current, script.paragraphs, input.target, false)
   if (issue) throw new ValidationError(issue, { field: 'point rewrite' })
+  if (earlier && pointsAway(script.paragraphs[input.target!]!.text, input.format)) {
+    throw new ValidationError(`The point script is not usable: ${POINTS_AWAY_ISSUE}`, {
+      field: 'point rewrite',
+    })
+  }
   const spliced = spliceRewrite(input.current, script.paragraphs, input.target, false)
   // Decision 499: a whole rewrite is held to the length a first draft is; a
   // one-paragraph rewrite only when it makes an already long script longer,
   // so an old Short's single paragraph can still be reworded.
-  const tooLong = pointScriptLengthIssue(spliced)
+  const tooLong = pointScriptLengthIssue(spliced, input.format)
   if (
     tooLong &&
     (input.target === null || pointScriptWords(spliced) > pointScriptWords(input.current))
@@ -186,15 +240,26 @@ export function parsePointRewrite(
 
 /**
  * The note "Tighten" sends (decision 500): the owner's one-press ask to bring
- * a long point Short down to the rule book's length, with its count now.
+ * a long point Short down to the rule book's length, with its count now. It
+ * aims at the Short's own format's length.
  */
-export function tightenNote(paragraphs: readonly { text: string }[]): string {
+export function tightenNote(paragraphs: readonly { text: string }[], format?: ShortFormat): string {
   const words = pointScriptWords(paragraphs)
+  const rules = shortRulesFor(format)
+  const length =
+    `Tighten this script to ${rules.wordsMin} to ${rules.wordsMax} words, so it runs ` +
+    `about ${Math.round(rules.runtimeTargetMs / 1000)} seconds; it is ${words} words now. `
+  if (format === undefined) {
+    return (
+      length +
+      'Cut a whole beat from the delivery rather than trimming every sentence. Keep the hook, ' +
+      'the payoff and the loop line, and keep every fact as the chapters give it.'
+    )
+  }
   return (
-    `Tighten this script to ${SHORT_RULES.wordsMin} to ${SHORT_RULES.wordsMax} words, so it runs ` +
-    `about ${Math.round(SHORT_RULES.runtimeTargetMs / 1000)} seconds; it is ${words} words now. ` +
-    'Cut a whole beat from the delivery rather than trimming every sentence. Keep the hook, ' +
-    'the payoff and the loop line, and keep every fact as the chapters give it.'
+    length +
+    'Cut a whole detail rather than trimming every sentence. Keep the opening, the result and ' +
+    'the last line, introduce everything before it is mentioned, and keep every fact as given.'
   )
 }
 

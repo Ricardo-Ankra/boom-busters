@@ -10,9 +10,11 @@ import {
   createScriptVersion,
   ensurePublishRecord,
   FIXTURE_PROJECT_ID,
+  getProject,
   getPublishRecord,
   insertRender,
   insertShort,
+  truncateRunMirror,
   insertTimeline,
   listThumbnails,
   listVariants,
@@ -31,6 +33,7 @@ import {
   scripts,
   shorts,
   seed,
+  setProjectStage,
   thumbnails,
   timelines,
   titleCandidates,
@@ -56,6 +59,7 @@ import { FROZEN_BIBLE_INCOMPLETE_MESSAGE } from '@/lib/bible-gate'
 import { db } from '@/lib/db'
 import { env } from '@/lib/env'
 import {
+  advanceToPublish,
   generateDescription,
   publishNow,
   requestLinkCommentAction,
@@ -595,6 +599,45 @@ describeDb('point Shorts publish only after their long form', () => {
   })
 
   const at = (offset: number) => new Date(Date.now() + offset).toISOString()
+
+  it('takes no upload of a point Short while the Shorts are being planned again', async () => {
+    await masterAt('live', new Date(Date.now() - day))
+    await setProjectStage(db, FIXTURE_PROJECT_ID, {
+      stage: 'shorts',
+      stageStatus: 'awaiting_review',
+      shortsPhase: 'points',
+    })
+    const refusal = {
+      ok: false,
+      error:
+        'These Shorts are being planned again, so this one cannot go out. Keep the current ' +
+        'Shorts first, or approve the new talking points.',
+    }
+
+    expect(await schedulePublish('short', pointShortId, at(3 * day))).toEqual(refusal)
+    expect(await publishNow('short', pointShortId)).toEqual(refusal)
+    expect(await getPublishRecord(db, 'short', pointShortId)).toBeUndefined()
+    // A teaser is not being replaced.
+    expect(await publishNow('short', teaserShortId)).not.toEqual(refusal)
+  })
+
+  it('goes back to Publish after the current Shorts are kept, the long film untouched', async () => {
+    const publishAt = new Date(Date.now() + 2 * day)
+    await masterAt('scheduled', publishAt)
+    await setProjectStage(db, FIXTURE_PROJECT_ID, {
+      stage: 'shorts',
+      stageStatus: 'awaiting_review',
+      shortsPhase: 'review',
+    })
+    // A run another file left in the mirror would read as one still in flight.
+    await truncateRunMirror(db)
+
+    expect(await advanceToPublish(FIXTURE_PROJECT_ID)).toEqual({ ok: true })
+    expect(await getPublishRecord(db, 'master', FIXTURE_PROJECT_ID)).toMatchObject({
+      status: 'scheduled',
+      publishAt,
+    })
+  })
 
   it('refuses to schedule while the long form has no publish time', async () => {
     expect(await schedulePublish('short', pointShortId, at(3 * day))).toEqual({
@@ -1899,5 +1942,37 @@ describeDb('Score tags', () => {
     await updatePublishRecord(db, record.id, { status: 'live' })
     expect(await scoreTags('short', short.id)).toEqual({ ok: true })
     expect(await ledger()).toHaveLength(2)
+  })
+})
+
+describeDb('leaving the Shorts stage', () => {
+  it('is refused while talking points or scripts are waiting for the owner', async () => {
+    // Its own channel and project: the shared fixture is never changed.
+    const own = await createChannel(db, {
+      name: 'Advance',
+      handle: null,
+      slug: `advance-${Math.random().toString(36).slice(2, 8)}`,
+      settings: DEFAULT_SETTINGS,
+      bible: EMPTY_BIBLE,
+    })
+    const kase = await createCase(db, {
+      title: 'Advance',
+      category: 'collapse',
+      channelId: own.id,
+    })
+    const project = await createProjectFromCase(db, { caseId: kase.id, title: 'Advance' })
+
+    for (const shortsPhase of ['points', 'scripts'] as const) {
+      await setProjectStage(db, project.id, {
+        stage: 'shorts',
+        stageStatus: 'awaiting_review',
+        shortsPhase,
+      })
+      expect(await advanceToPublish(project.id)).toEqual({
+        ok: false,
+        error: 'Approve the talking points and scripts before moving on to Publish.',
+      })
+      expect(await getProject(db, project.id)).toMatchObject({ stage: 'shorts' })
+    }
   })
 })

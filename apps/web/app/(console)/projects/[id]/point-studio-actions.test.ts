@@ -3,6 +3,7 @@
 import {
   chapters,
   claimPointWork,
+  claimRefs,
   createCase,
   createChannel,
   createProjectFromCase,
@@ -14,7 +15,9 @@ import {
   renders,
   requireTestDatabase,
   scripts,
+  scriptableClaims,
   seed,
+  setProjectStage,
   settlePointWork,
   shorts,
   talkingPointSets,
@@ -23,6 +26,7 @@ import {
   updateWorkspace,
 } from '@boom-busters/db'
 import { truncateLedger } from '@boom-busters/cost'
+import { mockPointScript } from '@boom-busters/providers'
 import {
   DEFAULT_SETTINGS,
   defaultFormat,
@@ -36,7 +40,7 @@ import {
 } from '@boom-busters/schemas'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@/lib/db'
-import { seedPointShort, voiceFor } from '@/lib/point-studio.fixture'
+import { CHAPTER_IDS, seedPointShort, voiceFor } from '@/lib/point-studio.fixture'
 import {
   assemblePoint,
   createPointUpload,
@@ -84,6 +88,10 @@ const send = vi.hoisted(() => vi.fn())
 vi.mock('@/inngest/client', () => ({ inngest: { send } }))
 const ingest = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/stock-ingest', () => ({ ingestCandidateBytes: ingest }))
+
+// Only the rewrite reaches it, and only when a test turns mock providers off.
+const model = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/answer-call', () => ({ completeForProject: () => model }))
 
 const describeDb = requireTestDatabase() ? describe : describe.skip
 
@@ -154,6 +162,34 @@ describeDb('point studio actions', () => {
       expect(row.renderId).toBeNull()
       // Saving never re-voices or re-plans.
       expect(send).not.toHaveBeenCalled()
+    })
+
+    it('refuses a draft once the scripts have been approved', async () => {
+      const paragraphs = await editable()
+      paragraphs[1] = { ...paragraphs[1]!, text: 'The auditors never tested the cash at all.' }
+      // A Short still being built has no compiled master yet.
+      await updateShort(db, shortId, { sourceTimeline: null })
+      const before = await stored()
+
+      for (const shortsPhase of ['review', 'points'] as const) {
+        await setProjectStage(db, FIXTURE_PROJECT_ID, {
+          stage: 'shorts',
+          stageStatus: 'awaiting_review',
+          shortsPhase,
+        })
+        expect(await savePointScript(shortId, paragraphs)).toEqual({
+          ok: false,
+          error: 'This script was already approved. Edit it in the studio once the Short is built.',
+        })
+      }
+      expect((await stored()).pointScript).toEqual(before.pointScript)
+
+      await setProjectStage(db, FIXTURE_PROJECT_ID, {
+        stage: 'shorts',
+        stageStatus: 'running',
+        shortsPhase: 'scripts',
+      })
+      expect(await savePointScript(shortId, paragraphs)).toEqual({ ok: true })
     })
 
     it('refuses phases out of order, naming the order', async () => {
@@ -277,6 +313,115 @@ describeDb('point studio actions', () => {
         ok: false,
         error: 'This Short has no stored script to tighten.',
       })
+    })
+  })
+
+  describe('a study Short', () => {
+    /** The seeded Short, stored as written under the study rules. */
+    async function asStudy() {
+      const script = PointScriptRecordSchema.parse((await stored()).pointScript)
+      await updateShort(db, shortId, { pointScript: { ...script, format: 'study' } })
+    }
+
+    /** The first chapter cites one of the project's claims; the chapters take the link with them. */
+    async function citeClaim() {
+      const [claim] = (await scriptableClaims(db, FIXTURE_PROJECT_ID)).filter(
+        (row) => row.confidence !== 'unverified',
+      )
+      await db
+        .insert(claimRefs)
+        .values({ chapterId: CHAPTER_IDS[0]!, claimId: claim!.id, sentenceHash: 'cited' })
+      return claim!
+    }
+
+    /** What the model is asked, answered with a study script whose opening is `opening`. */
+    function answering(opening?: string) {
+      vi.stubEnv('MOCK_PROVIDERS', '')
+      const script = mockPointScript({
+        title: 'T',
+        sourceChapters: [0],
+        format: 'study',
+      } as Parameters<typeof mockPointScript>[0])
+      const paragraphs = script.paragraphs.map((p) =>
+        p.phase === 'hook' && opening ? { ...p, text: opening } : p,
+      )
+      model.mockResolvedValue({ text: JSON.stringify({ ...script, paragraphs }) })
+    }
+
+    const asked = () =>
+      model.mock.calls[0]![0] as { system: unknown; messages: { content: string }[] }
+
+    it('is rewritten on the study rules, with the claims behind its chapters', async () => {
+      await asStudy()
+      const claim = await citeClaim()
+      answering()
+
+      expect(await rewritePointScript(shortId, '', null)).toMatchObject({ ok: true })
+
+      expect(JSON.stringify(asked().system)).toContain('The Short you are writing')
+      expect(asked().messages[0]!.content).toContain('## Claims behind these chapters')
+      expect(asked().messages[0]!.content).toContain(claim.text)
+      expect(asked().messages[1]!.content).toContain('the chapters and the claims')
+    })
+
+    it('is held to the study opening rules when the model rewrites it', async () => {
+      await asStudy()
+      answering('Their scores matched.')
+
+      expect(await rewritePointScript(shortId, '', null)).toMatchObject({
+        ok: false,
+        error: expect.stringMatching(/scores/),
+      })
+    })
+
+    it("is tightened to a study's length", async () => {
+      await asStudy()
+      answering()
+
+      await tightenPointScript(shortId)
+
+      expect(asked().messages[1]!.content).toContain('135 to 160 words')
+    })
+
+    it('leaves a Short with no format asked as before', async () => {
+      await citeClaim()
+      answering()
+
+      await tightenPointScript(shortId)
+
+      expect(JSON.stringify(asked().system)).not.toContain('The Short you are writing')
+      expect(asked().messages[0]!.content).not.toContain('## Claims behind these chapters')
+      expect(asked().messages[1]!.content).not.toContain('135 to 160 words')
+    })
+
+    it.each([
+      ['marks a formatted script as edited', true],
+      ['adds no field to a script with no format', false],
+    ])("takes the owner's own wording and %s", async (_name, formatted) => {
+      if (formatted) await asStudy()
+      const script = PointScriptRecordSchema.parse((await stored()).pointScript)
+      const paragraphs = script.paragraphs.map(({ phase, text, chapterIndex }) => ({
+        phase,
+        text: phase === 'hook' ? 'Their scores matched.' : text,
+        chapterIndex,
+      }))
+
+      expect(await savePointScript(shortId, paragraphs)).toEqual({ ok: true })
+
+      const saved = PointScriptRecordSchema.parse((await stored()).pointScript)
+      expect(saved.coldRead).toEqual(formatted ? { state: 'edited', open: [] } : undefined)
+      expect(saved.format).toBe(formatted ? 'study' : undefined)
+    })
+
+    it('renders at about 58 s without Render anyway', async () => {
+      await asStudy()
+      const script = PointScriptRecordSchema.parse((await stored()).pointScript)
+      await updateShort(db, shortId, {
+        pointVoice: voiceFor(script.paragraphs, script.scriptVersion, 10_900),
+        sourceTimeline: null,
+      })
+
+      expect(await assemblePoint(shortId)).toEqual({ ok: true })
     })
   })
 
@@ -918,7 +1063,7 @@ describeDb('point studio actions', () => {
     })
 
     it('keeps a cut over 55 s but renders it only on Render anyway (decision 500)', async () => {
-      // Five paragraphs of 12 s each: about 60.6 s with the gaps.
+      // Five paragraphs of 12 s each: 63.3 s with the gaps and the hold.
       const script = PointScriptRecordSchema.parse((await stored()).pointScript)
       await updateShort(db, shortId, {
         pointVoice: voiceFor(script.paragraphs, script.scriptVersion, 12_000),
@@ -930,7 +1075,7 @@ describeDb('point studio actions', () => {
       expect(held).toEqual({
         ok: false,
         error:
-          'The cut is saved. This Short runs 60.6 s, over the 55 s a Short may run. Tighten the script in the studio, or press Render anyway to render it as it is.',
+          'The cut is saved. This Short runs 63.3 s, over the 55 s a Short may run. Tighten the script in the studio, or press Render anyway to render it as it is.',
       })
       const row = await stored()
       expect(TimelineSchema.safeParse(row.sourceTimeline).success).toBe(true)

@@ -136,7 +136,7 @@ function claimLine(claim: ScriptClaim, index: number): string {
  * bible does not have to change first. A science film keeps its own rule: who
  * ran a study is part of the finding.
  */
-const ATTRIBUTION_RULE = `
+export const ATTRIBUTION_RULE = `
 
 When a source is named aloud. This decides WHICH facts name a source; the rules above decide only the wording of the ones that do, whatever they say about claims no court has ruled on.
 - Name the source aloud for exactly these: a claim marked ALLEGED; an opinion, a judgement or a forecast; what a person or an organisation says about itself or about a rival; a figure somebody estimated, surveyed or ranked.
@@ -323,7 +323,7 @@ Write for a ${target.grade} reader: a Flesch Reading Ease of ${target.easeMin} t
  * the way the owner wants it, so the writer copies the telling. Empty when the
  * bible has none, so every request of such a channel is unchanged by them.
  */
-const passageExamples = (inUse: BibleInUse): string =>
+export const passageExamples = (inUse: BibleInUse): string =>
   exampleEntriesBlock(
     "The channel's own passages, for how a study or event is told. Copy how they are told: the scene before the result, who did what to whom, the reason joined to the fact. Never copy their subject, their facts or their wording",
     inUse.bible.passages,

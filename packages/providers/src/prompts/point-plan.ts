@@ -113,8 +113,6 @@ export function buildPointPlanRequest(input: {
   sets?: readonly { name: string; look: string; layout?: string }[]
   claims?: readonly { n: number; text: string }[]
   protagonist?: string
-  /** Graphics only: the word the sign-off starts at, which the end card covers. */
-  bridgeWord?: number
 }): LLMTaskRequest {
   if (input.pictures === 'new') return buildNewPointPlanRequest(input)
   if (input.pictures === 'graphics') return buildGraphicsPointPlanRequest(input)
@@ -280,17 +278,12 @@ function buildGraphicsPointPlanRequest(
     .join('\n')
   const last = input.words.length - 1
   const settle = seconds(R.graphicSettleMs)
-  const bridgeLine =
-    input.bridgeWord === undefined
-      ? ''
-      : `\n- No shot starts at word ${input.bridgeWord} or later: those words are the sign-off, and the end card covers them.`
-
   return {
     task: 'shotlist',
     system: fillSlots(
       `Plan the shots of one vertical 9:16 Short told entirely in motion graphics. You are given its script, its voiced words with the time each is spoken, the claims the script makes, and a numbered library of the designed graphics the full video already has.
 
-Every shot is a designed graphic, from the first frame to the end card. There are no photographs, no footage and no generated pictures.
+Every shot is a designed graphic, from the first frame to the last. There are no photographs, no footage and no generated pictures.
 
 The opening:
 - The first shot starts at word 0 and is what stops someone scrolling. It shows the Short's biggest number, large and moving from the first frame. When the script has no number, it shows the main claim as a drawn idea, never as a plain sentence. Give it the "punch" motion.
@@ -304,7 +297,7 @@ Pacing:
 - The app keeps a graphic up ${settle} seconds after its last word so it can be read, taking that time from the next shot. So do not start a shot on a figure: leave a word or two before the first figure it draws.
 - One idea to a graphic. When the idea changes, start a new graphic; when it builds, let the same graphic build.
 - Show each graphic once. Never split one across shots or bring it back.
-- Cuts only. No fades or dissolves.${bridgeLine}
+- Cuts only. No fades or dissolves.
 
 The graphics:
 - A library graphic is used by its number, exactly as listed. Never invent a number. Use one only when this script says what it draws; the app draws it again for the vertical frame.
@@ -554,9 +547,7 @@ function parseNewPointPlan(text: string, limits: NewPlanLimits): PlannedPointSho
 }
 
 /**
- * Graphics only (decision 581): checked whole, like New for the Short, with one repair. A graphic
- * planned over the sign-off is dropped, since the end card covers those words and its design
- * would be paid for and never seen.
+ * Graphics only (decision 581): checked whole, like New for the Short.
  */
 function parseGraphicsPointPlan(
   text: string,
@@ -576,17 +567,7 @@ function parseGraphicsPointPlan(
   const designed = new Set(limits.library.filter(isDesignedEntry).map((e) => e.ref))
   if (parsed.data.shots[0]!.startWord !== 0) issues.push('the first shot must start at word 0')
 
-  const dropped: number[] = []
-  const shots = parsed.data.shots.filter((shot, at) => {
-    const { bridgeWord } = limits
-    const overBridge =
-      at > 0 &&
-      bridgeWord !== undefined &&
-      shot.startWord >= bridgeWord &&
-      shot.startWord < limits.wordCount
-    if (overBridge) dropped.push(at)
-    return !overBridge
-  })
+  const { shots } = parsed.data
 
   const shown = new Set<number>()
   shots.forEach((shot, at) => {
@@ -634,8 +615,6 @@ function parseGraphicsPointPlan(
     issues.push(`the plan has ${shots.length} graphics, over the limit of ${R.graphicsOnlyMax}`)
   }
 
-  // Words from the sign-off on are under the end card, so no graphic draws a figure said there.
-  const drawnTo = limits.bridgeWord ?? limits.wordCount
   const find = figureFinder(limits.words)
   for (const figure of figures) {
     const starts = find(figure)
@@ -647,7 +626,7 @@ function parseGraphicsPointPlan(
     // With no claims to cite, the design's own fact check is what holds a number back.
     if (limits.claimCount === 0) continue
     const over = shots.flatMap((shot, at) => {
-      const to = Math.min(shots[at + 1]?.startWord ?? drawnTo, drawnTo)
+      const to = shots[at + 1]?.startWord ?? limits.wordCount
       return starts.some((w) => w >= shot.startWord && w < to) ? [{ shot, at }] : []
     })
     // A figure said twice is drawn once: a later graphic that cites nothing shows no number.
@@ -663,13 +642,6 @@ function parseGraphicsPointPlan(
       `The point plan is not usable:\n${issues.map((i) => `- ${i}`).join('\n')}`,
       { field: 'point plan' },
     )
-  }
-  for (const at of dropped) {
-    note({
-      action: 'dropped',
-      field: `shot ${at + 1}`,
-      reason: 'a graphic over the sign-off, which the end card covers',
-    })
   }
   return shots.map((shot, at) => {
     let { source } = shot
@@ -717,8 +689,6 @@ export interface GraphicsPlanLimits {
   claimCount: number
   /** The voiced words in order, to check the answer's figures against. */
   words: readonly string[]
-  /** The word the sign-off starts at; absent when the narration has none. */
-  bridgeWord?: number
 }
 
 export type PointPlanLimits = FilmPlanLimits | NewPlanLimits | GraphicsPlanLimits

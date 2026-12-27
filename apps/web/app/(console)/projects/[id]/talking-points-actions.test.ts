@@ -7,6 +7,8 @@ import {
   getProject,
   insertTalkingPointSet,
   latestTalkingPointSet,
+  listProjectNotices,
+  replaceNotices,
   requireTestDatabase,
   runs,
   seed,
@@ -15,6 +17,7 @@ import {
   talkingPointSets,
 } from '@boom-busters/db'
 import type * as Db from '@boom-busters/db'
+import { noticesFor } from '@boom-busters/schemas'
 import type { TalkingPoint } from '@boom-busters/schemas'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@/lib/db'
@@ -117,7 +120,7 @@ describeDb('talking points actions', () => {
   })
 
   describe('approveTalkingPoints', () => {
-    it('stamps the version, enters review and sends one build event per point', async () => {
+    it('stamps the version, enters scripts and sends one script event per point', async () => {
       await propose(3)
 
       const result = await approveTalkingPoints(FIXTURE_PROJECT_ID, 1)
@@ -125,16 +128,19 @@ describeDb('talking points actions', () => {
       expect(result).toEqual({ ok: true })
       expect((await approvedTalkingPointSet(db, FIXTURE_PROJECT_ID))?.version).toBe(1)
       const project = await getProject(db, FIXTURE_PROJECT_ID)
-      expect(project?.shortsPhase).toBe('review')
+      expect(project?.shortsPhase).toBe('scripts')
+      expect(project?.stageStatus).toBe('running')
       expect(project?.stageStatus).toBe('running')
       const sent = send.mock.calls.flatMap((call) => (Array.isArray(call[0]) ? call[0] : [call[0]]))
       expect(sent).toHaveLength(3)
-      expect(sent.map((event) => event.name)).toEqual(Array(3).fill('shorts/point.build.requested'))
+      expect(sent.map((event) => event.name)).toEqual(
+        Array(3).fill('shorts/point.script.requested'),
+      )
       expect(sent.map((event) => event.data.pointId)).toEqual(ids.slice(0, 3))
       expect(sent.every((event) => event.data.projectId === FIXTURE_PROJECT_ID)).toBe(true)
     })
 
-    it('two approvals one after the other send the N builds once', async () => {
+    it('two approvals one after the other send the N script requests once', async () => {
       await propose(3)
 
       const first = await approveTalkingPoints(FIXTURE_PROJECT_ID, 1)
@@ -146,7 +152,7 @@ describeDb('talking points actions', () => {
       expect(sent).toHaveLength(3)
     })
 
-    it('two approvals pressed together send the N builds once', async () => {
+    it('two approvals pressed together send the N script requests once', async () => {
       await propose(3)
 
       const results = await Promise.all([
@@ -207,15 +213,27 @@ describeDb('talking points actions', () => {
       const result = await approveTalkingPoints(FIXTURE_PROJECT_ID, 1)
 
       expect(result.ok).toBe(false)
-      expect(result.error).toContain('Inngest')
+      expect(result.error).toBe('Could not reach Inngest to start writing the scripts.')
       const project = await getProject(db, FIXTURE_PROJECT_ID)
       expect(project?.shortsPhase).toBe('points')
       expect(project?.stageStatus).toBe('awaiting_review')
     })
   })
 
-  describe('what an approval builds', () => {
-    it('sends builds for the version it stamped, not a newer one that landed after', async () => {
+  it('clears an earlier skip on a point it asks about again', async () => {
+    await propose(3)
+    const target = { projectId: FIXTURE_PROJECT_ID, subject: 'short' as const, subjectId: ids[0]! }
+    await replaceNotices(db, target, [{ kind: 'skipped', message: 'Old news.' }])
+
+    expect(await approveTalkingPoints(FIXTURE_PROJECT_ID, 1)).toEqual({ ok: true })
+
+    expect(noticesFor(await listProjectNotices(db, FIXTURE_PROJECT_ID), 'short', ids[0]!)).toEqual(
+      [],
+    )
+  })
+
+  describe('what an approval asks for', () => {
+    it('asks for scripts of the version it stamped, not a newer one that landed after', async () => {
       await propose(3)
       afterStamp.run = async () => {
         await propose(5)
@@ -227,7 +245,7 @@ describeDb('talking points actions', () => {
       expect(sent.map((event) => event.data.pointId)).toEqual(ids.slice(0, 3))
     })
 
-    it('takes the approval back when the builds cannot be sent', async () => {
+    it('takes the approval back when the requests cannot be sent', async () => {
       await propose(3)
       send.mockRejectedValueOnce(new Error('no inngest'))
 
@@ -394,6 +412,45 @@ describeDb('talking points actions', () => {
     })
   })
 
+  describe('the limits of a study set', () => {
+    async function proposeStudies(count: number) {
+      return insertTalkingPointSet(db, {
+        projectId: FIXTURE_PROJECT_ID,
+        scriptVersion: 1,
+        points: Array.from({ length: count }, (_, i) => ({
+          ...point(i + 1),
+          format: 'study' as const,
+          study: `Researchers ${i + 1} tested something.`,
+        })),
+        note: null,
+      })
+    }
+
+    it('lets a set of two go down to one, and not to none', async () => {
+      await proposeStudies(2)
+
+      expect(await removeTalkingPoint(FIXTURE_PROJECT_ID, ids[1]!)).toEqual({ ok: true })
+      expect((await latestTalkingPointSet(db, FIXTURE_PROJECT_ID))?.points).toHaveLength(1)
+
+      expect(await removeTalkingPoint(FIXTURE_PROJECT_ID, ids[0]!)).toEqual({
+        ok: false,
+        error: 'A set needs at least 1 talking point. Redo one instead of removing it.',
+      })
+      expect((await latestTalkingPointSet(db, FIXTURE_PROJECT_ID))?.points).toHaveLength(1)
+    })
+
+    it('keeps a story set at three', async () => {
+      await insertTalkingPointSet(db, {
+        projectId: FIXTURE_PROJECT_ID,
+        scriptVersion: 1,
+        points: [1, 2, 3].map((n) => ({ ...point(n), format: 'story' as const })),
+        note: null,
+      })
+
+      expect((await removeTalkingPoint(FIXTURE_PROJECT_ID, ids[0]!)).ok).toBe(false)
+    })
+  })
+
   describe('removeTalkingPoint', () => {
     it('writes a new version without the point, noted, with contiguous order', async () => {
       await propose(4)
@@ -420,7 +477,7 @@ describeDb('talking points actions', () => {
       expect((await latestTalkingPointSet(db, FIXTURE_PROJECT_ID))?.version).toBe(1)
     })
 
-    it('refuses once the set is approved and its Shorts are being built', async () => {
+    it('refuses once the set is approved and its scripts are being written', async () => {
       await propose(4)
       expect(await approveTalkingPoints(FIXTURE_PROJECT_ID, 1)).toEqual({ ok: true })
 

@@ -584,7 +584,6 @@ describe('Graphics only (decision 581)', () => {
     note: 'Open on the billion',
     pictures: 'graphics' as const,
     claims,
-    bridgeWord: 26,
   }
   const r = buildPointPlanRequest(input)
   const userText = r.messages.map((m) => m.content).join('\n')
@@ -639,10 +638,12 @@ describe('Graphics only (decision 581)', () => {
     expect(flat).not.toContain('2.2 seconds')
   })
 
-  it('stops the graphics where the sign-off starts, when there is one', () => {
-    expect(flat).toContain('No shot starts at word 26 or later')
-    const { bridgeWord: _none, ...open } = input
-    expect(buildPointPlanRequest(open).system).not.toContain('or later')
+  // A point Short has no end card (decision 537), so its last paragraph gets pictures too.
+  it('asks for graphics up to the last word, with no part held back', () => {
+    expect(flat).toContain('from the first frame to the last.')
+    expect(flat.toLowerCase()).not.toContain('sign-off')
+    expect(flat.toLowerCase()).not.toContain('end card')
+    expect(flat).not.toContain('or later')
   })
 
   it('keeps memories whole on a painted channel only', () => {
@@ -711,17 +712,25 @@ describe('Graphics only (decision 581)', () => {
     )
   })
 
-  it('asks no citation for a figure said again in the sign-off, or drawn once already', () => {
+  it('asks no citation for a figure drawn once already', () => {
     const said = [...gl.words]
     said[2] = '40'
-    said[27] = '40'
-    const inSignOff = { ...gl, words: said, bridgeWord: 25 }
-    expect(() => parsePointPlan(answer([g(0), g(12, [])], ['40']), inSignOff)).not.toThrow()
-    // Drawn with its claim in the first; the second mention shows no number.
     said[14] = '40'
-    expect(() => parsePointPlan(answer([g(0), g(12, [])], ['40']), inSignOff)).not.toThrow()
-    expect(() => parsePointPlan(answer([g(0, []), g(12, [])], ['40']), inSignOff)).toThrow(
+    const limits = { ...gl, words: said }
+    // Drawn with its claim in the first; the second mention shows no number.
+    expect(() => parsePointPlan(answer([g(0), g(12, [])], ['40']), limits)).not.toThrow()
+    expect(() => parsePointPlan(answer([g(0, []), g(12, [])], ['40']), limits)).toThrow(
       /shot 1 draws '40' but cites no claim/,
+    )
+  })
+
+  it('counts a figure spoken in the last words as spoken and drawn', () => {
+    const said = [...gl.words]
+    said[27] = '40'
+    const limits = { ...gl, words: said }
+    expect(() => parsePointPlan(answer([g(0), g(26)], ['40']), limits)).not.toThrow()
+    expect(() => parsePointPlan(answer([g(0), g(26, [])], ['40']), limits)).toThrow(
+      /shot 2 draws '40' but cites no claim/,
     )
   })
 
@@ -756,14 +765,11 @@ describe('Graphics only (decision 581)', () => {
     ).not.toThrow()
   })
 
-  it('leaves the sign-off to the end card, dropping a graphic planned over it', () => {
+  it('keeps a graphic that starts in the last words', () => {
     const { notes, note } = collect()
-    const shots = parsePointPlan(answer([g(0), g(8), g(26)]), { ...gl, bridgeWord: 26 }, note)
-    expect(shots.map((s) => s.startWord)).toEqual([0, 8])
-    expect(notes).toEqual([
-      expect.objectContaining({ action: 'dropped', field: 'shot 3' }) as Repair,
-    ])
-    expect(parsePointPlan(answer([g(0)]), { ...gl, bridgeWord: 0 }, note)).toHaveLength(1)
+    const shots = parsePointPlan(answer([g(0), g(8), g(26)]), gl, note)
+    expect(shots.map((s) => s.startWord)).toEqual([0, 8, 26])
+    expect(notes).toEqual([])
   })
 
   it('mocks a plan of graphics alone that its own checks accept, whatever the length', () => {

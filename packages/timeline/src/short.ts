@@ -8,6 +8,7 @@ import type {
 } from '@boom-busters/schemas'
 import { buildDuckingCurve } from './ducking'
 import { heardSpans, withoutClipSound } from './footage'
+import { POINT_CHAPTER_ID } from './point'
 
 /**
  * The Short compiler (build spec section 7.2 item 7): a pure function from a
@@ -207,7 +208,16 @@ export function compileShortTimeline(input: ShortCompileInput): Timeline {
   }
 
   const windowStart = segments[0]!.startMs
-  const windowEnd = Math.max(...segments.map((segment) => segment.startMs + segment.durationMs))
+  const spokenEnd = Math.max(...segments.map((segment) => segment.startMs + segment.durationMs))
+  // A point Short holds its last picture past its last word, so a window that
+  // reaches that word runs on to where the picture ends. A master stored before
+  // the hold ends its pictures with its words, and compiles as it did.
+  const holds =
+    segmentRef.chapterId === POINT_CHAPTER_ID &&
+    master.narration.every((segment) => segment.startMs + segment.durationMs <= spokenEnd)
+  const windowEnd = holds
+    ? Math.max(spokenEnd, ...master.slots.map((slot) => slot.startMs + slot.durationMs))
+    : spokenEnd
   const durationMs = windowEnd - windowStart
 
   if (durationMs > SHORT_MAX_DURATION_MS) {

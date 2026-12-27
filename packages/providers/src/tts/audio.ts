@@ -110,3 +110,87 @@ export function waveformPeaks(pcm: Buffer, buckets: number = WAVEFORM_BUCKETS): 
 
   return peaks
 }
+
+// ---------------------------------------------------------------------------
+// The end of a take
+// ---------------------------------------------------------------------------
+
+/**
+ * A take whose last 10 ms are louder than this stops in the middle of a sound:
+ * the vendor cut it off. A finished take ends in near silence.
+ */
+export const CLIPPED_END_DBFS = -45
+
+const END_WINDOW_MS = 10
+const END_FADE_MS = 40
+
+/**
+ * Where the samples start: after the `data` chunk's header, found by walking
+ * the chunks, since a file may carry others before it.
+ */
+export function wavDataOffset(wav: Buffer): number {
+  let at = 12
+  while (at + 8 <= wav.length) {
+    if (wav.toString('ascii', at, at + 4) === 'data') return at + 8
+    const size = wav.readUInt32LE(at + 4)
+    // A chunk of odd length is followed by a pad byte.
+    at += 8 + size + (size % 2)
+  }
+  throw new Error('The audio had no WAV data chunk.')
+}
+
+/** The samples of a WAV file, read and written as fractions of full scale. */
+function wavSamples(wav: Buffer) {
+  const data = wavDataOffset(wav)
+  const fmt = wav.indexOf('fmt ', 12, 'ascii') + 8
+  const format = wav.readUInt16LE(fmt)
+  const channels = wav.readUInt16LE(fmt + 2)
+  const sampleRate = wav.readUInt32LE(fmt + 4)
+  const bytes = wav.readUInt16LE(fmt + 14) / 8
+  const float = format === 3 && bytes === 4
+  if (!float && !(format === 1 && (bytes === 2 || bytes === 3 || bytes === 4))) {
+    throw new Error(`Cannot read WAV sample format ${format} at ${bytes * 8} bits.`)
+  }
+  const full = 2 ** (bytes * 8 - 1)
+  const declared = Math.min(wav.readUInt32LE(data - 4), wav.length - data)
+  const at = (frame: number, channel: number) => data + (frame * channels + channel) * bytes
+  return {
+    channels,
+    sampleRate,
+    frames: Math.floor(declared / (channels * bytes)),
+    read: (frame: number, channel: number) =>
+      float ? wav.readFloatLE(at(frame, channel)) : wav.readIntLE(at(frame, channel), bytes) / full,
+    write: (target: Buffer, frame: number, channel: number, value: number) => {
+      if (float) target.writeFloatLE(value, at(frame, channel))
+      else target.writeIntLE(Math.round(value * full), at(frame, channel), bytes)
+    },
+  }
+}
+
+/** The RMS level of the last `windowMs`, in dBFS; -Infinity for silence. */
+export function wavEndLevelDbfs(wav: Buffer, windowMs: number = END_WINDOW_MS): number {
+  const samples = wavSamples(wav)
+  const window = Math.min(samples.frames, Math.round((samples.sampleRate * windowMs) / 1000))
+  let sum = 0
+  for (let frame = samples.frames - window; frame < samples.frames; frame += 1) {
+    for (let channel = 0; channel < samples.channels; channel += 1) {
+      sum += samples.read(frame, channel) ** 2
+    }
+  }
+  return sum === 0 ? -Infinity : 10 * Math.log10(sum / (window * samples.channels))
+}
+
+/** A copy whose last `ms` fall in a straight line to zero. The length is unchanged. */
+export function fadeWavEnd(wav: Buffer, ms: number = END_FADE_MS): Buffer {
+  const samples = wavSamples(wav)
+  const span = Math.min(samples.frames, Math.round((samples.sampleRate * ms) / 1000))
+  const faded = Buffer.from(wav)
+  for (let step = 0; step < span; step += 1) {
+    const frame = samples.frames - span + step
+    const gain = span === 1 ? 0 : (span - 1 - step) / (span - 1)
+    for (let channel = 0; channel < samples.channels; channel += 1) {
+      samples.write(faded, frame, channel, samples.read(frame, channel) * gain)
+    }
+  }
+  return faded
+}

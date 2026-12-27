@@ -60,6 +60,8 @@ import { BRIDGE_COLLECTS_MAX, NO_ANSWER } from '../lib/bridge-jobs'
 import { savePointProgress } from '../lib/point-build'
 import { forgetRunRows } from '../middleware/run-mirror'
 import { pointShortRunner } from './point-short-runner'
+import { voiceFor } from '@/lib/point-studio.fixture'
+import { shortRuntimeMs } from '@/lib/short-length'
 
 /**
  * The point-short-runner against the real database, in mock-provider mode
@@ -86,13 +88,20 @@ vi.mock('@/lib/storage', () => ({
 const spies = vi.hoisted(() => ({
   mockPointScript: vi.fn(),
   mockPointPlan: vi.fn(),
+  mockColdRead: vi.fn(),
   synthesise: vi.fn(),
 }))
 vi.mock('@boom-busters/providers', async (importOriginal) => {
   const actual = (await importOriginal()) as typeof Providers
   spies.mockPointScript.mockImplementation(actual.mockPointScript)
   spies.mockPointPlan.mockImplementation(actual.mockPointPlan)
-  return { ...actual, mockPointScript: spies.mockPointScript, mockPointPlan: spies.mockPointPlan }
+  spies.mockColdRead.mockImplementation(actual.mockColdRead)
+  return {
+    ...actual,
+    mockPointScript: spies.mockPointScript,
+    mockPointPlan: spies.mockPointPlan,
+    mockColdRead: spies.mockColdRead,
+  }
 })
 vi.mock('@/lib/tts', async (importOriginal) => {
   const actual = (await importOriginal()) as typeof Tts
@@ -167,12 +176,13 @@ function canonicalMaster(): Timeline {
   })
 }
 
-async function storeApprovedSet(): Promise<TalkingPoint[]> {
+async function storeApprovedSet(format?: 'study'): Promise<TalkingPoint[]> {
   const drafts = mockTalkingPoints(
     [0, 1, 2].map((index) => ({ index, title: `Chapter ${index + 1}`, contentMd: CHAPTER_MD })),
   )
   const points: TalkingPoint[] = POINT_IDS.map((id, i) => ({
     ...drafts[i]!,
+    ...(format ? { format } : {}),
     id,
     sourceChapters: [i],
     bridgeChapters: [(i + 1) % 3],
@@ -573,6 +583,105 @@ describeDb('point-short-runner', () => {
   )
 
   it(
+    'keeps the format on the stored script through the assemble step',
+    { timeout: 180_000 },
+    async () => {
+      await storeApprovedSet('study')
+
+      const { result } = await engine.execute({ events: buildEvent(POINT_IDS[0]!) })
+
+      expect(result).toMatchObject({ outcome: 'built' })
+      const [row] = await listShorts(db, FIXTURE_PROJECT_ID)
+      expect(PointScriptRecordSchema.parse(row!.pointScript).format).toBe('study')
+    },
+  )
+
+  // The same words and voice, about 58 s: inside a study's 60 s, over the 55 s of no format.
+  it.each([
+    ['a study Short', 'study' as const, false],
+    ['a Short with no format', undefined, true],
+  ])(
+    'at about 58 s, holds the render only of the right one: %s',
+    { timeout: 180_000 },
+    async (_name, format, held) => {
+      const [point] = await storeApprovedSet(format)
+      const script = PointScriptRecordSchema.parse({
+        ...mockPointScript(point!),
+        scriptVersion: 1,
+        pointId: point!.id,
+        ...(format ? { format } : {}),
+      })
+      await savePointProgress({
+        projectId: FIXTURE_PROJECT_ID,
+        pointId: point!.id,
+        script,
+        voice: voiceFor(script.paragraphs, 1, 10_900),
+      })
+
+      const { result } = await engine.execute({ events: buildEvent(point!.id) })
+
+      expect(result).toMatchObject({ outcome: 'built', renderHeld: held })
+      const [row] = await listShorts(db, FIXTURE_PROJECT_ID)
+      const runtimeMs = shortRuntimeMs(TimelineSchema.parse(row!.sourceTimeline))
+      expect(runtimeMs).toBeGreaterThan(55_000)
+      expect(runtimeMs).toBeLessThan(60_000)
+    },
+  )
+
+  // The findings read the stored script's format, so the render gate does too.
+  it(
+    "holds the render by the stored script's format when the point's differs",
+    { timeout: 180_000 },
+    async () => {
+      const [point] = await storeApprovedSet()
+      const script = PointScriptRecordSchema.parse({
+        ...mockPointScript(point!),
+        scriptVersion: 1,
+        pointId: point!.id,
+        format: 'study',
+      })
+      await savePointProgress({
+        projectId: FIXTURE_PROJECT_ID,
+        pointId: point!.id,
+        script,
+        voice: voiceFor(script.paragraphs, 1, 10_900),
+      })
+
+      const { result } = await engine.execute({ events: buildEvent(point!.id) })
+
+      expect(result).toMatchObject({ outcome: 'built', renderHeld: false })
+    },
+  )
+
+  it.each([
+    ['a study point', 'study' as const, false],
+    ['a point with no format', undefined, true],
+  ])(
+    "gates on the point's format when the assemble result is replayed without one: %s",
+    { timeout: 180_000 },
+    async (_name, format, held) => {
+      const [point] = await storeApprovedSet(format)
+      engine = new InngestTestEngine({
+        function: pointShortRunner,
+        steps: [
+          {
+            id: 'assemble',
+            handler: () => ({
+              shortId: '01J00000000000000000000009',
+              findings: 0,
+              runtimeMs: 58_000,
+            }),
+          },
+        ],
+      })
+
+      const { result } = await engine.execute({ events: buildEvent(point!.id) })
+
+      expect(result).toMatchObject({ outcome: 'built', renderHeld: held })
+    },
+  )
+
+  it(
     'keeps a valid plan and says so when a new still cannot be had',
     { timeout: 180_000 },
     async () => {
@@ -602,6 +711,36 @@ describeDb('point-short-runner', () => {
     expect(await listShorts(db, FIXTURE_PROJECT_ID)).toHaveLength(0)
     expect((await getProject(db, FIXTURE_PROJECT_ID))?.stageStatus).toBe('failed')
     expect(sentEvents().filter((event) => event.name === 'shorts/render.requested')).toEqual([])
+  })
+
+  it('says why a build stopped, in the words of the error', async () => {
+    await storeApprovedSet()
+    const { onFailure } = (
+      pointShortRunner as unknown as {
+        opts: { onFailure: (input: unknown) => Promise<void> }
+      }
+    ).opts
+
+    await onFailure({
+      event: {
+        data: {
+          event: { data: { projectId: FIXTURE_PROJECT_ID, pointId: POINT_IDS[0] } },
+          // As the failure event carries it: the error serialised to plain data.
+          error: { name: 'Error', message: 'the database went away' },
+        },
+      },
+      // As Inngest hands it over: the run's error, already an Error again.
+      error: new Error('the database went away'),
+    })
+
+    const notes = noticesFor(
+      await listProjectNotices(db, FIXTURE_PROJECT_ID),
+      'short',
+      POINT_IDS[0]!,
+    )
+    expect(notes.map((note) => note.message)).toEqual([
+      'The Short was skipped: its build stopped: the database went away',
+    ])
   })
 
   it('moves the stored segment with the paragraph count when a rebuild saves a script', async () => {
@@ -756,6 +895,44 @@ describeDb('point-short-runner', () => {
     },
   )
 
+  it.each(['points', 'scripts'] as const)(
+    'leaves the %s screen open when a late build finishes',
+    { timeout: 180_000 },
+    async (shortsPhase) => {
+      await storeApprovedSet()
+      await builtRow(POINT_IDS[0]!)
+      await builtRow(POINT_IDS[1]!)
+      await setProjectStage(db, FIXTURE_PROJECT_ID, {
+        stageStatus: 'awaiting_review',
+        shortsPhase,
+      })
+
+      const { result } = await engine.execute({ events: buildEvent(POINT_IDS[2]!) })
+
+      expect(result).toMatchObject({ outcome: 'built', stageReady: false })
+      expect(await getProject(db, FIXTURE_PROJECT_ID)).toMatchObject({ shortsPhase })
+    },
+  )
+
+  it(
+    'still settles a build parked from before there was a phase',
+    { timeout: 180_000 },
+    async () => {
+      await storeApprovedSet()
+      await builtRow(POINT_IDS[0]!)
+      await builtRow(POINT_IDS[1]!)
+      await setProjectStage(db, FIXTURE_PROJECT_ID, { stageStatus: 'running', shortsPhase: null })
+
+      const { result } = await engine.execute({ events: buildEvent(POINT_IDS[2]!) })
+
+      expect(result).toMatchObject({ stageReady: true })
+      expect(await getProject(db, FIXTURE_PROJECT_ID)).toMatchObject({
+        stageStatus: 'awaiting_review',
+        shortsPhase: 'review',
+      })
+    },
+  )
+
   it('skips a point whose script cannot be written, with its reason on the Short', async () => {
     await storeApprovedSet()
     await db.delete(scripts)
@@ -793,6 +970,62 @@ describeDb('point-short-runner', () => {
       )
     }
     expect(await listShorts(db, FIXTURE_PROJECT_ID)).toHaveLength(0)
+  })
+
+  describe('the cold read', () => {
+    const stepIds = (ctx: unknown) =>
+      vi
+        .mocked((ctx as { step: { run: (id: string) => unknown } }).step.run)
+        .mock.calls.map(([id]) => id)
+
+    it('reads a formatted script before its voice is bought', { timeout: 180_000 }, async () => {
+      await storeApprovedSet('study')
+
+      const { result, ctx } = await engine.execute({ events: buildEvent(POINT_IDS[0]!) })
+
+      expect(result).toMatchObject({ outcome: 'built' })
+      const ids = stepIds(ctx)
+      expect(ids.indexOf('cold-read')).toBeGreaterThan(ids.indexOf('write-script'))
+      expect(ids.indexOf('cold-read')).toBeLessThan(ids.indexOf('tts-0'))
+      const [row] = await listShorts(db, FIXTURE_PROJECT_ID)
+      expect(PointScriptRecordSchema.parse(row!.pointScript).coldRead).toEqual({
+        state: 'clear',
+        open: [],
+      })
+    })
+
+    it('builds the Short when the read fails', { timeout: 180_000 }, async () => {
+      await storeApprovedSet('study')
+      spies.mockColdRead.mockImplementationOnce(() => {
+        throw new Error('no answer')
+      })
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+      const { result } = await engine.execute({ events: buildEvent(POINT_IDS[0]!) })
+
+      expect(result).toMatchObject({ outcome: 'built' })
+      expect((await getProject(db, FIXTURE_PROJECT_ID))?.stageStatus).not.toBe('failed')
+      const [row] = await listShorts(db, FIXTURE_PROJECT_ID)
+      expect(PointScriptRecordSchema.parse(row!.pointScript).coldRead).toEqual({
+        state: 'skipped',
+        open: [],
+      })
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('[point-cold-read] the read failed'),
+        expect.objectContaining({ message: 'no answer' }),
+      )
+      warn.mockRestore()
+    })
+
+    it('runs no new step for a script with no format', { timeout: 180_000 }, async () => {
+      await storeApprovedSet()
+
+      const { result, ctx } = await engine.execute({ events: buildEvent(POINT_IDS[0]!) })
+
+      expect(result).toMatchObject({ outcome: 'built' })
+      expect(stepIds(ctx).filter((id) => id.startsWith('cold-'))).toEqual([])
+      expect(spies.mockColdRead).not.toHaveBeenCalled()
+    })
   })
 
   it('ignores a point the approved set does not hold', async () => {

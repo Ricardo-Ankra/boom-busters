@@ -607,6 +607,10 @@ export const cases = pgTable(
   ],
 )
 
+/** The Shorts stage's checkpoints, in the order the stage passes them. */
+export const SHORTS_PHASES = ['points', 'scripts', 'review'] as const
+export type ShortsPhase = (typeof SHORTS_PHASES)[number]
+
 export const projects = pgTable(
   'projects',
   {
@@ -648,10 +652,11 @@ export const projects = pgTable(
     /**
      * Which checkpoint of the Shorts stage the project sits at (playbook
      * Shorts design, 2026-11-01): `points` while the owner reviews the
-     * talking-point proposal, `review` once the point Shorts exist. Null
-     * outside the stage.
+     * talking-point proposal, `scripts` while the approved points' scripts are
+     * written and read (study Shorts design), `review` once the point Shorts
+     * are being built or exist. Null outside the stage.
      */
-    shortsPhase: text('shorts_phase', { enum: ['points', 'review'] }),
+    shortsPhase: text('shorts_phase', { enum: SHORTS_PHASES }),
     /**
      * The per-film Director's Book (decision 252), `DirectorsBookSchema` in
      * schemas. Null until the visuals stage drafts one; the owner's edits on

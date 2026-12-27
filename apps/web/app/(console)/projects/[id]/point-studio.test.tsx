@@ -7,7 +7,7 @@ import { PointStudio } from './point-studio'
 
 /**
  * The point Short studio (design 6): every action a visible, labelled button;
- * Script as five phase blocks against the rule book's 45 s aim; Shots as a list
+ * Script as five phase blocks against its format's aim; Shots as a list
  * of rows with Swap, crop and motion; Re-plan with a note; Findings; Assemble
  * and render; and the earlier-script notice with its Rebuild button.
  */
@@ -77,6 +77,7 @@ function studioModel(overrides: Partial<PointStudioModel> = {}): PointStudioMode
     voiced,
   })
   return {
+    format: null,
     phases: [
       { phase: 'hook', paragraphs: [paragraph('Nobody checked the one number that mattered.')] },
       { phase: 'stakes', paragraphs: [paragraph('Billions rested on a single signature.')] },
@@ -170,6 +171,7 @@ function card(studio: PointStudioModel | null = studioModel()): ShortCardModel {
     relatedLinkChecked: false,
     kind: 'point',
     pointId: null,
+    format: studio?.format ?? null,
     chapterTitle: null,
     fromParagraph: 0,
     toParagraph: 4,
@@ -183,6 +185,7 @@ function card(studio: PointStudioModel | null = studioModel()): ShortCardModel {
       bridgeChapterTitles: ['The audit'],
       findings: studio?.findings.length ?? 0,
       scriptBehind: studio?.scriptBehind ?? false,
+      notes: [],
     },
     studio,
   }
@@ -241,6 +244,67 @@ describe('PointStudio', () => {
     const hook = screen.getByRole('group', { name: 'Hook phase' })
     expect(
       within(hook).getByDisplayValue('Nobody checked the one number that mattered.'),
+    ).toBeInTheDocument()
+  })
+
+  it("shows a study's own part names, windows and aim", () => {
+    renderStudio(
+      studioModel({
+        format: 'study',
+        findings: [{ rule: 'phase-timing', message: 'Too slow', phase: 'stakes' }],
+      }),
+    )
+
+    for (const label of ['Hook', 'Why they asked', 'The test', 'What happened', 'What it means']) {
+      expect(screen.getByRole('group', { name: `${label} phase` })).toBeInTheDocument()
+    }
+    const asked = screen.getByRole('group', { name: 'Why they asked phase' })
+    expect(within(asked).getByText('10 to 24 s')).toBeInTheDocument()
+    expect(within(asked).getByText(/Why they asked words, from/)).toBeInTheDocument()
+    expect(screen.getByText('112 words, about 43 s; aim for 55 s, 45 to 60 s')).toBeInTheDocument()
+    expect(
+      within(screen.getByRole('region', { name: 'Findings' })).getByText(
+        'Too slow (Why they asked)',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it.each([
+    ['study', 160, 55],
+    ['story', 140, 50],
+  ] as const)('offers a %s Short Tighten only over %i words, to %i s', (format, most, aim) => {
+    const within_ = studioModel({ format, words: most })
+    const { unmount } = render(<PointStudio short={card(within_)} live onClose={vi.fn()} />)
+    expect(screen.queryByRole('button', { name: /^Tighten/ })).not.toBeInTheDocument()
+    unmount()
+
+    renderStudio(studioModel({ format, words: most + 1 }))
+    expect(screen.getByRole('button', { name: `Tighten to ${aim} s` })).toBeInTheDocument()
+  })
+
+  it('names a missing part by its label, not by its stored phase', () => {
+    renderStudio(
+      studioModel({
+        format: 'study',
+        phases: studioModel().phases.map((block) =>
+          block.phase === 'delivery' ? { ...block, paragraphs: [] } : block,
+        ),
+      }),
+    )
+
+    expect(screen.getByText('This script has no "The test" paragraph.')).toBeInTheDocument()
+  })
+
+  it('names the format target when a long cut asks to render anyway', async () => {
+    const user = userEvent.setup()
+    renderStudio(
+      studioModel({ format: 'study', estimatedRuntimeSec: 62, estimatedRuntimeMs: 62_000 }),
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Assemble and render anyway' }))
+
+    expect(
+      screen.getByText(/over the 60 s a Short may run; Tighten is the way to 55 s/),
     ).toBeInTheDocument()
   })
 

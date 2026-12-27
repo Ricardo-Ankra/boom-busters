@@ -24,6 +24,7 @@ import {
   SearchSpaceAnalyseSchema,
   ShortsRenderRequestedSchema,
   ShortsPointBuildRequestedSchema,
+  ShortsPointScriptRequestedSchema,
   ShortsPointsRequestedSchema,
   ShortsPointStudioRequestedSchema,
   TeaserRebuildRequestedSchema,
@@ -145,6 +146,9 @@ export const events = {
   }),
   shortsPointsRequested: eventType('shorts/points.requested', {
     schema: ShortsPointsRequestedSchema,
+  }),
+  shortsPointScriptRequested: eventType('shorts/point.script.requested', {
+    schema: ShortsPointScriptRequestedSchema,
   }),
   shortsPointBuildRequested: eventType('shorts/point.build.requested', {
     schema: ShortsPointBuildRequestedSchema,

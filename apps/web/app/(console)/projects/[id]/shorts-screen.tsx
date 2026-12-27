@@ -20,6 +20,7 @@ import {
   updateShortDetails,
 } from './shorts-actions'
 import { advanceToPublish } from './publish-actions'
+import { planShortsAgain } from './talking-points-actions'
 import { RestartRunButton, useAction } from './project-controls'
 import { PointStudio } from './point-studio'
 import { TeaserStudio } from './teaser-studio'
@@ -47,6 +48,7 @@ export function ShortsScreen({
   pointNotices = [],
   pointSetNotices = [],
   pointTitles = {},
+  replanBlocked = null,
 }: {
   projectId: string
   shorts: ShortCardModel[]
@@ -75,6 +77,8 @@ export function ShortsScreen({
   pointSetNotices?: readonly Notice[]
   /** The approved points' titles by id, to name a skipped point. */
   pointTitles?: Readonly<Record<string, string>>
+  /** Why the point Shorts cannot be planned again; null when they can. */
+  replanBlocked?: string | null
 }) {
   const { act, busy } = useAction()
   const router = useRouter()
@@ -205,6 +209,26 @@ export function ShortsScreen({
           onClose={() => setStudioId(null)}
         />
       ) : null}
+      {/* The one way to replace a point Short. The current ones are removed only
+          once a new set is approved, so the confirmation says so. */}
+      {shorts.some((short) => short.kind === 'point') ? (
+        <section className="flex flex-wrap items-center gap-3 rounded-[8px] border border-[var(--color-border)] p-3">
+          <ConfirmButton
+            label="Plan these Shorts again"
+            confirmLabel="Plan again"
+            confirmVariant="primary"
+            consequence={
+              'The current Shorts stay until you approve new talking points, and are then ' +
+              'removed. Proposing a new set costs one script call.'
+            }
+            disabled={replanBlocked !== null || busy}
+            onConfirm={() => act(() => planShortsAgain(projectId), 'Proposing new talking points')}
+          />
+          {replanBlocked ? (
+            <p className="text-[13px] text-[var(--color-text-secondary)]">{replanBlocked}</p>
+          ) : null}
+        </section>
+      ) : null}
       {/* The handover. Not a gate — no run waits on curation — so the button
           moves the stage itself. The cards stay reachable from the rail. */}
       {canAdvance ? (
@@ -327,7 +351,8 @@ function ShortCard({
   const [description, setDescription] = React.useState(short.description)
   const { current, poll, inFlight } = useShortRenderPoll(short.render)
   // Decision 499: the same number requestShortRender checks.
-  const overLength = short.kind === 'point' && overShortLength(short.durationMs)
+  const format = short.format ?? undefined
+  const overLength = short.kind === 'point' && overShortLength(short.durationMs, format)
 
   const dirty = title !== short.title || description !== short.description
   const failed = current?.status === 'failed'
@@ -350,7 +375,12 @@ function ShortCard({
           <Clapperboard aria-hidden className="h-4 w-4" />
           <span className="truncate">{short.title}</span>
           {short.kind === 'teaser' ? <Badge tone="accent">Teaser</Badge> : null}
-          {short.point ? <Badge tone="accent">{pointTypeLabel(short.point.type)}</Badge> : null}
+          {short.point ? (
+            <Badge tone="accent">
+              {/* A study's stored type is a filler, never one of the four. */}
+              {short.format === 'study' ? 'Study' : pointTypeLabel(short.point.type)}
+            </Badge>
+          ) : null}
           {inFlight ? (
             <span className="ml-auto flex items-center gap-1.5 text-[12px] font-normal text-[var(--color-text-muted)]">
               <Loader2 aria-hidden className="h-3.5 w-3.5 animate-spin" />
@@ -377,6 +407,11 @@ function ShortCard({
                 Written from an earlier script. Open the studio to rebuild it.
               </p>
             ) : null}
+            {short.point.notes.map((note, index) => (
+              <p key={index} className="text-[var(--color-warning)]">
+                {note}
+              </p>
+            ))}
           </div>
         ) : null}
       </CardHeader>
@@ -463,11 +498,14 @@ function ShortCard({
           </Button>
         ) : null}
 
-        {/* A point Short always ends on its loop line, no end card (the render
-            forces it), so it has no ending to choose. */}
+        {/* A point Short always ends on its own last line, no end card (the
+            render forces it), so it has no ending to choose. Only a Short with
+            no format loops that line back into the hook. */}
         {short.kind === 'point' ? (
           <p className="text-[12px] text-[var(--color-text-secondary)]">
-            Ends on a loop back to the hook
+            {short.format === null
+              ? 'Ends on a loop back to the hook'
+              : 'Ends on its last line, with no end card'}
           </p>
         ) : (
           <>
@@ -573,7 +611,7 @@ function ShortCard({
             the plain Render gives way to Render anyway, the owner's word. */}
         {overLength && short.durationMs !== null && !inFlight ? (
           <p className="text-[13px] text-[var(--color-warning)]">
-            {shortLengthMessage(short.durationMs)}
+            {shortLengthMessage(short.durationMs, format)}
           </p>
         ) : null}
 

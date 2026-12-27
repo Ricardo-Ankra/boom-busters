@@ -3,7 +3,11 @@
 import {
   channelForProject,
   FIXTURE_PROJECT_ID,
+  approveTalkingPointSet,
+  fixtureProject,
+  insertShort,
   insertTalkingPointSet,
+  projects,
   requireTestDatabase,
   runs,
   ensureRun,
@@ -12,7 +16,7 @@ import {
   talkingPointSets,
   updateChannelSettings,
 } from '@boom-busters/db'
-import { estimateRenderCostUsd, SHORT_RULES } from '@boom-busters/schemas'
+import { estimateRenderCostUsd, newId, SHORT_RULES } from '@boom-busters/schemas'
 import type { TalkingPoint } from '@boom-busters/schemas'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@/lib/db'
@@ -88,6 +92,22 @@ describe('talkingPointCards', () => {
     ['result-first', 'Result first'],
   ] as const)('words %s as "%s"', (type, label) => {
     expect(talkingPointCards([point(1, { type })], chapters)[0]!.typeLabel).toBe(label)
+  })
+
+  it('calls a study card a study and carries its study line', () => {
+    const [study, plain] = talkingPointCards(
+      [
+        point(1, {
+          type: 'result-first',
+          format: 'study',
+          study: 'Who ran it and what it tested.',
+        }),
+        point(2),
+      ],
+      chapters,
+    )
+    expect(study).toMatchObject({ typeLabel: 'Study', study: 'Who ran it and what it tested.' })
+    expect(plain).toMatchObject({ typeLabel: 'Forensic breakdown', study: null })
   })
 
   it('names a chapter the script no longer has by its number', () => {
@@ -229,6 +249,68 @@ describeDb('talkingPointsModel', () => {
 
     await setProjectStage(db, FIXTURE_PROJECT_ID, { stageStatus: 'running' })
     expect((await talkingPointsModel(db, FIXTURE_PROJECT_ID)).busy).toBe(true)
+  })
+})
+
+describeDb('what a new set would replace', () => {
+  let projectId = ''
+
+  beforeEach(async () => {
+    vi.clearAllMocks()
+    stillSlotEstimateUsd.mockResolvedValue(0.14)
+    estimateTtsUsd.mockReturnValue(0.1)
+    estimateLlmUsd.mockReturnValue(0.01)
+    await seed(db)
+    projectId = newId()
+    await db.insert(projects).values({ ...fixtureProject, id: projectId, title: 'Replacing' })
+  })
+
+  const own = (n: number) => point(n, { id: newId() })
+
+  const set = (points: TalkingPoint[]) =>
+    insertTalkingPointSet(db, { projectId, scriptVersion: 1, points, note: null })
+
+  const short = (pointId: string, built = true) =>
+    insertShort(db, {
+      projectId,
+      title: 'A Short',
+      segmentRef: { chapterId: 'c', fromParagraph: 0, toParagraph: 0 },
+      kind: 'point',
+      pointId,
+      ...(built ? { sourceTimeline: {} } : {}),
+    })
+
+  it('counts nothing on a first proposal', async () => {
+    await set([own(1), own(2), own(3)])
+
+    expect(await talkingPointsModel(db, projectId)).toMatchObject({
+      replacing: 0,
+      keepable: false,
+      current: false,
+    })
+  })
+
+  it('marks the approved set of the current Shorts, then counts what a newer one replaces', async () => {
+    const old = [own(1), own(2), own(3)]
+    await set(old)
+    await approveTalkingPointSet(db, projectId, 1)
+    await short(old[0]!.id)
+    await short(old[1]!.id)
+    await short(old[2]!.id, false)
+
+    expect(await talkingPointsModel(db, projectId)).toMatchObject({
+      replacing: 0,
+      keepable: true,
+      current: true,
+    })
+
+    // One point kept, two new: only the built Short outside the set is counted.
+    await set([old[0]!, own(4), own(5)])
+    expect(await talkingPointsModel(db, projectId)).toMatchObject({
+      replacing: 1,
+      keepable: true,
+      current: false,
+    })
   })
 })
 

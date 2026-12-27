@@ -11,12 +11,15 @@ import {
   updateShort,
 } from '@boom-busters/db'
 import {
+  CLIPPED_END_DBFS,
   encodeWav,
+  fadeWavEnd,
   mockNarrationPcm,
   mockPointPlan,
   mockPointScript,
   mockProvidersEnabled,
   NARRATION_SAMPLE_RATE,
+  wavEndLevelDbfs,
 } from '@boom-busters/providers'
 import type {
   PlanLibraryEntry,
@@ -38,6 +41,7 @@ import {
   ValidationError,
 } from '@boom-busters/schemas'
 import type {
+  ColdRead,
   PointFetchesRecord,
   PointPending,
   PointPlanRecord,
@@ -46,6 +50,7 @@ import type {
   PointScriptRecord,
   PointVoiceParagraph,
   PointVoiceRecord,
+  ShortFormat,
   ShortPictures,
   SlotCandidate,
   TalkingPoint,
@@ -67,6 +72,7 @@ import { NonRetriableError } from 'inngest'
 import { completeForProject } from '@/lib/answer-call'
 import { db } from '@/lib/db'
 import { planPointShotsWith, writePointScriptWith } from '@/lib/point-answers'
+import { pointWriterInput } from './point-writer-input'
 import { getObjectBytes, putObject, takeStorage } from '@/lib/storage'
 import { ingestCandidateBytes } from '@/lib/stock-ingest'
 import { slotFromTeaserCandidate } from '@/lib/teaser-fetch'
@@ -188,7 +194,18 @@ export function planLibrary(
 // ---------------------------------------------------------------------------
 
 export type PointWriteResult =
-  | { ok: true; script: PointScript; scriptVersion: number; repairs: Repair[] }
+  | {
+      ok: true
+      script: PointScript
+      scriptVersion: number
+      repairs: Repair[]
+      /**
+       * What the script was written under, for a later step to store with it. A
+       * result replayed from before there were formats has neither field.
+       */
+      format?: ShortFormat
+      coldRead?: ColdRead
+    }
   | { ok: false; gate: Record<string, unknown> }
   | { ok: false; skipped: string }
 
@@ -210,40 +227,32 @@ export async function writePointScript(
 ): Promise<PointWriteResult> {
   const latest = await getLatestScript(db, projectId)
   if (!latest) return { ok: false, skipped: 'there is no script to write a Short from' }
-  const chapters = latest.chapters.map((chapter) => ({
-    index: chapter.index,
-    title: chapter.title,
-    contentMd: chapter.contentMd,
-  }))
+  const format = point.format ? { format: point.format } : {}
 
   // Read here, inside the step, before any mock branch: an incomplete frozen bible sends nothing.
-  const bible = requireCompleteBible(await channelForProject(db, projectId))
+  const input = await pointWriterInput(projectId, point)
   if (mockProvidersEnabled()) {
     return {
       ok: true,
       script: mockPointScript(point),
       scriptVersion: latest.script.version,
       repairs: [],
+      ...format,
     }
   }
 
   try {
-    const project = await getProject(db, projectId)
     const written = await writePointScriptWith(
       completeForProject(projectId, {}, job),
-      {
-        bible,
-        caseTitle: project?.title ?? '',
-        point,
-        chapters,
-      },
-      chapters.length,
+      input,
+      input.chapters.length,
     )
     return {
       ok: true,
       script: written.script,
       scriptVersion: latest.script.version,
       repairs: written.repairs,
+      ...format,
     }
   } catch (error) {
     if (error instanceof BudgetExceededError) return { ok: false, gate: budgetGateData(error) }
@@ -304,6 +313,8 @@ export type PointVoiceResult =
       sourceR2Key?: string
       sourceDurationMs?: number
       sourceWordTimings?: WordTiming[] | null
+      /** Both takes stopped mid-sound, so the one kept was faded out. */
+      clippedEnd?: true
     }
   | { ok: false; gate: Record<string, unknown> }
   | { ok: false; skipped: string }
@@ -324,6 +335,7 @@ export function voicedParagraph(
     ...(spoken.sourceWordTimings !== undefined
       ? { sourceWordTimings: spoken.sourceWordTimings }
       : {}),
+    ...(spoken.clippedEnd ? { clippedEnd: true } : {}),
   }
 }
 
@@ -332,6 +344,42 @@ async function pointVoiceSpeed(projectId: string): Promise<number> {
   const { format } = await channelForProject(db, projectId)
   const project = await getProject(db, projectId)
   return resolveVoiceSpeed(project ?? { voiceSpeed: null }, format)
+}
+
+/**
+ * The take to keep of one paragraph. The voice vendor sometimes stops a take in
+ * the middle of a sound, so such a take is bought once more, through the same
+ * budget check. When both are clipped the quieter one is faded out. The take is
+ * returned whole, so its audio, length and word times always agree. Mock audio
+ * ends mid-tone, so it is not judged.
+ */
+async function takeWithCleanEnd(
+  request: Parameters<typeof synthesise>[0],
+  settings: Parameters<typeof synthesise>[1],
+): Promise<{ narration: Awaited<ReturnType<typeof synthesise>>; clippedEnd?: true }> {
+  const first = await synthesise(request, settings)
+  if (mockProvidersEnabled()) return { narration: first }
+  const firstLevel = wavEndLevelDbfs(first.wav)
+  if (firstLevel <= CLIPPED_END_DBFS) return { narration: first }
+
+  let kept = first
+  try {
+    const second = await synthesise(
+      { ...request, idempotencyKey: `${request.idempotencyKey}:retake` },
+      settings,
+    )
+    const secondLevel = wavEndLevelDbfs(second.wav)
+    if (secondLevel <= CLIPPED_END_DBFS) return { narration: second }
+    if (secondLevel < firstLevel) kept = second
+  } catch (error) {
+    // Refused or failed, the retake never loses the take already paid for;
+    // `clippedEnd` on the paragraph is the record that it was faded.
+    console.warn(
+      `[point-voice] the retake of a clipped take was not bought: ${request.idempotencyKey}`,
+      serialiseError(error),
+    )
+  }
+  return { narration: { ...kept, wav: fadeWavEnd(kept.wav) }, clippedEnd: true }
 }
 
 /**
@@ -359,7 +407,7 @@ export async function voicePointParagraph(input: {
   try {
     const { settings } = await channelForProject(db, projectId)
     const speed = await pointVoiceSpeed(projectId)
-    const narration = await synthesise(
+    const { narration, clippedEnd } = await takeWithCleanEnd(
       {
         text,
         idempotencyKey: pointParagraphIdempotencyKey(
@@ -402,6 +450,7 @@ export async function voicePointParagraph(input: {
       sourceR2Key: sourceKey,
       sourceDurationMs: narration.durationMs,
       sourceWordTimings,
+      ...(clippedEnd ? { clippedEnd } : {}),
     }
   } catch (error) {
     if (error instanceof BudgetExceededError) {
@@ -591,11 +640,6 @@ export async function planPointShots(
   const pictures: ShortPictures = frozen.settings?.features?.shortPictures ?? 'film'
   const newContext =
     pictures === 'film' ? null : await newPictureContext(projectId, input.sourceChapters, pictures)
-  // The end card covers the sign-off, so a Graphics only plan is told where it starts.
-  const signOff =
-    narration.bridgeStartMs === null
-      ? -1
-      : words.findIndex((word) => word.startMs >= narration.bridgeStartMs!)
   let planned
   let repairs: Repair[] = []
   if (mockProvidersEnabled()) {
@@ -611,13 +655,7 @@ export async function planPointShots(
         library: library.entries,
         sourceChapters: input.sourceChapters,
         note: input.note,
-        ...(newContext && pictures === 'graphics'
-          ? {
-              pictures,
-              claims: newContext.claims,
-              ...(signOff > 0 ? { bridgeWord: signOff } : {}),
-            }
-          : {}),
+        ...(newContext && pictures === 'graphics' ? { pictures, claims: newContext.claims } : {}),
         ...(newContext && pictures === 'new'
           ? {
               pictures,
@@ -652,9 +690,6 @@ export async function planPointShots(
   // Graphics and pictures are paced now, so the studio shows the cut the render makes.
   const shots = pacePointShots(unpaced, narration.words, narration.narrationEndMs, pictures).shots
   if (pictures === 'graphics') {
-    // Pacing can move a graphic planned just before the sign-off into it, where it would be
-    // designed, paid for and never seen. The one before it runs on instead.
-    while (signOff > 0 && shots.length > 1 && shots.at(-1)!.startWord >= signOff) shots.pop()
     // Every shot here is a graphic to be designed, so one that is gone is said on the card.
     const left = new Set<unknown>(shots.flatMap((shot) => [shot.slot, shot.pending]))
     unpaced.forEach((shot, index) => {
@@ -665,12 +700,6 @@ export async function planPointShots(
         reason: 'a graphic with too little time on screen to be read',
       })
     })
-  }
-  // The last graphic plays on under the end card, but its motion is timed to the words before
-  // the sign-off: a beat waiting for "tap the linked video" would land where nobody sees it.
-  const last = shots.at(-1)
-  if (pictures === 'graphics' && last && signOff > last.startWord) {
-    last.cueEndWord = Math.min(last.cueEndWord ?? signOff - 1, signOff - 1)
   }
   return {
     ok: true,
@@ -913,6 +942,8 @@ export function assemblePointShort(input: {
   pictures?: ShortPictures
   /** The Short's graphics, for the rule book's cap in New and in Graphics only. */
   newGraphicCount?: number
+  /** The format stored on the script, so the findings are judged by its rules. */
+  format?: ShortFormat
 }): { timeline: Timeline; findings: RuleFinding[]; plan: PointPlanRecord } {
   const paragraphs = pointParagraphAudio(input.script, input.voice)
   input.plan.shots.forEach((shot, index) => {
@@ -954,6 +985,7 @@ export function assemblePointShort(input: {
     newImageCount: input.newImageCount,
     ...(input.pictures ? { pictures: input.pictures } : {}),
     ...(input.newGraphicCount !== undefined ? { newGraphicCount: input.newGraphicCount } : {}),
+    ...(input.format ? { format: input.format } : {}),
   })
   return { timeline, findings, plan }
 }
@@ -1076,6 +1108,8 @@ export async function writeOrReusePointScript(
   point: TalkingPoint,
   /** The step's bridge job (decision 495), for a script that has to be written. */
   job?: StepBridgeJob,
+  /** Marks a newly written script as not yet read cold; the caller takes the mark off. */
+  mark: { drafting?: true } = {},
 ): Promise<PointWriteResult> {
   const stored = (await storedRecords(projectId, point.id)).script
   if (stored) {
@@ -1084,6 +1118,8 @@ export async function writeOrReusePointScript(
       script: { title: stored.title, paragraphs: stored.paragraphs },
       scriptVersion: stored.scriptVersion,
       repairs: [],
+      ...(stored.format ? { format: stored.format } : {}),
+      ...(stored.coldRead ? { coldRead: stored.coldRead } : {}),
     }
   }
   const written = await writePointScript(projectId, point, job)
@@ -1095,6 +1131,9 @@ export async function writeOrReusePointScript(
         ...written.script,
         scriptVersion: written.scriptVersion,
         pointId: point.id,
+        format: written.format,
+        coldRead: written.coldRead,
+        ...mark,
       }),
     })
   }
@@ -1135,6 +1174,7 @@ export async function voiceOrReusePointParagraph(input: {
         ...(kept.sourceWordTimings !== undefined
           ? { sourceWordTimings: kept.sourceWordTimings }
           : {}),
+        ...(kept.clippedEnd ? { clippedEnd: true as const } : {}),
       }
     }
     // The same words at another speed: restretch the stored source, no vendor call.
@@ -1175,7 +1215,13 @@ async function rederivePointParagraph(input: {
   const sourceKey = kept.sourceR2Key!
   const sourceDurationMs = kept.sourceDurationMs!
   const sourceWordTimings = kept.sourceWordTimings ?? null
-  const source = { sourceR2Key: sourceKey, sourceDurationMs, sourceWordTimings }
+  // The mark travels with the source: its fade was made before it was stored.
+  const source = {
+    sourceR2Key: sourceKey,
+    sourceDurationMs,
+    sourceWordTimings,
+    ...(kept.clippedEnd ? { clippedEnd: true as const } : {}),
+  }
   if (speed === 1) {
     return {
       ok: true,

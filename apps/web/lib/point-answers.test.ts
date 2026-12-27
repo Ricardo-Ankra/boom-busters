@@ -1,8 +1,9 @@
+import { mockPointScript } from '@boom-busters/providers'
 import { FIRST_CHANNEL_IN_USE } from '@boom-busters/schemas'
-import type { PointScript } from '@boom-busters/schemas'
+import type { PointScript, TalkingPoint } from '@boom-busters/schemas'
 import { describe, expect, it, vi } from 'vitest'
 import type { AnswerComplete } from '@/lib/answer'
-import { planPointShotsWith } from '@/lib/point-answers'
+import { planPointShotsWith, writePointScriptWith } from '@/lib/point-answers'
 
 const script: PointScript = {
   title: 'The missing billion',
@@ -62,9 +63,9 @@ describe('planPointShotsWith in New for the Short', () => {
 })
 
 describe('planPointShotsWith in Graphics only (decision 581)', () => {
-  const graphicsInput = { ...input, pictures: 'graphics' as const, bridgeWord: 7 }
+  const graphicsInput = { ...input, pictures: 'graphics' as const }
 
-  it('asks again for a plan with a still in it, and drops a graphic over the sign-off', async () => {
+  it('asks again for a plan with a still in it, and keeps every graphic of the fixed one', async () => {
     const bad = JSON.stringify({ shots: [graphic(0), still(5)], figures: ['20%'] })
     const good = JSON.stringify({ shots: [graphic(0), graphic(5), graphic(8)], figures: ['20%'] })
     const complete = vi.fn<AnswerComplete>()
@@ -72,8 +73,8 @@ describe('planPointShotsWith in Graphics only (decision 581)', () => {
     const planned = await planPointShotsWith(complete, graphicsInput)
     expect(complete).toHaveBeenCalledTimes(2)
     expect(complete.mock.calls[1]![0].messages.at(-1)!.content).toContain('shot 2 is a still')
-    expect(planned.shots.map((shot) => shot.startWord)).toEqual([0, 5])
-    expect(planned.repairs).toHaveLength(1)
+    expect(planned.shots.map((shot) => shot.startWord)).toEqual([0, 5, 8])
+    expect(planned.repairs).toEqual([])
   })
 
   it('checks a figure against the voiced words', async () => {
@@ -82,5 +83,47 @@ describe('planPointShotsWith in Graphics only (decision 581)', () => {
     await expect(planPointShotsWith(complete, graphicsInput)).rejects.toThrow(
       /not in the voiced words/,
     )
+  })
+})
+
+describe('writePointScriptWith', () => {
+  const point = {
+    title: 'T',
+    type: 'result-first',
+    question: 'Q?',
+    hook: 'H',
+    payoff: 'P',
+    bridge: 'B',
+    sourceChapters: [0],
+    bridgeChapters: [1],
+  } as TalkingPoint
+  const study = mockPointScript({ ...point, format: 'study' })
+  // A question for an opening is a study's to use and nobody else's.
+  const asking = {
+    ...study,
+    paragraphs: study.paragraphs.map((p) =>
+      p.phase === 'hook'
+        ? { ...p, text: 'Can thirty silent seconds tell you who teaches well?' }
+        : p,
+    ),
+  }
+
+  it("holds the answer to the request's format", async () => {
+    const complete = vi.fn<AnswerComplete>().mockResolvedValue({ text: JSON.stringify(asking) })
+
+    const written = await writePointScriptWith(
+      complete,
+      {
+        bible: FIRST_CHANNEL_IN_USE,
+        caseTitle: 'Case',
+        point,
+        chapters: [{ index: 0, title: 'One', contentMd: 'Words.' }],
+        format: 'study',
+      },
+      1,
+    )
+
+    expect(written.script.paragraphs).toEqual(asking.paragraphs)
+    expect(complete).toHaveBeenCalledTimes(1)
   })
 })

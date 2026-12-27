@@ -19,6 +19,7 @@ import {
 import {
   DEFAULT_SETTINGS,
   resolveBrandKit,
+  SHORT_PHASES,
   TeaserFetchesRecordSchema,
   TeaserShotsRecordSchema,
 } from '@boom-busters/schemas'
@@ -324,6 +325,31 @@ describeDb('shorts action guards (decision 234)', () => {
       const edge = await insertPoint(55_000)
       expect(await requestShortRender(edge.id)).toEqual({ ok: true })
       expect(send).toHaveBeenCalledTimes(2)
+    })
+
+    it('judges a study by its own 60 s, from the format on its stored script', async () => {
+      const study = async (endMs: number) => {
+        const short = await insertPoint(endMs)
+        await updateShort(db, short.id, {
+          pointScript: {
+            title: 'A study',
+            scriptVersion: 1,
+            pointId: '01HQ00000000000000000000P1',
+            format: 'study',
+            paragraphs: SHORT_PHASES.map((phase) => ({
+              phase,
+              text: 'A sentence long enough to parse.',
+              chapterIndex: 0,
+            })),
+          },
+        })
+        return short
+      }
+
+      expect(await requestShortRender((await study(58_000)).id)).toEqual({ ok: true })
+      const over = await requestShortRender((await study(60_300)).id)
+      expect(over).toMatchObject({ ok: false, error: expect.stringContaining('over the 60 s') })
+      expect(send).toHaveBeenCalledTimes(1)
     })
   })
 })

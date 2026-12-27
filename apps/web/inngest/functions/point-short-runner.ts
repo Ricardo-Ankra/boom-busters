@@ -13,7 +13,6 @@ import {
   parseEventData,
   planPictures,
   PointScriptRecordSchema,
-  serialiseError,
   TimelineSchema,
 } from '@boom-busters/schemas'
 import type {
@@ -28,7 +27,7 @@ import type { Repair } from '@boom-busters/providers'
 import { NonRetriableError } from 'inngest'
 import { db } from '@/lib/db'
 import { recordRepairs, recordSkip } from '@/lib/notices'
-import { narrationEndMs, overShortLength } from '@/lib/short-length'
+import { overShortLength, shortRuntimeMs } from '@/lib/short-length'
 import { inngest } from '../client'
 import { events } from '../events'
 import { markStageFailed, type GateContext } from '../lib/gates'
@@ -45,6 +44,7 @@ import {
   voicedParagraph,
   writeOrReusePointScript,
 } from '../lib/point-build'
+import { settleColdRead } from '../lib/point-cold-read'
 import type { PendingOutcome, PointWriteResult } from '../lib/point-build'
 import { designShortGraphics, keptNotices } from '../lib/point-design'
 import {
@@ -57,11 +57,11 @@ import {
 
 /**
  * point-short-runner (playbook Shorts design 3.4): `shorts/point.build.requested`
- * builds one approved talking point into a `point` Short: its script, its
- * voice, its shot plan, its new pictures, then the compiled master on a new
- * row and a render request. One run per point; two run at a time and never
- * two for one point (`concurrency`, since `skip` is banned and a cancel would
- * throw away paid work).
+ * builds one approved talking point into a `point` Short: its script, a cold
+ * read of that script (`point-cold-read.ts`), its voice, its shot plan, its new
+ * pictures, then the compiled master on a new row and a render request. One run
+ * per point; two run at a time and never two for one point (`concurrency`,
+ * since `skip` is banned and a cancel would throw away paid work).
  *
  * A point that already has a row is never rebuilt or re-bought: the event
  * then does nothing. A Short whose script is refused twice, whose voice or
@@ -80,11 +80,13 @@ const FUNCTION_ID = 'point-short-runner'
 /**
  * The stage is ready for review once every approved point has a Short or a
  * recorded skip. A project the owner has already left the Shorts stage is not
- * touched.
+ * touched, nor is one whose talking points or scripts screen is open: a build
+ * finishing late must not close it. A null phase is a run from before phases.
  */
 async function settleStage(projectId: string): Promise<boolean> {
   const project = await getProject(db, projectId)
   if (project?.stage !== 'shorts') return false
+  if (project.shortsPhase !== null && project.shortsPhase !== 'review') return false
   const approved = await approvedTalkingPointSet(db, projectId)
   if (!approved) return false
   const open = await listProjectNotices(db, projectId)
@@ -125,13 +127,13 @@ export const pointShortRunner = inngest.createFunction(
         if: 'async.data.projectId == event.data.projectId',
       },
     ],
-    onFailure: async ({ event }) => {
+    onFailure: async ({ event, error }) => {
       const projectId = event.data.event.data['projectId']
       const pointId = event.data.event.data['pointId']
       if (typeof projectId !== 'string' || typeof pointId !== 'string') return
       await recordSkip(
         { projectId, subject: 'short', subjectId: pointId },
-        `The Short was skipped: its build stopped: ${String(serialiseError(event.data.error).message ?? 'unknown')}`,
+        `The Short was skipped: its build stopped: ${error.message}`,
       )
       await settleStage(projectId).catch(() => false)
     },
@@ -187,11 +189,16 @@ export const pointShortRunner = inngest.createFunction(
       ),
     )
     // Never answered: nothing was stored, so the Short is skipped with the reason.
-    const written: PointWriteResult = isPending(writing)
+    const drafted: PointWriteResult = isPending(writing)
       ? { ok: false, skipped: `its script could not be written: ${NO_ANSWER}` }
       : (writing as PointWriteResult)
-    if (!written.ok && 'gate' in written) return overBudget('script-over-budget', written.gate)
-    if (!written.ok) return skip(written.skipped)
+    if (!drafted.ok && 'gate' in drafted) return overBudget('script-over-budget', drafted.gate)
+    if (!drafted.ok) return skip(drafted.skipped)
+
+    // Before the voice is bought: a reader with only the words says what it
+    // could not follow, and the script may be rewritten once. It never stops a
+    // Short. A script with no format runs no step here.
+    const written = await settleColdRead(run, runId, { projectId, point, written: drafted })
 
     // -----------------------------------------------------------------------
     // Voice: one paragraph a step, so a retry re-serves what was already bought
@@ -311,6 +318,9 @@ export const pointShortRunner = inngest.createFunction(
         ...written.script,
         scriptVersion: written.scriptVersion,
         pointId,
+        // From `write-script`: a run parked before there were formats has neither.
+        format: written.format,
+        coldRead: written.coldRead,
       })
       const plan: PointPlanRecord = finalPlan
       // The choice this plan was made with, whatever the channel's is by now.
@@ -339,6 +349,8 @@ export const pointShortRunner = inngest.createFunction(
               newGraphicCount: plan.shots.filter((shot) => shot.graphicBrief !== undefined).length,
             }),
         pictures,
+        // The stored script's format, so the cut is judged by the rules it was written under.
+        ...(script.format ? { format: script.format } : {}),
       })
       const saved = await savePointShort({
         projectId,
@@ -373,14 +385,20 @@ export const pointShortRunner = inngest.createFunction(
       return {
         shortId: saved.shortId,
         findings: findings.length,
-        runtimeMs: narrationEndMs(timeline),
+        runtimeMs: shortRuntimeMs(timeline),
+        // The findings were made by the stored script's format; the render gate reads the same.
+        ...(script.format ? { format: script.format } : {}),
       }
     })
 
     // Decision 499: a Short over the rule book's longest runtime is built but
     // not rendered; its card offers Tighten and "Render anyway". A run parked
     // before this field existed replays without it and renders as it did.
-    const renderHeld = overShortLength(assembled.runtimeMs ?? null)
+    const renderHeld = overShortLength(
+      assembled.runtimeMs ?? null,
+      // A result replayed from before the step said its format has none.
+      assembled.format ?? point.format,
+    )
     if (!renderHeld) {
       await step.sendEvent('request-render', [
         events.shortsRenderRequested.create({ projectId, shortId: assembled.shortId }),

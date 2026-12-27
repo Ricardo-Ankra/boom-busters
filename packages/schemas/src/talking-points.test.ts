@@ -1,15 +1,21 @@
 import { describe, expect, it } from 'vitest'
 import {
+  ColdReadSchema,
   POINT_GRAPHIC_IDEA_MAX,
   PointPendingSchema,
   PointPlanRecordSchema,
   PointPlanShotSchema,
+  PointScriptRecordSchema,
   PointVoiceParagraphSchema,
+  TalkingPointDraftSchema,
   hookIssues,
+  lastLineIssue,
   planPictures,
   pointScriptIssues,
   pointScriptLengthIssue,
   pointScriptWords,
+  shortOpeningIssues,
+  talkingPointSetFormat,
   talkingPointSetIssues,
   type TalkingPointDraft,
 } from './talking-points'
@@ -394,5 +400,220 @@ describe('hookIssues, date and quote edges (decision 537)', () => {
     const question = "the hook's first sentence is a question; make it a statement"
     expect(hookIssues('"Who got paid?" Nobody said.')).toEqual([question])
     expect(hookIssues("'Who paid?' he asked. Nobody answered.")).toEqual([question])
+  })
+})
+
+const wordsOf = (n: number) => [{ text: Array.from({ length: n }, () => 'word').join(' ') }]
+
+describe('shortOpeningIssues, a study', () => {
+  const good =
+    "Strangers watched a teacher for thirty seconds with the sound off. Their impressions of that teacher closely matched those of the students who'd had them all semester."
+
+  it('takes a plain claim of two sentences, or a question', () => {
+    expect(shortOpeningIssues(good, 'study')).toEqual([])
+    expect(
+      shortOpeningIssues('Can strangers judge a teacher from thirty silent seconds?', 'study'),
+    ).toEqual([])
+  })
+
+  it.each([
+    'Their scores matched the students.',
+    'Strangers scored a teacher in thirty seconds.',
+    'The ratings matched.',
+    'Their accuracy was high.',
+    'The correlation was strong.',
+    'The match was point seven six.',
+    'The match was 0.76.',
+    'In 1993 strangers watched a teacher.',
+    'Strangers reportedly matched the class.',
+    'One. Two sentences here. Three sentences here.',
+    Array(31).fill('word').join(' ') + '.',
+  ])('raises one issue for %s', (bad) => {
+    expect(shortOpeningIssues(bad, 'study')).toHaveLength(1)
+  })
+
+  it('quotes the word it refuses', () => {
+    expect(shortOpeningIssues('The ratings matched.', 'study')).toEqual([
+      'the opening says "ratings"; say what was judged, in words',
+    ])
+  })
+
+  it.each(['The match was .76.', 'The match was 0.76.'])(
+    'refuses the correlation figure in %s',
+    (text) => {
+      expect(shortOpeningIssues(text, 'study')).toHaveLength(1)
+    },
+  )
+
+  it.each([
+    'Strangers watched a teacher for 2.5 seconds.',
+    'Strangers watched a teacher for 10.5 seconds.',
+  ])('takes the ordinary quantity in %s', (text) => {
+    expect(shortOpeningIssues(text, 'study')).toEqual([])
+  })
+
+  it("does not end a sentence at a title's full stop", () => {
+    const opening = 'Dr. Ambady filmed a teacher. Strangers judged them in silence.'
+    expect(shortOpeningIssues(opening, 'study')).toEqual([])
+    expect(shortOpeningIssues(`${opening} They agreed.`, 'study')).toHaveLength(1)
+  })
+
+  it('ends no sentence at an initialism or inside a quoted question', () => {
+    for (const opening of [
+      'U.S. students watched a silent teacher. They judged her warmth at once.',
+      'Students in the U.K. Biobank study saw one face. They trusted it at once.',
+      '"Is this person kind?" they were asked. The clip was silent.',
+    ]) {
+      expect(shortOpeningIssues(opening, 'study')).toEqual([])
+      // Two real sentences and a third are still one too many.
+      expect(shortOpeningIssues(`${opening} Nobody knew.`, 'study')).toEqual([
+        'the opening runs 3 sentences; keep it to two or fewer',
+      ])
+    }
+  })
+
+  it('holds a story and a Short with no format to the hook rules', () => {
+    for (const text of ['Is this a question?', good]) {
+      expect(shortOpeningIssues(text, 'story')).toEqual(hookIssues(text))
+      expect(shortOpeningIssues(text, undefined)).toEqual(hookIssues(text))
+    }
+  })
+})
+
+describe('lastLineIssue', () => {
+  it.each([
+    "It's how they come across, not proof of what they're like.",
+    'Would you have noticed?',
+    'He called it "a first glance."',
+    '(And it was not looks.)',
+  ])('takes the finished sentence %s', (text) => {
+    expect(lastLineIssue(text)).toBeNull()
+  })
+
+  it.each([
+    'and that is why',
+    'which brings us back to the teacher,',
+    'so when you meet someone…',
+    'and then...',
+    'and then..."',
+  ])('refuses the cut-off %s', (text) => {
+    expect(lastLineIssue(text)).not.toBeNull()
+  })
+})
+
+describe('pointScriptLengthIssue by format', () => {
+  it('gives a study its own ceiling and range', () => {
+    expect(pointScriptLengthIssue(wordsOf(165), 'study')).toBeNull()
+    expect(pointScriptLengthIssue(wordsOf(166), 'study')).toContain('135 to 160')
+    expect(pointScriptLengthIssue(wordsOf(166), 'study')).toContain('about 55 s')
+  })
+
+  it('keeps the old ceiling for a script with no format', () => {
+    expect(pointScriptLengthIssue(wordsOf(141))).not.toBeNull()
+  })
+})
+
+const studyPoint = (order: number): TalkingPointDraft =>
+  point({
+    order,
+    format: 'study',
+    study: `Ambady and Rosenthal: silent clips of teacher ${order}`,
+    question: `What did study ${order} find out?`,
+    sourceChapters: [order - 1],
+  })
+
+describe('talkingPointSetIssues, a study set', () => {
+  it('takes one point, and points of one type', () => {
+    expect(talkingPointSetIssues([studyPoint(1)], 3, 'study')).toEqual([])
+    expect(talkingPointSetIssues([studyPoint(1), studyPoint(2)], 3, 'study')).toEqual([])
+  })
+
+  it('refuses the same study twice, ignoring case and punctuation', () => {
+    const second = { ...studyPoint(2), study: `${studyPoint(1).study!.toUpperCase()}.` }
+    expect(talkingPointSetIssues([studyPoint(1), second], 3, 'study')).toContain(
+      'two points use the same study',
+    )
+  })
+
+  it('asks every point to name its study', () => {
+    expect(talkingPointSetIssues([{ ...studyPoint(1), study: undefined }], 3, 'study')).toContain(
+      'point 1 does not name its study',
+    )
+  })
+
+  it('refuses more than five', () => {
+    const six = Array.from({ length: 6 }, (_, i) => ({
+      ...studyPoint(i + 1),
+      sourceChapters: [i % 3],
+    }))
+    expect(talkingPointSetIssues(six, 3, 'study')).toEqual([
+      '6 talking points; the set needs 1 to 5',
+    ])
+  })
+
+  it('leaves a story set and a set with no format under the old rules', () => {
+    expect(talkingPointSetIssues(validSet(), 7, 'story')).toEqual([])
+    expect(talkingPointSetIssues(validSet().slice(0, 2), 7, 'story')).toHaveLength(1)
+    expect(talkingPointSetIssues([studyPoint(1)], 3)).toHaveLength(2)
+  })
+
+  it("reads a set's format from its first point", () => {
+    expect(talkingPointSetFormat([studyPoint(1)])).toBe('study')
+    expect(talkingPointSetFormat(validSet())).toBeUndefined()
+    expect(talkingPointSetFormat([])).toBeUndefined()
+  })
+})
+
+describe('the stored study fields', () => {
+  const legacyRecord = {
+    title: 'The signature',
+    paragraphs: (['hook', 'stakes', 'delivery', 'resolution', 'bridge'] as const).map((phase) => ({
+      phase,
+      text: 'A sentence long enough to pass.',
+      chapterIndex: 0,
+    })),
+    scriptVersion: 1,
+    pointId: '01JABCDEFGHJKMNPQRSTVWXYZ0',
+  }
+
+  it('parses a record from before this design and adds nothing to it', () => {
+    expect(PointScriptRecordSchema.parse(legacyRecord)).toEqual(legacyRecord)
+    const draft = point()
+    expect(TalkingPointDraftSchema.parse(draft)).toEqual(draft)
+  })
+
+  it("keeps a record's format and cold read", () => {
+    const record = {
+      ...legacyRecord,
+      format: 'study' as const,
+      coldRead: { state: 'open' as const, open: ['who "they" are'] },
+    }
+    expect(PointScriptRecordSchema.parse(record)).toEqual(record)
+  })
+
+  it('bounds the cold read and the study line', () => {
+    const read = (open: string[]) => ColdReadSchema.safeParse({ state: 'open', open }).success
+    expect(read(Array<string>(8).fill('x'.repeat(300)))).toBe(true)
+    expect(read(Array<string>(9).fill('x'))).toBe(false)
+    expect(read(['x'.repeat(301)])).toBe(false)
+    expect(ColdReadSchema.safeParse({ state: 'done', open: [] }).success).toBe(false)
+    const study = (text: string) =>
+      TalkingPointDraftSchema.safeParse({ ...point(), study: text }).success
+    expect(study('four')).toBe(false)
+    expect(study('x'.repeat(201))).toBe(false)
+  })
+
+  it('marks a paragraph whose end was clipped, and only as true', () => {
+    const paragraph = {
+      textHash: 'abcdef012345',
+      r2Key: 'voice/a.mp3',
+      durationMs: 1000,
+      wordTimings: null,
+    }
+    const parsed = PointVoiceParagraphSchema.parse({ ...paragraph, clippedEnd: true })
+    expect(parsed.clippedEnd).toBe(true)
+    expect(PointVoiceParagraphSchema.safeParse({ ...paragraph, clippedEnd: false }).success).toBe(
+      false,
+    )
   })
 })

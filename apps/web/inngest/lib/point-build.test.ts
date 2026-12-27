@@ -2,11 +2,13 @@
 
 import {
   encodeWav,
+  fadeWavEnd,
   mockNarrationPcm,
   mockPointPlan,
   mockPointScript,
 } from '@boom-busters/providers'
 import {
+  BudgetExceededError,
   DEFAULT_SETTINGS,
   FIRST_CHANNEL_IN_USE,
   PAINTED_NO_STOCK_REFUSAL,
@@ -25,7 +27,7 @@ import type {
 } from '@boom-busters/schemas'
 import type * as Db from '@boom-busters/db'
 import { layoutPointNarration } from '@boom-busters/timeline'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type * as PointAnswers from '@/lib/point-answers'
 import {
   assemblePointShort,
@@ -40,6 +42,9 @@ import {
   pointRuleCounts,
   pointVoiceHash,
   voiceOrReusePointParagraph,
+  voicePointParagraph,
+  writeOrReusePointScript,
+  writePointScript,
 } from './point-build'
 
 /**
@@ -55,6 +60,7 @@ const dbMocks = vi.hoisted(() => ({
   listProjectSets: vi.fn(),
   getProject: vi.fn(),
   shortForPoint: vi.fn(),
+  shortWriterClaims: vi.fn(),
   updateShort: vi.fn(),
 }))
 vi.mock('@boom-busters/db', async (importOriginal) => ({
@@ -66,30 +72,35 @@ vi.mock('@boom-busters/db', async (importOriginal) => ({
   getProject: dbMocks.getProject,
   shortForPoint: dbMocks.shortForPoint,
   updateShort: dbMocks.updateShort,
+  shortWriterClaims: dbMocks.shortWriterClaims,
 }))
 const voiceMocks = vi.hoisted(() => ({
   synthesise: vi.fn(),
   puts: [] as string[],
   getObjectBytes: vi.fn(),
   putFails: false,
+  storage: 'regenerated' as 'regenerated' | 'r2',
+  bodies: [] as Buffer[],
 }))
 vi.mock('@/lib/tts', () => ({ synthesise: voiceMocks.synthesise }))
 vi.mock('@/lib/storage', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  takeStorage: () => 'regenerated',
+  takeStorage: () => voiceMocks.storage,
   getObjectBytes: voiceMocks.getObjectBytes,
-  putObject: async (key: string) => {
+  putObject: async (key: string, body: Buffer) => {
     if (voiceMocks.putFails) throw new Error('R2 put refused')
     voiceMocks.puts.push(key)
+    voiceMocks.bodies.push(body)
     return { key }
   },
 }))
 const claimMocks = vi.hoisted(() => ({ pointGraphicContext: vi.fn() }))
 vi.mock('./point-claims', () => claimMocks)
-const answers = vi.hoisted(() => ({ planPointShotsWith: vi.fn() }))
+const answers = vi.hoisted(() => ({ planPointShotsWith: vi.fn(), writePointScriptWith: vi.fn() }))
 vi.mock('@/lib/point-answers', async (importOriginal) => ({
   ...(await importOriginal<typeof PointAnswers>()),
   planPointShotsWith: answers.planPointShotsWith,
+  writePointScriptWith: answers.writePointScriptWith,
 }))
 
 /** The frozen bible a project reads: photograph unless told otherwise. */
@@ -583,6 +594,32 @@ describe('assemblePointShort', () => {
     expect(Array.isArray(findings)).toBe(true)
   })
 
+  it('judges the findings by the format it is given', () => {
+    const { master: m, script, voice, plan } = builtInputs()
+    const resolved: PointPlanRecord = {
+      ...plan,
+      shots: plan.shots.map((shot) => ({
+        ...shot,
+        slot: shot.slot ?? imageSlot(0, 'boom-busters/stills/new.png'),
+        pending: null,
+      })),
+    }
+    const wordsFinding = (format?: 'study') =>
+      assemblePointShort({
+        master: m,
+        script,
+        voice,
+        plan: resolved,
+        bridge: BRIDGE,
+        newImageCount: 0,
+        ...(format ? { format } : {}),
+      }).findings.find((finding) => finding.rule === 'words')?.message
+
+    // Long enough for a Short with no format, short of a study's 135.
+    expect(wordsFinding()).toBeUndefined()
+    expect(wordsFinding('study')).toContain('135 to 160')
+  })
+
   it('paces a designed graphic split across shots into one, and returns the paced plan', () => {
     const { master: m, script, voice, plan } = builtInputs()
     const graphic: TimelineSlot = {
@@ -740,10 +777,13 @@ describe('planPointShots for New for the Short', () => {
     return { script, voice, master: master(), sourceChapters: [0, 1], note: null }
   }
 
-  /** The voiced words and where the sign-off starts. */
-  function bridgeOf(input: ReturnType<typeof planInput>) {
+  /** The voiced word the last paragraph starts at, and the narration's last word. */
+  function lastParagraph(input: ReturnType<typeof planInput>) {
     const layout = layoutPointNarration(pointParagraphAudio(input.script, input.voice))
-    return { narration: layout.words, bridgeStartMs: layout.bridgeStartMs! }
+    return {
+      firstWord: layout.words.findIndex((word) => word.startMs >= layout.bridgeStartMs!),
+      finalWord: layout.words.length - 1,
+    }
   }
 
   it('plans New for the Short with the cast, sets and numbered claims', async () => {
@@ -856,9 +896,9 @@ describe('planPointShots for New for the Short', () => {
     const result = await planPointShots('P', input)
 
     if (!result.ok) throw new Error('expected a plan')
-    const { narration, bridgeStartMs } = bridgeOf(input)
-    const bridgeWord = narration.findIndex((word) => word.startMs >= bridgeStartMs)
-    expect(bridgeWord).toBeGreaterThan(20)
+    // The last graphic starts before the last paragraph, so a cap would show on it.
+    const { firstWord, finalWord } = lastParagraph(input)
+    expect(firstWord).toBeGreaterThan(20)
     const sent = answers.planPointShotsWith.mock.calls[0]![1]
     expect(sent).toMatchObject({
       pictures: 'graphics',
@@ -866,7 +906,6 @@ describe('planPointShots for New for the Short', () => {
         { n: 1, text: 'Shares fell ninety percent.' },
         { n: 2, text: 'Nine days.' },
       ],
-      bridgeWord,
     })
     expect(sent).not.toHaveProperty('cast')
     expect(dbMocks.listCastMembers).not.toHaveBeenCalled()
@@ -875,16 +914,15 @@ describe('planPointShots for New for the Short', () => {
       { kind: 'graphic', idea: 'the fall', claimIds: [CLAIM_B], fallback: 'a trading floor' },
       { kind: 'graphic', idea: 'the fall', claimIds: [], fallback: 'a trading floor' },
     ])
-    // The end card covers the sign-off, so the last graphic is not timed to its words.
-    expect(result.plan.shots.at(-1)!.cueEndWord).toBe(bridgeWord - 1)
+    // Its motion is timed to every word it plays over, the last paragraph's included.
+    expect(result.plan.shots.at(-1)!.cueEndWord).toBe(finalWord)
   })
 
-  it('says which graphics pacing dropped, and starts none over the sign-off', async () => {
+  it('keeps a graphic in the last paragraph, and says which graphics pacing dropped', async () => {
     vi.stubEnv('MOCK_PROVIDERS', '')
     dbMocks.channelForProject.mockResolvedValue(newFrozen('graphics'))
     const input = planInput()
-    const { narration, bridgeStartMs } = bridgeOf(input)
-    const bridgeWord = narration.findIndex((word) => word.startMs >= bridgeStartMs)
+    const { firstWord, finalWord } = lastParagraph(input)
     const graphic = (startWord: number) => ({
       startWord,
       crop: 'centre',
@@ -892,23 +930,21 @@ describe('planPointShots for New for the Short', () => {
       source: { kind: 'graphic', idea: `from ${startWord}`, claims: [1], fallback: 'a hall' },
     })
     answers.planPointShotsWith.mockResolvedValue({
-      // The second lasts two words; the last starts on the word before the sign-off.
-      shots: [graphic(0), graphic(20), graphic(22), graphic(bridgeWord - 1)],
+      // The second lasts two words; the last starts with the last paragraph.
+      shots: [graphic(0), graphic(20), graphic(22), graphic(firstWord)],
       repairs: [],
     })
 
     const result = await planPointShots('P', input)
 
     if (!result.ok) throw new Error('expected a plan')
-    expect(result.plan.shots.every((shot) => shot.startWord < bridgeWord)).toBe(true)
     const ideas = result.plan.shots.map((shot) =>
       shot.pending?.kind === 'graphic' ? shot.pending.idea : null,
     )
-    expect(ideas).toEqual(['from 0', 'from 22'])
-    expect(result.plan.shots.at(-1)!.cueEndWord).toBeLessThan(bridgeWord)
+    expect(ideas).toEqual(['from 0', 'from 22', `from ${firstWord}`])
+    expect(result.plan.shots.at(-1)!.cueEndWord).toBe(finalWord)
     expect(result.repairs).toEqual([
       expect.objectContaining({ action: 'dropped', field: 'shot 2' }),
-      expect.objectContaining({ action: 'dropped', field: 'shot 4' }),
     ])
   })
 
@@ -1179,6 +1215,191 @@ describe('a Short paragraph at the speed of its film', () => {
   })
 })
 
+/** The vendor stops some takes in the middle of a sound, so a clipped one is bought once more. */
+describe('a take that ends mid-sound', () => {
+  const TEXT = 'The auditors could not find the money anywhere in the building.'
+  const asked = { projectId: 'P', shortKey: 'S', scriptVersion: 1, index: 0, text: TEXT }
+  const KEY = pointParagraphIdempotencyKey('P', 'S', 1, 0, TEXT)
+
+  /** A take whose every part names it, so a mix of two takes shows. `endLevel` 0 ends in silence. */
+  function take(word: string, durationMs: number, endLevel: number) {
+    const samples = 24 * durationMs
+    const pcm = Buffer.alloc(samples * 2)
+    for (let i = 0; i < samples; i += 1) {
+      const level = i < samples - 480 ? 8000 : endLevel
+      pcm.writeInt16LE(i % 2 ? level : -level, i * 2)
+    }
+    return {
+      wav: encodeWav(pcm, { sampleRate: 24000 }),
+      pcm,
+      sampleRate: 24000,
+      durationMs,
+      costUsd: 0.01,
+      waveform: [],
+      provider: 'elevenlabs',
+      voiceId: 'v',
+      wordTimings: [{ text: word, startMs: 0, endMs: 300, confidence: 1 }],
+    }
+  }
+  const quiet = take('quiet', 1000, 0)
+  const loud = take('loud', 1100, 4000)
+  const louder = take('louder', 1200, 12_000)
+
+  beforeEach(() => {
+    vi.stubEnv('MOCK_PROVIDERS', '')
+    voiceMocks.synthesise.mockReset()
+    voiceMocks.puts.length = 0
+    voiceMocks.bodies.length = 0
+    voiceMocks.putFails = false
+    voiceMocks.storage = 'r2'
+    dbMocks.channelForProject.mockResolvedValue({
+      ...frozenBible('photograph'),
+      settings: DEFAULT_SETTINGS,
+      format: {},
+    } as never)
+    dbMocks.getProject.mockResolvedValue({ id: 'P', voiceSpeed: null })
+  })
+  afterEach(() => {
+    voiceMocks.storage = 'regenerated'
+  })
+
+  async function voiced() {
+    const out = await voicePointParagraph(asked)
+    if (!out.ok) throw new Error('expected a voiced paragraph')
+    return out
+  }
+  const keys = () => voiceMocks.synthesise.mock.calls.map((call) => call[0].idempotencyKey)
+
+  /** The stored audio, duration and words all came from `kept`. */
+  function expectTake(
+    out: Awaited<ReturnType<typeof voiced>>,
+    kept: ReturnType<typeof take>,
+    wav: Buffer,
+  ) {
+    expect(voiceMocks.bodies).toHaveLength(1)
+    expect(voiceMocks.bodies[0]!.equals(wav)).toBe(true)
+    expect(out.durationMs).toBe(kept.durationMs)
+    expect(out.sourceDurationMs).toBe(kept.durationMs)
+    expect(out.wordTimings).toEqual(kept.wordTimings)
+    expect(out.sourceWordTimings).toEqual(kept.wordTimings)
+  }
+
+  it('keeps a take that ends quietly', async () => {
+    voiceMocks.synthesise.mockResolvedValueOnce(quiet)
+    const out = await voiced()
+    expect(voiceMocks.synthesise).toHaveBeenCalledTimes(1)
+    expect(out.clippedEnd).toBeUndefined()
+    expectTake(out, quiet, quiet.wav)
+  })
+
+  it('buys a clipped take once more and keeps the clean one whole', async () => {
+    voiceMocks.synthesise.mockResolvedValueOnce(loud).mockResolvedValueOnce(quiet)
+    const out = await voiced()
+    expect(keys()).toEqual([KEY, `${KEY}:retake`])
+    expect(out.clippedEnd).toBeUndefined()
+    expectTake(out, quiet, quiet.wav)
+  })
+
+  it.each([
+    ['the first', loud, louder],
+    ['the second', louder, loud],
+  ])('keeps and fades the quieter of two clipped takes, %s', async (_which, first, second) => {
+    voiceMocks.synthesise.mockResolvedValueOnce(first).mockResolvedValueOnce(second)
+    const out = await voiced()
+    expect(voiceMocks.synthesise).toHaveBeenCalledTimes(2)
+    expect(out.clippedEnd).toBe(true)
+    expectTake(out, loud, fadeWavEnd(loud.wav))
+  })
+
+  it.each([
+    [
+      'the budget refuses',
+      new BudgetExceededError({
+        provider: 'elevenlabs',
+        operation: 'tts.elevenlabs',
+        budgetUsd: 1,
+        monthSpendUsd: 1,
+        estimateUsd: 0.01,
+      }),
+    ],
+    ['the vendor fails', new Error('502 from the vendor')],
+  ])('keeps the first take, faded and marked, when %s the retake', async (_why, error) => {
+    voiceMocks.synthesise.mockResolvedValueOnce(loud).mockRejectedValueOnce(error)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const out = await voiced()
+    expect(voiceMocks.synthesise).toHaveBeenCalledTimes(2)
+    // The card only says the ending was faded, so the reason is written here or nowhere.
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn.mock.calls[0]![1]).toMatchObject({ message: error.message })
+    warn.mockRestore()
+    expect(out.clippedEnd).toBe(true)
+    expectTake(out, loud, fadeWavEnd(loud.wav))
+  })
+
+  it('skips the paragraph when the first take fails, as before', async () => {
+    voiceMocks.synthesise.mockRejectedValue(new Error('502 from the vendor'))
+    const out = await voicePointParagraph(asked)
+    expect(out).toHaveProperty('skipped')
+    expect(voiceMocks.synthesise).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not check the mock voice, which ends mid-tone', async () => {
+    vi.stubEnv('MOCK_PROVIDERS', '1')
+    voiceMocks.synthesise.mockResolvedValue(loud)
+    const out = await voiced()
+    expect(voiceMocks.synthesise).toHaveBeenCalledTimes(1)
+    expect(out.clippedEnd).toBeUndefined()
+    expectTake(out, loud, loud.wav)
+  })
+
+  const storedClipped = {
+    scriptVersion: 1,
+    paragraphs: [
+      {
+        textHash: teaserTextHash(TEXT),
+        r2Key: 'mock://a.wav',
+        durationMs: 6000,
+        wordTimings: null,
+        speed: 1,
+        sourceR2Key: 'mock://a.wav',
+        sourceDurationMs: 6000,
+        sourceWordTimings: null,
+        clippedEnd: true,
+      },
+    ],
+  }
+
+  it.each([
+    ['served again as it is', undefined],
+    ['restretched', 1.15],
+  ])('keeps the mark, and buys nothing, when a stored paragraph is %s', async (_how, speed) => {
+    let row: { id: string; pointVoice: unknown } = { id: 'short-1', pointVoice: storedClipped }
+    dbMocks.shortForPoint.mockImplementation(async () => row)
+    dbMocks.updateShort.mockImplementation(
+      async (_db: unknown, _id: string, patch: { pointVoice?: unknown }) => {
+        row = { ...row, pointVoice: patch.pointVoice }
+      },
+    )
+    dbMocks.channelForProject.mockResolvedValue({
+      ...frozenBible('photograph'),
+      settings: DEFAULT_SETTINGS,
+      format: speed === undefined ? {} : { voiceSpeed: speed },
+    } as never)
+
+    const out = await voiceOrReusePointParagraph({
+      projectId: 'P',
+      pointId: 'S',
+      scriptVersion: 1,
+      index: 0,
+      text: TEXT,
+    })
+
+    expect(out).toMatchObject({ ok: true, speed: speed ?? 1, clippedEnd: true })
+    expect((row.pointVoice as PointVoiceRecord).paragraphs[0]!.clippedEnd).toBe(true)
+    expect(voiceMocks.synthesise).not.toHaveBeenCalled()
+  })
+})
+
 describe('pointRuleCounts', () => {
   const graphicSlot = (compiled: string): TimelineSlot => ({
     type: 'graphic',
@@ -1280,5 +1501,95 @@ describe('isFallbackStill', () => {
     const { graphicBrief: _gone, ...unbriefed } = fallback
     expect(isFallbackStill(unbriefed)).toBe(false)
     expect(isFallbackStill({ ...fallback, slot: null })).toBe(false)
+  })
+})
+
+describe("the writer's inputs", () => {
+  const point = {
+    id: '01HQ0000000000000000000P01',
+    title: 'The missing money',
+    sourceChapters: [0],
+    bridgeChapters: [1],
+  } as TalkingPoint
+  const script = mockPointScript({ ...point, format: 'study' })
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.stubEnv('MOCK_PROVIDERS', '')
+    dbMocks.channelForProject.mockResolvedValue({
+      ...frozenBible('photograph'),
+      bible: { ...FIRST_CHANNEL_IN_USE.bible, researchProfile: 'science' },
+      format: { readingLevel: 'grade-6-7' },
+    } as never)
+    dbMocks.getLatestScript.mockResolvedValue({ script: { version: 3 }, chapters: CHAPTERS })
+    dbMocks.getProject.mockResolvedValue({ title: 'The case' })
+    dbMocks.shortForPoint.mockResolvedValue(undefined)
+    dbMocks.shortWriterClaims.mockResolvedValue([
+      {
+        id: '01J00000000000000000000001',
+        text: 'Thirteen teachers were filmed.',
+        sourceUrl: 'https://example.com/study',
+        sourceType: 'other',
+        confidence: 'sourced',
+        legalStatus: 'none',
+        evidenceStatus: 'single_study',
+      },
+    ])
+    answers.writePointScriptWith.mockResolvedValue({ script, repairs: [] })
+  })
+
+  const given = () => answers.writePointScriptWith.mock.calls[0]![1] as Record<string, unknown>
+
+  it('gives a study point its format, the claims behind its chapters and the reading level', async () => {
+    const written = await writePointScript('P', { ...point, format: 'study' })
+
+    expect(written).toMatchObject({ ok: true, format: 'study', scriptVersion: 3 })
+    expect(dbMocks.shortWriterClaims).toHaveBeenCalledWith(expect.anything(), 'P', [0])
+    expect(given()).toMatchObject({
+      format: 'study',
+      readingLevel: 'grade-6-7',
+      claims: [{ text: 'Thirteen teachers were filmed.', standing: 'ONE STUDY' }],
+    })
+  })
+
+  it('asks for a point with no format as it did before there were two', async () => {
+    const written = await writePointScript('P', point)
+
+    expect(written).not.toHaveProperty('format')
+    expect(Object.keys(given()).sort()).toEqual(['bible', 'caseTitle', 'chapters', 'point'])
+    expect(dbMocks.shortWriterClaims).not.toHaveBeenCalled()
+  })
+
+  it('stores the format on the script it writes', async () => {
+    dbMocks.shortForPoint.mockResolvedValue({ id: 'S' })
+
+    await writeOrReusePointScript('P', { ...point, format: 'study' })
+
+    expect(dbMocks.updateShort).toHaveBeenCalledWith(
+      expect.anything(),
+      'S',
+      expect.objectContaining({ pointScript: expect.objectContaining({ format: 'study' }) }),
+    )
+  })
+
+  it('hands on the stored format and cold read, whatever the point says now', async () => {
+    dbMocks.shortForPoint.mockResolvedValue({
+      id: 'S',
+      pointScript: {
+        ...script,
+        scriptVersion: 2,
+        pointId: point.id,
+        format: 'study',
+        coldRead: { state: 'open', open: ['Who is Ada?'] },
+      },
+    })
+
+    const written = await writeOrReusePointScript('P', point)
+
+    expect(written).toMatchObject({
+      format: 'study',
+      coldRead: { state: 'open', open: ['Who is Ada?'] },
+    })
+    expect(answers.writePointScriptWith).not.toHaveBeenCalled()
   })
 })

@@ -17955,3 +17955,118 @@ Decision made: a run that was asleep or uploading when this deployed takes the
 new steps as it reaches them; nothing it stored before is read differently.
 
 No migration, no new Inngest function.
+
+## Shorts a stranger can follow, and a study format (decision 586)
+
+The owner watched the five Shorts of the instant-dislike film and found the
+pictures good and the scripts disjointed and rushed, with too little context and
+some joins that sounded clipped. The causes: the Short writer never received the
+film's storytelling rules, the Short rules left no room for context, the pause
+between paragraphs was heard as 240 ms, and 8 of 25 voice takes ended while the
+sound was still loud. Design:
+`docs/superpowers/specs/2026-12-27-study-shorts-design.md`.
+
+- [x] Two formats. A study Short (Human Psychology Explained) tells one study in
+      about 55 s: Hook, Why they asked, The test, What happened, What it means.
+      A story Short (Boom & Busters, and a calm psychology film) keeps its five
+      parts, at about 50 s. A study opens on the strongest curiosity it has: the
+      test itself, what the researchers needed to find out and why, or the most
+      shocking thing that happened. In both, a Short over 60 s is still built,
+      and renders only on **Render anyway**. Shorts made before this, and talking
+      points proposed before it, keep their old rules and limits.
+- [x] Every point Short's writer now gets the film's "spell it out" rules, must
+      introduce a thing before mentioning it, ends on a whole sentence, and may
+      use the claims behind the point's own sources as well as the script.
+      Teasers are written as before.
+- [x] A cold read: a second model call reads each script with nothing else in
+      front of it and lists what a first-time listener could not follow. The
+      writer rewrites once; what is left shows on the card as a note.
+- [x] The stage stops at a **Scripts** screen before voice and pictures are
+      bought. Edit or rewrite each script, then **Approve scripts**, which asks
+      a second time with the number of Shorts and the cost. **Run the shorts
+      stage again** also goes back here when a Short still has no script.
+- [x] Sound: 700 ms between paragraphs, a clipped take is bought once more and
+      faded if it is still loud, the video holds 500 ms after the last word, and
+      a Graphics only Short has pictures on its last paragraph too.
+- [x] **Plan these Shorts again** on the Shorts screen replaces a film's point
+      Shorts. The old ones stay until the new talking points are approved.
+
+Calls made for the owner to check:
+
+- Study Shorts aim at 55 s and story Shorts at 50 s, in place of 45 s. For both,
+  60 s is the longest that renders without **Render anyway**.
+- The mid-sentence loop goes on both channels. A story Short may still echo its
+  opening.
+- A story Short's hook may take a second sentence.
+- No spoken correlation figures in a Short.
+- The cold read adds one or two model calls per Short.
+- The stop to read scripts before voice and graphics are bought.
+- One retake for a clipped ending, then a fade.
+- 700 ms between paragraphs on both channels, and a 500 ms hold at the end.
+- **Plan these Shorts again** removes the old Shorts once the new set is
+  approved.
+
+Calls made in the plan:
+
+- A story Short's shortest runtime is 40 s. The design did not give one.
+- The cold read stays at one or two model calls: the rewrite says which items the
+  sources cannot answer, and nothing reads the script a third time.
+- If the budget refuses the retake of a clipped paragraph, the first take is
+  faded and used.
+- A Short with no format is assembled with the new gaps and hold, but keeps its
+  55 s limit.
+- **Keep the current Shorts** returns to the Shorts screen. A film that was at
+  Publish goes back there with **Continue to Publish**.
+- A failed upload that left a video on YouTube also blocks planning again.
+
+Calls made while building, which change behaviour or need the owner's check:
+
+- A study opening may say "2.5 seconds", and only a figure below one (such as
+  .76) is refused; the stop after Dr or Professor does not count as the end of a
+  sentence.
+- The 500 ms hold is added on top of the last shot's longest time, and only when
+  that shot reaches the last word.
+- A hook or last line the owner wrote, kept word for word through a whole
+  rewrite, is not held to the new opening and last-line checks, and rewriting a
+  Short made before this keeps the old prompt and checks.
+- The study writer keeps the film's rule on naming who says an unproven thing,
+  and may always say who ran a study.
+- A claim that is unverified or set aside does not bring the other claims from
+  its source into the Short.
+- A script whose cold read is still running shows as being written, and as
+  failed if nothing is writing it, so it cannot be approved half finished.
+- **Approve scripts** takes two presses, because that press now starts all the
+  paid work of the set; **Continue without these Shorts** spends nothing and
+  stays one press.
+- Approval is refused if the stored words are no longer the ones on your screen,
+  for example from a tab left open.
+- Cold-read and faded-ending notes show on the Short's card, not inside the
+  studio.
+- Four guards were added: an upload on its way blocks planning again, Publish is
+  held while a set is being replaced, the talking-point buttons still work after
+  a failed or stopped proposal, and the set already approved cannot be approved
+  again.
+- An upload waiting its turn (on the daily limit, a retry, or after **Publish
+  now**) blocks planning again, so it is never dropped without a word.
+- Because uploads go one at a time across all films, planning again may also wait
+  while another film is uploading.
+
+Not proven: no real model has run the new writer prompts or the cold read;
+everything here was built and tested with mock providers. Whether the longer
+study format holds viewers is a reasoned bet until several are published.
+
+Verification (2026-12-27, on the finished branch, mock providers): lint, types and
+formatting clean. Packages: schemas 1604, timeline 498, providers 2663, cost 42,
+case-finder 168, ui-tokens 30, db 802 and compositions 395, all passed. Web:
+6,028 of 6,029; the one failure, `visual-assets.test.ts` "stores a data: image
+under the type it names", expects two parallel uploads to finish in a fixed order,
+passes alone, and is not touched by this change. Browser tests: 200 of 200, on a
+fresh database with `apps/web/.next` cleared first. A run on a cache left by an
+earlier one answered 404 for every channel page.
+
+After release (the owner's steps). The Vercel deploy carries all of it: no
+migration, no `deploy:remotion`, no broker redeploy. Do not schedule the five
+instant-dislike Shorts meanwhile. Before planning them again, have both
+channels' live script rules read for an old loop or Short rule, once you have
+said that a read of the live database is fine. Then press **Plan these Shorts
+again** on that film, and read the scripts before approving them.

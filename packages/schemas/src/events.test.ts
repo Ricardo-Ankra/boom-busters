@@ -309,6 +309,16 @@ describe('playbook Shorts events', () => {
     ).toThrow()
   })
 
+  it('writes the script of one point by its id', () => {
+    expect(parseEventData('shorts/point.script.requested', { projectId, pointId })).toEqual({
+      projectId,
+      pointId,
+    })
+    expect(() =>
+      parseEventData('shorts/point.script.requested', { projectId, pointId: 'nope' }),
+    ).toThrow()
+  })
+
   it('re-voices or re-plans one Short from the studio, and refuses any other op', () => {
     for (const op of ['voice', 'plan'] as const) {
       expect(

@@ -28,6 +28,7 @@ import { emptyVisualsModel, jobsNeedPolling, visualsReviewModel } from '@/lib/vi
 import { emptyPreviewModel, previewModel } from '@/lib/preview-review'
 import { emptyShortsModel, shortsModel } from '@/lib/shorts-review'
 import { emptyTalkingPointsModel, talkingPointsModel } from '@/lib/talking-points-review'
+import { pointScriptsModel } from '@/lib/point-scripts-review'
 import { emptyPublishModel, publishModel } from '@/lib/publish-review'
 import { materialiseForPreview } from '@/lib/materialise'
 import { mockProvidersEnabled } from '@boom-busters/providers'
@@ -69,6 +70,7 @@ import { RECHECK_RUNNING } from '@/lib/script-review-messages'
 import { ScriptStudio } from './script-studio'
 import { ShortsScreen } from './shorts-screen'
 import { TalkingPointsScreen } from './talking-points-screen'
+import { PointScriptsScreen } from './point-scripts-screen'
 import { VisualBoard } from './visual-board'
 import type { SetPhotoGroup } from './visual-board'
 import { VoiceReview } from './voice-review'
@@ -145,6 +147,9 @@ export default async function ProjectPage({
   // The Shorts stage's first checkpoint: proposed talking points, nothing built.
   const showsTalkingPoints =
     viewing === 'shorts' && project.stage === 'shorts' && project.shortsPhase === 'points'
+  // Its second: the scripts are written, or being written, and no voice is bought.
+  const showsScripts =
+    viewing === 'shorts' && project.stage === 'shorts' && project.shortsPhase === 'scripts'
 
   // The project's channel: its settings and the estimates priced against them.
   const channel = await channelForProjectOrNotFound(project.id)
@@ -280,6 +285,7 @@ export default async function ProjectPage({
     masterRender,
     notices,
     talkingPoints,
+    pointScripts,
     scriptRunnerAtGate,
   ] = await Promise.all([
     listActivity(db, { projectId: id, limit: 50 }),
@@ -323,6 +329,9 @@ export default async function ProjectPage({
     // The talking points screen takes the Shorts stage while it is parked at
     // phase `points` (design 3.5); no other view needs the set.
     showsTalkingPoints ? talkingPointsModel(db, id) : Promise.resolve(emptyTalkingPointsModel()),
+    showsScripts
+      ? pointScriptsModel(db, id)
+      : Promise.resolve({ cards: [], estimateUsd: 0, busy: false }),
     // Recheck and fix (spec 3.4) is offered only while the script stage's own
     // run is parked at its gate; the run mirror is the truth, not the status.
     wants('script')
@@ -708,17 +717,28 @@ export default async function ProjectPage({
           model={talkingPoints}
           notices={noticesFor(notices, 'points')}
         />
+      ) : showsScripts ? (
+        <PointScriptsScreen
+          projectId={project.id}
+          model={pointScripts}
+          live={!mockProvidersEnabled()}
+          notices={notices.filter(
+            (notice) => notice.subject === 'short' || notice.subject === 'points',
+          )}
+        />
       ) : showShorts ? (
         <ShortsScreen
           projectId={project.id}
           shorts={shortCards.shorts}
           live={!mockProvidersEnabled()}
-          canAdvance={project.stage === 'shorts' && !liveRun}
+          // Nothing is built while the scripts are being read, so there is no handover.
+          canAdvance={project.stage === 'shorts' && project.shortsPhase !== 'scripts' && !liveRun}
           teaserNotices={noticesFor(notices, 'teaser')}
           openStudioId={openStudio ?? null}
           pointNotices={pointNotices}
           pointSetNotices={noticesFor(notices, 'points')}
           pointTitles={pointTitles}
+          replanBlocked={shortCards.replanBlocked}
         />
       ) : showVisuals ? (
         <VisualBoard

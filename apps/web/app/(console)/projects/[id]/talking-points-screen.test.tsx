@@ -24,12 +24,14 @@ const redoTalkingPoints = vi.fn()
 const redoTalkingPoint = vi.fn()
 const addTalkingPoint = vi.fn()
 const removeTalkingPoint = vi.fn()
+const keepCurrentShorts = vi.fn()
 vi.mock('./talking-points-actions', () => ({
   approveTalkingPoints: (...args: unknown[]) => approveTalkingPoints(...args),
   redoTalkingPoints: (...args: unknown[]) => redoTalkingPoints(...args),
   redoTalkingPoint: (...args: unknown[]) => redoTalkingPoint(...args),
   addTalkingPoint: (...args: unknown[]) => addTalkingPoint(...args),
   removeTalkingPoint: (...args: unknown[]) => removeTalkingPoint(...args),
+  keepCurrentShorts: (...args: unknown[]) => keepCurrentShorts(...args),
 }))
 
 const refresh = vi.fn()
@@ -47,6 +49,7 @@ function pointCard(n: number, over: Partial<TalkingPointCard> = {}): TalkingPoin
     id: `01HQ0000000000000000000P0${n}`,
     type: 'forensic-breakdown',
     typeLabel: 'Forensic breakdown',
+    study: null,
     title: `Point ${n} title`,
     question: `What did the auditors miss in year ${n}?`,
     payoff: `They never tested the cash balances in year ${n}.`,
@@ -71,6 +74,9 @@ function model(over: Partial<TalkingPointsModel> = {}): TalkingPointsModel {
     ],
     estimateUsd: 2.4567,
     busy: false,
+    replacing: 0,
+    keepable: false,
+    current: false,
     ...over,
   }
 }
@@ -115,6 +121,30 @@ describe('TalkingPointsScreen', () => {
     expect(first.getByText(/The missing number/)).toBeTruthy()
     expect(first.getByText(/The refusal/)).toBeTruthy()
     expect(within(cards[1]!).getByText('Contrarian thesis')).toBeTruthy()
+  })
+
+  it('shows a study card with its study line and a Study badge', () => {
+    render(
+      <TalkingPointsScreen
+        projectId={PROJECT}
+        model={model({
+          points: [
+            pointCard(1, {
+              type: 'result-first',
+              typeLabel: 'Study',
+              study: 'Two psychologists tested first glances.',
+            }),
+          ],
+        })}
+      />,
+    )
+
+    const card = within(screen.getByRole('article'))
+    expect(card.getByText('Study')).toBeTruthy()
+    expect(card.getByText('Study:')).toBeTruthy()
+    expect(card.getByText(/Two psychologists tested first glances/)).toBeTruthy()
+    expect(screen.queryByText('Result first')).toBeNull()
+    expect(screen.queryByText(/contrarian/i, { selector: 'p:not(li p)' })).toBeNull()
   })
 
   it('shows the hook, and the formula beside it only when one is set (decision 537)', () => {
@@ -171,6 +201,8 @@ describe('TalkingPointsScreen', () => {
     await user.click(screen.getByRole('button', { name: 'Approve talking points' }))
 
     expect(approveTalkingPoints).toHaveBeenCalledWith(PROJECT, 3)
+    // The press starts the writing of the scripts; nothing is built yet.
+    expect(toast).toHaveBeenCalledWith({ title: 'Writing the scripts' })
   })
 
   it('Redo talking points sends the note and clears the box', async () => {
@@ -256,5 +288,67 @@ describe('TalkingPointsScreen', () => {
 
     expect(screen.getByText('Redoing the talking points…')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Approve talking points' })).toBeNull()
+  })
+})
+
+describe('planning the Shorts again', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    approveTalkingPoints.mockResolvedValue({ ok: true })
+    keepCurrentShorts.mockResolvedValue({ ok: true })
+  })
+
+  const shown = (over: Partial<TalkingPointsModel>) =>
+    render(<TalkingPointsScreen projectId={PROJECT} model={model(over)} />)
+
+  it('asks before an approval that removes Shorts, and says how many', async () => {
+    const user = userEvent.setup()
+    shown({ replacing: 5, keepable: true })
+
+    await user.click(screen.getByRole('button', { name: 'Approve talking points' }))
+    expect(approveTalkingPoints).not.toHaveBeenCalled()
+    expect(
+      screen.getByText('Approving removes the 5 current Shorts and writes the new scripts.'),
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Remove and approve' }))
+    expect(approveTalkingPoints).toHaveBeenCalledWith(PROJECT, 3)
+  })
+
+  it('says one Short in the singular', async () => {
+    const user = userEvent.setup()
+    shown({ replacing: 1, keepable: true })
+
+    await user.click(screen.getByRole('button', { name: 'Approve talking points' }))
+    expect(
+      screen.getByText('Approving removes the 1 current Short and writes the new scripts.'),
+    ).toBeInTheDocument()
+  })
+
+  it('offers Keep the current Shorts, also when nothing was proposed', async () => {
+    const user = userEvent.setup()
+    shown({ keepable: true, current: true })
+
+    // These are the points of the Shorts that exist: there is nothing to approve.
+    expect(screen.queryByRole('button', { name: 'Approve talking points' })).not.toBeInTheDocument()
+    expect(
+      screen.getByText('These are the talking points of the current Shorts.'),
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Keep the current Shorts' }))
+    expect(keepCurrentShorts).toHaveBeenCalledWith(PROJECT)
+  })
+
+  it('locks Keep the current Shorts while the points are being redone', () => {
+    shown({ keepable: true, busy: true })
+
+    expect(screen.getByRole('button', { name: 'Keep the current Shorts' })).toBeDisabled()
+  })
+
+  it('has no Keep button on a first proposal', () => {
+    shown({})
+
+    expect(
+      screen.queryByRole('button', { name: 'Keep the current Shorts' }),
+    ).not.toBeInTheDocument()
   })
 })

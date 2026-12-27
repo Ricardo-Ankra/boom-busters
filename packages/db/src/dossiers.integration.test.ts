@@ -1,6 +1,7 @@
 import type { GroundedResearch } from '@boom-busters/schemas'
 import { ensureFirstChannel } from './channels'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
+import { eq } from 'drizzle-orm'
 import { createCase, truncateCases } from './cases'
 import { createDb } from './client'
 import {
@@ -14,11 +15,12 @@ import {
   scriptableClaims,
   setClaimQuarantined,
   setClaimSourceUrl,
+  shortWriterClaims,
   verifyClaim,
 } from './dossiers'
 import { createProjectFromCase } from './projects'
 import { upsertResearchDocument } from './research-documents'
-import { researchDocuments } from './schema'
+import { chapters, claimRefs, claims as claimRows, researchDocuments, scripts } from './schema'
 import { requireTestDatabase } from './test-database'
 
 const url = requireTestDatabase()
@@ -426,5 +428,129 @@ suite('dossier research, supports and legal status', () => {
     expect(quotes.get(withSupports!.id)).toEqual(['x'.repeat(200), 'second'])
     expect(quotes.has(bare!.id)).toBe(false)
     expect((await claimQuotes(db, [])).size).toBe(0)
+  })
+
+  describe('shortWriterClaims', () => {
+    const STUDY = 'https://example.com/study'
+    const claim = (text: string, sourceUrl: string | null, over: object = {}) => ({
+      text,
+      sourceUrl,
+      sourceType: 'court' as const,
+      confidence: 'sourced' as const,
+      ...over,
+    })
+
+    /** A dossier, and a script whose chapter 0 cites `cited` and chapter 1 cites `elsewhere`. */
+    async function scripted(
+      drafts: ReturnType<typeof claim>[],
+      cited: string[],
+      elsewhere: string[] = [],
+    ) {
+      const saved = await saveDossier(db, { projectId, contentMd: '#', claims: drafts })
+      const idOf = (text: string) => saved.claims.find((c) => c.text === text)!.id
+      const [script] = await db
+        .insert(scripts)
+        .values({ projectId, version: 1 })
+        .returning({ id: scripts.id })
+      const written = await db
+        .insert(chapters)
+        .values(
+          [0, 1].map((index) => ({
+            scriptId: script!.id,
+            index,
+            title: `Chapter ${index + 1}`,
+            contentMd: 'Words.',
+          })),
+        )
+        .returning({ id: chapters.id, index: chapters.index })
+      const refs = [cited, elsewhere].flatMap((texts, index) =>
+        texts.map((text) => ({
+          chapterId: written.find((c) => c.index === index)!.id,
+          claimId: idOf(text),
+          sentenceHash: `hash-${index}-${text}`,
+        })),
+      )
+      if (refs.length > 0) await db.insert(claimRefs).values(refs)
+      return idOf
+    }
+
+    const texts = async (indexes: number[]) =>
+      (await shortWriterClaims(db, projectId, indexes)).map((c) => c.text).sort()
+
+    it('gives the claims the chapters cite and the others from their sources', async () => {
+      await scripted(
+        [
+          claim('cited', STUDY),
+          claim('same study, uncited', STUDY),
+          claim('another study', 'https://example.com/other'),
+          claim('unverified, same study', STUDY, { confidence: 'unverified' as const }),
+          claim('quarantined, same study', STUDY),
+        ],
+        ['cited'],
+        ['another study'],
+      )
+      const stored = (await getDossier(db, projectId))!.claims
+      await setClaimQuarantined(
+        db,
+        stored.find((c) => c.text === 'quarantined, same study')!.id,
+        true,
+      )
+
+      expect(await texts([0])).toEqual(['cited', 'same study, uncited'])
+    })
+
+    it('never gives a cited claim that is unverified or quarantined', async () => {
+      const idOf = await scripted(
+        [
+          claim('cited, unverified', STUDY, { confidence: 'unverified' as const }),
+          claim('cited, quarantined', STUDY),
+        ],
+        ['cited, unverified', 'cited, quarantined'],
+      )
+      await setClaimQuarantined(db, idOf('cited, quarantined'), true)
+
+      expect(await texts([0])).toEqual([])
+    })
+
+    it('matches nothing through a claim with no source', async () => {
+      await scripted(
+        [claim('cited, no source', null), claim('no source either', null)],
+        ['cited, no source'],
+      )
+
+      expect(await texts([0])).toEqual(['cited, no source'])
+    })
+
+    it('gives nothing for chapters that cite nothing', async () => {
+      await scripted([claim('cited', STUDY)], ['cited'])
+
+      expect(await texts([1])).toEqual([])
+      expect(await texts([])).toEqual([])
+    })
+
+    it('gives them oldest first, then by id, so a rebuilt request is the same', async () => {
+      const drafts = ['a', 'b', 'c', 'd'].map((text) => claim(text, STUDY))
+      const idOf = await scripted(drafts, ['a'])
+      const at = (text: string, second: number) =>
+        db
+          .update(claimRows)
+          .set({ createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, second)) })
+          .where(eq(claimRows.id, idOf(text)))
+      // Rewritten out of insertion order, two of them at the same moment.
+      await at('d', 1)
+      await at('b', 2)
+      await at('c', 2)
+      await at('a', 3)
+      const tied = [
+        [idOf('b'), 'b'],
+        [idOf('c'), 'c'],
+      ]
+        .sort(([x], [y]) => (x! < y! ? -1 : 1))
+        .map(([, text]) => text)
+
+      const given = (await shortWriterClaims(db, projectId, [0])).map((c) => c.text)
+
+      expect(given).toEqual(['d', ...tied, 'a'])
+    })
   })
 })

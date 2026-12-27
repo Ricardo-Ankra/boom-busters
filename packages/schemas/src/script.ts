@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
+import type { ShortFormat } from './short-rules'
 import { TimelineSlotSchema } from './timeline'
 import { SlotCandidateSchema } from './visuals'
 import { WordTimingSchema } from './voice'
@@ -914,6 +915,17 @@ export function filmExplains(
   bible: { researchProfile?: string } | undefined,
 ): boolean {
   return intent !== 'calm' && bible?.researchProfile === 'science'
+}
+
+/**
+ * The format a film's point Shorts are written in: a film that explains gets
+ * study Shorts, every other film story Shorts.
+ */
+export function filmShortFormat(
+  intent: 'tension' | 'calm' | undefined,
+  bible: { researchProfile?: string } | undefined,
+): ShortFormat {
+  return filmExplains(intent, bible) ? 'study' : 'story'
 }
 
 /**

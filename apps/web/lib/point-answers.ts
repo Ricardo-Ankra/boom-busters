@@ -30,7 +30,7 @@ export async function proposeTalkingPointsWith(
 ): Promise<{ points: TalkingPointDraft[]; repairs: Repair[] }> {
   const answer = await callForAnswer({
     request: buildTalkingPointsRequest(input),
-    parse: (text, note) => parseTalkingPoints(text, chapterCount, expect, note),
+    parse: (text, note) => parseTalkingPoints(text, chapterCount, expect, note, input.format),
     complete,
   })
   const points = answerOrStop(answer, 'The talking points could not be proposed')
@@ -45,7 +45,8 @@ export async function writePointScriptWith(
 ): Promise<{ script: PointScript; repairs: Repair[] }> {
   const answer = await callForAnswer({
     request: buildPointScriptRequest(input),
-    parse: (text, note) => parsePointScript(text, chapterCount, note),
+    parse: (text, note) =>
+      parsePointScript(text, chapterCount, note, input.format ? { format: input.format } : {}),
     complete,
   })
   const script = answerOrStop(answer, 'The point script could not be written')
@@ -81,7 +82,6 @@ export async function planPointShotsWith(
                 library: input.library,
                 claimCount: (input.claims ?? []).length,
                 words: input.words.map((w) => w.text),
-                ...(input.bridgeWord === undefined ? {} : { bridgeWord: input.bridgeWord }),
               }
             : { wordCount: input.words.length, libraryCount: input.library.length },
         note,
