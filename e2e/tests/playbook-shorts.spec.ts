@@ -320,12 +320,9 @@ async function proposeVersionTwo(): Promise<void> {
     await insertTalkingPointSet(db, {
       projectId,
       scriptVersion: latest.scriptVersion,
-      // The runner records the format it proposed for on every point.
-      points: latest.points.map((point) => ({
-        ...point,
-        format: 'story' as const,
-        ...(point.id === POINT_IDS[1] ? { title: 'The hole, said more sharply' } : {}),
-      })),
+      points: latest.points.map((point) =>
+        point.id === POINT_IDS[1] ? { ...point, title: 'The hole, said more sharply' } : point,
+      ),
       note: 'sharper hook',
     })
   })
@@ -334,7 +331,8 @@ async function proposeVersionTwo(): Promise<void> {
 /**
  * Approve version 2 and leave what the point-script runners leave: the stage
  * parked at phase `scripts`, and on each point's row a written script that has
- * been read cold, with no timeline yet.
+ * been read cold, with no timeline yet. A row left by a failed try gets the
+ * seeded words back, so a retry does not start from the saved edit.
  */
 async function approveAndWriteScripts(): Promise<void> {
   await withDb(async (db, projectId) => {
@@ -344,6 +342,7 @@ async function approveAndWriteScripts(): Promise<void> {
       latestTalkingPointSet,
       setProjectStage,
       shortForPoint,
+      updateShort,
     } = await import('@boom-busters/db')
     const { PointScriptRecordSchema } = await import('@boom-busters/schemas')
     const set = await latestTalkingPointSet(db, projectId)
@@ -353,7 +352,6 @@ async function approveAndWriteScripts(): Promise<void> {
     }
 
     for (const point of set.points) {
-      if (await shortForPoint(db, projectId, point.id)) continue
       const paragraphs = SCRIPTS[point.title]
       if (!paragraphs) throw new Error(`no seeded script for "${point.title}"`)
       const script = PointScriptRecordSchema.parse({
@@ -371,6 +369,11 @@ async function approveAndWriteScripts(): Promise<void> {
             ? { state: 'open', open: ['"Manila" is named before anything says why it matters.'] }
             : { state: 'clear', open: [] },
       })
+      const row = await shortForPoint(db, projectId, point.id)
+      if (row) {
+        await updateShort(db, row.id, { pointScript: script })
+        continue
+      }
       await insertShort(db, {
         projectId,
         title: script.title,
