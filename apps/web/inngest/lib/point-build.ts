@@ -631,11 +631,6 @@ export async function planPointShots(
   const pictures: ShortPictures = frozen.settings?.features?.shortPictures ?? 'film'
   const newContext =
     pictures === 'film' ? null : await newPictureContext(projectId, input.sourceChapters, pictures)
-  // The end card covers the sign-off, so a Graphics only plan is told where it starts.
-  const signOff =
-    narration.bridgeStartMs === null
-      ? -1
-      : words.findIndex((word) => word.startMs >= narration.bridgeStartMs!)
   let planned
   let repairs: Repair[] = []
   if (mockProvidersEnabled()) {
@@ -651,13 +646,7 @@ export async function planPointShots(
         library: library.entries,
         sourceChapters: input.sourceChapters,
         note: input.note,
-        ...(newContext && pictures === 'graphics'
-          ? {
-              pictures,
-              claims: newContext.claims,
-              ...(signOff > 0 ? { bridgeWord: signOff } : {}),
-            }
-          : {}),
+        ...(newContext && pictures === 'graphics' ? { pictures, claims: newContext.claims } : {}),
         ...(newContext && pictures === 'new'
           ? {
               pictures,
@@ -692,9 +681,6 @@ export async function planPointShots(
   // Graphics and pictures are paced now, so the studio shows the cut the render makes.
   const shots = pacePointShots(unpaced, narration.words, narration.narrationEndMs, pictures).shots
   if (pictures === 'graphics') {
-    // Pacing can move a graphic planned just before the sign-off into it, where it would be
-    // designed, paid for and never seen. The one before it runs on instead.
-    while (signOff > 0 && shots.length > 1 && shots.at(-1)!.startWord >= signOff) shots.pop()
     // Every shot here is a graphic to be designed, so one that is gone is said on the card.
     const left = new Set<unknown>(shots.flatMap((shot) => [shot.slot, shot.pending]))
     unpaced.forEach((shot, index) => {
@@ -705,12 +691,6 @@ export async function planPointShots(
         reason: 'a graphic with too little time on screen to be read',
       })
     })
-  }
-  // The last graphic plays on under the end card, but its motion is timed to the words before
-  // the sign-off: a beat waiting for "tap the linked video" would land where nobody sees it.
-  const last = shots.at(-1)
-  if (pictures === 'graphics' && last && signOff > last.startWord) {
-    last.cueEndWord = Math.min(last.cueEndWord ?? signOff - 1, signOff - 1)
   }
   return {
     ok: true,

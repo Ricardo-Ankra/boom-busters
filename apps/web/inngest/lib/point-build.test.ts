@@ -772,10 +772,13 @@ describe('planPointShots for New for the Short', () => {
     return { script, voice, master: master(), sourceChapters: [0, 1], note: null }
   }
 
-  /** The voiced words and where the sign-off starts. */
-  function bridgeOf(input: ReturnType<typeof planInput>) {
+  /** The voiced word the last paragraph starts at, and the narration's last word. */
+  function lastParagraph(input: ReturnType<typeof planInput>) {
     const layout = layoutPointNarration(pointParagraphAudio(input.script, input.voice))
-    return { narration: layout.words, bridgeStartMs: layout.bridgeStartMs! }
+    return {
+      firstWord: layout.words.findIndex((word) => word.startMs >= layout.bridgeStartMs!),
+      finalWord: layout.words.length - 1,
+    }
   }
 
   it('plans New for the Short with the cast, sets and numbered claims', async () => {
@@ -888,9 +891,9 @@ describe('planPointShots for New for the Short', () => {
     const result = await planPointShots('P', input)
 
     if (!result.ok) throw new Error('expected a plan')
-    const { narration, bridgeStartMs } = bridgeOf(input)
-    const bridgeWord = narration.findIndex((word) => word.startMs >= bridgeStartMs)
-    expect(bridgeWord).toBeGreaterThan(20)
+    // The last graphic starts before the last paragraph, so a cap would show on it.
+    const { firstWord, finalWord } = lastParagraph(input)
+    expect(firstWord).toBeGreaterThan(20)
     const sent = answers.planPointShotsWith.mock.calls[0]![1]
     expect(sent).toMatchObject({
       pictures: 'graphics',
@@ -898,7 +901,6 @@ describe('planPointShots for New for the Short', () => {
         { n: 1, text: 'Shares fell ninety percent.' },
         { n: 2, text: 'Nine days.' },
       ],
-      bridgeWord,
     })
     expect(sent).not.toHaveProperty('cast')
     expect(dbMocks.listCastMembers).not.toHaveBeenCalled()
@@ -907,16 +909,15 @@ describe('planPointShots for New for the Short', () => {
       { kind: 'graphic', idea: 'the fall', claimIds: [CLAIM_B], fallback: 'a trading floor' },
       { kind: 'graphic', idea: 'the fall', claimIds: [], fallback: 'a trading floor' },
     ])
-    // The end card covers the sign-off, so the last graphic is not timed to its words.
-    expect(result.plan.shots.at(-1)!.cueEndWord).toBe(bridgeWord - 1)
+    // Its motion is timed to every word it plays over, the last paragraph's included.
+    expect(result.plan.shots.at(-1)!.cueEndWord).toBe(finalWord)
   })
 
-  it('says which graphics pacing dropped, and starts none over the sign-off', async () => {
+  it('keeps a graphic in the last paragraph, and says which graphics pacing dropped', async () => {
     vi.stubEnv('MOCK_PROVIDERS', '')
     dbMocks.channelForProject.mockResolvedValue(newFrozen('graphics'))
     const input = planInput()
-    const { narration, bridgeStartMs } = bridgeOf(input)
-    const bridgeWord = narration.findIndex((word) => word.startMs >= bridgeStartMs)
+    const { firstWord, finalWord } = lastParagraph(input)
     const graphic = (startWord: number) => ({
       startWord,
       crop: 'centre',
@@ -924,23 +925,21 @@ describe('planPointShots for New for the Short', () => {
       source: { kind: 'graphic', idea: `from ${startWord}`, claims: [1], fallback: 'a hall' },
     })
     answers.planPointShotsWith.mockResolvedValue({
-      // The second lasts two words; the last starts on the word before the sign-off.
-      shots: [graphic(0), graphic(20), graphic(22), graphic(bridgeWord - 1)],
+      // The second lasts two words; the last starts with the last paragraph.
+      shots: [graphic(0), graphic(20), graphic(22), graphic(firstWord)],
       repairs: [],
     })
 
     const result = await planPointShots('P', input)
 
     if (!result.ok) throw new Error('expected a plan')
-    expect(result.plan.shots.every((shot) => shot.startWord < bridgeWord)).toBe(true)
     const ideas = result.plan.shots.map((shot) =>
       shot.pending?.kind === 'graphic' ? shot.pending.idea : null,
     )
-    expect(ideas).toEqual(['from 0', 'from 22'])
-    expect(result.plan.shots.at(-1)!.cueEndWord).toBeLessThan(bridgeWord)
+    expect(ideas).toEqual(['from 0', 'from 22', `from ${firstWord}`])
+    expect(result.plan.shots.at(-1)!.cueEndWord).toBe(finalWord)
     expect(result.repairs).toEqual([
       expect.objectContaining({ action: 'dropped', field: 'shot 2' }),
-      expect.objectContaining({ action: 'dropped', field: 'shot 4' }),
     ])
   })
 

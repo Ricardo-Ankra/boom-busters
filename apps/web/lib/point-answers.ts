@@ -81,7 +81,6 @@ export async function planPointShotsWith(
                 library: input.library,
                 claimCount: (input.claims ?? []).length,
                 words: input.words.map((w) => w.text),
-                ...(input.bridgeWord === undefined ? {} : { bridgeWord: input.bridgeWord }),
               }
             : { wordCount: input.words.length, libraryCount: input.library.length },
         note,
