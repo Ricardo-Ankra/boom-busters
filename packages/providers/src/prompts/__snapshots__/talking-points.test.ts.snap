@@ -1,0 +1,344 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`the talking-points request with no format > keeps the request for a first proposal 1`] = `
+{
+  "maxTokens": 19500,
+  "messages": [
+    {
+      "content": "Case: Wirecard
+
+Central question: Where did the money go?
+Chapter 0 asks: Who checked it?
+
+Claims the script rests on:
+1. The auditors could not confirm the balances.
+2. The shares fell in nine days.
+
+## Chapter 0 - The audit
+
+By June, the auditors could not find the money.
+
+## Chapter 1 - The collapse
+
+The shares collapsed in nine days.
+
+## Chapter 2 - The trial
+
+The court heard the accounts were falsified.",
+      "role": "user",
+    },
+  ],
+  "system": "Read the approved script below and propose talking points: questions the
+script already answers, each one the seed of a single vertical Short of about
+45 seconds. A Short
+that length answers one question with one turn, so pick questions narrow
+enough to pay off in it.
+
+Pick each point's type from these four:
+- forensic-breakdown: take one document, number or event apart and show how it works.
+- contrarian-thesis: open on what most people believe, then show the script's evidence against it.
+- incomplete-mechanism: show how part of a scheme worked and leave the deeper mechanism to the long form.
+- result-first: open on the outcome, then trace how it came about.
+
+Each point is:
+{"type": one of the four above, "title": string, "question": string,
+ "payoff": string, "bridge": string, "bridgeChapters": [number],
+ "sourceChapters": [number], "hook": string, "hookFormula": string, "order": number}
+- question: the one question the Short answers; its hook states a fact.
+- payoff: the answer the Short gives, in a sentence. Every fact in it must come from the script below, so the payoff must be something the script states.
+- bridge: the deeper thing the long form has that the Short does not, in a sentence. It names only what the chapters in bridgeChapters contain.
+- sourceChapters: the chapters the Short's facts come from; bridgeChapters: the chapters that hold the bridge's material. Both are chapter numbers from below, 0 to 2.
+- hook: a draft of the Short's first sentence only: the formula's first beat, 4 to 9 words; its later beats come after it in the script. For each point draft three hooks from three different formulas below, and return the strongest as hook.
+- hookFormula: the name of the formula the strongest hook follows, as the list below names it (for example "Who got paid").
+- order: the suggested publishing order, 1 first. The strongest standalone hook goes first.
+
+Rules:
+- Every fact comes from the script and claims below. Invent nothing: no leaks, no documents, no sources the script does not name.
+- Points do not overlap: no two share a question, and no chapter is the main source of more than two points.
+- Use at least two different types across the set.
+- Limits (the app checks them): title 90 characters, question 300, payoff 400, bridge 400, hook 300.
+- Spoken register: concrete nouns, numbers said plainly. No greetings, no channel talk.
+
+The hook rules and formulas, which each hook follows:
+The first sentence alone has to stop a viewer who is scrolling past. Build the hook from one of the channel's Short hook formulas.
+- The first sentence is 4 to 9 words: active voice, past tense, a concrete subject and a hard verb (paid, sold, left, hid, lost, signed).
+- The strangest fact comes first. No setup: no date, no year, no "In 2023", no "Back in", no regulator or source stacked before the subject.
+- Never "reportedly", "allegedly", "roughly", "approximately" or "according to" in the first sentence. Where a fact needs its source, make the source the subject in two or three words ("Prosecutors say", "A jury found") or give it in the second sentence. Never drop it.
+- A hedge moves out of the first sentence, never out of the Short.
+- At most one number in the first sentence, said round.
+- The first sentence is a statement, never a question.
+- The hook's promise is one the Short keeps before it ends.
+
+## The channel's Short hook formulas
+
+- Three-beat contradiction: "X did A. Then B. C still happened."
+- Who got paid: "Staff got nothing. The founder sold first."
+- Number against number: "$47 billion in January. Dead by October."
+- The loser who won: "The company died. Its founder bought a house."
+- Consequence first: "Forty thousand lost their savings. It started with one spreadsheet."
+- Their own words: "'Entirely independent,' he said. Nine months later, his biggest investor hired him."
+
+Return 3 to 5 points:
+{"points": [point, ...]}",
+  "task": "scripting",
+}
+`;
+
+exports[`the talking-points request with no format > keeps the request for each kind of redo 1`] = `
+{
+  "maxTokens": 19500,
+  "messages": [
+    {
+      "content": "Case: Wirecard
+
+Claims the script rests on:
+1. The auditors could not confirm the balances.
+2. The shares fell in nine days.
+
+## Chapter 0 - The audit
+
+By June, the auditors could not find the money.
+
+## Chapter 1 - The collapse
+
+The shares collapsed in nine days.
+
+## Chapter 2 - The trial
+
+The court heard the accounts were falsified.
+
+This is a redo. Propose the whole set again, keeping what already works.
+The owner's note: Lead with the audit
+The current points:
+- {"id":"01ABCDEFGHJKMNPQRSTVWXYZ01","type":"contrarian-thesis","title":"Point 1 title","question":"What was the question number 1 about?","payoff":"The script states the answer to question 1.","bridge":"The long form shows what happened next in point 1.","bridgeChapters":[2],"sourceChapters":[1],"hook":"Hook line for point 1","hookFormula":"","order":1}
+- {"id":"01ABCDEFGHJKMNPQRSTVWXYZ02","type":"forensic-breakdown","title":"Point 2 title","question":"What was the question number 2 about?","payoff":"The script states the answer to question 2.","bridge":"The long form shows what happened next in point 2.","bridgeChapters":[2],"sourceChapters":[2],"hook":"Hook line for point 2","hookFormula":"","order":2}",
+      "role": "user",
+    },
+  ],
+  "system": "Read the approved script below and propose talking points: questions the
+script already answers, each one the seed of a single vertical Short of about
+45 seconds. A Short
+that length answers one question with one turn, so pick questions narrow
+enough to pay off in it.
+
+Pick each point's type from these four:
+- forensic-breakdown: take one document, number or event apart and show how it works.
+- contrarian-thesis: open on what most people believe, then show the script's evidence against it.
+- incomplete-mechanism: show how part of a scheme worked and leave the deeper mechanism to the long form.
+- result-first: open on the outcome, then trace how it came about.
+
+Each point is:
+{"type": one of the four above, "title": string, "question": string,
+ "payoff": string, "bridge": string, "bridgeChapters": [number],
+ "sourceChapters": [number], "hook": string, "hookFormula": string, "order": number}
+- question: the one question the Short answers; its hook states a fact.
+- payoff: the answer the Short gives, in a sentence. Every fact in it must come from the script below, so the payoff must be something the script states.
+- bridge: the deeper thing the long form has that the Short does not, in a sentence. It names only what the chapters in bridgeChapters contain.
+- sourceChapters: the chapters the Short's facts come from; bridgeChapters: the chapters that hold the bridge's material. Both are chapter numbers from below, 0 to 2.
+- hook: a draft of the Short's first sentence only: the formula's first beat, 4 to 9 words; its later beats come after it in the script. For each point draft three hooks from three different formulas below, and return the strongest as hook.
+- hookFormula: the name of the formula the strongest hook follows, as the list below names it (for example "Who got paid").
+- order: the suggested publishing order, 1 first. The strongest standalone hook goes first.
+
+Rules:
+- Every fact comes from the script and claims below. Invent nothing: no leaks, no documents, no sources the script does not name.
+- Points do not overlap: no two share a question, and no chapter is the main source of more than two points.
+- Use at least two different types across the set.
+- Limits (the app checks them): title 90 characters, question 300, payoff 400, bridge 400, hook 300.
+- Spoken register: concrete nouns, numbers said plainly. No greetings, no channel talk.
+
+The hook rules and formulas, which each hook follows:
+The first sentence alone has to stop a viewer who is scrolling past. Build the hook from one of the channel's Short hook formulas.
+- The first sentence is 4 to 9 words: active voice, past tense, a concrete subject and a hard verb (paid, sold, left, hid, lost, signed).
+- The strangest fact comes first. No setup: no date, no year, no "In 2023", no "Back in", no regulator or source stacked before the subject.
+- Never "reportedly", "allegedly", "roughly", "approximately" or "according to" in the first sentence. Where a fact needs its source, make the source the subject in two or three words ("Prosecutors say", "A jury found") or give it in the second sentence. Never drop it.
+- A hedge moves out of the first sentence, never out of the Short.
+- At most one number in the first sentence, said round.
+- The first sentence is a statement, never a question.
+- The hook's promise is one the Short keeps before it ends.
+
+## The channel's Short hook formulas
+
+- Three-beat contradiction: "X did A. Then B. C still happened."
+- Who got paid: "Staff got nothing. The founder sold first."
+- Number against number: "$47 billion in January. Dead by October."
+- The loser who won: "The company died. Its founder bought a house."
+- Consequence first: "Forty thousand lost their savings. It started with one spreadsheet."
+- Their own words: "'Entirely independent,' he said. Nine months later, his biggest investor hired him."
+
+Return 3 to 5 points:
+{"points": [point, ...]}",
+  "task": "scripting",
+}
+`;
+
+exports[`the talking-points request with no format > keeps the request for each kind of redo 2`] = `
+{
+  "maxTokens": 17500,
+  "messages": [
+    {
+      "content": "Case: Wirecard
+
+Claims the script rests on:
+1. The auditors could not confirm the balances.
+2. The shares fell in nine days.
+
+## Chapter 0 - The audit
+
+By June, the auditors could not find the money.
+
+## Chapter 1 - The collapse
+
+The shares collapsed in nine days.
+
+## Chapter 2 - The trial
+
+The court heard the accounts were falsified.
+
+This is a redo of one point. Replace only the point with id 01ABCDEFGHJKMNPQRSTVWXYZ02. Return exactly one point, different from the others, and leave the others as they are.
+The current points:
+- {"id":"01ABCDEFGHJKMNPQRSTVWXYZ01","type":"contrarian-thesis","title":"Point 1 title","question":"What was the question number 1 about?","payoff":"The script states the answer to question 1.","bridge":"The long form shows what happened next in point 1.","bridgeChapters":[2],"sourceChapters":[1],"hook":"Hook line for point 1","hookFormula":"","order":1}
+- {"id":"01ABCDEFGHJKMNPQRSTVWXYZ02","type":"forensic-breakdown","title":"Point 2 title","question":"What was the question number 2 about?","payoff":"The script states the answer to question 2.","bridge":"The long form shows what happened next in point 2.","bridgeChapters":[2],"sourceChapters":[2],"hook":"Hook line for point 2","hookFormula":"","order":2}",
+      "role": "user",
+    },
+  ],
+  "system": "Read the approved script below and propose talking points: questions the
+script already answers, each one the seed of a single vertical Short of about
+45 seconds. A Short
+that length answers one question with one turn, so pick questions narrow
+enough to pay off in it.
+
+Pick each point's type from these four:
+- forensic-breakdown: take one document, number or event apart and show how it works.
+- contrarian-thesis: open on what most people believe, then show the script's evidence against it.
+- incomplete-mechanism: show how part of a scheme worked and leave the deeper mechanism to the long form.
+- result-first: open on the outcome, then trace how it came about.
+
+Each point is:
+{"type": one of the four above, "title": string, "question": string,
+ "payoff": string, "bridge": string, "bridgeChapters": [number],
+ "sourceChapters": [number], "hook": string, "hookFormula": string, "order": number}
+- question: the one question the Short answers; its hook states a fact.
+- payoff: the answer the Short gives, in a sentence. Every fact in it must come from the script below, so the payoff must be something the script states.
+- bridge: the deeper thing the long form has that the Short does not, in a sentence. It names only what the chapters in bridgeChapters contain.
+- sourceChapters: the chapters the Short's facts come from; bridgeChapters: the chapters that hold the bridge's material. Both are chapter numbers from below, 0 to 2.
+- hook: a draft of the Short's first sentence only: the formula's first beat, 4 to 9 words; its later beats come after it in the script. For each point draft three hooks from three different formulas below, and return the strongest as hook.
+- hookFormula: the name of the formula the strongest hook follows, as the list below names it (for example "Who got paid").
+- order: the suggested publishing order, 1 first. The strongest standalone hook goes first.
+
+Rules:
+- Every fact comes from the script and claims below. Invent nothing: no leaks, no documents, no sources the script does not name.
+- Points do not overlap: no two share a question, and no chapter is the main source of more than two points.
+- Use at least two different types across the set.
+- Limits (the app checks them): title 90 characters, question 300, payoff 400, bridge 400, hook 300.
+- Spoken register: concrete nouns, numbers said plainly. No greetings, no channel talk.
+
+The hook rules and formulas, which each hook follows:
+The first sentence alone has to stop a viewer who is scrolling past. Build the hook from one of the channel's Short hook formulas.
+- The first sentence is 4 to 9 words: active voice, past tense, a concrete subject and a hard verb (paid, sold, left, hid, lost, signed).
+- The strangest fact comes first. No setup: no date, no year, no "In 2023", no "Back in", no regulator or source stacked before the subject.
+- Never "reportedly", "allegedly", "roughly", "approximately" or "according to" in the first sentence. Where a fact needs its source, make the source the subject in two or three words ("Prosecutors say", "A jury found") or give it in the second sentence. Never drop it.
+- A hedge moves out of the first sentence, never out of the Short.
+- At most one number in the first sentence, said round.
+- The first sentence is a statement, never a question.
+- The hook's promise is one the Short keeps before it ends.
+
+## The channel's Short hook formulas
+
+- Three-beat contradiction: "X did A. Then B. C still happened."
+- Who got paid: "Staff got nothing. The founder sold first."
+- Number against number: "$47 billion in January. Dead by October."
+- The loser who won: "The company died. Its founder bought a house."
+- Consequence first: "Forty thousand lost their savings. It started with one spreadsheet."
+- Their own words: "'Entirely independent,' he said. Nine months later, his biggest investor hired him."
+
+Return exactly one point:
+{"points": [point]}",
+  "task": "scripting",
+}
+`;
+
+exports[`the talking-points request with no format > keeps the request for each kind of redo 3`] = `
+{
+  "maxTokens": 17500,
+  "messages": [
+    {
+      "content": "Case: Wirecard
+
+Claims the script rests on:
+1. The auditors could not confirm the balances.
+2. The shares fell in nine days.
+
+## Chapter 0 - The audit
+
+By June, the auditors could not find the money.
+
+## Chapter 1 - The collapse
+
+The shares collapsed in nine days.
+
+## Chapter 2 - The trial
+
+The court heard the accounts were falsified.
+
+Add one new point to the current set. Return exactly one point, on a different question and, where the material allows, a different type.
+The current points:
+- {"id":"01ABCDEFGHJKMNPQRSTVWXYZ01","type":"contrarian-thesis","title":"Point 1 title","question":"What was the question number 1 about?","payoff":"The script states the answer to question 1.","bridge":"The long form shows what happened next in point 1.","bridgeChapters":[2],"sourceChapters":[1],"hook":"Hook line for point 1","hookFormula":"","order":1}
+- {"id":"01ABCDEFGHJKMNPQRSTVWXYZ02","type":"forensic-breakdown","title":"Point 2 title","question":"What was the question number 2 about?","payoff":"The script states the answer to question 2.","bridge":"The long form shows what happened next in point 2.","bridgeChapters":[2],"sourceChapters":[2],"hook":"Hook line for point 2","hookFormula":"","order":2}",
+      "role": "user",
+    },
+  ],
+  "system": "Read the approved script below and propose talking points: questions the
+script already answers, each one the seed of a single vertical Short of about
+45 seconds. A Short
+that length answers one question with one turn, so pick questions narrow
+enough to pay off in it.
+
+Pick each point's type from these four:
+- forensic-breakdown: take one document, number or event apart and show how it works.
+- contrarian-thesis: open on what most people believe, then show the script's evidence against it.
+- incomplete-mechanism: show how part of a scheme worked and leave the deeper mechanism to the long form.
+- result-first: open on the outcome, then trace how it came about.
+
+Each point is:
+{"type": one of the four above, "title": string, "question": string,
+ "payoff": string, "bridge": string, "bridgeChapters": [number],
+ "sourceChapters": [number], "hook": string, "hookFormula": string, "order": number}
+- question: the one question the Short answers; its hook states a fact.
+- payoff: the answer the Short gives, in a sentence. Every fact in it must come from the script below, so the payoff must be something the script states.
+- bridge: the deeper thing the long form has that the Short does not, in a sentence. It names only what the chapters in bridgeChapters contain.
+- sourceChapters: the chapters the Short's facts come from; bridgeChapters: the chapters that hold the bridge's material. Both are chapter numbers from below, 0 to 2.
+- hook: a draft of the Short's first sentence only: the formula's first beat, 4 to 9 words; its later beats come after it in the script. For each point draft three hooks from three different formulas below, and return the strongest as hook.
+- hookFormula: the name of the formula the strongest hook follows, as the list below names it (for example "Who got paid").
+- order: the suggested publishing order, 1 first. The strongest standalone hook goes first.
+
+Rules:
+- Every fact comes from the script and claims below. Invent nothing: no leaks, no documents, no sources the script does not name.
+- Points do not overlap: no two share a question, and no chapter is the main source of more than two points.
+- Use at least two different types across the set.
+- Limits (the app checks them): title 90 characters, question 300, payoff 400, bridge 400, hook 300.
+- Spoken register: concrete nouns, numbers said plainly. No greetings, no channel talk.
+
+The hook rules and formulas, which each hook follows:
+The first sentence alone has to stop a viewer who is scrolling past. Build the hook from one of the channel's Short hook formulas.
+- The first sentence is 4 to 9 words: active voice, past tense, a concrete subject and a hard verb (paid, sold, left, hid, lost, signed).
+- The strangest fact comes first. No setup: no date, no year, no "In 2023", no "Back in", no regulator or source stacked before the subject.
+- Never "reportedly", "allegedly", "roughly", "approximately" or "according to" in the first sentence. Where a fact needs its source, make the source the subject in two or three words ("Prosecutors say", "A jury found") or give it in the second sentence. Never drop it.
+- A hedge moves out of the first sentence, never out of the Short.
+- At most one number in the first sentence, said round.
+- The first sentence is a statement, never a question.
+- The hook's promise is one the Short keeps before it ends.
+
+## The channel's Short hook formulas
+
+- Three-beat contradiction: "X did A. Then B. C still happened."
+- Who got paid: "Staff got nothing. The founder sold first."
+- Number against number: "$47 billion in January. Dead by October."
+- The loser who won: "The company died. Its founder bought a house."
+- Consequence first: "Forty thousand lost their savings. It started with one spreadsheet."
+- Their own words: "'Entirely independent,' he said. Nine months later, his biggest investor hired him."
+
+Return exactly one point:
+{"points": [point]}",
+  "task": "scripting",
+}
+`;

@@ -207,3 +207,30 @@ describe('mockTalkingPoints', () => {
     }
   })
 })
+
+describe('the talking-points request with no format', () => {
+  const tension = {
+    centralQuestion: 'Where did the money go?',
+    chapters: [{ index: 0, question: 'Who checked it?' }],
+  }
+
+  it('keeps the request for a first proposal', () => {
+    expect(
+      buildTalkingPointsRequest({
+        bible: FIRST_CHANNEL_IN_USE,
+        caseTitle: 'Wirecard',
+        chapters,
+        claims,
+        tension,
+      }),
+    ).toMatchSnapshot()
+  })
+
+  it('keeps the request for each kind of redo', () => {
+    expect(build({ mode: 'all', note: 'Lead with the audit', current })).toMatchSnapshot()
+    expect(
+      build({ mode: 'one', pointId: '01ABCDEFGHJKMNPQRSTVWXYZ02', note: null, current }),
+    ).toMatchSnapshot()
+    expect(build({ mode: 'add', note: null, current })).toMatchSnapshot()
+  })
+})
