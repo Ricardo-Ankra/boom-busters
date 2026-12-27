@@ -162,6 +162,7 @@ Rules:
 
 The opening rules, which each hook follows:
 ${STUDY_OPENING_RULES}
+Where a rule of the channel's sets the scene before the result, these rules win.
 
 The channel's hook formulas come next, as ideas to borrow from and not as a form to fill. Where one disagrees with the opening rules, the opening rules win.${shortHookFormulas(bible)}`
 }

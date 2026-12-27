@@ -278,6 +278,10 @@ describe('the talking-points request for a study film', () => {
     const { system } = formatted('study')
     expect(system).toContain(STUDY_OPENING_RULES)
     expect(system).toContain('It makes a stranger want to hear the rest.')
+    // The channel's script rules come after these, so the prompt says which win.
+    expect(system).toContain(
+      `${STUDY_OPENING_RULES}\nWhere a rule of the channel's sets the scene before the result, these rules win.`,
+    )
     expect(system).toContain(shortHookFormulas(FIRST_CHANNEL_IN_USE))
     expect(system.replace(/\s+/g, ' ')).toContain('as ideas')
     expect(system).not.toContain('draft three hooks')
