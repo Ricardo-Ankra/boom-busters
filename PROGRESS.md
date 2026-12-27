@@ -17968,11 +17968,14 @@ sound was still loud. Design:
 
 - [x] Two formats. A study Short (Human Psychology Explained) tells one study in
       about 55 s: Hook, Why they asked, The test, What happened, What it means.
-      A story Short (Boom & Busters) keeps its five parts, at about 50 s. Both
-      stop at 60 s. Shorts made before this keep their old rules and limits.
-- [x] Every Short writer now gets the film's "spell it out" rules, must
+      A story Short (Boom & Busters, and a calm psychology film) keeps its five
+      parts, at about 50 s. In both, a Short over 60 s is still built, and
+      renders only on **Render anyway**. Shorts made before this keep their old
+      rules and limits.
+- [x] Every point Short's writer now gets the film's "spell it out" rules, must
       introduce a thing before mentioning it, ends on a whole sentence, and may
       use the claims behind the point's own sources as well as the script.
+      Teasers are written as before.
 - [x] A cold read: a second model call reads each script with nothing else in
       front of it and lists what a first-time listener could not follow. The
       writer rewrites once; what is left shows on the card as a note.
@@ -17987,8 +17990,8 @@ sound was still loud. Design:
 
 Calls made for the owner to check:
 
-- Study Shorts aim at 55 s and story Shorts at 50 s, in place of 45 s. Both stop
-  at 60 s.
+- Study Shorts aim at 55 s and story Shorts at 50 s, in place of 45 s. For both,
+  60 s is the longest that renders without **Render anyway**.
 - The mid-sentence loop goes on both channels. A story Short may still echo its
   opening.
 - A story Short's hook may take a second sentence.
