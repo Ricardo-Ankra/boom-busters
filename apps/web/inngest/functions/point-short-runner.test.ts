@@ -660,6 +660,36 @@ describeDb('point-short-runner', () => {
     expect(sentEvents().filter((event) => event.name === 'shorts/render.requested')).toEqual([])
   })
 
+  it('says why a build stopped, in the words of the error', async () => {
+    await storeApprovedSet()
+    const { onFailure } = (
+      pointShortRunner as unknown as {
+        opts: { onFailure: (input: unknown) => Promise<void> }
+      }
+    ).opts
+
+    await onFailure({
+      event: {
+        data: {
+          event: { data: { projectId: FIXTURE_PROJECT_ID, pointId: POINT_IDS[0] } },
+          // As the failure event carries it: the error serialised to plain data.
+          error: { name: 'Error', message: 'the database went away' },
+        },
+      },
+      // As Inngest hands it over: the run's error, already an Error again.
+      error: new Error('the database went away'),
+    })
+
+    const notes = noticesFor(
+      await listProjectNotices(db, FIXTURE_PROJECT_ID),
+      'short',
+      POINT_IDS[0]!,
+    )
+    expect(notes.map((note) => note.message)).toEqual([
+      'The Short was skipped: its build stopped: the database went away',
+    ])
+  })
+
   it('moves the stored segment with the paragraph count when a rebuild saves a script', async () => {
     const existing = await builtRow(POINT_IDS[0]!)
     const script = mockPointScript({

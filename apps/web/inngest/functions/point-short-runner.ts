@@ -13,7 +13,6 @@ import {
   parseEventData,
   planPictures,
   PointScriptRecordSchema,
-  serialiseError,
   TimelineSchema,
 } from '@boom-busters/schemas'
 import type {
@@ -128,13 +127,13 @@ export const pointShortRunner = inngest.createFunction(
         if: 'async.data.projectId == event.data.projectId',
       },
     ],
-    onFailure: async ({ event }) => {
+    onFailure: async ({ event, error }) => {
       const projectId = event.data.event.data['projectId']
       const pointId = event.data.event.data['pointId']
       if (typeof projectId !== 'string' || typeof pointId !== 'string') return
       await recordSkip(
         { projectId, subject: 'short', subjectId: pointId },
-        `The Short was skipped: its build stopped: ${String(serialiseError(event.data.error).message ?? 'unknown')}`,
+        `The Short was skipped: its build stopped: ${error.message}`,
       )
       await settleStage(projectId).catch(() => false)
     },
