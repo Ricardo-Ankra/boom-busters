@@ -18,7 +18,8 @@ import {
   SubscriptionBridgeUnavailableError,
 } from '@boom-busters/schemas'
 import type { PointScript, PointScriptRecord, TalkingPoint } from '@boom-busters/schemas'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { MockInstance } from 'vitest'
 import { db } from '@/lib/db'
 import { BRIDGE_COLLECTS_MAX } from './bridge-jobs'
 import type { StepRunner } from './bridge-jobs'
@@ -56,6 +57,7 @@ describeDb('settleColdRead', () => {
   let point: TalkingPoint
   let written: WrittenPoint
   let ids: string[]
+  let warn: MockInstance<typeof console.warn>
 
   /** Runs each step, and hands its result back as Inngest would, through JSON. */
   const run: StepRunner = async (id, fn) => {
@@ -88,6 +90,7 @@ describeDb('settleColdRead', () => {
   beforeEach(async () => {
     vi.clearAllMocks()
     callLlm.mockReset()
+    warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     vi.stubEnv('MOCK_PROVIDERS', '')
     await seed(db)
     ids = []
@@ -124,6 +127,18 @@ describeDb('settleColdRead', () => {
       format: 'story',
     }
   })
+
+  afterEach(() => warn.mockRestore())
+
+  /** The one line logged: what failed and for which Short, then why. */
+  const logged = (what: string, why: unknown) => {
+    expect(warn).toHaveBeenCalledTimes(1)
+    const [message, cause] = warn.mock.calls[0]!
+    expect(message).toBe(`[point-cold-read] ${what} for project ${projectId}, point ${POINT_ID}`)
+    expect(cause).toEqual(why)
+    // Never the script's own words.
+    expect(JSON.stringify(warn.mock.calls)).not.toMatch(/billion|paragraph of the Short/)
+  }
 
   it('reads the paragraphs and nothing else, and leaves a clear script alone', async () => {
     callLlm.mockResolvedValue(read([]))
@@ -187,6 +202,7 @@ describeDb('settleColdRead', () => {
     expect(out.script.paragraphs).toEqual(words('old'))
     expect(out.coldRead).toEqual({ state: 'open', open: ['Which billion?', 'Who is nobody?'] })
     expect((await stored()).paragraphs).toEqual(words('old'))
+    logged('the rewrite was refused', expect.stringContaining('could not answer'))
   })
 
   const refusals: [string, () => Error][] = [
@@ -222,6 +238,7 @@ describeDb('settleColdRead', () => {
     expect(out.script.paragraphs).toEqual(words('old'))
     expect(out.coldRead).toEqual({ state: 'skipped', open: [] })
     expect((await stored()).coldRead).toEqual({ state: 'skipped', open: [] })
+    logged('the read failed', expect.objectContaining({ message: error().message }))
   })
 
   it('skips a read the model answers unusably twice', async () => {
@@ -229,6 +246,15 @@ describeDb('settleColdRead', () => {
 
     expect((await settle()).coldRead).toEqual({ state: 'skipped', open: [] })
     expect(callLlm).toHaveBeenCalledTimes(2)
+    logged('the read was refused', expect.stringContaining('unclear'))
+  })
+
+  it('logs why an answer was refused without repeating what the model wrote', async () => {
+    callLlm.mockResolvedValue({ text: 'A billion vanished, all clear.', truncated: false })
+
+    await settle()
+
+    logged('the read was refused', expect.stringContaining('returned no JSON'))
   })
 
   it('skips, and records it, a read the bridge never finishes', async () => {
@@ -240,6 +266,18 @@ describeDb('settleColdRead', () => {
     expect(ids.at(-1)).toBe('cold-read-skipped')
     expect(out.coldRead).toEqual({ state: 'skipped', open: [] })
     expect((await stored()).coldRead).toEqual({ state: 'skipped', open: [] })
+    logged('the read was never answered', expect.stringContaining('had not answered'))
+  })
+
+  it('leaves every item open, and says so, when the bridge never finishes the rewrite', async () => {
+    callLlm.mockResolvedValueOnce(read(['Which figure?']))
+    callLlm.mockRejectedValue(new BridgeAnswerPending('job-2'))
+
+    const out = await settle()
+
+    expect(out.coldRead).toEqual({ state: 'open', open: ['Which figure?'] })
+    expect(ids.at(-1)).toBe('cold-rewrite-unanswered')
+    logged('the rewrite was never answered', expect.stringContaining('had not answered'))
   })
 
   it('collects an answer the bridge was still writing, for both steps', async () => {
@@ -257,6 +295,7 @@ describeDb('settleColdRead', () => {
       'cold-rewrite-collect-1',
     ])
     expect(out.script.paragraphs).toEqual(words('new'))
+    expect(warn).not.toHaveBeenCalled()
   })
 
   it.each(refusals)('leaves every item open when the rewrite %s', async (_name, error) => {
@@ -268,6 +307,7 @@ describeDb('settleColdRead', () => {
     expect(out.script.paragraphs).toEqual(words('old'))
     expect(out.coldRead).toEqual({ state: 'open', open: ['Which billion?'] })
     expect((await stored()).coldRead).toEqual({ state: 'open', open: ['Which billion?'] })
+    logged('the rewrite failed', expect.objectContaining({ message: error().message }))
   })
 
   it('runs no step for a script with no format or one already read', async () => {

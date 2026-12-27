@@ -64,6 +64,16 @@ describe('buildColdReadRequest', () => {
     expect(request.system).toContain('An empty list is a good answer')
     expect(request.system).not.toMatch(/[\u2013\u2014]/)
   })
+
+  it("leaves the opening's own question alone, but not a thing named too soon", () => {
+    const { system } = buildColdReadRequest(paragraphs('old'))
+    expect(system).toContain(
+      'A question or surprise that the opening raises and a later sentence answers is not listed',
+    )
+    expect(system).toContain(
+      'A person, group, company, clip or number named before it is explained is still listed',
+    )
+  })
 })
 
 describe('parseColdRead', () => {
@@ -110,6 +120,17 @@ describe('buildColdReadRewriteRequest', () => {
     expect(added).toContain('from the chapters and claims')
     expect(added).toContain('"unresolved"')
     expect(added).not.toMatch(/[\u2013\u2014]/)
+  })
+
+  it('says how to make room, and what to do with a point that will not fit', () => {
+    const added = request.messages.at(-1)!.content
+    expect(added).toContain('the paragraph before or after')
+    expect(added).toContain('trim any paragraph, whether a point touches it or not')
+    expect(added).toContain('or its explanation still does not fit inside the limit')
+    expect(added).toContain('the points you left unexplained, for either reason')
+    // Nothing left that forbids the trimming asked for above.
+    expect(added).not.toContain('that no point touches')
+    expect(added).not.toContain('could not answer,')
   })
 })
 

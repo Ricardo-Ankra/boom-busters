@@ -26,6 +26,8 @@ List what a first-time listener could not follow:
 - a missing step, where one sentence does not lead to the next
 - a sentence that stops short or never finishes its thought
 
+An opening raises a question on purpose. A question or surprise that the opening raises and a later sentence answers is not listed. A person, group, company, clip or number named before it is explained is still listed.
+
 List only what would leave the listener lost. A name that needs no explaining, a detail you would merely like to hear more about and matters of style are not listed. An empty list is a good answer.
 
 Write each item as one plain sentence that quotes the words concerned and says what is missing, at most ${ITEM_MAX} characters. At most ${ITEMS_MAX} items, the worst first.
@@ -84,10 +86,10 @@ export function buildColdReadRewriteRequest(input: {
           'This script is already written. Someone who heard only its words, with no film and no title, could not follow the numbered points below.',
           `Current script:\n${JSON.stringify({ title: current.title, paragraphs: current.paragraphs })}`,
           `What the listener could not follow:\n${unclear.map((item, i) => `${i + 1}. ${item}`).join('\n')}`,
-          'Rewrite the script so that each point is explained. Take every explanation from the chapters and claims above and add no fact they do not give. Keep the words of any paragraph that no point touches.',
-          `Every rule and limit above still holds. The whole script stays between ${rules.wordsMin} and ${rules.wordsMax} words, so make room by cutting a detail rather than running longer.`,
-          'When the chapters and claims do not answer a point, do not guess: leave it and give its number in "unresolved".',
-          'Return the same JSON shape as before, title included, with one more field, "unresolved": the numbers of the points you could not answer, or [] when you answered them all.',
+          'Rewrite the script so that each point is explained. Take every explanation from the chapters and claims above and add no fact they do not give. An explanation may go in the paragraph a point names, or in the paragraph before or after it where it fits better.',
+          `Every rule and limit above still holds. The whole script stays between ${rules.wordsMin} and ${rules.wordsMax} words. To make room, trim any paragraph, whether a point touches it or not. Keep a paragraph word for word when it needs neither an explanation nor a trim.`,
+          'A point stays unexplained when the chapters and claims do not answer it, or its explanation still does not fit inside the limit. Do not guess and do not run over: give the number of each such point in "unresolved".',
+          'Return the same JSON shape as before, title included, with one more field, "unresolved": the numbers of the points you left unexplained, for either reason, or [] when you explained them all.',
         ].join('\n\n'),
       },
     ],

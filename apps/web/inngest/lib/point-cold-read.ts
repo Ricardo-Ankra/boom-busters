@@ -8,12 +8,12 @@ import {
   parseColdRead,
   parseColdReadRewrite,
 } from '@boom-busters/providers'
-import { BridgeAnswerPending, PointScriptRecordSchema } from '@boom-busters/schemas'
+import { BridgeAnswerPending, PointScriptRecordSchema, serialiseError } from '@boom-busters/schemas'
 import type { ColdRead, PointScript, PointScriptRecord, TalkingPoint } from '@boom-busters/schemas'
 import { callForAnswer } from '@/lib/answer'
 import { completeForProject } from '@/lib/answer-call'
 import { db } from '@/lib/db'
-import { asBridgeStep, isPending, untilAnswered } from './bridge-jobs'
+import { asBridgeStep, isPending, NO_ANSWER, untilAnswered } from './bridge-jobs'
 import type { StepBridgeJob, StepRunner } from './bridge-jobs'
 import { savePointProgress } from './point-build'
 import type { PointWriteResult } from './point-build'
@@ -60,6 +60,21 @@ const asStored = (written: WrittenPoint, stored: PointScriptRecord): WrittenPoin
   ...(stored.coldRead ? { coldRead: stored.coldRead } : {}),
 })
 
+/**
+ * A skip or an open item is all the card shows, and neither is tried again, so
+ * the cause is written here or nowhere.
+ */
+function warn(what: string, projectId: string, pointId: string, why: unknown): void {
+  console.warn(`[point-cold-read] ${what} for project ${projectId}, point ${pointId}`, why)
+}
+
+/** A parser's refusal can end by quoting the answer, which is the script's words. */
+const withoutAnswer = (issue: string): string =>
+  issue.replace(
+    /(It answered:|It got as far as:|malformed JSON for [^:]*:)[\s\S]*$/,
+    '$1 (not logged)',
+  )
+
 /** Field by field: step data comes back with its keys in another order. */
 function sameWords(a: PointScript['paragraphs'], b: PointScript['paragraphs']): boolean {
   return (
@@ -85,6 +100,7 @@ async function keep(
 
 async function readCold(
   projectId: string,
+  pointId: string,
   paragraphs: PointScript['paragraphs'],
   job: StepBridgeJob,
 ): Promise<string[] | null> {
@@ -94,7 +110,9 @@ async function readCold(
     parse: (text) => parseColdRead(text),
     complete: completeForProject(projectId, {}, job),
   })
-  return answer.ok ? answer.value : null
+  if (answer.ok) return answer.value
+  warn('the read was refused', projectId, pointId, withoutAnswer(answer.issue))
+  return null
 }
 
 async function coldRead(
@@ -110,10 +128,11 @@ async function coldRead(
 
   let unclear: string[] | null
   try {
-    unclear = await readCold(projectId, stored.paragraphs, job)
+    unclear = await readCold(projectId, point.id, stored.paragraphs, job)
   } catch (error) {
     // The one error the step must see: it comes back for the answer.
     if (error instanceof BridgeAnswerPending) throw error
+    warn('the read failed', projectId, point.id, serialiseError(error))
     unclear = null
   }
 
@@ -171,10 +190,14 @@ async function coldRewrite(
     })
   } catch (error) {
     if (error instanceof BridgeAnswerPending) throw error
+    warn('the rewrite failed', projectId, point.id, serialiseError(error))
     return written
   }
   // Refused twice: the first script stays, every item still open.
-  if (!answer.ok) return written
+  if (!answer.ok) {
+    warn('the rewrite was refused', projectId, point.id, withoutAnswer(answer.issue))
+    return written
+  }
 
   const now = await storedScript(projectId, point.id)
   if (!now) return written
@@ -207,6 +230,7 @@ export async function settleColdRead(
   // Never answered: said on the script, so no later run asks again.
   if (isPending(read)) {
     return run('cold-read-skipped', async () => {
+      warn('the read was never answered', projectId, point.id, NO_ANSWER)
       const stored = await storedScript(projectId, point.id)
       if (!stored) return written
       if (stored.coldRead) return asStored(written, stored)
@@ -219,6 +243,12 @@ export async function settleColdRead(
   const rewritten = await untilAnswered(run, 'cold-rewrite', () =>
     asBridgeStep(`${runId}/cold-rewrite`, (job) => coldRewrite(projectId, point, outcome, job)),
   )
-  // Never answered: the script as read, with its items open.
-  return isPending(rewritten) ? outcome.written : (rewritten as WrittenPoint)
+  if (!isPending(rewritten)) return rewritten as WrittenPoint
+  // Never answered: the script as read, with its items open. Logged in a step,
+  // or every later step of the run would log it again.
+  await run('cold-rewrite-unanswered', async () => {
+    warn('the rewrite was never answered', projectId, point.id, NO_ANSWER)
+    return null
+  })
+  return outcome.written
 }

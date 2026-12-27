@@ -878,6 +878,7 @@ describeDb('point-short-runner', () => {
       spies.mockColdRead.mockImplementationOnce(() => {
         throw new Error('no answer')
       })
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
       const { result } = await engine.execute({ events: buildEvent(POINT_IDS[0]!) })
 
@@ -888,6 +889,11 @@ describeDb('point-short-runner', () => {
         state: 'skipped',
         open: [],
       })
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('[point-cold-read] the read failed'),
+        expect.objectContaining({ message: 'no answer' }),
+      )
+      warn.mockRestore()
     })
 
     it('runs no new step for a script with no format', { timeout: 180_000 }, async () => {
