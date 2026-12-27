@@ -1,6 +1,6 @@
 import { newId } from '@boom-busters/schemas'
 import { sql as dsql, eq } from 'drizzle-orm'
-import { afterAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ensureFirstChannel } from './channels'
 import { createDb } from './client'
 import { FIXTURE_PROJECT_ID, fixtureCase, fixtureProject } from './fixtures'
@@ -419,6 +419,12 @@ suite('planning a film\u2019s Shorts again', () => {
     await db.insert(cases).values(fixtureCase)
     projectId = newId()
     await db.insert(projects).values({ ...fixtureProject, id: projectId })
+    // A live publish run of any film counts, so none may be left over.
+    await truncateRunMirror(db)
+  })
+
+  afterEach(async () => {
+    await truncateRunMirror(db)
   })
 
   afterAll(async () => {
@@ -501,8 +507,13 @@ suite('planning a film\u2019s Shorts again', () => {
   })
   const error = { message: 'YouTube takes no more uploads today.' }
 
-  const liveUpload = (of = projectId) =>
-    ensureRun(db, { inngestRunId: newId(), functionName: 'publish-runner', projectId: of })
+  async function anotherFilmUploading() {
+    const other = newId()
+    await db.insert(projects).values({ ...fixtureProject, id: other })
+    await ensureRun(db, { inngestRunId: newId(), functionName: 'publish-runner', projectId: other })
+  }
+
+  const held = async () => (await pointShortsInTheWay(db, projectId)).map((row) => row.title)
 
   it('a deferred upload is in the way while its wait is ahead, whatever error it carries', async () => {
     const row = await short('Deferred', { pointId: 'p1' })
@@ -516,10 +527,35 @@ suite('planning a film\u2019s Shorts again', () => {
     })
   })
 
-  it('a deferred upload whose wait has passed, with its error, is not', async () => {
-    const row = await short('Given up', { pointId: 'p1' })
-    await record(row.id, { publishAt: new Date(Date.now() + HOUR), error, ...waits(-MINUTE) })
-    expect(await pointShortsInTheWay(db, projectId)).toEqual([])
+  it('a deferred upload that has just woken is in the way, running or not yet mirrored', async () => {
+    const row = await short('Woken', { pointId: 'p1' })
+    await record(row.id, {
+      publishAt: new Date(Date.now() - HOUR),
+      error,
+      ...waits(-5 * MINUTE),
+    })
+    expect(await held()).toEqual(['Woken'])
+
+    await anotherFilmUploading()
+    expect(await held()).toEqual(['Woken'])
+  })
+
+  it('a deferred upload queued long after it woke is in the way while any upload runs', async () => {
+    const row = await short('Queued behind', { pointId: 'p1' })
+    await record(row.id, {
+      publishAt: new Date(Date.now() - HOUR),
+      error,
+      ...waits(-20 * MINUTE),
+    })
+    // Nothing is running, so the wait was left behind: it blocks nothing.
+    expect(await held()).toEqual([])
+
+    await anotherFilmUploading()
+    expect(await held()).toEqual(['Queued behind'])
+    expect(await removeReplacedPointShorts(db, projectId, ['new1'])).toEqual({
+      removed: 0,
+      inTheWay: ['Queued behind'],
+    })
   })
 
   it('a Publish now waiting its turn is in the way for a quarter of an hour', async () => {
@@ -532,26 +568,21 @@ suite('planning a film\u2019s Shorts again', () => {
     ])
   })
 
-  it('and for as long as an upload of this project is running', async () => {
-    await truncateRunMirror(db)
+  it('a Publish now waiting behind another film\u2019s upload is in the way', async () => {
     const waiting = await short('Waiting its turn', { pointId: 'p1' })
-    await record(waiting.id, { publishAt: new Date(Date.now() - HOUR) })
+    await record(waiting.id, { publishAt: new Date(Date.now() - 20 * MINUTE) })
     const refused = await short('Refused', { pointId: 'p2' })
     await record(refused.id, { publishAt: new Date(Date.now() - HOUR), error })
-    const other = newId()
-    await db.insert(projects).values({ ...fixtureProject, id: other })
-    await liveUpload(other)
-    expect(await pointShortsInTheWay(db, projectId)).toEqual([])
+    const untouched = await short('Never sent', { pointId: 'p3' })
+    await record(untouched.id)
+    expect(await held()).toEqual([])
 
-    await liveUpload()
-    expect((await pointShortsInTheWay(db, projectId)).map((row) => row.title)).toEqual([
-      'Waiting its turn',
-    ])
+    await anotherFilmUploading()
+    expect(await held()).toEqual(['Waiting its turn'])
     expect(await removeReplacedPointShorts(db, projectId, ['new1'])).toEqual({
       removed: 0,
       inTheWay: ['Waiting its turn'],
     })
-    await truncateRunMirror(db)
   })
 
   it('an excerpt or a teaser is never in the way, and kept points are not asked about', async () => {

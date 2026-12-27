@@ -108,14 +108,16 @@ export async function deleteShorts(db: Database, ids: readonly string[]): Promis
  * A draft counts while its upload is still to happen: removing it would drop
  * that upload without a word. The publish runner sleeps on a deferred upload
  * with `uploadWaitsUntil` ahead, and on a retry or a spent YouTube quota it
- * writes an error beside it, so the wait counts whatever the error says.
+ * writes an error beside it, so a wait counts whatever the error says. With no
+ * wait, a slot with no error means a run holds the record; a refused upload
+ * carries its error and does not count.
  *
- * With no wait and no error, a run holds the record: the slot is ahead, or it
- * has just passed (Publish now stores this moment) and the one upload at a
- * time has not reached it. That counts for a quarter of an hour, since the run
- * mirror can lag, and for as long as an upload of this project is running. A
- * refused upload carries its error and does not count, nor does a passed slot
- * that nothing is running for.
+ * A wait or a slot still ahead counts, and for a quarter of an hour after it
+ * passed, since the run mirror can lag. Past that it counts only while a
+ * publish run of any film is live: one upload goes at a time across them all,
+ * so a Publish now, or a deferred upload that has woken, can sit unclaimed
+ * behind another film's. With nothing running, an old draft is free to go,
+ * whatever a stopped run or an unlink left on it.
  *
  * `keepPointIds` leaves out the Shorts a removal would not touch anyway.
  */
@@ -124,27 +126,29 @@ export async function pointShortsInTheWay(
   projectId: string,
   keepPointIds: readonly string[] = [],
 ): Promise<{ shortId: string; title: string; status: string }[]> {
-  const uploadIsRunning = exists(
+  const anUploadIsRunning = exists(
     db
       .select({ one: sql`1` })
       .from(runs)
       .where(
         and(
-          eq(runs.projectId, projectId),
           eq(runs.functionName, 'publish-runner'),
           inArray(runs.status, ['running', 'awaiting_gate']),
         ),
       ),
   )
+  const waitsUntil = sql`(${publishRecords.metadata} ->> 'uploadWaitsUntil')`
+  const lately = sql`now() - interval '15 minutes'`
   const onItsWay = and(
     eq(publishRecords.status, 'draft'),
     or(
-      sql`(${publishRecords.metadata} ->> 'uploadWaitsUntil')::timestamptz > now()`,
+      sql`${waitsUntil}::timestamptz > ${lately}`,
+      and(isNull(publishRecords.error), sql`${publishRecords.publishAt} > ${lately}`),
       and(
-        isNull(publishRecords.error),
+        anUploadIsRunning,
         or(
-          sql`${publishRecords.publishAt} > now() - interval '15 minutes'`,
-          and(isNotNull(publishRecords.publishAt), uploadIsRunning),
+          sql`${waitsUntil} is not null`,
+          and(isNull(publishRecords.error), isNotNull(publishRecords.publishAt)),
         ),
       ),
     ),
