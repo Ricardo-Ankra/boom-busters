@@ -56,6 +56,11 @@ vi.mock('./shorts-actions', () => ({
 
 // The point Short studio's actions load next-auth too; the screen test only
 // needs the studio to open, so they are inert here.
+const planShortsAgain = vi.fn()
+vi.mock('./talking-points-actions', () => ({
+  planShortsAgain: (...args: unknown[]) => planShortsAgain(...args),
+}))
+
 vi.mock('./point-studio-actions', () => ({
   savePointScript: vi.fn(),
   revoicePoint: vi.fn(),
@@ -1043,5 +1048,47 @@ describe('ShortsScreen', () => {
     )
     expect(screen.queryByRole('region', { name: 'Teaser' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Build the teaser' })).not.toBeInTheDocument()
+  })
+})
+
+describe('Plan these Shorts again', () => {
+  const consequence =
+    'The current Shorts stay until you approve new talking points, and are then removed. ' +
+    'Proposing a new set costs one script call.'
+
+  it('asks first, saying what happens to the current Shorts', async () => {
+    const user = userEvent.setup()
+    planShortsAgain.mockResolvedValue({ ok: true })
+    renderScreen([card({ kind: 'point' })])
+
+    await user.click(screen.getByRole('button', { name: 'Plan these Shorts again' }))
+    expect(screen.getByText(consequence)).toBeInTheDocument()
+    expect(planShortsAgain).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: 'Plan again' }))
+    expect(planShortsAgain).toHaveBeenCalledTimes(1)
+  })
+
+  it('is disabled and names the Short in the way', () => {
+    const blocked = 'The Short "Held" is live, so these Shorts cannot be planned again.'
+    render(
+      <ShortsScreen
+        projectId="01J0000000000000000000000A"
+        shorts={[card({ kind: 'point' })]}
+        live={false}
+        replanBlocked={blocked}
+      />,
+    )
+
+    expect(screen.getByRole('button', { name: 'Plan these Shorts again' })).toBeDisabled()
+    expect(screen.getByText(blocked)).toBeInTheDocument()
+  })
+
+  it('is not offered where there is no point Short', () => {
+    renderScreen([card({ kind: 'excerpt' })])
+
+    expect(
+      screen.queryByRole('button', { name: 'Plan these Shorts again' }),
+    ).not.toBeInTheDocument()
   })
 })

@@ -1,6 +1,19 @@
-import { and, asc, desc, eq, inArray, isNotNull, ne, or, sql } from 'drizzle-orm'
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  ne,
+  notInArray,
+  or,
+  sql,
+} from 'drizzle-orm'
 import type { Database } from './client'
-import { scripts, shorts } from './schema'
+import { notices, publishRecords, scripts, shorts, talkingPointSets } from './schema'
+import type { Tx } from './publish-lock'
 import type { ShortRow } from './schema'
 import { POINT_POOL_MAX, POINT_WORK } from '@boom-busters/schemas'
 import type {
@@ -85,6 +98,124 @@ export async function getShort(db: Database, id: string): Promise<ShortRow | und
 export async function deleteShorts(db: Database, ids: readonly string[]): Promise<void> {
   if (ids.length === 0) return
   await db.delete(shorts).where(inArray(shorts.id, [...ids]))
+}
+
+/**
+ * The point Shorts that may not be removed, because YouTube holds them or is
+ * about to. Removing one would leave its video with nothing pointing to it.
+ *
+ * A draft counts once its upload is on its way (a slot still ahead, or a run
+ * asleep on the daily budget): the owner has pressed Schedule, and removing it
+ * would drop that upload without a word. A draft whose upload was refused, or
+ * whose slot has passed, is going nowhere and does not count.
+ *
+ * `keepPointIds` leaves out the Shorts a removal would not touch anyway.
+ */
+export async function pointShortsInTheWay(
+  db: Database | Tx,
+  projectId: string,
+  keepPointIds: readonly string[] = [],
+): Promise<{ shortId: string; title: string; status: string }[]> {
+  const onItsWay = and(
+    eq(publishRecords.status, 'draft'),
+    isNull(publishRecords.error),
+    or(
+      sql`${publishRecords.publishAt} > now()`,
+      sql`(${publishRecords.metadata} ->> 'uploadWaitsUntil')::timestamptz > now()`,
+    ),
+  )
+  return db
+    .select({ shortId: shorts.id, title: shorts.title, status: publishRecords.status })
+    .from(shorts)
+    .innerJoin(
+      publishRecords,
+      and(eq(publishRecords.targetType, 'short'), eq(publishRecords.targetId, shorts.id)),
+    )
+    .where(
+      and(
+        eq(shorts.projectId, projectId),
+        eq(shorts.kind, 'point'),
+        keepPointIds.length > 0
+          ? or(isNull(shorts.pointId), notInArray(shorts.pointId, [...keepPointIds]))
+          : undefined,
+        or(
+          inArray(publishRecords.status, ['scheduled', 'uploading', 'uploaded', 'live']),
+          isNotNull(publishRecords.youtubeVideoId),
+          onItsWay,
+        ),
+      ),
+    )
+    .orderBy(asc(shorts.createdAt), asc(shorts.id))
+}
+
+/**
+ * Remove the point Shorts a newly approved set replaces (design: Making the
+ * five Shorts again): those whose point is not in it, with their publish
+ * records and open notes. Excerpts, teasers and the long film are never
+ * touched. Stored audio, pictures and rendered files stay in storage, as they
+ * do when any Short row is removed.
+ *
+ * One transaction that locks the rows before it asks what is in the way. An
+ * upload claim is an update of the publish record, so it either lands first
+ * and is seen here, or waits and then finds no record to claim. If anything is
+ * in the way nothing goes. A call that names no point to keep removes nothing.
+ */
+export async function removeReplacedPointShorts(
+  db: Database,
+  projectId: string,
+  keepPointIds: readonly string[],
+): Promise<{ removed: number; inTheWay: string[] }> {
+  if (keepPointIds.length === 0) return { removed: 0, inTheWay: [] }
+  return db.transaction(async (tx) => {
+    const rows = await tx
+      .select({ id: shorts.id, pointId: shorts.pointId })
+      .from(shorts)
+      .where(and(eq(shorts.projectId, projectId), eq(shorts.kind, 'point')))
+      .for('update')
+    const replaced = rows.filter((row) => !row.pointId || !keepPointIds.includes(row.pointId))
+    const ids = replaced.map((row) => row.id)
+    const theirRecords = and(
+      eq(publishRecords.targetType, 'short'),
+      inArray(publishRecords.targetId, ids),
+    )
+    if (ids.length > 0) {
+      await tx
+        .select({ id: publishRecords.id })
+        .from(publishRecords)
+        .where(theirRecords)
+        .for('update')
+      const held = await pointShortsInTheWay(tx, projectId, keepPointIds)
+      if (held.length > 0) return { removed: 0, inTheWay: held.map((row) => row.title) }
+      await tx.delete(publishRecords).where(theirRecords)
+      await tx.delete(shorts).where(inArray(shorts.id, ids))
+    }
+
+    // A note sits on a Short, or on its point when no Short was ever made.
+    const sets = await tx
+      .select({ points: talkingPointSets.points })
+      .from(talkingPointSets)
+      .where(eq(talkingPointSets.projectId, projectId))
+    const gone = new Set([
+      ...ids,
+      ...replaced.flatMap((row) => (row.pointId ? [row.pointId] : [])),
+      ...sets.flatMap((set) => set.points.map((point) => point.id)),
+    ])
+    for (const pointId of keepPointIds) gone.delete(pointId)
+    if (gone.size > 0) {
+      await tx
+        .update(notices)
+        .set({ dismissedAt: new Date() })
+        .where(
+          and(
+            eq(notices.projectId, projectId),
+            eq(notices.subject, 'short'),
+            inArray(notices.subjectId, [...gone]),
+            isNull(notices.dismissedAt),
+          ),
+        )
+    }
+    return { removed: ids.length, inTheWay: [] }
+  })
 }
 
 /** The Short built for one talking point, if any. */

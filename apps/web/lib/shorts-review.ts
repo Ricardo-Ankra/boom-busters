@@ -6,6 +6,7 @@ import {
   latestTimeline,
   listShorts,
   MOCK_KEY_PREFIX,
+  pointShortsInTheWay,
 } from '@boom-busters/db'
 import type { Database, RenderRow } from '@boom-busters/db'
 import { mockProvidersEnabled } from '@boom-busters/providers'
@@ -39,6 +40,7 @@ import {
 import { pointFindings, pointStudioModel } from '@/lib/point-studio-model'
 import type { PointStudioModel } from '@/lib/point-studio-model'
 import { shortRuntimeMs } from '@/lib/short-length'
+import { inTheWayWords } from '@/lib/talking-points-review'
 import { slotFromTeaserCandidate, teaserCandidateReady } from '@/lib/teaser-fetch'
 import { stillSlotEstimateUsd } from '@/lib/visual-assets'
 
@@ -205,10 +207,12 @@ export interface ShortCardModel {
 
 export interface ShortsModel {
   shorts: ShortCardModel[]
+  /** Why the point Shorts cannot be planned again, naming the Short; null when they can. */
+  replanBlocked: string | null
 }
 
 export function emptyShortsModel(): ShortsModel {
-  return { shorts: [] }
+  return { shorts: [], replanBlocked: null }
 }
 
 /** The window's length on the master clock: first piece start to last piece end, pauses included. */
@@ -505,5 +509,9 @@ export async function shortsModel(
     })
   }
 
-  return { shorts }
+  const [held] = points.length > 0 ? await pointShortsInTheWay(db, projectId) : []
+  return {
+    shorts,
+    replanBlocked: held ? `${inTheWayWords(held)}, so these Shorts cannot be planned again.` : null,
+  }
 }

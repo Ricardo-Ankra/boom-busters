@@ -2,6 +2,7 @@
 
 import * as React from 'react'
 import type { Notice } from '@boom-busters/schemas'
+import { ConfirmButton } from '@/components/confirm-button'
 import { Notices } from '@/components/notices'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -11,6 +12,7 @@ import { useAction } from './project-controls'
 import {
   addTalkingPoint,
   approveTalkingPoints,
+  keepCurrentShorts,
   redoTalkingPoint,
   redoTalkingPoints,
   removeTalkingPoint,
@@ -45,6 +47,8 @@ export function TalkingPointsScreen({
   const hasPoints = model.points.length > 0
   // A study set has no types, so the example note must not speak of them.
   const studies = model.points.some((point) => point.study !== null)
+  const approve = () =>
+    act(() => approveTalkingPoints(projectId, model.version), 'Building the Shorts', 'approve')
 
   return (
     <div className="flex flex-col gap-4">
@@ -152,26 +156,57 @@ export function TalkingPointsScreen({
         </section>
       ) : null}
 
-      {hasPoints ? (
+      {/* The way back from planning again: nothing is changed by taking it. */}
+      {model.keepable ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <Button
+            variant="outline"
+            disabled={locked}
+            busy={pressed === 'keep'}
+            onClick={() =>
+              void act(() => keepCurrentShorts(projectId), 'Kept the current Shorts', 'keep')
+            }
+          >
+            Keep the current Shorts
+          </Button>
+          {model.current ? (
+            <p className="text-[13px] text-[var(--color-text-secondary)]">
+              These are the talking points of the current Shorts.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
+      {hasPoints && !model.current ? (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="font-mono text-[13px] tabular-nums">
             Estimated cost to build: ${model.estimateUsd.toFixed(2)} (estimate)
           </p>
-          <Button
-            variant="primary"
-            size="lg"
-            disabled={locked}
-            busy={pressed === 'approve'}
-            onClick={() =>
-              void act(
-                () => approveTalkingPoints(projectId, model.version),
-                'Building the Shorts',
-                'approve',
-              )
-            }
-          >
-            Approve talking points
-          </Button>
+          {model.replacing > 0 ? (
+            <ConfirmButton
+              variant="primary"
+              size="lg"
+              label="Approve talking points"
+              confirmLabel="Remove and approve"
+              consequence={
+                `Approving removes the ${model.replacing} current ` +
+                `${model.replacing === 1 ? 'Short' : 'Shorts'} and writes the new scripts.`
+              }
+              disabled={locked}
+              busy={pressed === 'approve'}
+              onConfirm={approve}
+            />
+          ) : (
+            <Button
+              variant="primary"
+              size="lg"
+              disabled={locked}
+              busy={pressed === 'approve'}
+              onClick={() => void approve()}
+            >
+              Approve talking points
+            </Button>
+          )}
         </div>
       ) : null}
     </div>

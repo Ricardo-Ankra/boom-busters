@@ -1,11 +1,13 @@
 import { estimateLlmUsd, estimateTtsUsd } from '@boom-busters/cost'
 import {
+  approvedTalkingPointSet,
   getChannelSettings,
   getLatestScript,
   getProject,
   getWorkspace,
   hasLiveRun,
   latestTalkingPointSet,
+  listShorts,
   listTalkingPointSets,
   channelForProject,
 } from '@boom-busters/db'
@@ -71,10 +73,39 @@ export interface TalkingPointsModel {
   history: { version: number; note: string | null; createdAt: string }[]
   estimateUsd: number
   busy: boolean
+  /** Built point Shorts this set would replace; 0 when none. */
+  replacing: number
+  /** There are Shorts to go back to: an approved set with at least one built point Short. */
+  keepable: boolean
+  /** The set on screen is the approved one those Shorts were built from. */
+  current: boolean
 }
 
 export function emptyTalkingPointsModel(): TalkingPointsModel {
-  return { version: 0, points: [], history: [], estimateUsd: 0, busy: false }
+  return {
+    version: 0,
+    points: [],
+    history: [],
+    estimateUsd: 0,
+    busy: false,
+    replacing: 0,
+    keepable: false,
+    current: false,
+  }
+}
+
+const IN_THE_WAY: Record<string, string> = {
+  scheduled: 'is scheduled',
+  uploading: 'is uploading',
+  uploaded: 'is uploaded',
+  live: 'is live',
+  draft: 'is waiting to upload',
+}
+
+/** Why one Short cannot be removed, as the start of a sentence. */
+export function inTheWayWords(short: { title: string; status: string }): string {
+  // Anything else left a video behind: a failed upload, say.
+  return `The Short "${short.title}" ${IN_THE_WAY[short.status] ?? 'is on YouTube'}`
 }
 
 /** Cards in `order`, with chapter indexes turned into the chapter's title. */
@@ -168,13 +199,18 @@ export async function talkingPointsModel(
   const latest = await latestTalkingPointSet(db, projectId)
   if (!latest) return emptyTalkingPointsModel()
 
-  const [script, sets, liveRun, channel, project] = await Promise.all([
+  const [script, sets, liveRun, channel, project, approved, shorts] = await Promise.all([
     getLatestScript(db, projectId),
     listTalkingPointSets(db, projectId),
     hasLiveRun(db, projectId, { functionName: TALKING_POINTS_RUNNER }),
     channelForProject(db, projectId),
     getProject(db, projectId),
+    approvedTalkingPointSet(db, projectId),
+    listShorts(db, projectId),
   ])
+  // Worked out, not stored: Shorts built from an approved set, set against the one on screen.
+  const built = approved ? shorts.filter((short) => short.kind === 'point') : []
+  const onScreen = new Set(latest.points.map((point) => point.id))
   // The mirror lags a request by seconds; the claimed stage status does not.
   const busy = liveRun || (project?.shortsPhase === 'points' && project.stageStatus === 'running')
   const chapters = (script?.chapters ?? []).map((chapter) => ({
@@ -193,5 +229,8 @@ export async function talkingPointsModel(
     })),
     estimateUsd: latest.points.length * perShort,
     busy,
+    replacing: built.filter((short) => !short.pointId || !onScreen.has(short.pointId)).length,
+    keepable: built.length > 0,
+    current: built.length > 0 && latest.version === approved?.version,
   }
 }

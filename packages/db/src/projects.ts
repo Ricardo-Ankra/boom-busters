@@ -1,4 +1,4 @@
-import { and, desc, eq, notInArray, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNull, notInArray, or, sql } from 'drizzle-orm'
 import {
   DEFAULT_RESEARCH_THRESHOLDS,
   StoredSearchBriefSchema,
@@ -275,6 +275,34 @@ export async function claimShortsCheckpoint(
         eq(projects.stage, 'shorts'),
         eq(projects.shortsPhase, change.from.shortsPhase),
         eq(projects.stageStatus, change.from.stageStatus),
+      ),
+    )
+    .returning({ id: projects.id })
+  return rows.length > 0
+}
+
+/**
+ * Take a project's Shorts back to the talking points, from the Shorts stage or
+ * any later one, in one guarded UPDATE: of two presses one wins. Refused while
+ * the stage is working, and at the talking points and scripts screens, which
+ * are already choosing a set.
+ */
+export async function claimShortsReplan(db: Database, id: string): Promise<boolean> {
+  const rows = await db
+    .update(projects)
+    .set({
+      stage: 'shorts',
+      stageStatus: 'running',
+      shortsPhase: 'points',
+      cancelledAt: null,
+      updatedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(projects.id, id),
+        inArray(projects.stage, ['shorts', 'publish', 'done']),
+        notInArray(projects.stageStatus, ['running', 'queued']),
+        or(isNull(projects.shortsPhase), eq(projects.shortsPhase, 'review')),
       ),
     )
     .returning({ id: projects.id })

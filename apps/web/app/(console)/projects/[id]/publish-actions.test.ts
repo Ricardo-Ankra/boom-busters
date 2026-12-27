@@ -14,6 +14,7 @@ import {
   getPublishRecord,
   insertRender,
   insertShort,
+  truncateRunMirror,
   insertTimeline,
   listThumbnails,
   listVariants,
@@ -598,6 +599,45 @@ describeDb('point Shorts publish only after their long form', () => {
   })
 
   const at = (offset: number) => new Date(Date.now() + offset).toISOString()
+
+  it('takes no upload of a point Short while the Shorts are being planned again', async () => {
+    await masterAt('live', new Date(Date.now() - day))
+    await setProjectStage(db, FIXTURE_PROJECT_ID, {
+      stage: 'shorts',
+      stageStatus: 'awaiting_review',
+      shortsPhase: 'points',
+    })
+    const refusal = {
+      ok: false,
+      error:
+        'These Shorts are being planned again, so this one cannot go out. Keep the current ' +
+        'Shorts first, or approve the new talking points.',
+    }
+
+    expect(await schedulePublish('short', pointShortId, at(3 * day))).toEqual(refusal)
+    expect(await publishNow('short', pointShortId)).toEqual(refusal)
+    expect(await getPublishRecord(db, 'short', pointShortId)).toBeUndefined()
+    // A teaser is not being replaced.
+    expect(await publishNow('short', teaserShortId)).not.toEqual(refusal)
+  })
+
+  it('goes back to Publish after the current Shorts are kept, the long film untouched', async () => {
+    const publishAt = new Date(Date.now() + 2 * day)
+    await masterAt('scheduled', publishAt)
+    await setProjectStage(db, FIXTURE_PROJECT_ID, {
+      stage: 'shorts',
+      stageStatus: 'awaiting_review',
+      shortsPhase: 'review',
+    })
+    // A run another file left in the mirror would read as one still in flight.
+    await truncateRunMirror(db)
+
+    expect(await advanceToPublish(FIXTURE_PROJECT_ID)).toEqual({ ok: true })
+    expect(await getPublishRecord(db, 'master', FIXTURE_PROJECT_ID)).toMatchObject({
+      status: 'scheduled',
+      publishAt,
+    })
+  })
 
   it('refuses to schedule while the long form has no publish time', async () => {
     expect(await schedulePublish('short', pointShortId, at(3 * day))).toEqual({

@@ -738,6 +738,7 @@ export default async function ProjectPage({
           pointNotices={pointNotices}
           pointSetNotices={noticesFor(notices, 'points')}
           pointTitles={pointTitles}
+          replanBlocked={shortCards.replanBlocked}
         />
       ) : showVisuals ? (
         <VisualBoard
