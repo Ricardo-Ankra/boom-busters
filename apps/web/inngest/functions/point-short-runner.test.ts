@@ -88,13 +88,20 @@ vi.mock('@/lib/storage', () => ({
 const spies = vi.hoisted(() => ({
   mockPointScript: vi.fn(),
   mockPointPlan: vi.fn(),
+  mockColdRead: vi.fn(),
   synthesise: vi.fn(),
 }))
 vi.mock('@boom-busters/providers', async (importOriginal) => {
   const actual = (await importOriginal()) as typeof Providers
   spies.mockPointScript.mockImplementation(actual.mockPointScript)
   spies.mockPointPlan.mockImplementation(actual.mockPointPlan)
-  return { ...actual, mockPointScript: spies.mockPointScript, mockPointPlan: spies.mockPointPlan }
+  spies.mockColdRead.mockImplementation(actual.mockColdRead)
+  return {
+    ...actual,
+    mockPointScript: spies.mockPointScript,
+    mockPointPlan: spies.mockPointPlan,
+    mockColdRead: spies.mockColdRead,
+  }
 })
 vi.mock('@/lib/tts', async (importOriginal) => {
   const actual = (await importOriginal()) as typeof Tts
@@ -842,6 +849,56 @@ describeDb('point-short-runner', () => {
       )
     }
     expect(await listShorts(db, FIXTURE_PROJECT_ID)).toHaveLength(0)
+  })
+
+  describe('the cold read', () => {
+    const stepIds = (ctx: unknown) =>
+      vi
+        .mocked((ctx as { step: { run: (id: string) => unknown } }).step.run)
+        .mock.calls.map(([id]) => id)
+
+    it('reads a formatted script before its voice is bought', { timeout: 180_000 }, async () => {
+      await storeApprovedSet('study')
+
+      const { result, ctx } = await engine.execute({ events: buildEvent(POINT_IDS[0]!) })
+
+      expect(result).toMatchObject({ outcome: 'built' })
+      const ids = stepIds(ctx)
+      expect(ids.indexOf('cold-read')).toBeGreaterThan(ids.indexOf('write-script'))
+      expect(ids.indexOf('cold-read')).toBeLessThan(ids.indexOf('tts-0'))
+      const [row] = await listShorts(db, FIXTURE_PROJECT_ID)
+      expect(PointScriptRecordSchema.parse(row!.pointScript).coldRead).toEqual({
+        state: 'clear',
+        open: [],
+      })
+    })
+
+    it('builds the Short when the read fails', { timeout: 180_000 }, async () => {
+      await storeApprovedSet('study')
+      spies.mockColdRead.mockImplementationOnce(() => {
+        throw new Error('no answer')
+      })
+
+      const { result } = await engine.execute({ events: buildEvent(POINT_IDS[0]!) })
+
+      expect(result).toMatchObject({ outcome: 'built' })
+      expect((await getProject(db, FIXTURE_PROJECT_ID))?.stageStatus).not.toBe('failed')
+      const [row] = await listShorts(db, FIXTURE_PROJECT_ID)
+      expect(PointScriptRecordSchema.parse(row!.pointScript).coldRead).toEqual({
+        state: 'skipped',
+        open: [],
+      })
+    })
+
+    it('runs no new step for a script with no format', { timeout: 180_000 }, async () => {
+      await storeApprovedSet()
+
+      const { result, ctx } = await engine.execute({ events: buildEvent(POINT_IDS[0]!) })
+
+      expect(result).toMatchObject({ outcome: 'built' })
+      expect(stepIds(ctx).filter((id) => id.startsWith('cold-'))).toEqual([])
+      expect(spies.mockColdRead).not.toHaveBeenCalled()
+    })
   })
 
   it('ignores a point the approved set does not hold', async () => {

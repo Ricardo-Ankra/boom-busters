@@ -45,6 +45,7 @@ import {
   voicedParagraph,
   writeOrReusePointScript,
 } from '../lib/point-build'
+import { settleColdRead } from '../lib/point-cold-read'
 import type { PendingOutcome, PointWriteResult } from '../lib/point-build'
 import { designShortGraphics, keptNotices } from '../lib/point-design'
 import {
@@ -57,11 +58,11 @@ import {
 
 /**
  * point-short-runner (playbook Shorts design 3.4): `shorts/point.build.requested`
- * builds one approved talking point into a `point` Short: its script, its
- * voice, its shot plan, its new pictures, then the compiled master on a new
- * row and a render request. One run per point; two run at a time and never
- * two for one point (`concurrency`, since `skip` is banned and a cancel would
- * throw away paid work).
+ * builds one approved talking point into a `point` Short: its script, a cold
+ * read of that script (`point-cold-read.ts`), its voice, its shot plan, its new
+ * pictures, then the compiled master on a new row and a render request. One run
+ * per point; two run at a time and never two for one point (`concurrency`,
+ * since `skip` is banned and a cancel would throw away paid work).
  *
  * A point that already has a row is never rebuilt or re-bought: the event
  * then does nothing. A Short whose script is refused twice, whose voice or
@@ -187,11 +188,16 @@ export const pointShortRunner = inngest.createFunction(
       ),
     )
     // Never answered: nothing was stored, so the Short is skipped with the reason.
-    const written: PointWriteResult = isPending(writing)
+    const drafted: PointWriteResult = isPending(writing)
       ? { ok: false, skipped: `its script could not be written: ${NO_ANSWER}` }
       : (writing as PointWriteResult)
-    if (!written.ok && 'gate' in written) return overBudget('script-over-budget', written.gate)
-    if (!written.ok) return skip(written.skipped)
+    if (!drafted.ok && 'gate' in drafted) return overBudget('script-over-budget', drafted.gate)
+    if (!drafted.ok) return skip(drafted.skipped)
+
+    // Before the voice is bought: a reader with only the words says what it
+    // could not follow, and the script may be rewritten once. It never stops a
+    // Short. A script with no format runs no step here.
+    const written = await settleColdRead(run, runId, { projectId, point, written: drafted })
 
     // -----------------------------------------------------------------------
     // Voice: one paragraph a step, so a retry re-serves what was already bought
