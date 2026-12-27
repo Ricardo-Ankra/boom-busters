@@ -5,8 +5,10 @@ import {
   channelForProject,
   claimPointWork,
   getLatestScript,
+  getProject,
   getRender,
   getShort,
+  isAssembledShort,
   latestScriptParagraphSources,
   latestTimeline,
   releasePointWork,
@@ -166,6 +168,10 @@ async function renderStillMoving(short: { renderId: string | null }): Promise<bo
  * from, so an edit keeps it: bumping it would make the card claim the Short
  * is behind a script it is not, and would re-buy every unchanged paragraph
  * (the voice's idempotency key carries the version).
+ *
+ * The scripts screen saves through here too, on a Short not yet built. Once its
+ * set is approved the build is reading that draft, so a save from a tab left
+ * open on the screen is refused until the Short is assembled.
  */
 export async function savePointScript(
   shortId: string,
@@ -175,6 +181,15 @@ export async function savePointScript(
   const loaded = await loadPoint(shortId)
   if ('error' in loaded) return { ok: false, error: loaded.error }
   const { short } = loaded
+  if (!isAssembledShort(short)) {
+    const project = await getProject(db, short.projectId)
+    if (project?.stage !== 'shorts' || project.shortsPhase !== 'scripts') {
+      return {
+        ok: false,
+        error: 'This script was already approved. Edit it in the studio once the Short is built.',
+      }
+    }
+  }
   const running = workInFlight(short)
   if (running) return { ok: false, error: busyMessage(running) }
 

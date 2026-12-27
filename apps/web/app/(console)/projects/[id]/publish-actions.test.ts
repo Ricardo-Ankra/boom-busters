@@ -10,6 +10,7 @@ import {
   createScriptVersion,
   ensurePublishRecord,
   FIXTURE_PROJECT_ID,
+  getProject,
   getPublishRecord,
   insertRender,
   insertShort,
@@ -31,6 +32,7 @@ import {
   scripts,
   shorts,
   seed,
+  setProjectStage,
   thumbnails,
   timelines,
   titleCandidates,
@@ -56,6 +58,7 @@ import { FROZEN_BIBLE_INCOMPLETE_MESSAGE } from '@/lib/bible-gate'
 import { db } from '@/lib/db'
 import { env } from '@/lib/env'
 import {
+  advanceToPublish,
   generateDescription,
   publishNow,
   requestLinkCommentAction,
@@ -1899,5 +1902,37 @@ describeDb('Score tags', () => {
     await updatePublishRecord(db, record.id, { status: 'live' })
     expect(await scoreTags('short', short.id)).toEqual({ ok: true })
     expect(await ledger()).toHaveLength(2)
+  })
+})
+
+describeDb('leaving the Shorts stage', () => {
+  it('is refused while talking points or scripts are waiting for the owner', async () => {
+    // Its own channel and project: the shared fixture is never changed.
+    const own = await createChannel(db, {
+      name: 'Advance',
+      handle: null,
+      slug: `advance-${Math.random().toString(36).slice(2, 8)}`,
+      settings: DEFAULT_SETTINGS,
+      bible: EMPTY_BIBLE,
+    })
+    const kase = await createCase(db, {
+      title: 'Advance',
+      category: 'collapse',
+      channelId: own.id,
+    })
+    const project = await createProjectFromCase(db, { caseId: kase.id, title: 'Advance' })
+
+    for (const shortsPhase of ['points', 'scripts'] as const) {
+      await setProjectStage(db, project.id, {
+        stage: 'shorts',
+        stageStatus: 'awaiting_review',
+        shortsPhase,
+      })
+      expect(await advanceToPublish(project.id)).toEqual({
+        ok: false,
+        error: 'Approve the talking points and scripts before moving on to Publish.',
+      })
+      expect(await getProject(db, project.id)).toMatchObject({ stage: 'shorts' })
+    }
   })
 })

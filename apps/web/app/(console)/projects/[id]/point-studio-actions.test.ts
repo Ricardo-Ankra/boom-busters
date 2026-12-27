@@ -17,6 +17,7 @@ import {
   scripts,
   scriptableClaims,
   seed,
+  setProjectStage,
   settlePointWork,
   shorts,
   talkingPointSets,
@@ -161,6 +162,34 @@ describeDb('point studio actions', () => {
       expect(row.renderId).toBeNull()
       // Saving never re-voices or re-plans.
       expect(send).not.toHaveBeenCalled()
+    })
+
+    it('refuses a draft once the scripts have been approved', async () => {
+      const paragraphs = await editable()
+      paragraphs[1] = { ...paragraphs[1]!, text: 'The auditors never tested the cash at all.' }
+      // A Short still being built has no compiled master yet.
+      await updateShort(db, shortId, { sourceTimeline: null })
+      const before = await stored()
+
+      for (const shortsPhase of ['review', 'points'] as const) {
+        await setProjectStage(db, FIXTURE_PROJECT_ID, {
+          stage: 'shorts',
+          stageStatus: 'awaiting_review',
+          shortsPhase,
+        })
+        expect(await savePointScript(shortId, paragraphs)).toEqual({
+          ok: false,
+          error: 'This script was already approved. Edit it in the studio once the Short is built.',
+        })
+      }
+      expect((await stored()).pointScript).toEqual(before.pointScript)
+
+      await setProjectStage(db, FIXTURE_PROJECT_ID, {
+        stage: 'shorts',
+        stageStatus: 'running',
+        shortsPhase: 'scripts',
+      })
+      expect(await savePointScript(shortId, paragraphs)).toEqual({ ok: true })
     })
 
     it('refuses phases out of order, naming the order', async () => {

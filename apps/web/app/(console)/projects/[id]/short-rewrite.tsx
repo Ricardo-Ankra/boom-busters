@@ -33,6 +33,7 @@ export function ShortRewrite<P extends { text: string }>({
   rewrite,
   accept,
   tighten,
+  savedToast = 'Rewrite saved. Re-voice to hear it.',
 }: {
   /** The stored paragraphs, in order. */
   current: readonly P[]
@@ -50,6 +51,8 @@ export function ShortRewrite<P extends { text: string }>({
    * only while the script runs long. Its proposal is reviewed like any other.
    */
   tighten?: { label: string; why: string; run: () => Promise<Rewritten<P>> }
+  /** Said once a proposal is saved; a screen with no voice yet says its own. */
+  savedToast?: string
 }) {
   const { act, busy, pressed } = useAction()
   const [note, setNote] = React.useState('')
@@ -190,7 +193,7 @@ export function ShortRewrite<P extends { text: string }>({
                     if (result.ok) setProposal(null)
                     return result
                   },
-                  'Rewrite saved. Re-voice to hear it.',
+                  savedToast,
                   'accept-rewrite',
                 )
               }

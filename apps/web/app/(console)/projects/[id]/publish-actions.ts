@@ -911,6 +911,13 @@ export async function advanceToPublish(projectId: string): Promise<ActionResult>
   if (project.stage !== 'shorts') {
     return { ok: false, error: `This project is on the ${project.stage} stage, not shorts.` }
   }
+  // The screen hides the button at these two, but a tab left open still has it.
+  if (project.shortsPhase === 'points' || project.shortsPhase === 'scripts') {
+    return {
+      ok: false,
+      error: 'Approve the talking points and scripts before moving on to Publish.',
+    }
+  }
   if (await hasLiveRun(db, projectId)) {
     return { ok: false, error: 'A run is still in flight — let it finish first.' }
   }

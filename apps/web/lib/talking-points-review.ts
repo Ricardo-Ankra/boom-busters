@@ -113,6 +113,19 @@ export function talkingPointCards(
  * shot-plan calls at the scripting model's price, and one render.
  */
 export async function pointShortEstimateUsd(db: Database, channelId: string): Promise<number> {
+  return shortCostUsd(db, channelId, [SCRIPT_CALL, PLAN_CALL])
+}
+
+/** The same without the script call, for a Short whose script is already written and read. */
+export async function pointBuildEstimateUsd(db: Database, channelId: string): Promise<number> {
+  return shortCostUsd(db, channelId, [PLAN_CALL])
+}
+
+async function shortCostUsd(
+  db: Database,
+  channelId: string,
+  llmCalls: readonly { inputTokens: number; outputTokens: number }[],
+): Promise<number> {
   const settings = await getChannelSettings(db, channelId)
   const { settings: workspace } = await getWorkspace(db)
   // With new pictures a Short draws up to the larger still cap and has each
@@ -132,7 +145,7 @@ export async function pointShortEstimateUsd(db: Database, channelId: string): Pr
     characters: NARRATION_CHARACTERS,
   })
   const route = settings.modelRouting.scripting
-  const calls = [SCRIPT_CALL, PLAN_CALL].reduce(
+  const calls = llmCalls.reduce(
     (sum, call) =>
       sum +
       estimateLlmUsd({
