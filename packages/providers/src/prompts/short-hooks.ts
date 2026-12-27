@@ -17,6 +17,10 @@ export const SHORT_HOOK_RULES = `The first sentence alone has to stop a viewer w
 - The first sentence is a statement, never a question.
 - The hook's promise is one the Short keeps before it ends.`
 
+/** A story Short's hook rules: the same first sentence, and room to say who it is about. */
+export const STORY_HOOK_RULES = `${SHORT_HOOK_RULES}
+- The hook may take a second sentence, which says who or what the first is about.`
+
 /** The formulas listed when the channel's Bible has none of its own. */
 export const DEFAULT_SHORT_HOOK_FORMULAS = `- Three-beat contradiction: "X did A. Then B. C still happened."
 - Who got paid: "Staff got nothing. The founder sold first."

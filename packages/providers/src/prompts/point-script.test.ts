@@ -5,17 +5,23 @@ import {
   ValidationError,
   countWords,
   hookIssues,
+  lastLineIssue,
   pointScriptIssues,
+  pointScriptLengthIssue,
+  shortOpeningIssues,
 } from '@boom-busters/schemas'
 import type { TalkingPoint } from '@boom-busters/schemas'
 import { describe, expect, it } from 'vitest'
+import { PSYCHOLOGY_TEST_BIBLE } from './bible-mocks'
 import {
   buildPointScriptRequest,
   fullVideoSentences,
   mockPointScript,
   parsePointScript,
 } from './point-script'
+import { STUDY_MODEL_SCRIPT, STUDY_OPENING_RULES } from './point-script-formats'
 import type { Note, Repair } from './repair'
+import type { ScriptClaim } from './script'
 
 const chapters = [
   { index: 0, title: 'The audit', contentMd: 'By June, the auditors could not find the money.' },
@@ -338,4 +344,189 @@ describe('the prompts of a Short with no format', () => {
       }),
     ).toMatchSnapshot()
   })
+})
+
+const spoken = (bible: typeof FIRST_CHANNEL_IN_USE.bible) => ({
+  ...FIRST_CHANNEL_IN_USE,
+  bible: {
+    ...bible,
+    passages: [{ text: 'A PASSAGE ABOUT A T-SHIRT.', note: '', drawnFrom: [] }],
+  },
+})
+const science = spoken({ ...PSYCHOLOGY_TEST_BIBLE, researchProfile: 'science' })
+const money = spoken(FIRST_CHANNEL_IN_USE.bible)
+const claims: ScriptClaim[] = [
+  {
+    id: '01ABCDEFGHJKMNPQRSTVWXYZ02',
+    text: 'Thirteen teachers were filmed.',
+    sourceUrl: null,
+    confidence: 'high',
+  },
+  {
+    id: '01ABCDEFGHJKMNPQRSTVWXYZ03',
+    text: 'The firm hid the losses.',
+    sourceUrl: null,
+    confidence: 'high',
+    legal: 'alleged',
+  },
+]
+const formatted = (format: 'study' | 'story') =>
+  buildPointScriptRequest({
+    bible: format === 'study' ? science : money,
+    caseTitle: 'First impressions',
+    point: { ...point, format, study: 'Two psychologists tested first glances at teachers.' },
+    chapters,
+    format,
+    claims,
+    readingLevel: 'grade-8-9',
+  })
+
+/** A script that passes every check of either format, with any phase reworded. */
+const worded = (over: Partial<Record<(typeof SHORT_PHASES)[number], string>>) =>
+  script(paragraphs().map((p) => ({ ...p, text: over[p.phase] ?? p.text })))
+
+describe('the point script request of a format', () => {
+  for (const format of ['study', 'story'] as const) {
+    it(`gives the ${format} writer the telling rules and the claims`, () => {
+      const request = formatted(format)
+      const user = request.messages.map((m) => m.content).join('\n')
+      const system = request.system!
+      expect(system).toContain(
+        (format === 'study' ? science : money).bible.hedgingRules.split('\n')[1]!,
+      )
+      expect(system).toContain('Spell it out for the listener')
+      expect(system).toContain('Write for a 8th to 9th grade reader')
+      expect(system).toContain('A PASSAGE ABOUT A T-SHIRT.')
+      expect(system).toContain('When a source is named aloud')
+      expect(system).toContain(
+        "Where these disagree with the Short's own rules, the Short's own rules win",
+      )
+      expect(system).toContain('write nothing in square brackets')
+      expect(system).toContain('Nothing is mentioned before it is introduced')
+      expect(system).not.toContain('loops back')
+      expect(system).not.toContain('LOOP')
+      expect(system).not.toContain("the hook formula's first beat only")
+      expect(system).not.toContain('[[')
+      expect(user).not.toContain('full video')
+      expect(user).toContain('[1] (id: 01ABCDEFGHJKMNPQRSTVWXYZ02) Thirteen teachers were filmed.')
+      expect(user).toContain('The firm hid the losses. — ALLEGED, not ruled')
+    })
+  }
+
+  it('asks a study for the five parts, its opening and the model telling', () => {
+    const { system, messages } = formatted('study')
+    expect(system).toContain("## In the viewer's words")
+    expect(system).not.toContain('## Withholding')
+    expect(system).toContain('135 to 160 words')
+    expect(system).toContain('about 55 seconds')
+    for (const part of ['Why they asked (10 to 24 s)', 'What it means (50 to 60 s)']) {
+      expect(system).toContain(part)
+    }
+    expect(system).toContain(STUDY_OPENING_RULES)
+    expect(system).toContain(STUDY_MODEL_SCRIPT)
+    expect(system).toContain('Strangers watched a teacher for thirty seconds')
+    expect(system).toContain('never copy its subject or its wording')
+    expect(messages[0]!.content).toContain(
+      'Study: Two psychologists tested first glances at teachers.',
+    )
+  })
+
+  it('asks a story for its new length, a two-sentence hook and a whole last line', () => {
+    const { system } = formatted('story')
+    expect(system).toContain('110 to 140 words')
+    expect(system).toContain('about 50 seconds')
+    expect(system).toContain('The first sentence is 4 to 9 words')
+    expect(system).toContain('may take a second sentence')
+    expect(system).toContain('Three-beat contradiction')
+    expect(system).toContain('LAST LINE (48 to 55 s)')
+    expect(system).not.toContain('Strangers watched a teacher')
+    expect(system).not.toContain("## In the viewer's words")
+  })
+
+  it('leaves the claims out when there are none', () => {
+    const request = buildPointScriptRequest({
+      bible: money,
+      caseTitle: 'Wirecard',
+      point,
+      chapters,
+      format: 'story',
+    })
+    expect(request.messages[0]!.content).not.toContain('## Claims')
+  })
+
+  it('shows a model script whose own opening and last line pass the study checks', () => {
+    const lines = STUDY_MODEL_SCRIPT.split('\n\n')
+    expect(lines).toHaveLength(5)
+    expect(shortOpeningIssues(lines[0]!, 'study')).toEqual([])
+    expect(lastLineIssue(lines[4]!)).toBeNull()
+    expect(
+      pointScriptLengthIssue(
+        lines.map((text) => ({ text })),
+        'study',
+      ),
+    ).toBeNull()
+  })
+})
+
+describe('parsePointScript with a format', () => {
+  it('judges a study by its opening and its last line', () => {
+    expect(() =>
+      parsePointScript(worded({ bridge: 'so the next time you' }), 3, undefined, {
+        format: 'study',
+      }),
+    ).toThrow(/complete sentence/)
+    expect(() =>
+      parsePointScript(worded({ hook: 'Their scores matched.' }), 3, undefined, {
+        format: 'study',
+      }),
+    ).toThrow(/what was judged/)
+    // A question the Short answers is a study's opening, and no story's.
+    const question = worded({ hook: 'Can a stranger judge a teacher in thirty seconds?' })
+    expect(parsePointScript(question, 3, undefined, { format: 'study' }).paragraphs).toHaveLength(5)
+    expect(() => parsePointScript(question, 3, undefined, { format: 'story' })).toThrow(
+      /is a question/,
+    )
+  })
+
+  it('refuses a last line that points away, without asking it to run into the hook', () => {
+    for (const format of ['study', 'story'] as const) {
+      const given = worded({ bridge: 'The full story is on the channel.' })
+      expect(() => parsePointScript(given, 3, undefined, { format })).toThrow(
+        /the last line points away from the Short/,
+      )
+      expect(() => parsePointScript(given, 3, undefined, { format })).not.toThrow(/hook|loop/)
+    }
+  })
+
+  it("measures the script by its format's length", () => {
+    // 5 x 32 = 160 words: over the story's 155, inside the study's 165.
+    const long = script(
+      paragraphs().map((p) => ({
+        ...p,
+        text:
+          p.phase === 'hook'
+            ? `Words came first. ${Array(29).fill('word').join(' ')}.`
+            : `${Array(32).fill('word').join(' ')}.`,
+      })),
+    )
+    expect(() => parsePointScript(long, 3, undefined, { format: 'story' })).toThrow(
+      /110 to 140 words/,
+    )
+    expect(() =>
+      parsePointScript(long, 3, undefined, { format: 'study', checkHook: false }),
+    ).not.toThrow()
+  })
+})
+
+describe('mockPointScript with a format', () => {
+  for (const [format, words] of [
+    ['story', 125],
+    ['study', 137],
+  ] as const) {
+    it(`gives a ${format} a ${words}-word script its own parser accepts`, () => {
+      const mock = mockPointScript({ ...point, format })
+      expect(mock.paragraphs.reduce((n, p) => n + countWords(p.text), 0)).toBe(words)
+      expect(parsePointScript(JSON.stringify(mock), 3, undefined, { format })).toEqual(mock)
+    })
+  }
 })
