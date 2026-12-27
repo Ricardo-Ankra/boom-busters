@@ -45,7 +45,8 @@ export async function writePointScriptWith(
 ): Promise<{ script: PointScript; repairs: Repair[] }> {
   const answer = await callForAnswer({
     request: buildPointScriptRequest(input),
-    parse: (text, note) => parsePointScript(text, chapterCount, note),
+    parse: (text, note) =>
+      parsePointScript(text, chapterCount, note, input.format ? { format: input.format } : {}),
     complete,
   })
   const script = answerOrStop(answer, 'The point script could not be written')

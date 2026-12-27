@@ -311,6 +311,9 @@ export const pointShortRunner = inngest.createFunction(
         ...written.script,
         scriptVersion: written.scriptVersion,
         pointId,
+        // From `write-script`: a run parked before there were formats has neither.
+        format: written.format,
+        coldRead: written.coldRead,
       })
       const plan: PointPlanRecord = finalPlan
       // The choice this plan was made with, whatever the channel's is by now.
@@ -339,8 +342,8 @@ export const pointShortRunner = inngest.createFunction(
               newGraphicCount: plan.shots.filter((shot) => shot.graphicBrief !== undefined).length,
             }),
         pictures,
-        // From `load-point`: a run parked before there were formats replays a point without one.
-        ...(point.format ? { format: point.format } : {}),
+        // The stored script's format, so the cut is judged by the rules it was written under.
+        ...(script.format ? { format: script.format } : {}),
       })
       const saved = await savePointShort({
         projectId,

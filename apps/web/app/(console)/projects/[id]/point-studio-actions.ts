@@ -5,7 +5,6 @@ import {
   channelForProject,
   claimPointWork,
   getLatestScript,
-  getProject,
   getRender,
   getShort,
   latestScriptParagraphSources,
@@ -55,7 +54,6 @@ import type {
 } from '@boom-busters/schemas'
 import { revalidatePath } from 'next/cache'
 import { auth } from '@/auth'
-import { requireCompleteBible } from '@/inngest/lib/channel'
 import { callForAnswer } from '@/lib/answer'
 import { completeForProject } from '@/lib/answer-call'
 import { db } from '@/lib/db'
@@ -70,6 +68,7 @@ import {
   framedPrompt,
   pointParagraphAudio,
 } from '@/inngest/lib/point-build'
+import { pointWriterInput } from '@/inngest/lib/point-writer-input'
 import { pointWorkPending, pointWorkStaleBefore } from '@/lib/point-studio-model'
 import { ingestCandidateBytes } from '@/lib/stock-ingest'
 import { presignPictureUpload, storePictureUpload } from '@/lib/picture-upload'
@@ -198,7 +197,12 @@ export async function savePointScript(
     return { ok: false, error: `That script is not valid: ${issues.join('; ')}.` }
 
   await updateShort(db, shortId, {
-    pointScript: { ...stored.data, paragraphs: script.data.paragraphs },
+    pointScript: {
+      ...stored.data,
+      paragraphs: script.data.paragraphs,
+      // The owner's words are not the ones any cold read was about.
+      ...(stored.data.format ? { coldRead: { state: 'edited', open: [] } } : {}),
+    },
     renderId: null,
   })
   revalidatePath(`/projects/${short.projectId}`)
@@ -238,11 +242,6 @@ export async function rewritePointScript(
 
   const latest = await getLatestScript(db, short.projectId)
   if (!latest) return { ok: false, error: 'There is no long-form script to write from.' }
-  const chapters = latest.chapters.map((chapter) => ({
-    index: chapter.index,
-    title: chapter.title,
-    contentMd: chapter.contentMd,
-  }))
   const point = (await approvedTalkingPointSet(db, short.projectId))?.points.find(
     (candidate) => candidate.id === short.pointId,
   )
@@ -253,28 +252,40 @@ export async function rewritePointScript(
     }
   }
 
+  // The script's own format, not the point's: a Short is judged by the rules it
+  // was written under.
+  const format = stored.data.format
+  const { format: _proposed, ...brief } = point
+
   try {
     // Read here, in the action that builds the request, before any mock branch.
-    const bible = requireCompleteBible(await channelForProject(db, short.projectId))
+    const input = await pointWriterInput(short.projectId, {
+      ...brief,
+      ...(format ? { format } : {}),
+    })
     if (mockProvidersEnabled()) {
       return { ok: true, paragraphs: mockShortRewrite(current, target) }
     }
-    const project = await getProject(db, short.projectId)
     const answer = await callForAnswer({
       request: buildShortRewriteRequest({
-        base: buildPointScriptRequest({
-          bible,
-          caseTitle: project?.title ?? '',
-          point,
-          chapters,
-        }),
+        base: buildPointScriptRequest(input),
         current: stored.data,
         note,
         target,
         keepShape: false,
+        ...(format ? { format } : {}),
       }),
       parse: (text, repair) =>
-        parsePointRewrite(text, { current, target, chapterCount: chapters.length }, repair),
+        parsePointRewrite(
+          text,
+          {
+            current,
+            target,
+            chapterCount: input.chapters.length,
+            ...(format ? { format } : {}),
+          },
+          repair,
+        ),
       complete: completeForProject(short.projectId),
     })
     if (!answer.ok) return { ok: false, error: `The rewrite stopped: ${answer.issue}` }
@@ -302,7 +313,7 @@ export async function tightenPointScript(shortId: string): Promise<RewriteResult
   if ('error' in loaded) return { ok: false, error: loaded.error }
   const stored = PointScriptRecordSchema.safeParse(loaded.short.pointScript)
   if (!stored.success) return { ok: false, error: 'This Short has no stored script to tighten.' }
-  return rewritePointScript(shortId, tightenNote(stored.data.paragraphs), null)
+  return rewritePointScript(shortId, tightenNote(stored.data.paragraphs, stored.data.format), null)
 }
 
 // ---------------------------------------------------------------------------

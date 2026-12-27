@@ -41,6 +41,7 @@ import {
   ValidationError,
 } from '@boom-busters/schemas'
 import type {
+  ColdRead,
   PointFetchesRecord,
   PointPending,
   PointPlanRecord,
@@ -71,6 +72,7 @@ import { NonRetriableError } from 'inngest'
 import { completeForProject } from '@/lib/answer-call'
 import { db } from '@/lib/db'
 import { planPointShotsWith, writePointScriptWith } from '@/lib/point-answers'
+import { pointWriterInput } from './point-writer-input'
 import { getObjectBytes, putObject, takeStorage } from '@/lib/storage'
 import { ingestCandidateBytes } from '@/lib/stock-ingest'
 import { slotFromTeaserCandidate } from '@/lib/teaser-fetch'
@@ -192,7 +194,18 @@ export function planLibrary(
 // ---------------------------------------------------------------------------
 
 export type PointWriteResult =
-  | { ok: true; script: PointScript; scriptVersion: number; repairs: Repair[] }
+  | {
+      ok: true
+      script: PointScript
+      scriptVersion: number
+      repairs: Repair[]
+      /**
+       * What the script was written under, for a later step to store with it. A
+       * result replayed from before there were formats has neither field.
+       */
+      format?: ShortFormat
+      coldRead?: ColdRead
+    }
   | { ok: false; gate: Record<string, unknown> }
   | { ok: false; skipped: string }
 
@@ -214,40 +227,32 @@ export async function writePointScript(
 ): Promise<PointWriteResult> {
   const latest = await getLatestScript(db, projectId)
   if (!latest) return { ok: false, skipped: 'there is no script to write a Short from' }
-  const chapters = latest.chapters.map((chapter) => ({
-    index: chapter.index,
-    title: chapter.title,
-    contentMd: chapter.contentMd,
-  }))
+  const format = point.format ? { format: point.format } : {}
 
   // Read here, inside the step, before any mock branch: an incomplete frozen bible sends nothing.
-  const bible = requireCompleteBible(await channelForProject(db, projectId))
+  const input = await pointWriterInput(projectId, point)
   if (mockProvidersEnabled()) {
     return {
       ok: true,
       script: mockPointScript(point),
       scriptVersion: latest.script.version,
       repairs: [],
+      ...format,
     }
   }
 
   try {
-    const project = await getProject(db, projectId)
     const written = await writePointScriptWith(
       completeForProject(projectId, {}, job),
-      {
-        bible,
-        caseTitle: project?.title ?? '',
-        point,
-        chapters,
-      },
-      chapters.length,
+      input,
+      input.chapters.length,
     )
     return {
       ok: true,
       script: written.script,
       scriptVersion: latest.script.version,
       repairs: written.repairs,
+      ...format,
     }
   } catch (error) {
     if (error instanceof BudgetExceededError) return { ok: false, gate: budgetGateData(error) }
@@ -1107,6 +1112,8 @@ export async function writeOrReusePointScript(
       script: { title: stored.title, paragraphs: stored.paragraphs },
       scriptVersion: stored.scriptVersion,
       repairs: [],
+      ...(stored.format ? { format: stored.format } : {}),
+      ...(stored.coldRead ? { coldRead: stored.coldRead } : {}),
     }
   }
   const written = await writePointScript(projectId, point, job)
@@ -1118,6 +1125,8 @@ export async function writeOrReusePointScript(
         ...written.script,
         scriptVersion: written.scriptVersion,
         pointId: point.id,
+        format: written.format,
+        coldRead: written.coldRead,
       }),
     })
   }

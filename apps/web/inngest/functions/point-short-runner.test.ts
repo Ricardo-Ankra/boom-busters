@@ -60,6 +60,8 @@ import { BRIDGE_COLLECTS_MAX, NO_ANSWER } from '../lib/bridge-jobs'
 import { savePointProgress } from '../lib/point-build'
 import { forgetRunRows } from '../middleware/run-mirror'
 import { pointShortRunner } from './point-short-runner'
+import { voiceFor } from '@/lib/point-studio.fixture'
+import { shortRuntimeMs } from '@/lib/short-length'
 
 /**
  * The point-short-runner against the real database, in mock-provider mode
@@ -167,12 +169,13 @@ function canonicalMaster(): Timeline {
   })
 }
 
-async function storeApprovedSet(): Promise<TalkingPoint[]> {
+async function storeApprovedSet(format?: 'study'): Promise<TalkingPoint[]> {
   const drafts = mockTalkingPoints(
     [0, 1, 2].map((index) => ({ index, title: `Chapter ${index + 1}`, contentMd: CHAPTER_MD })),
   )
   const points: TalkingPoint[] = POINT_IDS.map((id, i) => ({
     ...drafts[i]!,
+    ...(format ? { format } : {}),
     id,
     sourceChapters: [i],
     bridgeChapters: [(i + 1) % 3],
@@ -569,6 +572,52 @@ describeDb('point-short-runner', () => {
       const end = Math.max(...timeline.narration.map((s) => s.startMs + s.durationMs))
       expect(end).toBeGreaterThan(55_000)
       expect(sentEvents().filter((event) => event.name === 'shorts/render.requested')).toEqual([])
+    },
+  )
+
+  it(
+    'keeps the format on the stored script through the assemble step',
+    { timeout: 180_000 },
+    async () => {
+      await storeApprovedSet('study')
+
+      const { result } = await engine.execute({ events: buildEvent(POINT_IDS[0]!) })
+
+      expect(result).toMatchObject({ outcome: 'built' })
+      const [row] = await listShorts(db, FIXTURE_PROJECT_ID)
+      expect(PointScriptRecordSchema.parse(row!.pointScript).format).toBe('study')
+    },
+  )
+
+  // The same words and voice, about 58 s: inside a study's 60 s, over the 55 s of no format.
+  it.each([
+    ['a study Short', 'study' as const, false],
+    ['a Short with no format', undefined, true],
+  ])(
+    'at about 58 s, holds the render only of the right one: %s',
+    { timeout: 180_000 },
+    async (_name, format, held) => {
+      const [point] = await storeApprovedSet(format)
+      const script = PointScriptRecordSchema.parse({
+        ...mockPointScript(point!),
+        scriptVersion: 1,
+        pointId: point!.id,
+        ...(format ? { format } : {}),
+      })
+      await savePointProgress({
+        projectId: FIXTURE_PROJECT_ID,
+        pointId: point!.id,
+        script,
+        voice: voiceFor(script.paragraphs, 1, 10_900),
+      })
+
+      const { result } = await engine.execute({ events: buildEvent(point!.id) })
+
+      expect(result).toMatchObject({ outcome: 'built', renderHeld: held })
+      const [row] = await listShorts(db, FIXTURE_PROJECT_ID)
+      const runtimeMs = shortRuntimeMs(TimelineSchema.parse(row!.sourceTimeline))
+      expect(runtimeMs).toBeGreaterThan(55_000)
+      expect(runtimeMs).toBeLessThan(60_000)
     },
   )
 

@@ -43,6 +43,8 @@ import {
   pointVoiceHash,
   voiceOrReusePointParagraph,
   voicePointParagraph,
+  writeOrReusePointScript,
+  writePointScript,
 } from './point-build'
 
 /**
@@ -58,6 +60,7 @@ const dbMocks = vi.hoisted(() => ({
   listProjectSets: vi.fn(),
   getProject: vi.fn(),
   shortForPoint: vi.fn(),
+  shortWriterClaims: vi.fn(),
   updateShort: vi.fn(),
 }))
 vi.mock('@boom-busters/db', async (importOriginal) => ({
@@ -69,6 +72,7 @@ vi.mock('@boom-busters/db', async (importOriginal) => ({
   getProject: dbMocks.getProject,
   shortForPoint: dbMocks.shortForPoint,
   updateShort: dbMocks.updateShort,
+  shortWriterClaims: dbMocks.shortWriterClaims,
 }))
 const voiceMocks = vi.hoisted(() => ({
   synthesise: vi.fn(),
@@ -92,10 +96,11 @@ vi.mock('@/lib/storage', async (importOriginal) => ({
 }))
 const claimMocks = vi.hoisted(() => ({ pointGraphicContext: vi.fn() }))
 vi.mock('./point-claims', () => claimMocks)
-const answers = vi.hoisted(() => ({ planPointShotsWith: vi.fn() }))
+const answers = vi.hoisted(() => ({ planPointShotsWith: vi.fn(), writePointScriptWith: vi.fn() }))
 vi.mock('@/lib/point-answers', async (importOriginal) => ({
   ...(await importOriginal<typeof PointAnswers>()),
   planPointShotsWith: answers.planPointShotsWith,
+  writePointScriptWith: answers.writePointScriptWith,
 }))
 
 /** The frozen bible a project reads: photograph unless told otherwise. */
@@ -1491,5 +1496,95 @@ describe('isFallbackStill', () => {
     const { graphicBrief: _gone, ...unbriefed } = fallback
     expect(isFallbackStill(unbriefed)).toBe(false)
     expect(isFallbackStill({ ...fallback, slot: null })).toBe(false)
+  })
+})
+
+describe("the writer's inputs", () => {
+  const point = {
+    id: '01HQ0000000000000000000P01',
+    title: 'The missing money',
+    sourceChapters: [0],
+    bridgeChapters: [1],
+  } as TalkingPoint
+  const script = mockPointScript({ ...point, format: 'study' })
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.stubEnv('MOCK_PROVIDERS', '')
+    dbMocks.channelForProject.mockResolvedValue({
+      ...frozenBible('photograph'),
+      bible: { ...FIRST_CHANNEL_IN_USE.bible, researchProfile: 'science' },
+      format: { readingLevel: 'grade-6-7' },
+    } as never)
+    dbMocks.getLatestScript.mockResolvedValue({ script: { version: 3 }, chapters: CHAPTERS })
+    dbMocks.getProject.mockResolvedValue({ title: 'The case' })
+    dbMocks.shortForPoint.mockResolvedValue(undefined)
+    dbMocks.shortWriterClaims.mockResolvedValue([
+      {
+        id: '01J00000000000000000000001',
+        text: 'Thirteen teachers were filmed.',
+        sourceUrl: 'https://example.com/study',
+        sourceType: 'other',
+        confidence: 'sourced',
+        legalStatus: 'none',
+        evidenceStatus: 'single_study',
+      },
+    ])
+    answers.writePointScriptWith.mockResolvedValue({ script, repairs: [] })
+  })
+
+  const given = () => answers.writePointScriptWith.mock.calls[0]![1] as Record<string, unknown>
+
+  it('gives a study point its format, the claims behind its chapters and the reading level', async () => {
+    const written = await writePointScript('P', { ...point, format: 'study' })
+
+    expect(written).toMatchObject({ ok: true, format: 'study', scriptVersion: 3 })
+    expect(dbMocks.shortWriterClaims).toHaveBeenCalledWith(expect.anything(), 'P', [0])
+    expect(given()).toMatchObject({
+      format: 'study',
+      readingLevel: 'grade-6-7',
+      claims: [{ text: 'Thirteen teachers were filmed.', standing: 'ONE STUDY' }],
+    })
+  })
+
+  it('asks for a point with no format as it did before there were two', async () => {
+    const written = await writePointScript('P', point)
+
+    expect(written).not.toHaveProperty('format')
+    expect(Object.keys(given()).sort()).toEqual(['bible', 'caseTitle', 'chapters', 'point'])
+    expect(dbMocks.shortWriterClaims).not.toHaveBeenCalled()
+  })
+
+  it('stores the format on the script it writes', async () => {
+    dbMocks.shortForPoint.mockResolvedValue({ id: 'S' })
+
+    await writeOrReusePointScript('P', { ...point, format: 'study' })
+
+    expect(dbMocks.updateShort).toHaveBeenCalledWith(
+      expect.anything(),
+      'S',
+      expect.objectContaining({ pointScript: expect.objectContaining({ format: 'study' }) }),
+    )
+  })
+
+  it('hands on the stored format and cold read, whatever the point says now', async () => {
+    dbMocks.shortForPoint.mockResolvedValue({
+      id: 'S',
+      pointScript: {
+        ...script,
+        scriptVersion: 2,
+        pointId: point.id,
+        format: 'study',
+        coldRead: { state: 'open', open: ['Who is Ada?'] },
+      },
+    })
+
+    const written = await writeOrReusePointScript('P', point)
+
+    expect(written).toMatchObject({
+      format: 'study',
+      coldRead: { state: 'open', open: ['Who is Ada?'] },
+    })
+    expect(answers.writePointScriptWith).not.toHaveBeenCalled()
   })
 })
