@@ -371,9 +371,13 @@ async function takeWithCleanEnd(
     const secondLevel = wavEndLevelDbfs(second.wav)
     if (secondLevel <= CLIPPED_END_DBFS) return { narration: second }
     if (secondLevel < firstLevel) kept = second
-  } catch {
+  } catch (error) {
     // Refused or failed, the retake never loses the take already paid for;
     // `clippedEnd` on the paragraph is the record that it was faded.
+    console.warn(
+      `[point-voice] the retake of a clipped take was not bought: ${request.idempotencyKey}`,
+      serialiseError(error),
+    )
   }
   return { narration: { ...kept, wav: fadeWavEnd(kept.wav) }, clippedEnd: true }
 }

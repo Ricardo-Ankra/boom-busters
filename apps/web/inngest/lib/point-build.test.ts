@@ -1325,8 +1325,13 @@ describe('a take that ends mid-sound', () => {
     ['the vendor fails', new Error('502 from the vendor')],
   ])('keeps the first take, faded and marked, when %s the retake', async (_why, error) => {
     voiceMocks.synthesise.mockResolvedValueOnce(loud).mockRejectedValueOnce(error)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const out = await voiced()
     expect(voiceMocks.synthesise).toHaveBeenCalledTimes(2)
+    // The card only says the ending was faded, so the reason is written here or nowhere.
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn.mock.calls[0]![1]).toMatchObject({ message: error.message })
+    warn.mockRestore()
     expect(out.clippedEnd).toBe(true)
     expectTake(out, loud, fadeWavEnd(loud.wav))
   })
