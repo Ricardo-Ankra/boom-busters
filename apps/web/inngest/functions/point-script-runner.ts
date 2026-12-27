@@ -152,7 +152,10 @@ export const pointScriptRunner = inngest.createFunction(
       ? { ok: false, skipped: `its script could not be written: ${NO_ANSWER}` }
       : (writing as PointWriteResult)
     if (!drafted.ok && 'gate' in drafted) {
-      await step.run('script-over-budget', () => markStageFailed(ctx, drafted.gate))
+      await step.run('script-over-budget', async () => {
+        // A late run must not fail a stage the owner has already moved past.
+        if (await stillAtScripts(projectId)) await markStageFailed(ctx, drafted.gate)
+      })
       return { projectId, pointId, outcome: 'over-budget' as const }
     }
     if (!drafted.ok) {

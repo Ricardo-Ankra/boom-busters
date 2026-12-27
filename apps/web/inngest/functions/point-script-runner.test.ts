@@ -376,6 +376,29 @@ describeDb('point-script-runner', () => {
     expect(await listShorts(db, FIXTURE_PROJECT_ID)).toHaveLength(0)
   })
 
+  it('does not fail a stage the owner has moved past when a late run is over budget', async () => {
+    await storeApprovedSet()
+    await setProjectStage(db, FIXTURE_PROJECT_ID, {
+      stageStatus: 'awaiting_review',
+      shortsPhase: 'review',
+    })
+    vi.stubEnv('MOCK_PROVIDERS', '')
+    callLlm.mockRejectedValue(
+      new BudgetExceededError({
+        provider: 'anthropic',
+        operation: 'point-script',
+        budgetUsd: 1,
+        monthSpendUsd: 1,
+        estimateUsd: 0.1,
+      }),
+    )
+
+    const { result } = await runPoint(POINT_IDS[0]!)
+
+    expect(result).toMatchObject({ outcome: 'over-budget' })
+    expect(await stage()).toMatchObject({ stageStatus: 'awaiting_review', shortsPhase: 'review' })
+  })
+
   it('makes no call for a script already written', async () => {
     const points = await storeApprovedSet()
     await storeScript(points[0]!)
