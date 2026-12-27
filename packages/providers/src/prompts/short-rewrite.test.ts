@@ -354,3 +354,25 @@ describe('mockShortRewrite', () => {
     expect(mockShortRewrite(current, null).every((beat) => beat.text.startsWith('MOCK'))).toBe(true)
   })
 })
+
+// Taken before the formats: a Short with none is rewritten and tightened as it was.
+describe('the prompts of a Short with no format', () => {
+  const ask = (target: number | null) =>
+    buildShortRewriteRequest({
+      base,
+      current: { title: 'Old title', paragraphs: pointParagraphs('old') },
+      note: 'sharper',
+      target,
+      keepShape: false,
+    }).messages.at(-1)!.content
+
+  it('keeps the rewrite of the hook, of the bridge and of the whole script', () => {
+    expect(ask(0)).toMatchSnapshot('hook')
+    expect(ask(4)).toMatchSnapshot('bridge')
+    expect(ask(null)).toMatchSnapshot('whole')
+  })
+
+  it('keeps the Tighten note', () => {
+    expect(tightenNote(pointParagraphs('old'))).toMatchSnapshot()
+  })
+})

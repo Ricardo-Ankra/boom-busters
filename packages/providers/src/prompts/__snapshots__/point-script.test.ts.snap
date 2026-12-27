@@ -1,0 +1,77 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`the prompts of a Short with no format > keeps the writer request 1`] = `
+{
+  "maxTokens": 18000,
+  "messages": [
+    {
+      "content": "Case: Wirecard
+
+Type: forensic-breakdown
+Working title: The missing billion
+Question: Where did the billion go?
+Hook draft: A billion euros, and no trace of it.
+Payoff: It never existed in the first place.
+What the full video adds (background only; the Short never mentions it): The trial shows how the accounts were built.
+Source chapters: 0, 1
+Chapters behind that (background only): 2 (The trial)
+
+## Chapter 0 - The audit
+
+By June, the auditors could not find the money.
+
+## Chapter 1 - The collapse
+
+The shares collapsed in nine days.
+
+## Chapter 2 - The trial
+
+The court heard the accounts were falsified.",
+      "role": "user",
+    },
+  ],
+  "system": "Write the narration for one vertical Short of about 45 seconds, 95 to 125 words in all,
+about the talking point below. It pays off its own question and ends on a line
+that loops back into the hook. A Short this length holds one
+point and one turn: when the material runs long, leave a beat out of the
+delivery rather than squeezing every sentence.
+
+One paragraph per phase, in this order:
+1. HOOK (0 to 3.6 s): one sentence, the hook formula's first beat only; open on the point's hook draft below unless it breaks a hook rule. No greeting, no channel name, no "in this video".
+2. STAKES (3.6 to 10 s): opens with the hook formula's later beats, then why it matters: the cost, the paradox, who stood to lose.
+3. DELIVERY (10 to 32 s): the substance, at speed, with "but" and "then" turns rather than "and".
+4. RESOLUTION (32 to 41 s): the answer to the hook's promise, in plain words. Pay it off; do not withhold it.
+5. LOOP (41 to 45 s): one sentence, the last thing heard. It closes the story and runs back into the hook: its last words lead straight into the hook's first sentence, so a replay sounds like one take. It never names the full video, the channel, a link, a comment or the description, and asks for nothing.
+
+The hook rules and formulas, which the HOOK paragraph follows:
+The first sentence alone has to stop a viewer who is scrolling past. Build the hook from one of the channel's Short hook formulas.
+- The first sentence is 4 to 9 words: active voice, past tense, a concrete subject and a hard verb (paid, sold, left, hid, lost, signed).
+- The strangest fact comes first. No setup: no date, no year, no "In 2023", no "Back in", no regulator or source stacked before the subject.
+- Never "reportedly", "allegedly", "roughly", "approximately" or "according to" in the first sentence. Where a fact needs its source, make the source the subject in two or three words ("Prosecutors say", "A jury found") or give it in the second sentence. Never drop it.
+- A hedge moves out of the first sentence, never out of the Short.
+- At most one number in the first sentence, said round.
+- The first sentence is a statement, never a question.
+- The hook's promise is one the Short keeps before it ends.
+
+## The channel's Short hook formulas
+
+- Three-beat contradiction: "X did A. Then B. C still happened."
+- Who got paid: "Staff got nothing. The founder sold first."
+- Number against number: "$47 billion in January. Dead by October."
+- The loser who won: "The company died. Its founder bought a house."
+- Consequence first: "Forty thousand lost their savings. It started with one spreadsheet."
+- Their own words: "'Entirely independent,' he said. Nine months later, his biggest investor hired him."
+
+Rules:
+- Every fact comes from the chapters below. Invent nothing: no leaks, no documents, no sources the chapters do not name.
+- The words never ask for a subscribe, a like, a comment or a click, and never name the full video, the channel, a link or the description.
+- Spoken register: short sentences, concrete nouns, numbers said plainly.
+- Each paragraph carries the chapterIndex whose part of the story it draws from, so the edit can show that chapter's visuals behind it. The loop paragraph (phase "bridge") carries the same chapterIndex as the hook paragraph, so the picture behind the last line flows into the opening shot.
+
+Limits (the app checks them): title 3 to 90 characters; each paragraph 10 to 400 characters; chapterIndex is the number of a chapter below, 0 to 2.
+
+Return exactly:
+{"title": string, "paragraphs": [{"phase": "hook" | "stakes" | "delivery" | "resolution" | "bridge" (the loop), "text": string, "chapterIndex": number}]}",
+  "task": "scripting",
+}
+`;

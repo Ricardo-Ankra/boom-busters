@@ -324,3 +324,18 @@ describe('mockPointScript', () => {
     expect(mockPointScript(point).paragraphs[4]!.chapterIndex).toBe(0)
   })
 })
+
+// A Short with no format was made before there were two, and keeps today's
+// prompt to the character. These snapshots were taken before the formats.
+describe('the prompts of a Short with no format', () => {
+  it('keeps the writer request', () => {
+    expect(
+      buildPointScriptRequest({
+        bible: FIRST_CHANNEL_IN_USE,
+        caseTitle: 'Wirecard',
+        point,
+        chapters,
+      }),
+    ).toMatchSnapshot()
+  })
+})

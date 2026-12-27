@@ -1,0 +1,54 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`the prompts of a Short with no format > keeps the Tighten note 1`] = `"Tighten this script to 95 to 125 words, so it runs about 45 seconds; it is 52 words now. Cut a whole beat from the delivery rather than trimming every sentence. Keep the hook, the payoff and the loop line, and keep every fact as the chapters give it."`;
+
+exports[`the prompts of a Short with no format > keeps the rewrite of the hook, of the bridge and of the whole script > bridge 1`] = `
+"This script is already written. Rewrite it as the owner asks below. Every rule and limit above still holds, and every fact still comes from the chapters.
+
+Current script:
+{"title":"Old title","paragraphs":[{"phase":"hook","text":"A old billion vanished. Nobody could say where.","chapterIndex":0},{"phase":"stakes","text":"This is the old stakes paragraph of the Short, said plainly.","chapterIndex":1},{"phase":"delivery","text":"This is the old delivery paragraph of the Short, said plainly.","chapterIndex":0},{"phase":"resolution","text":"This is the old resolution paragraph of the Short, said plainly.","chapterIndex":1},{"phase":"bridge","text":"This is the old bridge paragraph of the Short, said plainly.","chapterIndex":2}]}
+
+The owner's note: sharper
+
+Rewrite only paragraph 5 (the bridge paragraph). Return the whole script with the same 5 paragraphs in the same order, every other paragraph exactly as it is, word for word.
+
+The rewritten paragraph is the loop: one sentence, the last thing heard. It closes the story and runs back into the hook: its last words lead straight into the hook's first sentence, so a replay sounds like one take. It never names the full video, the channel, a link, a comment or the description, and asks for nothing.
+
+Return the same JSON shape as before, title included."
+`;
+
+exports[`the prompts of a Short with no format > keeps the rewrite of the hook, of the bridge and of the whole script > hook 1`] = `
+"This script is already written. Rewrite it as the owner asks below. Every rule and limit above still holds, and every fact still comes from the chapters.
+
+Current script:
+{"title":"Old title","paragraphs":[{"phase":"hook","text":"A old billion vanished. Nobody could say where.","chapterIndex":0},{"phase":"stakes","text":"This is the old stakes paragraph of the Short, said plainly.","chapterIndex":1},{"phase":"delivery","text":"This is the old delivery paragraph of the Short, said plainly.","chapterIndex":0},{"phase":"resolution","text":"This is the old resolution paragraph of the Short, said plainly.","chapterIndex":1},{"phase":"bridge","text":"This is the old bridge paragraph of the Short, said plainly.","chapterIndex":2}]}
+
+The owner's note: sharper
+
+Rewrite only paragraph 1 (the hook paragraph). Return the whole script with the same 5 paragraphs in the same order, every other paragraph exactly as it is, word for word.
+
+The hook rules hold for the rewritten paragraph (the channel's Short hook formulas are in the instructions above):
+The first sentence alone has to stop a viewer who is scrolling past. Build the hook from one of the channel's Short hook formulas.
+- The first sentence is 4 to 9 words: active voice, past tense, a concrete subject and a hard verb (paid, sold, left, hid, lost, signed).
+- The strangest fact comes first. No setup: no date, no year, no "In 2023", no "Back in", no regulator or source stacked before the subject.
+- Never "reportedly", "allegedly", "roughly", "approximately" or "according to" in the first sentence. Where a fact needs its source, make the source the subject in two or three words ("Prosecutors say", "A jury found") or give it in the second sentence. Never drop it.
+- A hedge moves out of the first sentence, never out of the Short.
+- At most one number in the first sentence, said round.
+- The first sentence is a statement, never a question.
+- The hook's promise is one the Short keeps before it ends.
+
+Return the same JSON shape as before, title included."
+`;
+
+exports[`the prompts of a Short with no format > keeps the rewrite of the hook, of the bridge and of the whole script > whole 1`] = `
+"This script is already written. Rewrite it as the owner asks below. Every rule and limit above still holds, and every fact still comes from the chapters.
+
+Current script:
+{"title":"Old title","paragraphs":[{"phase":"hook","text":"A old billion vanished. Nobody could say where.","chapterIndex":0},{"phase":"stakes","text":"This is the old stakes paragraph of the Short, said plainly.","chapterIndex":1},{"phase":"delivery","text":"This is the old delivery paragraph of the Short, said plainly.","chapterIndex":0},{"phase":"resolution","text":"This is the old resolution paragraph of the Short, said plainly.","chapterIndex":1},{"phase":"bridge","text":"This is the old bridge paragraph of the Short, said plainly.","chapterIndex":2}]}
+
+The owner's note: sharper
+
+Rewrite the whole script. You may change how the paragraphs are divided, within the rules above.
+
+Return the same JSON shape as before, title included."
+`;
