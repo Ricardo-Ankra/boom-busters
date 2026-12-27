@@ -15,10 +15,13 @@ import {
   updateShort,
 } from '@boom-busters/db'
 import {
+  estimateShortRuntimeMs,
   PointPlanRecordSchema,
   PointScriptRecordSchema,
+  PointVoiceRecordSchema,
   TimelineSchema,
 } from '@boom-busters/schemas'
+import type { ColdRead, ShortFormat } from '@boom-busters/schemas'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@/lib/db'
 import { CHAPTER_IDS, seedPointShort } from './point-studio.fixture'
@@ -119,6 +122,122 @@ describeDb('pointStudioModel', () => {
     expect(paragraphs.slice(1).every((paragraph) => paragraph.voiced)).toBe(true)
     // 160 words a minute: the middle of the rule book's 150 to 170.
     expect(model.estimatedRuntimeSec).toBe(Math.round((model.words / 160) * 60))
+  })
+
+  const storeScript = async (patch: { format?: ShortFormat; coldRead?: ColdRead }) => {
+    const row = (await getShort(db, shortId))!
+    const script = PointScriptRecordSchema.parse(row.pointScript)
+    await updateShort(db, shortId, { pointScript: { ...script, ...patch } })
+  }
+  /** Marks paragraphs of the stored voice as faded at the end, and no others. */
+  const storeClipped = async (indexes: number[]) => {
+    const row = (await getShort(db, shortId))!
+    const voice = PointVoiceRecordSchema.parse(row.pointVoice)
+    await updateShort(db, shortId, {
+      pointVoice: {
+        ...voice,
+        paragraphs: voice.paragraphs.map(({ clippedEnd: _was, ...paragraph }, index) =>
+          indexes.includes(index) ? { ...paragraph, clippedEnd: true as const } : paragraph,
+        ),
+      },
+    })
+  }
+  const notesOf = async () => {
+    const { shorts: cards } = await shortsModel(db, FIXTURE_PROJECT_ID, { presign })
+    return cards.find((card) => card.id === shortId)!.point!.notes
+  }
+
+  it("carries the script's stored format, and none for a Short made before there were two", async () => {
+    expect((await studioOf()).format).toBeNull()
+    await storeScript({ format: 'study' })
+    expect((await studioOf()).format).toBe('study')
+  })
+
+  it("estimates an unvoiced formatted Short at its format's pace, gaps and hold included", async () => {
+    await storeScript({ format: 'study' })
+    await updateShort(db, shortId, { pointVoice: null })
+
+    const model = await studioOf()
+
+    const paragraphs = model.phases.flatMap((phase) => phase.paragraphs).length
+    expect(model.estimatedRuntimeMs).toBe(
+      estimateShortRuntimeMs({ words: model.words, paragraphs, format: 'study' }),
+    )
+  })
+
+  it("judges the stored cut by the script's format: 58 s is long only without one", async () => {
+    const row = (await getShort(db, shortId))!
+    const timeline = TimelineSchema.parse(row.sourceTimeline)
+    const end = Math.max(...timeline.narration.map((s) => s.startMs + s.durationMs))
+    // Lengthen the last paragraph so the cut, its 500 ms hold included, runs 58 s.
+    const longer = {
+      ...timeline,
+      narration: timeline.narration.map((segment, index) =>
+        index === timeline.narration.length - 1
+          ? { ...segment, durationMs: segment.durationMs + (57_500 - end) }
+          : segment,
+      ),
+      slots: timeline.slots.map((slot, index) =>
+        index === timeline.slots.length - 1
+          ? { ...slot, durationMs: slot.durationMs + (57_500 - end) }
+          : slot,
+      ),
+    }
+    const runtimeFindings = (format?: ShortFormat) =>
+      pointFindings({
+        ...row,
+        sourceTimeline: longer,
+        pointScript: { ...PointScriptRecordSchema.parse(row.pointScript), format },
+      }).filter((finding) => finding.rule === 'runtime')
+
+    expect(runtimeFindings('study')).toEqual([])
+    expect(runtimeFindings()).toHaveLength(1)
+    expect(runtimeFindings()[0]!.message).toContain('58')
+  })
+
+  it('has no card notes for a clear, edited or missing cold read', async () => {
+    expect(await notesOf()).toEqual([])
+    for (const state of ['clear', 'edited'] as const) {
+      await storeScript({ format: 'study', coldRead: { state, open: [] } })
+      expect(await notesOf()).toEqual([])
+    }
+  })
+
+  it('notes each open cold read item, or that the check did not run', async () => {
+    await storeScript({
+      format: 'study',
+      coldRead: { state: 'open', open: ['who the two men are', 'what the test was'] },
+    })
+    expect(await notesOf()).toEqual([
+      'A first-time listener may not follow: who the two men are',
+      'A first-time listener may not follow: what the test was',
+    ])
+    await storeScript({ format: 'study', coldRead: { state: 'skipped', open: [] } })
+    expect(await notesOf()).toEqual(['The first-listener check did not run.'])
+  })
+
+  it('names the faded paragraph, counted from 1, until it is voiced again', async () => {
+    await storeClipped([2])
+    expect(await notesOf()).toEqual([
+      'Paragraph 3 stopped mid-sound twice, so its ending was faded.',
+    ])
+    await storeClipped([])
+    expect(await notesOf()).toEqual([])
+  })
+
+  it('drops the faded note once the paragraph has new words the take does not speak', async () => {
+    await storeClipped([0])
+    const row = (await getShort(db, shortId))!
+    const script = PointScriptRecordSchema.parse(row.pointScript)
+    await updateShort(db, shortId, {
+      pointScript: {
+        ...script,
+        paragraphs: script.paragraphs.map((paragraph, index) =>
+          index === 0 ? { ...paragraph, text: `${paragraph.text} And one more thing.` } : paragraph,
+        ),
+      },
+    })
+    expect(await notesOf()).toEqual([])
   })
 
   it('lists the shots on the voiced clock, each tagged long form or new', async () => {
@@ -394,6 +513,7 @@ describeDb('pointStudioModel', () => {
       bridgeChapterTitles: ['Chapter 2', 'Chapter 3'],
       findings: studio.findings.length,
       scriptBehind: false,
+      notes: [],
     })
   })
 

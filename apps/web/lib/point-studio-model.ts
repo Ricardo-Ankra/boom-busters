@@ -9,6 +9,7 @@ import type { Database } from '@boom-busters/db'
 import { mockProvidersEnabled } from '@boom-busters/providers'
 import {
   countWords,
+  estimateShortRuntimeMs,
   PointFetchesRecordSchema,
   planPictures,
   PointPlanRecordSchema,
@@ -16,6 +17,7 @@ import {
   PointVoiceRecordSchema,
   SHORT_PHASES,
   SHORT_RULES,
+  shortRulesFor,
   teaserTextHash,
   TimelineSchema,
 } from '@boom-busters/schemas'
@@ -28,6 +30,7 @@ import type {
   PointVoiceRecord,
   PointWork,
   ShortPhase,
+  ShortFormat,
   ShortPictures,
   SlotCandidate,
   Timeline,
@@ -131,6 +134,8 @@ export interface PointStudioParagraph {
 }
 
 export interface PointStudioModel {
+  /** The stored script's format; null for a Short made before there were two. */
+  format: ShortFormat | null
   phases: { phase: ShortPhase; paragraphs: PointStudioParagraph[] }[]
   words: number
   /** Rounded, for the meter. */
@@ -271,12 +276,18 @@ export async function pointStudioModel(
       layout = null
     }
   }
-  const estimatedRuntimeMs = Math.round(
-    // With the hold, so the studio's length gate reads what the render's does.
-    layout
-      ? layout.narrationEndMs + SHORT_RULES.endHoldMs
-      : (words / ((SHORT_RULES.wpmMin + SHORT_RULES.wpmMax) / 2)) * 60_000,
-  )
+  // Voiced: with the hold, so the studio's length gate reads what the render's
+  // does. Unvoiced: a formatted Short counts its gaps and hold too, while one
+  // with no format keeps the figure it has always shown, words at its pace.
+  const estimatedRuntimeMs = layout
+    ? Math.round(layout.narrationEndMs + SHORT_RULES.endHoldMs)
+    : script.format
+      ? estimateShortRuntimeMs({
+          words,
+          paragraphs: script.paragraphs.length,
+          format: script.format,
+        })
+      : Math.round((words / shortRulesFor(undefined).estimateWpm) * 60_000)
   const estimatedRuntimeSec = Math.round(estimatedRuntimeMs / 1000)
 
   // Shots.
@@ -414,6 +425,7 @@ export async function pointStudioModel(
   const now = Date.now()
   const state = fetches.success ? fetches.data.state : null
   return {
+    format: script.format ?? null,
     phases,
     words,
     estimatedRuntimeSec,

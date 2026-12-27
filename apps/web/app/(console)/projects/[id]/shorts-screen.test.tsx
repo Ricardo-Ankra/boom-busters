@@ -265,6 +265,7 @@ describe('ShortsScreen', () => {
   /** A point Short's card and its studio (design 6); teaser cards keep theirs. */
   describe('point cards', () => {
     const studio: NonNullable<ShortCardModel['studio']> = {
+      format: null,
       phases: (['hook', 'stakes', 'delivery', 'resolution', 'bridge'] as const).map((phase) => ({
         phase,
         paragraphs: [
@@ -300,6 +301,7 @@ describe('ShortsScreen', () => {
           bridgeChapterTitles: ['The audit', 'The collapse'],
           findings: 2,
           scriptBehind: false,
+          notes: [],
           ...overrides,
         },
         studio,
@@ -313,6 +315,36 @@ describe('ShortsScreen', () => {
       expect(screen.getByText('2 rule book findings')).toBeInTheDocument()
       expect(
         screen.getByText('Point Short · its own narration, cut from the long form · 0:52'),
+      ).toBeInTheDocument()
+    })
+
+    it('calls a study Short a study, and says nothing of a loop on either format', () => {
+      const { unmount } = renderScreen([{ ...pointCard(), format: 'study' }])
+      expect(screen.getByText('Study')).toBeInTheDocument()
+      expect(screen.queryByText('Forensic breakdown')).not.toBeInTheDocument()
+      expect(screen.getByText('Ends on its last line, with no end card')).toBeInTheDocument()
+      unmount()
+
+      renderScreen([{ ...pointCard(), format: 'story' }])
+      expect(screen.getByText('Forensic breakdown')).toBeInTheDocument()
+      expect(screen.getByText('Ends on its last line, with no end card')).toBeInTheDocument()
+    })
+
+    it("shows the card's notes", () => {
+      renderScreen([
+        pointCard({
+          notes: [
+            'A first-time listener may not follow: who the two men are',
+            'Paragraph 3 stopped mid-sound twice, so its ending was faded.',
+          ],
+        }),
+      ])
+
+      expect(
+        screen.getByText('A first-time listener may not follow: who the two men are'),
+      ).toBeInTheDocument()
+      expect(
+        screen.getByText('Paragraph 3 stopped mid-sound twice, so its ending was faded.'),
       ).toBeInTheDocument()
     })
 

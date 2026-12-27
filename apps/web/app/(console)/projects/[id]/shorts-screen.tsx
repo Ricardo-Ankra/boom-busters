@@ -351,7 +351,12 @@ function ShortCard({
           <Clapperboard aria-hidden className="h-4 w-4" />
           <span className="truncate">{short.title}</span>
           {short.kind === 'teaser' ? <Badge tone="accent">Teaser</Badge> : null}
-          {short.point ? <Badge tone="accent">{pointTypeLabel(short.point.type)}</Badge> : null}
+          {short.point ? (
+            <Badge tone="accent">
+              {/* A study's stored type is a filler, never one of the four. */}
+              {short.format === 'study' ? 'Study' : pointTypeLabel(short.point.type)}
+            </Badge>
+          ) : null}
           {inFlight ? (
             <span className="ml-auto flex items-center gap-1.5 text-[12px] font-normal text-[var(--color-text-muted)]">
               <Loader2 aria-hidden className="h-3.5 w-3.5 animate-spin" />
@@ -378,6 +383,11 @@ function ShortCard({
                 Written from an earlier script. Open the studio to rebuild it.
               </p>
             ) : null}
+            {short.point.notes.map((note, index) => (
+              <p key={index} className="text-[var(--color-warning)]">
+                {note}
+              </p>
+            ))}
           </div>
         ) : null}
       </CardHeader>
@@ -464,11 +474,14 @@ function ShortCard({
           </Button>
         ) : null}
 
-        {/* A point Short always ends on its loop line, no end card (the render
-            forces it), so it has no ending to choose. */}
+        {/* A point Short always ends on its own last line, no end card (the
+            render forces it), so it has no ending to choose. Only a Short with
+            no format loops that line back into the hook. */}
         {short.kind === 'point' ? (
           <p className="text-[12px] text-[var(--color-text-secondary)]">
-            Ends on a loop back to the hook
+            {short.format === null
+              ? 'Ends on a loop back to the hook'
+              : 'Ends on its last line, with no end card'}
           </p>
         ) : (
           <>

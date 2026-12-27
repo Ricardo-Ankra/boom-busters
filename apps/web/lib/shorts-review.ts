@@ -12,6 +12,7 @@ import { mockProvidersEnabled } from '@boom-busters/providers'
 import {
   estimateRenderCostUsd,
   PointScriptRecordSchema,
+  PointVoiceRecordSchema,
   teaserTextHash,
   TeaserFetchesRecordSchema,
   TeaserScriptRecordSchema,
@@ -20,6 +21,7 @@ import {
   TimelineSchema,
 } from '@boom-busters/schemas'
 import type {
+  PointScriptRecord,
   Medium,
   ShortFormat,
   ShortType,
@@ -136,6 +138,34 @@ export interface PointCardModel {
   findings: number
   /** Written from an earlier script than the long form's latest. */
   scriptBehind: boolean
+  /** What the owner should look at before publishing: the cold read's and the voice's notes. */
+  notes: string[]
+}
+
+/**
+ * A point card's notes, recomputed from the stored records on every read, so a
+ * saved script (its cold read becomes `edited`) or a paragraph voiced again
+ * (its take loses `clippedEnd`) clears them by itself. Paragraphs are stored in
+ * phase order, so the number counts down the studio's script from 1.
+ */
+function pointNotes(script: PointScriptRecord, storedVoice: unknown): string[] {
+  const notes: string[] = []
+  if (script.coldRead?.state === 'open') {
+    notes.push(
+      ...script.coldRead.open.map((item) => `A first-time listener may not follow: ${item}`),
+    )
+  }
+  if (script.coldRead?.state === 'skipped') notes.push('The first-listener check did not run.')
+
+  const voice = PointVoiceRecordSchema.safeParse(storedVoice)
+  if (!voice.success || voice.data.scriptVersion !== script.scriptVersion) return notes
+  for (const [index, paragraph] of script.paragraphs.entries()) {
+    const take = voice.data.paragraphs[index]
+    // A take of earlier words is not what the paragraph will be heard as.
+    if (!take?.clippedEnd || take.textHash !== teaserTextHash(paragraph.text)) continue
+    notes.push(`Paragraph ${index + 1} stopped mid-sound twice, so its ending was faded.`)
+  }
+  return notes
 }
 
 export interface ShortCardModel {
@@ -468,6 +498,7 @@ export async function shortsModel(
               }),
               findings: pointFindings(row, pictures).length,
               scriptBehind: sources.scriptVersion > pointScript.data.scriptVersion,
+              notes: pointNotes(pointScript.data, row.pointVoice),
             }
           : null,
       studio,
