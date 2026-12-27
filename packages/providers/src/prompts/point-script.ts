@@ -176,9 +176,28 @@ export function fullVideoSentences(text: string): number {
 const LOOP_POINTER =
   /\b(?:link(?:ed)?\s+(?:below|in|video)|in the (?:comments?|description)|comments? below|description|subscribe|pinned comments?|check the comments)\b/i
 
-/** Whether a paragraph sends the viewer somewhere else: the full video, a link or the channel. */
-export const pointsAway = (text: string): boolean =>
-  fullVideoSentences(text) > 0 || LOOP_POINTER.test(text)
+/**
+ * What a formatted Short is refused for. It refuses the channel's film being
+ * pointed at, not the words: such a Short tells a study or a story, where "the
+ * whole story", "the whole film" and "your description" are ordinary speech,
+ * and each refusal costs a paid call.
+ */
+const FORMATTED_POINTERS = [
+  /\b(?:full|whole|longer)\s+video\b/i,
+  /\bfull\s+(?:story|film|version)\s+is\s+on\b/i,
+  /\bthe\s+full\s+(?:film|documentary|episode)\b/i,
+  /\bon (?:the|our|this) channel\b/i,
+  /\b(?:link(?:ed)?\s+(?:below|in|video)|in the (?:comments?|description)|comments? below|description below|subscribe|pinned comments?|check the comments)\b/i,
+]
+
+/**
+ * Whether a paragraph sends the viewer somewhere else: the full video, a link or
+ * the channel. With no format the patterns are the ones it has always had.
+ */
+export const pointsAway = (text: string, format?: ShortFormat): boolean =>
+  format === undefined
+    ? fullVideoSentences(text) > 0 || LOOP_POINTER.test(text)
+    : FORMATTED_POINTERS.some((pattern) => pattern.test(text))
 
 /** What a formatted Short's writer is told when it does. */
 export const POINTS_AWAY_ISSUE =
@@ -266,7 +285,7 @@ export function parsePointScript(
   const loop = lastPartOf(parsed.data.paragraphs, format)
   const loopKept = loop !== undefined && loop.text.trim() === options.keptLoop?.trim()
   if (loop && options.checkLoop !== false && !loopKept) {
-    if (pointsAway(loop.text)) {
+    if (pointsAway(loop.text, format)) {
       issues.push(
         format === undefined
           ? 'the loop points away from the Short; end on a line that runs back into the hook'

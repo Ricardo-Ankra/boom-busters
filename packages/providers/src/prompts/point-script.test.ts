@@ -194,6 +194,41 @@ describe('parsePointScript', () => {
     ).toBe('And a billion euros vanished.')
   })
 
+  // A formatted Short is told to speak plainly of a whole story or a whole film
+  // it studied; only the channel's own film being pointed at is refused.
+  it('refuses the film being pointed at in a formatted Short, not the words', () => {
+    const lastLine = (text: string, format?: 'study' | 'story') => () =>
+      parsePointScript(
+        script(paragraphs().map((p) => (p.phase === 'bridge' ? { ...p, text } : p))),
+        3,
+        undefined,
+        format ? { format } : {},
+      )
+    const ordinary = [
+      "But it isn't the whole story.",
+      'The others were people who had seen the whole film.',
+      'Your description of a new colleague may be closer than you think.',
+    ]
+    const pointing = [
+      'The full video shows how.',
+      'The full story is on the channel.',
+      'The link is in the description.',
+      'We cover that in the whole video.',
+      'The full version is on our page.',
+      'Watch the full documentary for the rest.',
+      'There is more on this channel.',
+      'Subscribe for the next one.',
+      'Tell us in the comments.',
+      'The study is in the description below.',
+    ]
+    for (const format of ['study', 'story'] as const) {
+      for (const text of ordinary) expect(lastLine(text, format)).not.toThrow()
+      for (const text of pointing) expect(lastLine(text, format)).toThrow(/points away/)
+    }
+    // With no format the patterns are the ones these Shorts were made under.
+    for (const text of [...ordinary, ...pointing]) expect(lastLine(text)).toThrow(/points away/)
+  })
+
   it('counts the sentences that name the full video', () => {
     expect(fullVideoSentences('The full story is on the channel. Then a second line.')).toBe(1)
     expect(fullVideoSentences('And a billion euros vanished.')).toBe(0)

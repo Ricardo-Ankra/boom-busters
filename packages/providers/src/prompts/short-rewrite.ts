@@ -219,7 +219,7 @@ export function parsePointRewrite(
   })
   const issue = rewriteShapeIssue(input.current, script.paragraphs, input.target, false)
   if (issue) throw new ValidationError(issue, { field: 'point rewrite' })
-  if (earlier && pointsAway(script.paragraphs[input.target!]!.text)) {
+  if (earlier && pointsAway(script.paragraphs[input.target!]!.text, input.format)) {
     throw new ValidationError(`The point script is not usable: ${POINTS_AWAY_ISSUE}`, {
       field: 'point rewrite',
     })
