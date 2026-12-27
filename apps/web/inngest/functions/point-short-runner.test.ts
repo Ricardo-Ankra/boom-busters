@@ -628,6 +628,59 @@ describeDb('point-short-runner', () => {
     },
   )
 
+  // The findings read the stored script's format, so the render gate does too.
+  it(
+    "holds the render by the stored script's format when the point's differs",
+    { timeout: 180_000 },
+    async () => {
+      const [point] = await storeApprovedSet()
+      const script = PointScriptRecordSchema.parse({
+        ...mockPointScript(point!),
+        scriptVersion: 1,
+        pointId: point!.id,
+        format: 'study',
+      })
+      await savePointProgress({
+        projectId: FIXTURE_PROJECT_ID,
+        pointId: point!.id,
+        script,
+        voice: voiceFor(script.paragraphs, 1, 10_900),
+      })
+
+      const { result } = await engine.execute({ events: buildEvent(point!.id) })
+
+      expect(result).toMatchObject({ outcome: 'built', renderHeld: false })
+    },
+  )
+
+  it.each([
+    ['a study point', 'study' as const, false],
+    ['a point with no format', undefined, true],
+  ])(
+    "gates on the point's format when the assemble result is replayed without one: %s",
+    { timeout: 180_000 },
+    async (_name, format, held) => {
+      const [point] = await storeApprovedSet(format)
+      engine = new InngestTestEngine({
+        function: pointShortRunner,
+        steps: [
+          {
+            id: 'assemble',
+            handler: () => ({
+              shortId: '01J00000000000000000000009',
+              findings: 0,
+              runtimeMs: 58_000,
+            }),
+          },
+        ],
+      })
+
+      const { result } = await engine.execute({ events: buildEvent(point!.id) })
+
+      expect(result).toMatchObject({ outcome: 'built', renderHeld: held })
+    },
+  )
+
   it(
     'keeps a valid plan and says so when a new still cannot be had',
     { timeout: 180_000 },

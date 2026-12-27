@@ -386,13 +386,19 @@ export const pointShortRunner = inngest.createFunction(
         shortId: saved.shortId,
         findings: findings.length,
         runtimeMs: shortRuntimeMs(timeline),
+        // The findings were made by the stored script's format; the render gate reads the same.
+        ...(script.format ? { format: script.format } : {}),
       }
     })
 
     // Decision 499: a Short over the rule book's longest runtime is built but
     // not rendered; its card offers Tighten and "Render anyway". A run parked
     // before this field existed replays without it and renders as it did.
-    const renderHeld = overShortLength(assembled.runtimeMs ?? null, point.format)
+    const renderHeld = overShortLength(
+      assembled.runtimeMs ?? null,
+      // A result replayed from before the step said its format has none.
+      assembled.format ?? point.format,
+    )
     if (!renderHeld) {
       await step.sendEvent('request-render', [
         events.shortsRenderRequested.create({ projectId, shortId: assembled.shortId }),
