@@ -18055,9 +18055,14 @@ Not proven: no real model has run the new writer prompts or the cold read;
 everything here was built and tested with mock providers. Whether the longer
 study format holds viewers is a reasoned bet until several are published.
 
-Full check: see the verification note.
-
-Verification:
+Verification (2026-12-27, on the finished branch, mock providers): lint, types and
+formatting clean. Packages: schemas 1604, timeline 498, providers 2663, cost 42,
+case-finder 168, ui-tokens 30, db 802 and compositions 395, all passed. Web:
+6,028 of 6,029; the one failure, `visual-assets.test.ts` "stores a data: image
+under the type it names", expects two parallel uploads to finish in a fixed order,
+passes alone, and is not touched by this change. Browser tests: 200 of 200, on a
+fresh database with `apps/web/.next` cleared first. A run on a cache left by an
+earlier one answered 404 for every channel page.
 
 After release (the owner's steps). The Vercel deploy carries all of it: no
 migration, no `deploy:remotion`, no broker redeploy. Do not schedule the five
