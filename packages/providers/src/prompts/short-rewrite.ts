@@ -6,7 +6,7 @@ import {
 } from '@boom-busters/schemas'
 import type { PointScript, ShortFormat, TeaserScript } from '@boom-busters/schemas'
 import type { LLMTaskRequest } from '../llm/types'
-import { lastPartOf, parsePointScript } from './point-script'
+import { POINTS_AWAY_ISSUE, lastPartOf, parsePointScript, pointsAway } from './point-script'
 import { STORY_LAST_LINE, STUDY_LAST_PART, STUDY_OPENING_RULES } from './point-script-formats'
 import { ignoreRepairs } from './repair'
 import type { Note } from './repair'
@@ -38,6 +38,24 @@ interface RewriteParagraph {
   text: string
   chapterIndex: number
   phase?: string
+}
+
+/**
+ * Whether the paragraph at `target` is a bridge paragraph heard before the last
+ * line. Only a formatted Short tells them apart: with no format the loop rules
+ * are read as they always were.
+ */
+function isEarlierBridge(
+  paragraphs: readonly RewriteParagraph[],
+  target: number,
+  format: ShortFormat | undefined,
+): boolean {
+  const paragraph = paragraphs[target]
+  return (
+    format !== undefined &&
+    paragraph?.phase === 'bridge' &&
+    paragraph !== lastPartOf(paragraphs, format)
+  )
 }
 
 /** What binds a rewritten opening or last part, by the Short's format. */
@@ -84,7 +102,11 @@ export function buildShortRewriteRequest(input: {
         : 'Rewrite the whole script. You may change how the paragraphs are divided, within the rules above.'
 
   const targetPhase = target !== null ? current.paragraphs[target]?.phase : undefined
-  const phaseRule = phaseRuleFor(targetPhase, input.format)
+  // The rule for the last line is not said of a paragraph heard before it.
+  const phaseRule =
+    target !== null && isEarlierBridge(current.paragraphs, target, input.format)
+      ? null
+      : phaseRuleFor(targetPhase, input.format)
   const sources = input.format === undefined ? 'the chapters' : 'the chapters and the claims'
 
   return {
@@ -179,10 +201,14 @@ export function parsePointRewrite(
   // rewrite; a whole rewrite is held to both, except a hook or loop paragraph
   // it leaves word for word, which the owner may have written.
   const phase = input.target === null ? null : input.current[input.target]?.phase
+  // An earlier bridge paragraph is not held to the last-line check, which would
+  // read the owner's own last line and could refuse the rewrite for it.
+  const earlier =
+    input.target !== null && isEarlierBridge(input.current, input.target, input.format)
   const script = parsePointScript(text, input.chapterCount, note, {
     checkLength: false,
     checkHook: input.target === null || phase === 'hook',
-    checkLoop: input.target === null || phase === 'bridge',
+    checkLoop: input.target === null || (phase === 'bridge' && !earlier),
     ...(input.target === null
       ? {
           keptHook: input.current.find((p) => p.phase === 'hook')?.text,
@@ -193,6 +219,11 @@ export function parsePointRewrite(
   })
   const issue = rewriteShapeIssue(input.current, script.paragraphs, input.target, false)
   if (issue) throw new ValidationError(issue, { field: 'point rewrite' })
+  if (earlier && pointsAway(script.paragraphs[input.target!]!.text)) {
+    throw new ValidationError(`The point script is not usable: ${POINTS_AWAY_ISSUE}`, {
+      field: 'point rewrite',
+    })
+  }
   const spliced = spliceRewrite(input.current, script.paragraphs, input.target, false)
   // Decision 499: a whole rewrite is held to the length a first draft is; a
   // one-paragraph rewrite only when it makes an already long script longer,

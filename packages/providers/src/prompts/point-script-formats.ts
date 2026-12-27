@@ -1,6 +1,6 @@
 import { shortPhaseWindows, shortRulesFor } from '@boom-busters/schemas'
 import type { BibleInUse, ReadingLevel, ShortFormat } from '@boom-busters/schemas'
-import { scriptRules } from './script'
+import { readingRule, scriptRules } from './script'
 import { STORY_HOOK_RULES, shortHookFormulas } from './short-hooks'
 import { shortTellingRules } from './short-telling'
 
@@ -34,20 +34,26 @@ export const STUDY_LAST_PART = `what the result says about the viewer. It ends o
 export const STORY_LAST_LINE = `the last thing heard, on a complete sentence. It closes the story. It may echo the opening, as a whole sentence of its own. It never names the full video, the channel, a link, a comment or the description, and asks for nothing.`
 
 /** What both formats hold to, after the film's rules and over them. */
-function shortOwnRules(format: ShortFormat): string {
+function shortOwnRules(format: ShortFormat, readingLevel: ReadingLevel | undefined): string {
   const study = format === 'study'
-  return `The rules above were written for the films. Use them for how a sentence is told. Where these disagree with the Short's own rules, the Short's own rules win. In particular:
+  return `The rules before "The Short you are writing" were written for the films. Use them for how a sentence is told. Where these disagree with the Short's own rules, the Short's own rules win: they are everything from "The Short you are writing" on. In particular:
 - The length and the phases are the ones given here. A Short has no chapters, outline, hand-off, withholding or close. Where a rule above speaks of a film or a chapter, read it as this Short when it is about how a sentence is told, and drop it when it is about how a film is built. The chapters in the message are source material only.
 - No stage directions: write nothing in square brackets, neither [pause] nor a tone of voice. Punctuation is the only pacing.
 - Invent no scene, and never borrow the film's own running scene, the everyday moment it opens on and returns to.${
     study
       ? `
   The last part may speak to the viewer about their own life in general words, as the model script does. That is not the summing-up banned above.
-- The ban above on rhetorical questions does not cover an opening question the Short answers.`
+- The ban above on rhetorical questions does not cover an opening question the Short answers.
+- A finding keeps its standing and is told as what happened in that study, never as settled for everyone. Saying who ran the study is always allowed, whatever the rule on naming sources says. Neither needs a sentence of its own about what is unproven.`
       : `
   A last line that echoes the opening is not the summing-up banned above.`
   }
-- No correlation figure is spoken at all, whatever a rule above says about saying one. Say how closely two things matched, in words. A percentage may be said in a form people can picture ("about seven times in ten").
+- No correlation figure is spoken at all, whatever a rule above says about saying one. Say how closely two things matched, in words. A percentage may be said in a form people can picture ("about seven times in ten").${
+    readingRule(readingLevel) === ''
+      ? ''
+      : `
+- The reading level's sentence limits still apply. The app does not measure this Short by chapter, so ignore the sentence that says it does.`
+  }
 
 Whatever else:
 - Nothing is mentioned before it is introduced: no clips, group, person, deal or meeting the Short has not set up itself.
@@ -87,6 +93,7 @@ Where a passage of the channel's sets the scene before the result, these rules w
 
 ## The model script
 This is the telling to copy: one study set up, tested and brought home in the five parts. Copy how it is told, and never copy its subject or its wording. If your study is the same one, take every fact from your own chapters and claims and tell it afresh.
+Copy its order and how much it explains; the sentence rules above still apply to your own words.
 
 ${STUDY_MODEL_SCRIPT}`
 }
@@ -131,7 +138,7 @@ ${instructions}
 
 ## The Short's own rules
 
-${shortOwnRules(format)}
+${shortOwnRules(format, readingLevel)}
 - Each paragraph carries the chapterIndex whose part of the story it draws from, so the edit can show that chapter's visuals behind it.
 
 ${answer}`

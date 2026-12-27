@@ -435,3 +435,48 @@ describe('a rewrite with a format', () => {
     expect(parse).toThrow(/complete sentence/)
   })
 })
+
+describe('a rewrite of an earlier bridge paragraph, with a format', () => {
+  // Two bridge paragraphs; the owner's last one stops part-way.
+  const owned: PointScript['paragraphs'] = [
+    ...pointParagraphs('old').slice(0, 4),
+    { phase: 'bridge', text: 'This is the earlier bridge paragraph.', chapterIndex: 2 },
+    { phase: 'bridge', text: 'so the next time you', chapterIndex: 2 },
+  ]
+  const reworded = (text: string) => owned.map((p, at) => (at === 4 ? { ...p, text } : p))
+  const rewrite = (text: string) =>
+    parsePointRewrite(answer(reworded(text)), {
+      current: owned,
+      target: 4,
+      chapterCount: 3,
+      format: 'study',
+    })
+  const ask = (target: number) =>
+    buildShortRewriteRequest({
+      base,
+      current: { title: 'Old title', paragraphs: owned },
+      note: '',
+      target,
+      keepShape: false,
+      format: 'study',
+    }).messages.at(-1)!.content as string
+
+  it("is not refused for the owner's unfinished last line", () => {
+    expect(rewrite('A sharper earlier paragraph.')[4]!.text).toBe('A sharper earlier paragraph.')
+  })
+
+  it('is still refused for pointing away from the Short', () => {
+    for (const text of [
+      'The full story is on the channel.',
+      'The details are in the description.',
+      'See the link in the comments.',
+    ]) {
+      expect(() => rewrite(text)).toThrow(/points away from the Short/)
+    }
+  })
+
+  it('is not called the last line', () => {
+    expect(ask(4)).not.toContain('The rewritten paragraph is "What it means"')
+    expect(ask(5)).toContain('The rewritten paragraph is "What it means"')
+  })
+})

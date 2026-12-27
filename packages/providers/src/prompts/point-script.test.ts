@@ -530,3 +530,43 @@ describe('mockPointScript with a format', () => {
     })
   }
 })
+
+describe("the Short's own rules where the film's rules clash", () => {
+  const STANDING = 'A finding keeps its standing'
+
+  it('settles standing against attribution for a study only', () => {
+    const study = formatted('study').system!
+    expect(study).toContain(STANDING)
+    expect(study).toContain('Saying who ran the study is always allowed')
+    expect(study.indexOf(STANDING)).toBeGreaterThan(study.indexOf('## The Short you are writing'))
+    expect(formatted('story').system).not.toContain(STANDING)
+  })
+
+  it("calls only the rules before the Short's own section the film's", () => {
+    for (const format of ['study', 'story'] as const) {
+      const { system } = formatted(format)
+      expect(system).toContain('The rules before "The Short you are writing" were written for')
+      expect(system).not.toContain('The rules above were written for the films')
+    }
+  })
+
+  it('keeps the sentence rules over the model script', () => {
+    const { system } = formatted('study')
+    expect(system).toContain('Copy its order and how much it explains')
+    expect(system).toContain('sentence rules above still apply to your own words')
+  })
+
+  it('keeps the reading level and drops its chapter measuring, when there is one', () => {
+    for (const format of ['study', 'story'] as const) {
+      expect(formatted(format).system).toContain("The reading level's sentence limits still apply")
+    }
+    const without = buildPointScriptRequest({
+      bible: money,
+      caseTitle: 'Wirecard',
+      point,
+      chapters,
+      format: 'story',
+    })
+    expect(without.system).not.toContain("The reading level's sentence limits")
+  })
+})

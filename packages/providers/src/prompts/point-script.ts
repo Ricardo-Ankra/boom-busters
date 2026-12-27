@@ -176,11 +176,19 @@ export function fullVideoSentences(text: string): number {
 const LOOP_POINTER =
   /\b(?:link(?:ed)?\s+(?:below|in|video)|in the (?:comments?|description)|comments? below|description|subscribe|pinned comments?|check the comments)\b/i
 
+/** Whether a paragraph sends the viewer somewhere else: the full video, a link or the channel. */
+export const pointsAway = (text: string): boolean =>
+  fullVideoSentences(text) > 0 || LOOP_POINTER.test(text)
+
+/** What a formatted Short's writer is told when it does. */
+export const POINTS_AWAY_ISSUE =
+  'the last line points away from the Short; end on the story itself, naming no full video, link or channel'
+
 /**
  * The paragraph the last-line rules read. A formatted Short's is the last one
  * heard; a Short with no format keeps reading its first loop paragraph.
  */
-export function lastPartOf<P extends { phase: string }>(
+export function lastPartOf<P extends { phase?: string }>(
   paragraphs: readonly P[],
   format: ShortFormat | undefined,
 ): P | undefined {
@@ -258,11 +266,11 @@ export function parsePointScript(
   const loop = lastPartOf(parsed.data.paragraphs, format)
   const loopKept = loop !== undefined && loop.text.trim() === options.keptLoop?.trim()
   if (loop && options.checkLoop !== false && !loopKept) {
-    if (fullVideoSentences(loop.text) > 0 || LOOP_POINTER.test(loop.text)) {
+    if (pointsAway(loop.text)) {
       issues.push(
         format === undefined
           ? 'the loop points away from the Short; end on a line that runs back into the hook'
-          : 'the last line points away from the Short; end on the story itself, naming no full video, link or channel',
+          : POINTS_AWAY_ISSUE,
       )
     }
     const unfinished = format === undefined ? null : lastLineIssue(loop.text)
