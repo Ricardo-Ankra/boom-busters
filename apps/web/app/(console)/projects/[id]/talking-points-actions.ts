@@ -101,6 +101,17 @@ async function claimPoints(
   return won ? () => claimShortsCheckpoint(db, project.id, { from: to, to: from }) : null
 }
 
+/** Remove the replaced Shorts; answers why they are all still there, or null. */
+async function removeReplaced(projectId: string, keep: readonly string[]): Promise<string | null> {
+  try {
+    const [held] = (await removeReplacedPointShorts(db, projectId, keep)).inTheWay
+    return held === undefined ? null : `"${held}" is now waiting to upload, scheduled or on YouTube`
+  } catch (error) {
+    console.error('[talking-points] could not remove the replaced Shorts', error)
+    return 'the database did not answer'
+  }
+}
+
 export async function approveTalkingPoints(
   projectId: string,
   version: number,
@@ -122,6 +133,9 @@ export async function approveTalkingPoints(
   // Approving a set the Shorts were not built from removes them, so what is in
   // the way is asked before anything is stamped or sent.
   const offered = await latestTalkingPointSet(db, projectId)
+  // True when built point Shorts stand outside this set: only then is there
+  // anything to remove.
+  let replacing = false
   if (offered?.version === version) {
     // Already approved, with Shorts built from it: there is nothing to approve,
     // and taking a failed send back would strip the approval they stand on.
@@ -142,7 +156,7 @@ export async function approveTalkingPoints(
           'Keep the current Shorts instead.',
       }
     }
-    const replacing = (await listShorts(db, projectId)).some(
+    replacing = (await listShorts(db, projectId)).some(
       (short) => short.kind === 'point' && !(short.pointId && keep.includes(short.pointId)),
     )
     if (replacing && (await anyLive(projectId, SHORT_RUNNERS))) {
@@ -200,31 +214,36 @@ export async function approveTalkingPoints(
 
   // Last, so nothing is lost while the new set could still fail to start. If
   // the removal cannot run whole, the approval is taken back: the old Shorts
-  // all stand, the new set waits to be approved, and the runs just requested
-  // find their points unapproved and do nothing.
-  let kept: string | null = null
-  try {
-    const removal = await removeReplacedPointShorts(
-      db,
+  // all stand and the new set waits to be approved. A run just requested that
+  // has not loaded its point yet finds it unapproved and does nothing. One
+  // that already has will still write its script, and pay for it, and keep it
+  // as a draft the next approval of that point reuses. A draft is no Short: no
+  // screen lists it or counts it.
+  if (replacing) {
+    const kept = await removeReplaced(
       projectId,
       points.map((point) => point.id),
     )
-    if (removal.inTheWay.length > 0) {
-      kept = `"${removal.inTheWay[0]}" is now scheduled or on YouTube`
-    }
-  } catch (error) {
-    console.error('[talking-points] could not remove the replaced Shorts', error)
-    kept = 'the database did not answer'
-  }
-  if (kept) {
-    await unstampTalkingPointSet(db, projectId, version)
-    await backToPoints()
-    refresh(projectId)
-    return {
-      ok: false,
-      error:
-        `The current Shorts were not removed, because ${kept}. ` +
-        'The new talking points are still here.',
+    if (kept) {
+      try {
+        await unstampTalkingPointSet(db, projectId, version)
+        await backToPoints()
+      } catch (error) {
+        console.error('[talking-points] could not take the approval back', error)
+        return {
+          ok: false,
+          error:
+            'The current Shorts were not removed, and the approval may have gone through. ' +
+            'Reload the page before you press anything else.',
+        }
+      }
+      refresh(projectId)
+      return {
+        ok: false,
+        error:
+          `The current Shorts were not removed, because ${kept}. ` +
+          'The new talking points are still here.',
+      }
     }
   }
   refresh(projectId)

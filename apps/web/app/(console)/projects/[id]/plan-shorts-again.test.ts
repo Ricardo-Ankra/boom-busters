@@ -33,6 +33,7 @@ import { talkingPointsRunner } from '@/inngest/functions/talking-points-runner'
 import { forgetRunRows } from '@/inngest/middleware/run-mirror'
 import { db } from '@/lib/db'
 import { shortsModel } from '@/lib/shorts-review'
+import { talkingPointsModel } from '@/lib/talking-points-review'
 import {
   approveTalkingPoints,
   keepCurrentShorts,
@@ -52,6 +53,7 @@ vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 // The real helpers. The removal can be made to fail, and the channel can be
 // read as one whose films explain.
 const removalFails = vi.hoisted(() => ({ on: false }))
+const unstampFails = vi.hoisted(() => ({ on: false }))
 const science = vi.hoisted(() => ({ on: false }))
 vi.mock('@boom-busters/db', async (importOriginal) => {
   const actual = await importOriginal<typeof Db>()
@@ -60,6 +62,10 @@ vi.mock('@boom-busters/db', async (importOriginal) => {
     removeReplacedPointShorts: (...args: Parameters<typeof actual.removeReplacedPointShorts>) => {
       if (removalFails.on) throw new Error('the database went away')
       return actual.removeReplacedPointShorts(...args)
+    },
+    unstampTalkingPointSet: (...args: Parameters<typeof actual.unstampTalkingPointSet>) => {
+      if (unstampFails.on) throw new Error('the database went away')
+      return actual.unstampTalkingPointSet(...args)
     },
     channelForProject: async (...args: Parameters<typeof actual.channelForProject>) => {
       const channel = await actual.channelForProject(...args)
@@ -164,6 +170,7 @@ describeDb('plan these Shorts again', () => {
     vi.clearAllMocks()
     send.mockResolvedValue(undefined)
     removalFails.on = false
+    unstampFails.on = false
     science.on = false
     await seed(db)
     await truncateRunMirror(db)
@@ -272,6 +279,42 @@ describeDb('plan these Shorts again', () => {
         error: 'Could not reach Inngest to propose new talking points.',
       })
       expect(await state()).toEqual(['publish', 'failed', 'review'])
+    })
+  })
+
+  describe('a Short whose upload is waiting its turn', () => {
+    const words = 'The Short "Point 2 title" is waiting to upload'
+
+    /** As the publish runner leaves a deferred upload: a draft, an error and a wait. */
+    async function deferred(shortId: string) {
+      const record = await ensurePublishRecord(db, 'short', shortId)
+      await updatePublishRecord(db, record.id, {
+        publishAt: new Date(Date.now() - 60_000),
+        error: { message: 'YouTube takes no more uploads today.' },
+        metadata: { uploadWaitsUntil: new Date(Date.now() + 600_000).toISOString() },
+      })
+    }
+
+    it('is named so by the button and by the refusal', async () => {
+      const { rows } = await finished()
+      await deferred(rows[1]!.id)
+
+      const refusal = `${words}, so these Shorts cannot be planned again.`
+      expect((await shortsModel(db, projectId)).replanBlocked).toBe(refusal)
+      expect(await planShortsAgain(projectId)).toEqual({ ok: false, error: refusal })
+      expect(send).not.toHaveBeenCalled()
+    })
+
+    it('is named so when the approval asks', async () => {
+      const { rows } = await finished()
+      const next = await proposed()
+      await deferred(rows[1]!.id)
+
+      expect(await approveTalkingPoints(projectId, next.version)).toEqual({
+        ok: false,
+        error: `${words}, so the current Shorts cannot be removed. Keep the current Shorts instead.`,
+      })
+      expect(await titles()).toHaveLength(3)
     })
   })
 
@@ -421,6 +464,76 @@ describeDb('plan these Shorts again', () => {
         expect(await keepCurrentShorts(projectId)).toEqual({ ok: true })
       },
     )
+  })
+
+  it('a script written for a set that was taken back counts for nothing once kept', async () => {
+    await finished()
+    const next = await proposed()
+    removalFails.on = true
+    expect((await approveTalkingPoints(projectId, next.version)).ok).toBe(false)
+    // A script run that had loaded its point before the take-back stores a draft.
+    const draft = await insertShort(db, {
+      projectId,
+      title: 'Written too late',
+      segmentRef: { chapterId: 'c', fromParagraph: 0, toParagraph: 0 },
+      kind: 'point',
+      pointId: next.points[0]!.id,
+    })
+    expect((await talkingPointsModel(db, projectId)).replacing).toBe(3)
+
+    expect(await keepCurrentShorts(projectId)).toEqual({ ok: true })
+
+    expect(await titles()).not.toContain(draft.title)
+    const screen = await shortsModel(db, projectId)
+    expect(screen.shorts).toHaveLength(3)
+    expect(screen.replanBlocked).toBeNull()
+  })
+
+  it('does not count a stray draft as a Short to plan again', async () => {
+    const points = [point(1)]
+    await set(points)
+    await insertShort(db, {
+      projectId,
+      title: 'Half written',
+      segmentRef: { chapterId: 'c', fromParagraph: 0, toParagraph: 0 },
+      kind: 'point',
+      pointId: points[0]!.id,
+    })
+    await park('shorts', 'awaiting_review', 'review')
+
+    expect(await planShortsAgain(projectId)).toEqual({
+      ok: false,
+      error: 'There are no Shorts to plan again.',
+    })
+  })
+
+  it('says to reload when the approval cannot be taken back', async () => {
+    await finished()
+    const next = await proposed()
+    removalFails.on = true
+    unstampFails.on = true
+
+    expect(await approveTalkingPoints(projectId, next.version)).toEqual({
+      ok: false,
+      error:
+        'The current Shorts were not removed, and the approval may have gone through. ' +
+        'Reload the page before you press anything else.',
+    })
+    expect(await titles()).toHaveLength(3)
+  })
+
+  it('removes nothing, and so cannot fail at it, on a first approval', async () => {
+    const points = [point(1), point(2), point(3)]
+    const row = await set(points)
+    await setProjectStage(db, projectId, {
+      stage: 'shorts',
+      stageStatus: 'awaiting_review',
+      shortsPhase: 'points',
+    })
+    removalFails.on = true
+
+    expect(await approveTalkingPoints(projectId, row.version)).toEqual({ ok: true })
+    expect(await state()).toEqual(['shorts', 'running', 'scripts'])
   })
 
   it('walks the first use: five old Shorts on a science film become a study set of three', async () => {

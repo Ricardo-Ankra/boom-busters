@@ -6,6 +6,7 @@ import { createDb } from './client'
 import { FIXTURE_PROJECT_ID, fixtureCase, fixtureProject } from './fixtures'
 import { addNotice, listProjectNotices } from './notices'
 import { claimShortsReplan, getProject, setProjectStage } from './projects'
+import { ensureRun, truncateRunMirror } from './runs'
 import { ensurePublishRecord, getPublishRecord, updatePublishRecord } from './publish'
 import { cases, projects, publishRecords, renders, scripts, shorts } from './schema'
 import {
@@ -492,6 +493,65 @@ suite('planning a film\u2019s Shorts again', () => {
       'Slotted',
       'Queued',
     ])
+  })
+
+  const MINUTE = 60_000
+  const waits = (offset: number) => ({
+    metadata: { uploadWaitsUntil: new Date(Date.now() + offset).toISOString() },
+  })
+  const error = { message: 'YouTube takes no more uploads today.' }
+
+  const liveUpload = (of = projectId) =>
+    ensureRun(db, { inngestRunId: newId(), functionName: 'publish-runner', projectId: of })
+
+  it('a deferred upload is in the way while its wait is ahead, whatever error it carries', async () => {
+    const row = await short('Deferred', { pointId: 'p1' })
+    await record(row.id, { publishAt: new Date(Date.now() - HOUR), error, ...waits(10 * MINUTE) })
+    expect(await pointShortsInTheWay(db, projectId)).toEqual([
+      { shortId: row.id, title: 'Deferred', status: 'draft' },
+    ])
+    expect(await removeReplacedPointShorts(db, projectId, ['new1'])).toEqual({
+      removed: 0,
+      inTheWay: ['Deferred'],
+    })
+  })
+
+  it('a deferred upload whose wait has passed, with its error, is not', async () => {
+    const row = await short('Given up', { pointId: 'p1' })
+    await record(row.id, { publishAt: new Date(Date.now() + HOUR), error, ...waits(-MINUTE) })
+    expect(await pointShortsInTheWay(db, projectId)).toEqual([])
+  })
+
+  it('a Publish now waiting its turn is in the way for a quarter of an hour', async () => {
+    const fresh = await short('Just pressed', { pointId: 'p1' })
+    await record(fresh.id, { publishAt: new Date(Date.now() - 14 * MINUTE) })
+    const old = await short('Long ago', { pointId: 'p2' })
+    await record(old.id, { publishAt: new Date(Date.now() - 16 * MINUTE) })
+    expect((await pointShortsInTheWay(db, projectId)).map((row) => row.title)).toEqual([
+      'Just pressed',
+    ])
+  })
+
+  it('and for as long as an upload of this project is running', async () => {
+    await truncateRunMirror(db)
+    const waiting = await short('Waiting its turn', { pointId: 'p1' })
+    await record(waiting.id, { publishAt: new Date(Date.now() - HOUR) })
+    const refused = await short('Refused', { pointId: 'p2' })
+    await record(refused.id, { publishAt: new Date(Date.now() - HOUR), error })
+    const other = newId()
+    await db.insert(projects).values({ ...fixtureProject, id: other })
+    await liveUpload(other)
+    expect(await pointShortsInTheWay(db, projectId)).toEqual([])
+
+    await liveUpload()
+    expect((await pointShortsInTheWay(db, projectId)).map((row) => row.title)).toEqual([
+      'Waiting its turn',
+    ])
+    expect(await removeReplacedPointShorts(db, projectId, ['new1'])).toEqual({
+      removed: 0,
+      inTheWay: ['Waiting its turn'],
+    })
+    await truncateRunMirror(db)
   })
 
   it('an excerpt or a teaser is never in the way, and kept points are not asked about', async () => {

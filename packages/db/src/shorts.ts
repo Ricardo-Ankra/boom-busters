@@ -2,6 +2,7 @@ import {
   and,
   asc,
   desc,
+  exists,
   eq,
   inArray,
   isNotNull,
@@ -12,7 +13,7 @@ import {
   sql,
 } from 'drizzle-orm'
 import type { Database } from './client'
-import { notices, publishRecords, scripts, shorts, talkingPointSets } from './schema'
+import { notices, publishRecords, runs, scripts, shorts, talkingPointSets } from './schema'
 import type { Tx } from './publish-lock'
 import type { ShortRow } from './schema'
 import { POINT_POOL_MAX, POINT_WORK } from '@boom-busters/schemas'
@@ -104,10 +105,17 @@ export async function deleteShorts(db: Database, ids: readonly string[]): Promis
  * The point Shorts that may not be removed, because YouTube holds them or is
  * about to. Removing one would leave its video with nothing pointing to it.
  *
- * A draft counts once its upload is on its way (a slot still ahead, or a run
- * asleep on the daily budget): the owner has pressed Schedule, and removing it
- * would drop that upload without a word. A draft whose upload was refused, or
- * whose slot has passed, is going nowhere and does not count.
+ * A draft counts while its upload is still to happen: removing it would drop
+ * that upload without a word. The publish runner sleeps on a deferred upload
+ * with `uploadWaitsUntil` ahead, and on a retry or a spent YouTube quota it
+ * writes an error beside it, so the wait counts whatever the error says.
+ *
+ * With no wait and no error, a run holds the record: the slot is ahead, or it
+ * has just passed (Publish now stores this moment) and the one upload at a
+ * time has not reached it. That counts for a quarter of an hour, since the run
+ * mirror can lag, and for as long as an upload of this project is running. A
+ * refused upload carries its error and does not count, nor does a passed slot
+ * that nothing is running for.
  *
  * `keepPointIds` leaves out the Shorts a removal would not touch anyway.
  */
@@ -116,12 +124,29 @@ export async function pointShortsInTheWay(
   projectId: string,
   keepPointIds: readonly string[] = [],
 ): Promise<{ shortId: string; title: string; status: string }[]> {
+  const uploadIsRunning = exists(
+    db
+      .select({ one: sql`1` })
+      .from(runs)
+      .where(
+        and(
+          eq(runs.projectId, projectId),
+          eq(runs.functionName, 'publish-runner'),
+          inArray(runs.status, ['running', 'awaiting_gate']),
+        ),
+      ),
+  )
   const onItsWay = and(
     eq(publishRecords.status, 'draft'),
-    isNull(publishRecords.error),
     or(
-      sql`${publishRecords.publishAt} > now()`,
       sql`(${publishRecords.metadata} ->> 'uploadWaitsUntil')::timestamptz > now()`,
+      and(
+        isNull(publishRecords.error),
+        or(
+          sql`${publishRecords.publishAt} > now() - interval '15 minutes'`,
+          and(isNotNull(publishRecords.publishAt), uploadIsRunning),
+        ),
+      ),
     ),
   )
   return db
