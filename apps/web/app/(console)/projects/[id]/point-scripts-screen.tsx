@@ -67,15 +67,24 @@ const isDirty = (card: PointScriptCard, typed: Record<string, Edit> | undefined)
     return edit !== undefined && !sameWords(edit.text, paragraph.text)
   })
 
-/** Typed words whose paragraph a rewrite elsewhere has removed or moved to another part. */
+/**
+ * Typed words that a change made elsewhere (a rewrite in another tab, say) has
+ * left without a place: their paragraph is gone, moved to another part, or now
+ * says something that is neither what they were typed over nor what was typed.
+ * Laid over such a paragraph, a save would undo the change unseen.
+ */
 function stranded(
   card: PointScriptCard,
   typed: Record<string, Edit> | undefined,
 ): [string, Edit][] {
-  const there = new Set(card.paragraphs.map((paragraph, index) => keyOf(index, paragraph.phase)))
-  return Object.entries(typed ?? {}).filter(
-    ([key, edit]) => !there.has(key) && !sameWords(edit.text, edit.base),
+  const there = new Map(
+    card.paragraphs.map((paragraph, index) => [keyOf(index, paragraph.phase), paragraph.text]),
   )
+  return Object.entries(typed ?? {}).filter(([key, edit]) => {
+    if (sameWords(edit.text, edit.base)) return false
+    const now = there.get(key)
+    return now === undefined || (!sameWords(now, edit.base) && !sameWords(now, edit.text))
+  })
 }
 
 export function PointScriptsScreen({
@@ -262,11 +271,16 @@ function ScriptCard({
     text,
     chapterIndex,
   }))
-  const texts = card.paragraphs.map(
-    (paragraph, index) => typed?.[keyOf(index, paragraph.phase)]?.text ?? paragraph.text,
-  )
   const lost = stranded(card, typed)
-  const dirty = isDirty(card, typed)
+  const lostKeys = new Set(lost.map(([key]) => key))
+  // Stranded words are shown apart, never in the box they were typed in.
+  const placed = Object.fromEntries(
+    Object.entries(typed ?? {}).filter(([key]) => !lostKeys.has(key)),
+  )
+  const texts = card.paragraphs.map(
+    (paragraph, index) => placed[keyOf(index, paragraph.phase)]?.text ?? paragraph.text,
+  )
+  const dirty = isDirty(card, placed)
   const shortId = card.shortId
 
   return (
@@ -371,7 +385,11 @@ function ScriptCard({
                     value={texts[index] ?? ''}
                     rows={3}
                     maxLength={400}
-                    disabled={frozen}
+                    // Off while a save is on its way: words added then would be
+                    // neither the old ones nor the saved ones, and be stranded.
+                    disabled={
+                      frozen || pressed === 'save' || lostKeys.has(keyOf(index, paragraph.phase))
+                    }
                     onChange={(event) =>
                       onType(keyOf(index, paragraph.phase), paragraph.text, event.target.value)
                     }

@@ -230,6 +230,49 @@ describe('PointScriptsScreen', () => {
     expect(approve()).toBeEnabled()
   })
 
+  it('keeps typed words apart when their paragraph was rewritten elsewhere', async () => {
+    const user = userEvent.setup()
+    const view = render(screenOf([card(1)]))
+    await user.type(article(1).getByRole('textbox', { name: 'Hook' }), ' More.')
+
+    // The same five parts, with another tab's words in the one typed in.
+    const rewritten = paragraphs(1).map((p, i) =>
+      i === 0 ? { ...p, text: 'Rewritten elsewhere.' } : p,
+    )
+    view.rerender(screenOf([card(1, { paragraphs: rewritten })]))
+
+    const hook = article(1).getByRole('textbox', { name: 'Hook' })
+    expect(hook).toHaveValue('Rewritten elsewhere.')
+    // Typing here would take the stranded words' place, so it waits for Discard.
+    expect(hook).toBeDisabled()
+    expect(article(1).getByText(/rewritten since you typed/)).toBeInTheDocument()
+    expect(article(1).getByText(/hook paragraph in full\. More\./)).toBeInTheDocument()
+    expect(article(1).queryByRole('button', { name: 'Save the script' })).toBeNull()
+    expect(approve()).toBeDisabled()
+    await user.click(article(1).getByRole('button', { name: 'Discard my words' }))
+    expect(hook).toBeEnabled()
+    expect(hook).toHaveValue('Rewritten elsewhere.')
+    expect(approve()).toBeEnabled()
+  })
+
+  it("strands nothing while the owner's own save is on its way", async () => {
+    const user = userEvent.setup()
+    savePointScript.mockReturnValue(new Promise(() => {}))
+    const view = render(screenOf([card(1)]))
+    const hook = article(1).getByRole('textbox', { name: 'Hook' })
+    await user.clear(hook)
+    await user.type(hook, 'Saved words here.')
+    await user.click(article(1).getByRole('button', { name: 'Save the script' }))
+
+    // Words added now would be neither the old ones nor the ones being saved.
+    await user.type(hook, ' And more.')
+    const saved = paragraphs(1).map((p, i) => (i === 0 ? { ...p, text: 'Saved words here.' } : p))
+    view.rerender(screenOf([card(1, { paragraphs: saved })]))
+
+    expect(article(1).queryByText(/rewritten since you typed/)).toBeNull()
+    expect(article(1).getByRole('textbox', { name: 'Hook' })).toHaveValue('Saved words here.')
+  })
+
   it('keeps Approve off while a script is being written', () => {
     render(screenOf([card(1), writing(2)], { busy: true }))
 
