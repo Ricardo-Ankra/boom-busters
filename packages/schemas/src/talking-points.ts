@@ -4,10 +4,12 @@ import {
   CropFocusSchema,
   PointShotMotionSchema,
   SHORT_PHASES,
-  SHORT_RULES,
+  ShortFormatSchema,
   ShortPhaseSchema,
   ShortTypeSchema,
+  shortRulesFor,
 } from './short-rules'
+import type { ShortFormat } from './short-rules'
 import { countWords } from './script'
 import { SHORT_PICTURES } from './settings'
 import type { ShortPictures } from './settings'
@@ -35,6 +37,10 @@ const talkingPointFields = {
   /** The name of the Short hook formula the hook draft follows; empty when none. */
   hookFormula: z.string().max(80).default(''),
   order: z.number().int().min(1),
+  /** The format the point was proposed for; absent on a set from before there were two. */
+  format: ShortFormatSchema.optional(),
+  /** A study point's study in one line: who ran it and what it tested. */
+  study: z.string().min(5).max(200).optional(),
 }
 
 /** What a model returns: a point before it has an identity. */
@@ -52,25 +58,44 @@ function normaliseQuestion(question: string): string {
     .trim()
 }
 
+/** The format of a set: its first point's, as one proposal is written in one format. */
+export function talkingPointSetFormat(
+  points: readonly { format?: ShortFormat }[],
+): ShortFormat | undefined {
+  return points[0]?.format
+}
+
 /** Empty when the set is a usable proposal; otherwise one plain sentence per problem. */
 export function talkingPointSetIssues(
   points: readonly TalkingPointDraft[],
   chapterCount: number,
+  format?: ShortFormat,
 ): string[] {
   const issues: string[] = []
   const n = points.length
-  if (n < SHORT_RULES.pointsMin || n > SHORT_RULES.pointsMax) {
-    issues.push(
-      `${n} talking points; the set needs ${SHORT_RULES.pointsMin} to ${SHORT_RULES.pointsMax}`,
-    )
+  const { pointsMin, pointsMax } = shortRulesFor(format)
+  if (n < pointsMin || n > pointsMax) {
+    issues.push(`${n} talking points; the set needs ${pointsMin} to ${pointsMax}`)
   }
   if (
     points.some((p) => [...p.sourceChapters, ...p.bridgeChapters].some((c) => c >= chapterCount))
   ) {
     issues.push(`a chapter index points past the last chapter (${chapterCount} chapters)`)
   }
-  if (new Set(points.map((p) => p.type)).size < 2) {
+  // A study set is told apart by its studies, so one type, or one point, is fine.
+  if (format !== 'study' && new Set(points.map((p) => p.type)).size < 2) {
     issues.push('the points need at least two different types')
+  }
+  if (format === 'study') {
+    for (const p of points) {
+      if (p.study === undefined) issues.push(`point ${p.order} does not name its study`)
+    }
+    const studies = points.flatMap((p) =>
+      p.study === undefined ? [] : [normaliseQuestion(p.study)],
+    )
+    if (new Set(studies).size < studies.length) {
+      issues.push('two points use the same study')
+    }
   }
   const questions = points.map((p) => normaliseQuestion(p.question))
   if (new Set(questions).size < questions.length) {
@@ -91,9 +116,11 @@ export function talkingPointSetIssues(
   return issues
 }
 
+/** A text's sentences, split after the stop and any quote or bracket closing on it. */
+const sentencesOf = (text: string): string[] => text.trim().split(/(?<=[.!?]["'\u201d\u2019)]*)\s+/)
+
 /** The hook paragraph's first sentence, as the hook rules read it. */
-const firstSentence = (text: string): string =>
-  text.trim().split(/(?<=[.!?]["'\u201d\u2019)]*)\s+/)[0] ?? ''
+const firstSentence = (text: string): string => sentencesOf(text)[0] ?? ''
 
 const HOOK_DATE =
   /^(?:(?:in|on|by|since|back in)\s+)?(?:(?:january|february|march|april|may|june|july|august|september|october|november|december)\b|(?:1[89]|20)\d{2}\b)/i
@@ -121,6 +148,56 @@ export function hookIssues(hookText: string): string[] {
   if (first.replace(/["'\u201d\u2019)\]]+$/, '').endsWith('?'))
     issues.push("the hook's first sentence is a question; make it a statement")
   return issues
+}
+
+const OPENING_SENTENCES_MAX = 2
+const OPENING_WORDS_MAX = 30
+/**
+ * The words and figures that say something was measured without saying what was
+ * judged: a listener who has not seen the film asks "scores of what?".
+ */
+const OPENING_MEASURE =
+  /\b(?:scores|scored|ratings|accuracy|correlation)\b|\bpoint (?:zero|oh|one|two|three|four|five|six|seven|eight|nine)\b|\b0?\.\d/i
+
+/**
+ * What is wrong with the opening of a Short of this format. A study's opening is
+ * read whole, because it may take two sentences and be a question; a story, and
+ * a Short with no format, keep the hook rules. Model answers only.
+ */
+export function shortOpeningIssues(text: string, format: ShortFormat | undefined): string[] {
+  if (format !== 'study') return hookIssues(text)
+  const issues: string[] = []
+  const opening = text.trim()
+  const sentences = sentencesOf(opening).length
+  if (sentences > OPENING_SENTENCES_MAX) {
+    issues.push(`the opening runs ${sentences} sentences; keep it to two or fewer`)
+  }
+  const words = countWords(opening)
+  if (words > OPENING_WORDS_MAX) {
+    issues.push(`the opening runs ${words} words; keep it to ${OPENING_WORDS_MAX} or fewer`)
+  }
+  if (HOOK_DATE.test(opening)) {
+    issues.push('the opening starts on a date; open on what was tested or found')
+  }
+  const hedge = HOOK_HEDGE.exec(opening)
+  if (hedge) {
+    issues.push(
+      `the opening hedges ("${hedge[0]}"); move the source to the subject or a later sentence`,
+    )
+  }
+  const measure = OPENING_MEASURE.exec(opening)
+  if (measure) issues.push(`the opening says "${measure[0]}"; say what was judged, in words`)
+  return issues
+}
+
+/**
+ * Why a Short's last line does not end on a finished sentence, or null. A line
+ * that trails off to run into the opening reads as a cut-off.
+ */
+export function lastLineIssue(text: string): string | null {
+  const end = text.trim().replace(/["'\u201d\u2019)\]]+$/, '')
+  if (/[.!?]$/.test(end) && !end.endsWith('...')) return null
+  return 'the last line stops part-way; end it on a complete sentence'
 }
 
 export const PointScriptParagraphSchema = z.object({
@@ -166,19 +243,37 @@ export function pointScriptWords(paragraphs: readonly { text: string }[]): numbe
  * runtime, or null (decision 500). Thrown from a parse, so the writer is told
  * and asked once more; the owner's own edits are never refused for it.
  */
-export function pointScriptLengthIssue(paragraphs: readonly { text: string }[]): string | null {
+export function pointScriptLengthIssue(
+  paragraphs: readonly { text: string }[],
+  format?: ShortFormat,
+): string | null {
+  const rules = shortRulesFor(format)
   const words = pointScriptWords(paragraphs)
-  if (words <= SHORT_RULES.wordsRefuseAbove) return null
+  if (words <= rules.wordsRefuseAbove) return null
   return (
     `the script is ${words} words, too long for a Short of about ` +
-    `${Math.round(SHORT_RULES.runtimeTargetMs / 1000)} s: write ${SHORT_RULES.wordsMin} to ` +
-    `${SHORT_RULES.wordsMax} words by cutting a beat from the delivery, not by squeezing every sentence`
+    `${Math.round(rules.runtimeTargetMs / 1000)} s: write ${rules.wordsMin} to ` +
+    `${rules.wordsMax} words by cutting a beat from the delivery, not by squeezing every sentence`
   )
 }
+
+/**
+ * What the cold read made of a script: a model reads it with no film in front of
+ * it and lists what a first-time listener could not follow. `edited` marks a
+ * script changed since, so the list is no longer about these words.
+ */
+export const ColdReadSchema = z.object({
+  state: z.enum(['clear', 'open', 'skipped', 'edited']),
+  open: z.array(z.string().max(300)).max(8),
+})
+export type ColdRead = z.infer<typeof ColdReadSchema>
 
 export const PointScriptRecordSchema = PointScriptSchema.extend({
   scriptVersion: z.number().int().min(1),
   pointId: UlidSchema,
+  /** The format the script was written under, so it is always judged by those rules. */
+  format: ShortFormatSchema.optional(),
+  coldRead: ColdReadSchema.optional(),
 })
 export type PointScriptRecord = z.infer<typeof PointScriptRecordSchema>
 
@@ -206,6 +301,8 @@ export const PointVoiceParagraphSchema = z.object({
   sourceR2Key: z.string().min(1).optional(),
   sourceDurationMs: z.number().int().positive().optional(),
   sourceWordTimings: z.array(WordTimingSchema).nullable().optional(),
+  /** The vendor's take ended mid-sound twice, so its end was faded out. */
+  clippedEnd: z.literal(true).optional(),
 })
 export type PointVoiceParagraph = z.infer<typeof PointVoiceParagraphSchema>
 
