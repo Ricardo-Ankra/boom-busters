@@ -201,6 +201,8 @@ describe('TalkingPointsScreen', () => {
     await user.click(screen.getByRole('button', { name: 'Approve talking points' }))
 
     expect(approveTalkingPoints).toHaveBeenCalledWith(PROJECT, 3)
+    // The press starts the writing of the scripts; nothing is built yet.
+    expect(toast).toHaveBeenCalledWith({ title: 'Writing the scripts' })
   })
 
   it('Redo talking points sends the note and clears the box', async () => {

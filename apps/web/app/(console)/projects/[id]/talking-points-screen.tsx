@@ -48,7 +48,7 @@ export function TalkingPointsScreen({
   // A study set has no types, so the example note must not speak of them.
   const studies = model.points.some((point) => point.study !== null)
   const approve = () =>
-    act(() => approveTalkingPoints(projectId, model.version), 'Building the Shorts', 'approve')
+    act(() => approveTalkingPoints(projectId, model.version), 'Writing the scripts', 'approve')
 
   return (
     <div className="flex flex-col gap-4">
