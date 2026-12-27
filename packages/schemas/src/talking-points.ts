@@ -154,6 +154,20 @@ const OPENING_SENTENCES_MAX = 2
 const OPENING_WORDS_MAX = 30
 /** A title's full stop, which does not end a sentence. */
 const TITLE_STOP = /\b(Dr|Mr|Mrs|Ms|Prof|St)\./g
+/** An initialism such as "U.S.", whose stops end no sentence either. */
+const INITIALISM = /\b(?:[A-Z]\.){2,}/g
+
+/**
+ * How many sentences a study's opening is, as a listener hears them. A piece
+ * that starts in lower case carries the one before it on, as after a quoted
+ * question: '"Is this person kind?" they were asked.'
+ */
+function openingSentences(opening: string): number {
+  const stopless = opening
+    .replace(TITLE_STOP, '$1')
+    .replace(INITIALISM, (initialism) => initialism.replaceAll('.', ''))
+  return sentencesOf(stopless).filter((piece, at) => at === 0 || !/^[a-z]/.test(piece)).length
+}
 /**
  * The words and figures that say something was measured without saying what was
  * judged: a listener who has not seen the film asks "scores of what?". A
@@ -171,7 +185,7 @@ export function shortOpeningIssues(text: string, format: ShortFormat | undefined
   if (format !== 'study') return hookIssues(text)
   const issues: string[] = []
   const opening = text.trim()
-  const sentences = sentencesOf(opening.replace(TITLE_STOP, '$1')).length
+  const sentences = openingSentences(opening)
   if (sentences > OPENING_SENTENCES_MAX) {
     issues.push(`the opening runs ${sentences} sentences; keep it to two or fewer`)
   }

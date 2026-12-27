@@ -458,6 +458,20 @@ describe('shortOpeningIssues, a study', () => {
     expect(shortOpeningIssues(`${opening} They agreed.`, 'study')).toHaveLength(1)
   })
 
+  it('ends no sentence at an initialism or inside a quoted question', () => {
+    for (const opening of [
+      'U.S. students watched a silent teacher. They judged her warmth at once.',
+      'Students in the U.K. Biobank study saw one face. They trusted it at once.',
+      '"Is this person kind?" they were asked. The clip was silent.',
+    ]) {
+      expect(shortOpeningIssues(opening, 'study')).toEqual([])
+      // Two real sentences and a third are still one too many.
+      expect(shortOpeningIssues(`${opening} Nobody knew.`, 'study')).toEqual([
+        'the opening runs 3 sentences; keep it to two or fewer',
+      ])
+    }
+  })
+
   it('holds a story and a Short with no format to the hook rules', () => {
     for (const text of ['Is this a question?', good]) {
       expect(shortOpeningIssues(text, 'story')).toEqual(hookIssues(text))
