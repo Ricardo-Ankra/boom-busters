@@ -52,6 +52,18 @@ describe('compileShortMaster', () => {
     }
   })
 
+  it('leaves the film’s own beat between paragraphs', () => {
+    const { narration } = compiled()
+    expect(narration[1]!.startMs - (narration[0]!.startMs + narration[0]!.durationMs)).toBe(700)
+  })
+
+  it('holds the last picture 500 ms past the last word', () => {
+    const master = compiled()
+    const last = master.narration.at(-1)!
+    const slot = master.slots.at(-1)!
+    expect(slot.startMs + slot.durationMs).toBe(last.startMs + last.durationMs + 500)
+  })
+
   it('starts each shot on its word and ends it where the next begins', () => {
     const input = pointFixtureInput()
     const timeline = compileShortMaster(input)

@@ -50,7 +50,7 @@ describe('short rules', () => {
       graphicsOnlyMax: 8,
       pointsMin: 3,
       pointsMax: 5,
-      paragraphGapMs: 150,
+      paragraphGapMs: 700,
       kenburnsIntensity: 0.3,
     })
     expect(SHORT_PHASES).toEqual(['hook', 'stakes', 'delivery', 'resolution', 'bridge'])

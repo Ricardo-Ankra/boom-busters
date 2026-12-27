@@ -150,6 +150,7 @@ function card(overrides: Partial<ShortCardModel> = {}): ShortCardModel {
     relatedLinkChecked: false,
     kind: 'excerpt',
     pointId: null,
+    format: null,
     chapterTitle: 'The audit',
     fromParagraph: 1,
     toParagraph: 2,

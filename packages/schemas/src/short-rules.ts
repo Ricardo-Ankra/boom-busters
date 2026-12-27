@@ -112,7 +112,11 @@ export const SHORT_RULES = {
   graphicsOnlyMax: 8,
   pointsMin: 3,
   pointsMax: 5,
-  paragraphGapMs: 150,
+  /**
+   * The film's own beat between paragraphs. At 150 a join was heard as 240 ms,
+   * less than the pause between two sentences inside a paragraph.
+   */
+  paragraphGapMs: 700,
   kenburnsIntensity: 0.3,
 } as const
 

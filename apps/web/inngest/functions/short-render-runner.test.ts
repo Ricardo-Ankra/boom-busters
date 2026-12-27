@@ -330,7 +330,8 @@ describeDb('short-render-runner', () => {
         // too, so the Short ends on its own pictures and the loop line.
         expect(uploaded.overlays).toEqual([])
         const narrationEnd = Math.max(...own.narration.map((n) => n.startMs + n.durationMs))
-        expect(timelineDurationMs(uploaded)).toBe(narrationEnd)
+        // The last picture holds 500 ms past the last word.
+        expect(timelineDurationMs(uploaded)).toBe(narrationEnd + 500)
         // The Short's own narration, not a slice of the project master.
         expect(uploaded.narration).toHaveLength(5)
       },

@@ -918,7 +918,7 @@ describeDb('point studio actions', () => {
     })
 
     it('keeps a cut over 55 s but renders it only on Render anyway (decision 500)', async () => {
-      // Five paragraphs of 12 s each: about 60.6 s with the gaps.
+      // Five paragraphs of 12 s each: 63.3 s with the gaps and the hold.
       const script = PointScriptRecordSchema.parse((await stored()).pointScript)
       await updateShort(db, shortId, {
         pointVoice: voiceFor(script.paragraphs, script.scriptVersion, 12_000),
@@ -930,7 +930,7 @@ describeDb('point studio actions', () => {
       expect(held).toEqual({
         ok: false,
         error:
-          'The cut is saved. This Short runs 60.6 s, over the 55 s a Short may run. Tighten the script in the studio, or press Render anyway to render it as it is.',
+          'The cut is saved. This Short runs 63.3 s, over the 55 s a Short may run. Tighten the script in the studio, or press Render anyway to render it as it is.',
       })
       const row = await stored()
       expect(TimelineSchema.safeParse(row.sourceTimeline).success).toBe(true)

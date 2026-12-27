@@ -1,5 +1,12 @@
-import { CARD_SLOT_TYPES, SHORT_PHASES, SHORT_RULES, countWords } from '@boom-busters/schemas'
-import type { ShortPhase, ShortPictures, Timeline } from '@boom-busters/schemas'
+import {
+  CARD_SLOT_TYPES,
+  SHORT_PHASES,
+  SHORT_RULES,
+  countWords,
+  shortRulesFor,
+  timelineDurationMs,
+} from '@boom-busters/schemas'
+import type { ShortFormat, ShortPhase, ShortPictures, Timeline } from '@boom-busters/schemas'
 
 /**
  * A compiled point Short measured against the rule book (playbook Shorts spec
@@ -44,9 +51,15 @@ export function checkShortRules(input: {
    */
   pictures?: ShortPictures
   newGraphicCount?: number
+  /** The format stored on the script; absent keeps the numbers from before there were two. */
+  format?: ShortFormat
 }): RuleFinding[] {
   const { timeline, paragraphs, newImageCount, pictures, newGraphicCount = 0 } = input
-  const rules = SHORT_RULES
+  const { format } = input
+  const rules = { ...SHORT_RULES, ...shortRulesFor(format) }
+  // A format names its parts in the studio's words; a Short without one keeps the old wording.
+  const part = (phase: ShortPhase): string =>
+    format === undefined ? `The ${phase}` : `"${shortRulesFor(format).labels[phase]}"`
   const findings: RuleFinding[] = []
 
   // Words, over the script the voice read.
@@ -68,10 +81,12 @@ export function checkShortRules(input: {
   const narrationEndMs = segments.reduce((end, s) => Math.max(end, s.endMs), 0)
 
   if (segments.length > 0) {
-    if (narrationEndMs < rules.runtimeMinMs || narrationEndMs > rules.runtimeMaxMs) {
+    // The runtime is the whole Short, the hold included; phases and pace are about the words.
+    const runtimeMs = timelineDurationMs(timeline)
+    if (runtimeMs < rules.runtimeMinMs || runtimeMs > rules.runtimeMaxMs) {
       findings.push({
         rule: 'runtime',
-        message: `The Short runs ${seconds(narrationEndMs)}; the rule book wants ${limit(rules.runtimeMinMs)} to ${limit(rules.runtimeMaxMs)}`,
+        message: `The Short runs ${seconds(runtimeMs)}; the rule book wants ${limit(rules.runtimeMinMs)} to ${limit(rules.runtimeMaxMs)}`,
       })
     }
 
@@ -97,7 +112,7 @@ export function checkShortRules(input: {
       findings.push({
         rule: 'phase-timing',
         phase,
-        message: `The ${phase} runs ${seconds(endMs)}; the rule book wants it done by ${limit(byMs)}`,
+        message: `${part(phase)} runs ${seconds(endMs)}; the rule book wants it done by ${limit(byMs)}`,
       })
     }
   }
@@ -111,7 +126,7 @@ export function checkShortRules(input: {
       findings.push({
         rule: 'bridge-length',
         phase: 'bridge',
-        message: `The bridge runs ${seconds(lengthMs)}; the rule book wants ${limit(rules.bridgeMinMs)} to ${limit(rules.bridgeMaxMs)}`,
+        message: `${part('bridge')} runs ${seconds(lengthMs)}; the rule book wants ${limit(rules.bridgeMinMs)} to ${limit(rules.bridgeMaxMs)}`,
       })
     }
   }
@@ -122,7 +137,15 @@ export function checkShortRules(input: {
     const isGraphic = slot.payload.kind === 'graphic-code'
     const isCard = (CARD_SLOT_TYPES as readonly string[]).includes(slot.type)
     const maxMs = isGraphic ? Infinity : isCard ? rules.cardShotMaxMs : rules.shotMaxMs
-    if (slot.durationMs > maxMs) {
+    // The last picture's hold after the words is not time the rule book counts against it.
+    const holdMs =
+      index === lastShot
+        ? Math.min(
+            SHORT_RULES.endHoldMs,
+            Math.max(0, slot.startMs + slot.durationMs - narrationEndMs),
+          )
+        : 0
+    if (slot.durationMs - holdMs > maxMs) {
       findings.push({
         rule: 'shot-length',
         shotIndex: index,

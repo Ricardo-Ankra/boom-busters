@@ -208,6 +208,7 @@ export function pointFindings(
     paragraphs: script.data.paragraphs,
     ...pointRuleCounts(plan.data, fetches.success ? fetches.data : null, pictures),
     pictures,
+    ...(script.data.format ? { format: script.data.format } : {}),
   })
 }
 
@@ -271,8 +272,9 @@ export async function pointStudioModel(
     }
   }
   const estimatedRuntimeMs = Math.round(
+    // With the hold, so the studio's length gate reads what the render's does.
     layout
-      ? layout.narrationEndMs
+      ? layout.narrationEndMs + SHORT_RULES.endHoldMs
       : (words / ((SHORT_RULES.wpmMin + SHORT_RULES.wpmMax) / 2)) * 60_000,
   )
   const estimatedRuntimeSec = Math.round(estimatedRuntimeMs / 1000)
@@ -299,7 +301,11 @@ export async function pointStudioModel(
       const startOf = (at: number): number =>
         at === 0 ? 0 : (layout!.words[planShots[at]!.startWord]?.startMs ?? 0)
       const start = startOf(index)
-      const end = index === planShots.length - 1 ? layout.narrationEndMs : startOf(index + 1)
+      // The last picture holds past the last word, as the compiler lays it.
+      const end =
+        index === planShots.length - 1
+          ? layout.narrationEndMs + SHORT_RULES.endHoldMs
+          : startOf(index + 1)
       return { startMs: start, durationMs: Math.max(0, end - start) }
     }
     // The voice is not the script's: the stored cut is the last honest clock.

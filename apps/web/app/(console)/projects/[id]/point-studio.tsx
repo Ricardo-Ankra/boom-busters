@@ -3,7 +3,12 @@
 import * as React from 'react'
 import { useRouter } from 'next/navigation'
 import { ImagePlus, Loader2, PenLine, RefreshCw, Save, Search, X } from 'lucide-react'
-import { SHORT_PHASE_WINDOWS, SHORT_RULES, cropObjectPosition } from '@boom-busters/schemas'
+import {
+  SHORT_PHASE_WINDOWS,
+  SHORT_RULES,
+  cropObjectPosition,
+  shortRulesFor,
+} from '@boom-busters/schemas'
 import type { CropFocus, PointShotMotion, ShortPhase } from '@boom-busters/schemas'
 import { ConfirmButton } from '@/components/confirm-button'
 import { Button } from '@/components/ui/button'
@@ -151,7 +156,8 @@ export function PointStudio({
   // Decision 499: a stored script over the rule book's words or runtime is
   // offered Tighten, one press to a reviewed proposal at about 45 s.
   // Exact milliseconds, the number the server's gate reads.
-  const overLength = overShortLength(studio.estimatedRuntimeMs)
+  const format = short.format ?? undefined
+  const overLength = overShortLength(studio.estimatedRuntimeMs, format)
   const runsLong = studio.words > SHORT_RULES.wordsMax || overLength
 
   return (
@@ -473,7 +479,7 @@ export function PointStudio({
             confirmLabel="Cut it and start the render"
             consequence={
               (overLength
-                ? `The voice runs ${formatRuntime(studio.estimatedRuntimeMs)}, over the ${SHORT_RULES.runtimeMaxMs / 1000} s a Short may run; Tighten is the way to 45 s. `
+                ? `The voice runs ${formatRuntime(studio.estimatedRuntimeMs)}, over the ${shortRulesFor(format).runtimeMaxMs / 1000} s a Short may run; Tighten is the way to 45 s. `
                 : '') +
               (staleCount > 0
                 ? 'Some paragraphs are not voiced for the current words yet, so the assemble will refuse until Re-voice has run.'

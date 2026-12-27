@@ -59,7 +59,7 @@ import { requireCompleteBible } from '@/inngest/lib/channel'
 import { callForAnswer } from '@/lib/answer'
 import { completeForProject } from '@/lib/answer-call'
 import { db } from '@/lib/db'
-import { narrationEndMs, overShortLength, shortLengthMessage } from '@/lib/short-length'
+import { overShortLength, shortLengthMessage, shortRuntimeMs } from '@/lib/short-length'
 import { inngest } from '@/inngest/client'
 import { events } from '@/inngest/events'
 import {
@@ -809,6 +809,7 @@ export async function assemblePoint(
       bridge: { label: BRIDGE_LABEL, channelName: channel.name, handle: channel.handle ?? '' },
       ...pointRuleCounts(plan.data, fetches.success ? fetches.data : null, pictures),
       pictures,
+      ...(script.data.format ? { format: script.data.format } : {}),
     })
     await updateShort(db, shortId, {
       sourceTimeline: timeline as unknown as Record<string, unknown>,
@@ -817,7 +818,7 @@ export async function assemblePoint(
       // The old render is a render of the old cut.
       renderId: null,
     })
-    runtimeMs = narrationEndMs(timeline)
+    runtimeMs = shortRuntimeMs(timeline)
   } catch (error) {
     await settlePointWork(db, shortId, null)
     if (error instanceof ValidationError) {
@@ -828,10 +829,13 @@ export async function assemblePoint(
   // Decision 499: a cut over the longest runtime is kept but not rendered
   // without the owner's "Render anyway"; the claim is given back here, as no
   // render runner will.
-  if (!options.overLength && overShortLength(runtimeMs)) {
+  if (!options.overLength && overShortLength(runtimeMs, script.data.format)) {
     await settlePointWork(db, shortId, null)
     revalidatePath(`/projects/${short.projectId}`)
-    return { ok: false, error: `The cut is saved. ${shortLengthMessage(runtimeMs)}` }
+    return {
+      ok: false,
+      error: `The cut is saved. ${shortLengthMessage(runtimeMs, script.data.format)}`,
+    }
   }
   // The `assemble` claim stays held through the send: the render runner gives
   // it back once the render is recorded (a stale one is released by the

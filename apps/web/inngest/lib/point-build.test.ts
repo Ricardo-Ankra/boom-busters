@@ -583,6 +583,32 @@ describe('assemblePointShort', () => {
     expect(Array.isArray(findings)).toBe(true)
   })
 
+  it('judges the findings by the format it is given', () => {
+    const { master: m, script, voice, plan } = builtInputs()
+    const resolved: PointPlanRecord = {
+      ...plan,
+      shots: plan.shots.map((shot) => ({
+        ...shot,
+        slot: shot.slot ?? imageSlot(0, 'boom-busters/stills/new.png'),
+        pending: null,
+      })),
+    }
+    const wordsFinding = (format?: 'study') =>
+      assemblePointShort({
+        master: m,
+        script,
+        voice,
+        plan: resolved,
+        bridge: BRIDGE,
+        newImageCount: 0,
+        ...(format ? { format } : {}),
+      }).findings.find((finding) => finding.rule === 'words')?.message
+
+    // Long enough for a Short with no format, short of a study's 135.
+    expect(wordsFinding()).toBeUndefined()
+    expect(wordsFinding('study')).toContain('135 to 160')
+  })
+
   it('paces a designed graphic split across shots into one, and returns the paced plan', () => {
     const { master: m, script, voice, plan } = builtInputs()
     const graphic: TimelineSlot = {

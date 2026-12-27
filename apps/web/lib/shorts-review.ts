@@ -21,6 +21,7 @@ import {
 } from '@boom-busters/schemas'
 import type {
   Medium,
+  ShortFormat,
   ShortType,
   SlotCandidate,
   TeaserFetchState,
@@ -35,7 +36,7 @@ import {
 } from '@boom-busters/timeline'
 import { pointFindings, pointStudioModel } from '@/lib/point-studio-model'
 import type { PointStudioModel } from '@/lib/point-studio-model'
-import { narrationEndMs } from '@/lib/short-length'
+import { shortRuntimeMs } from '@/lib/short-length'
 import { slotFromTeaserCandidate, teaserCandidateReady } from '@/lib/teaser-fetch'
 import { stillSlotEstimateUsd } from '@/lib/visual-assets'
 
@@ -147,6 +148,8 @@ export interface ShortCardModel {
   relatedLinkChecked: boolean
   /** An excerpt slices the master; a teaser speaks its own narration. */
   kind: 'excerpt' | 'teaser' | 'point'
+  /** A point Short's format, from its stored script; its length is judged by it. */
+  format: ShortFormat | null
   chapterTitle: string | null
   fromParagraph: number
   toParagraph: number
@@ -405,10 +408,10 @@ export async function shortsModel(
         : null
     // A point Short is its whole compiled narration: a rewrite can change
     // the paragraph count without moving the stored segment, and the length
-    // gate reads where the narration ends (decision 500).
+    // gate reads the compiled runtime (decision 500).
     const durationMs =
       row.kind === 'point' && sourceParsed?.success
-        ? narrationEndMs(sourceParsed.data)
+        ? shortRuntimeMs(sourceParsed.data)
         : segmentDurationMs(sourceParsed?.success ? sourceParsed.data : master, row.segmentRef)
     const stale =
       row.kind === 'excerpt' && master !== null && !segmentInMaster(master, row.segmentRef)
@@ -430,6 +433,7 @@ export async function shortsModel(
       relatedLinkChecked: row.relatedLinkChecked,
       kind: row.kind,
       pointId: row.pointId ?? null,
+      format: pointScript?.success ? (pointScript.data.format ?? null) : null,
       chapterTitle: chapterTitles.get(row.segmentRef.chapterId) ?? null,
       fromParagraph: row.segmentRef.fromParagraph,
       toParagraph: row.segmentRef.toParagraph,

@@ -327,7 +327,8 @@ function ShortCard({
   const [description, setDescription] = React.useState(short.description)
   const { current, poll, inFlight } = useShortRenderPoll(short.render)
   // Decision 499: the same number requestShortRender checks.
-  const overLength = short.kind === 'point' && overShortLength(short.durationMs)
+  const format = short.format ?? undefined
+  const overLength = short.kind === 'point' && overShortLength(short.durationMs, format)
 
   const dirty = title !== short.title || description !== short.description
   const failed = current?.status === 'failed'
@@ -573,7 +574,7 @@ function ShortCard({
             the plain Render gives way to Render anyway, the owner's word. */}
         {overLength && short.durationMs !== null && !inFlight ? (
           <p className="text-[13px] text-[var(--color-warning)]">
-            {shortLengthMessage(short.durationMs)}
+            {shortLengthMessage(short.durationMs, format)}
           </p>
         ) : null}
 

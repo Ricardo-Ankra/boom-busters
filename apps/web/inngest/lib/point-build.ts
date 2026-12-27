@@ -46,6 +46,7 @@ import type {
   PointScriptRecord,
   PointVoiceParagraph,
   PointVoiceRecord,
+  ShortFormat,
   ShortPictures,
   SlotCandidate,
   TalkingPoint,
@@ -913,6 +914,8 @@ export function assemblePointShort(input: {
   pictures?: ShortPictures
   /** The Short's graphics, for the rule book's cap in New and in Graphics only. */
   newGraphicCount?: number
+  /** The format stored on the script, so the findings are judged by its rules. */
+  format?: ShortFormat
 }): { timeline: Timeline; findings: RuleFinding[]; plan: PointPlanRecord } {
   const paragraphs = pointParagraphAudio(input.script, input.voice)
   input.plan.shots.forEach((shot, index) => {
@@ -954,6 +957,7 @@ export function assemblePointShort(input: {
     newImageCount: input.newImageCount,
     ...(input.pictures ? { pictures: input.pictures } : {}),
     ...(input.newGraphicCount !== undefined ? { newGraphicCount: input.newGraphicCount } : {}),
+    ...(input.format ? { format: input.format } : {}),
   })
   return { timeline, findings, plan }
 }

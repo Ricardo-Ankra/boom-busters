@@ -170,6 +170,7 @@ function card(studio: PointStudioModel | null = studioModel()): ShortCardModel {
     relatedLinkChecked: false,
     kind: 'point',
     pointId: null,
+    format: null,
     chapterTitle: null,
     fromParagraph: 0,
     toParagraph: 4,

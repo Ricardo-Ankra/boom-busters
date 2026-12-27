@@ -21,6 +21,7 @@ import {
 import {
   BudgetExceededError,
   OutlineSchema,
+  PointScriptRecordSchema,
   serialiseError,
   teaserTextHash,
   TeaserFetchesRecordSchema,
@@ -51,7 +52,7 @@ import { callForAnswer } from '@/lib/answer'
 import { completeForProject } from '@/lib/answer-call'
 import { db } from '@/lib/db'
 import { presignPictureUpload, storePictureUpload } from '@/lib/picture-upload'
-import { narrationEndMs, overShortLength, shortLengthMessage } from '@/lib/short-length'
+import { overShortLength, shortLengthMessage, shortRuntimeMs } from '@/lib/short-length'
 import { slotFromTeaserCandidate } from '@/lib/teaser-fetch'
 import { inngest } from '@/inngest/client'
 import { events } from '@/inngest/events'
@@ -693,9 +694,11 @@ export async function requestShortRender(
 
   if (short.kind === 'point' && options.overLength !== true) {
     const source = TimelineSchema.safeParse(short.sourceTimeline)
-    const runtimeMs = source.success ? narrationEndMs(source.data) : null
-    if (runtimeMs !== null && overShortLength(runtimeMs)) {
-      return { ok: false, error: shortLengthMessage(runtimeMs) }
+    const runtimeMs = source.success ? shortRuntimeMs(source.data) : null
+    const script = PointScriptRecordSchema.safeParse(short.pointScript)
+    const format = script.success ? script.data.format : undefined
+    if (runtimeMs !== null && overShortLength(runtimeMs, format)) {
+      return { ok: false, error: shortLengthMessage(runtimeMs, format) }
     }
   }
 

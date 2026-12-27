@@ -7,6 +7,8 @@ import { describe, expect, it } from 'vitest'
 import { withCaptions } from './caption-style'
 import { compileTimeline } from './compile'
 import { goldenInput } from './compile.test'
+import { compileShortMaster, POINT_CHAPTER_ID } from './point'
+import { pointFixtureInput } from './point.fixture'
 import {
   compileShortTimeline,
   DEFAULT_CTA_TEXT,
@@ -261,5 +263,40 @@ describe('compileShortTimeline', () => {
         music: null,
       }),
     ).toThrow(/materialised URLs/)
+  })
+})
+
+describe('compileShortTimeline and the hold at the end of a point Short', () => {
+  const narrationEnd = (timeline: Timeline) =>
+    Math.max(...timeline.narration.map((segment) => segment.startMs + segment.durationMs))
+  const window = (master: Timeline, toParagraph = master.narration.length - 1) =>
+    compileShortTimeline({
+      master,
+      segmentRef: { chapterId: POINT_CHAPTER_ID, fromParagraph: 0, toParagraph },
+      ending: 'loop',
+      music: null,
+    })
+
+  it('keeps a point Short’s hold', () => {
+    const master = compileShortMaster(pointFixtureInput())
+    const short = window(master)
+    expect(timelineDurationMs(short)).toBe(narrationEnd(master) + 500)
+    expect(short.slots).toEqual(master.slots)
+  })
+
+  it('cuts an excerpt at its narration, as before', () => {
+    const excerpt = chapterOneShort()
+    expect(timelineDurationMs(excerpt)).toBe(narrationEnd(excerpt))
+  })
+
+  it('cuts a window that stops before the last paragraph at its own narration', () => {
+    const short = window(compileShortMaster(pointFixtureInput()), 1)
+    expect(timelineDurationMs(short)).toBe(narrationEnd(short))
+  })
+
+  it('compiles a point master stored before the hold as it did', () => {
+    const old = compileShortMaster(pointFixtureInput())
+    old.slots.at(-1)!.durationMs -= 500
+    expect(timelineDurationMs(window(old))).toBe(narrationEnd(old))
   })
 })

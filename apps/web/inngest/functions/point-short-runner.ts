@@ -28,7 +28,7 @@ import type { Repair } from '@boom-busters/providers'
 import { NonRetriableError } from 'inngest'
 import { db } from '@/lib/db'
 import { recordRepairs, recordSkip } from '@/lib/notices'
-import { narrationEndMs, overShortLength } from '@/lib/short-length'
+import { overShortLength, shortRuntimeMs } from '@/lib/short-length'
 import { inngest } from '../client'
 import { events } from '../events'
 import { markStageFailed, type GateContext } from '../lib/gates'
@@ -339,6 +339,8 @@ export const pointShortRunner = inngest.createFunction(
               newGraphicCount: plan.shots.filter((shot) => shot.graphicBrief !== undefined).length,
             }),
         pictures,
+        // From `load-point`: a run parked before there were formats replays a point without one.
+        ...(point.format ? { format: point.format } : {}),
       })
       const saved = await savePointShort({
         projectId,
@@ -373,14 +375,14 @@ export const pointShortRunner = inngest.createFunction(
       return {
         shortId: saved.shortId,
         findings: findings.length,
-        runtimeMs: narrationEndMs(timeline),
+        runtimeMs: shortRuntimeMs(timeline),
       }
     })
 
     // Decision 499: a Short over the rule book's longest runtime is built but
     // not rendered; its card offers Tighten and "Render anyway". A run parked
     // before this field existed replays without it and renders as it did.
-    const renderHeld = overShortLength(assembled.runtimeMs ?? null)
+    const renderHeld = overShortLength(assembled.runtimeMs ?? null, point.format)
     if (!renderHeld) {
       await step.sendEvent('request-render', [
         events.shortsRenderRequested.create({ projectId, shortId: assembled.shortId }),

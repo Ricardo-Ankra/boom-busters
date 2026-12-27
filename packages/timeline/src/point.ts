@@ -162,7 +162,9 @@ export function compileShortMaster(input: {
   const shown: { slot: TimelineSlot; texts: string[] }[] = []
   const slots = shots.map((shot, index): TimelineSlot => {
     const startMs = starts[index]!
-    const endMs = index === shots.length - 1 ? narrationEndMs : starts[index + 1]!
+    // The last picture holds past the last word, so the Short does not stop dead.
+    const endMs =
+      index === shots.length - 1 ? narrationEndMs + SHORT_RULES.endHoldMs : starts[index + 1]!
     if (endMs <= startMs) {
       throw new ValidationError(
         `shot ${index} would last no time: shots must start on later words`,
