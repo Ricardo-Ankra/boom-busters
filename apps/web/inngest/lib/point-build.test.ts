@@ -2,11 +2,13 @@
 
 import {
   encodeWav,
+  fadeWavEnd,
   mockNarrationPcm,
   mockPointPlan,
   mockPointScript,
 } from '@boom-busters/providers'
 import {
+  BudgetExceededError,
   DEFAULT_SETTINGS,
   FIRST_CHANNEL_IN_USE,
   PAINTED_NO_STOCK_REFUSAL,
@@ -25,7 +27,7 @@ import type {
 } from '@boom-busters/schemas'
 import type * as Db from '@boom-busters/db'
 import { layoutPointNarration } from '@boom-busters/timeline'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type * as PointAnswers from '@/lib/point-answers'
 import {
   assemblePointShort,
@@ -40,6 +42,7 @@ import {
   pointRuleCounts,
   pointVoiceHash,
   voiceOrReusePointParagraph,
+  voicePointParagraph,
 } from './point-build'
 
 /**
@@ -72,15 +75,18 @@ const voiceMocks = vi.hoisted(() => ({
   puts: [] as string[],
   getObjectBytes: vi.fn(),
   putFails: false,
+  storage: 'regenerated' as 'regenerated' | 'r2',
+  bodies: [] as Buffer[],
 }))
 vi.mock('@/lib/tts', () => ({ synthesise: voiceMocks.synthesise }))
 vi.mock('@/lib/storage', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  takeStorage: () => 'regenerated',
+  takeStorage: () => voiceMocks.storage,
   getObjectBytes: voiceMocks.getObjectBytes,
-  putObject: async (key: string) => {
+  putObject: async (key: string, body: Buffer) => {
     if (voiceMocks.putFails) throw new Error('R2 put refused')
     voiceMocks.puts.push(key)
+    voiceMocks.bodies.push(body)
     return { key }
   },
 }))
@@ -1202,6 +1208,186 @@ describe('a Short paragraph at the speed of its film', () => {
       paragraphs: old.paragraphs.map((p) => ({ ...p, speed: 1.15 })),
     }
     expect(pointVoiceHash(fast)).not.toBe(pointVoiceHash(old))
+  })
+})
+
+/** The vendor stops some takes in the middle of a sound, so a clipped one is bought once more. */
+describe('a take that ends mid-sound', () => {
+  const TEXT = 'The auditors could not find the money anywhere in the building.'
+  const asked = { projectId: 'P', shortKey: 'S', scriptVersion: 1, index: 0, text: TEXT }
+  const KEY = pointParagraphIdempotencyKey('P', 'S', 1, 0, TEXT)
+
+  /** A take whose every part names it, so a mix of two takes shows. `endLevel` 0 ends in silence. */
+  function take(word: string, durationMs: number, endLevel: number) {
+    const samples = 24 * durationMs
+    const pcm = Buffer.alloc(samples * 2)
+    for (let i = 0; i < samples; i += 1) {
+      const level = i < samples - 480 ? 8000 : endLevel
+      pcm.writeInt16LE(i % 2 ? level : -level, i * 2)
+    }
+    return {
+      wav: encodeWav(pcm, { sampleRate: 24000 }),
+      pcm,
+      sampleRate: 24000,
+      durationMs,
+      costUsd: 0.01,
+      waveform: [],
+      provider: 'elevenlabs',
+      voiceId: 'v',
+      wordTimings: [{ text: word, startMs: 0, endMs: 300, confidence: 1 }],
+    }
+  }
+  const quiet = take('quiet', 1000, 0)
+  const loud = take('loud', 1100, 4000)
+  const louder = take('louder', 1200, 12_000)
+
+  beforeEach(() => {
+    vi.stubEnv('MOCK_PROVIDERS', '')
+    voiceMocks.synthesise.mockReset()
+    voiceMocks.puts.length = 0
+    voiceMocks.bodies.length = 0
+    voiceMocks.putFails = false
+    voiceMocks.storage = 'r2'
+    dbMocks.channelForProject.mockResolvedValue({
+      ...frozenBible('photograph'),
+      settings: DEFAULT_SETTINGS,
+      format: {},
+    } as never)
+    dbMocks.getProject.mockResolvedValue({ id: 'P', voiceSpeed: null })
+  })
+  afterEach(() => {
+    voiceMocks.storage = 'regenerated'
+  })
+
+  async function voiced() {
+    const out = await voicePointParagraph(asked)
+    if (!out.ok) throw new Error('expected a voiced paragraph')
+    return out
+  }
+  const keys = () => voiceMocks.synthesise.mock.calls.map((call) => call[0].idempotencyKey)
+
+  /** The stored audio, duration and words all came from `kept`. */
+  function expectTake(
+    out: Awaited<ReturnType<typeof voiced>>,
+    kept: ReturnType<typeof take>,
+    wav: Buffer,
+  ) {
+    expect(voiceMocks.bodies).toHaveLength(1)
+    expect(voiceMocks.bodies[0]!.equals(wav)).toBe(true)
+    expect(out.durationMs).toBe(kept.durationMs)
+    expect(out.sourceDurationMs).toBe(kept.durationMs)
+    expect(out.wordTimings).toEqual(kept.wordTimings)
+    expect(out.sourceWordTimings).toEqual(kept.wordTimings)
+  }
+
+  it('keeps a take that ends quietly', async () => {
+    voiceMocks.synthesise.mockResolvedValueOnce(quiet)
+    const out = await voiced()
+    expect(voiceMocks.synthesise).toHaveBeenCalledTimes(1)
+    expect(out.clippedEnd).toBeUndefined()
+    expectTake(out, quiet, quiet.wav)
+  })
+
+  it('buys a clipped take once more and keeps the clean one whole', async () => {
+    voiceMocks.synthesise.mockResolvedValueOnce(loud).mockResolvedValueOnce(quiet)
+    const out = await voiced()
+    expect(keys()).toEqual([KEY, `${KEY}:retake`])
+    expect(out.clippedEnd).toBeUndefined()
+    expectTake(out, quiet, quiet.wav)
+  })
+
+  it.each([
+    ['the first', loud, louder],
+    ['the second', louder, loud],
+  ])('keeps and fades the quieter of two clipped takes, %s', async (_which, first, second) => {
+    voiceMocks.synthesise.mockResolvedValueOnce(first).mockResolvedValueOnce(second)
+    const out = await voiced()
+    expect(voiceMocks.synthesise).toHaveBeenCalledTimes(2)
+    expect(out.clippedEnd).toBe(true)
+    expectTake(out, loud, fadeWavEnd(loud.wav))
+  })
+
+  it.each([
+    [
+      'the budget refuses',
+      new BudgetExceededError({
+        provider: 'elevenlabs',
+        operation: 'tts.elevenlabs',
+        budgetUsd: 1,
+        monthSpendUsd: 1,
+        estimateUsd: 0.01,
+      }),
+    ],
+    ['the vendor fails', new Error('502 from the vendor')],
+  ])('keeps the first take, faded and marked, when %s the retake', async (_why, error) => {
+    voiceMocks.synthesise.mockResolvedValueOnce(loud).mockRejectedValueOnce(error)
+    const out = await voiced()
+    expect(voiceMocks.synthesise).toHaveBeenCalledTimes(2)
+    expect(out.clippedEnd).toBe(true)
+    expectTake(out, loud, fadeWavEnd(loud.wav))
+  })
+
+  it('skips the paragraph when the first take fails, as before', async () => {
+    voiceMocks.synthesise.mockRejectedValue(new Error('502 from the vendor'))
+    const out = await voicePointParagraph(asked)
+    expect(out).toHaveProperty('skipped')
+    expect(voiceMocks.synthesise).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not check the mock voice, which ends mid-tone', async () => {
+    vi.stubEnv('MOCK_PROVIDERS', '1')
+    voiceMocks.synthesise.mockResolvedValue(loud)
+    const out = await voiced()
+    expect(voiceMocks.synthesise).toHaveBeenCalledTimes(1)
+    expect(out.clippedEnd).toBeUndefined()
+    expectTake(out, loud, loud.wav)
+  })
+
+  const storedClipped = {
+    scriptVersion: 1,
+    paragraphs: [
+      {
+        textHash: teaserTextHash(TEXT),
+        r2Key: 'mock://a.wav',
+        durationMs: 6000,
+        wordTimings: null,
+        speed: 1,
+        sourceR2Key: 'mock://a.wav',
+        sourceDurationMs: 6000,
+        sourceWordTimings: null,
+        clippedEnd: true,
+      },
+    ],
+  }
+
+  it.each([
+    ['served again as it is', undefined],
+    ['restretched', 1.15],
+  ])('keeps the mark, and buys nothing, when a stored paragraph is %s', async (_how, speed) => {
+    let row: { id: string; pointVoice: unknown } = { id: 'short-1', pointVoice: storedClipped }
+    dbMocks.shortForPoint.mockImplementation(async () => row)
+    dbMocks.updateShort.mockImplementation(
+      async (_db: unknown, _id: string, patch: { pointVoice?: unknown }) => {
+        row = { ...row, pointVoice: patch.pointVoice }
+      },
+    )
+    dbMocks.channelForProject.mockResolvedValue({
+      ...frozenBible('photograph'),
+      settings: DEFAULT_SETTINGS,
+      format: speed === undefined ? {} : { voiceSpeed: speed },
+    } as never)
+
+    const out = await voiceOrReusePointParagraph({
+      projectId: 'P',
+      pointId: 'S',
+      scriptVersion: 1,
+      index: 0,
+      text: TEXT,
+    })
+
+    expect(out).toMatchObject({ ok: true, speed: speed ?? 1, clippedEnd: true })
+    expect((row.pointVoice as PointVoiceRecord).paragraphs[0]!.clippedEnd).toBe(true)
+    expect(voiceMocks.synthesise).not.toHaveBeenCalled()
   })
 })
 

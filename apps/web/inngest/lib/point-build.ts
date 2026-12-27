@@ -11,12 +11,15 @@ import {
   updateShort,
 } from '@boom-busters/db'
 import {
+  CLIPPED_END_DBFS,
   encodeWav,
+  fadeWavEnd,
   mockNarrationPcm,
   mockPointPlan,
   mockPointScript,
   mockProvidersEnabled,
   NARRATION_SAMPLE_RATE,
+  wavEndLevelDbfs,
 } from '@boom-busters/providers'
 import type {
   PlanLibraryEntry,
@@ -305,6 +308,8 @@ export type PointVoiceResult =
       sourceR2Key?: string
       sourceDurationMs?: number
       sourceWordTimings?: WordTiming[] | null
+      /** Both takes stopped mid-sound, so the one kept was faded out. */
+      clippedEnd?: true
     }
   | { ok: false; gate: Record<string, unknown> }
   | { ok: false; skipped: string }
@@ -325,6 +330,7 @@ export function voicedParagraph(
     ...(spoken.sourceWordTimings !== undefined
       ? { sourceWordTimings: spoken.sourceWordTimings }
       : {}),
+    ...(spoken.clippedEnd ? { clippedEnd: true } : {}),
   }
 }
 
@@ -333,6 +339,38 @@ async function pointVoiceSpeed(projectId: string): Promise<number> {
   const { format } = await channelForProject(db, projectId)
   const project = await getProject(db, projectId)
   return resolveVoiceSpeed(project ?? { voiceSpeed: null }, format)
+}
+
+/**
+ * The take to keep of one paragraph. The voice vendor sometimes stops a take in
+ * the middle of a sound, so such a take is bought once more, through the same
+ * budget check. When both are clipped the quieter one is faded out. The take is
+ * returned whole, so its audio, length and word times always agree. Mock audio
+ * ends mid-tone, so it is not judged.
+ */
+async function takeWithCleanEnd(
+  request: Parameters<typeof synthesise>[0],
+  settings: Parameters<typeof synthesise>[1],
+): Promise<{ narration: Awaited<ReturnType<typeof synthesise>>; clippedEnd?: true }> {
+  const first = await synthesise(request, settings)
+  if (mockProvidersEnabled()) return { narration: first }
+  const firstLevel = wavEndLevelDbfs(first.wav)
+  if (firstLevel <= CLIPPED_END_DBFS) return { narration: first }
+
+  let kept = first
+  try {
+    const second = await synthesise(
+      { ...request, idempotencyKey: `${request.idempotencyKey}:retake` },
+      settings,
+    )
+    const secondLevel = wavEndLevelDbfs(second.wav)
+    if (secondLevel <= CLIPPED_END_DBFS) return { narration: second }
+    if (secondLevel < firstLevel) kept = second
+  } catch {
+    // Refused or failed, the retake never loses the take already paid for;
+    // `clippedEnd` on the paragraph is the record that it was faded.
+  }
+  return { narration: { ...kept, wav: fadeWavEnd(kept.wav) }, clippedEnd: true }
 }
 
 /**
@@ -360,7 +398,7 @@ export async function voicePointParagraph(input: {
   try {
     const { settings } = await channelForProject(db, projectId)
     const speed = await pointVoiceSpeed(projectId)
-    const narration = await synthesise(
+    const { narration, clippedEnd } = await takeWithCleanEnd(
       {
         text,
         idempotencyKey: pointParagraphIdempotencyKey(
@@ -403,6 +441,7 @@ export async function voicePointParagraph(input: {
       sourceR2Key: sourceKey,
       sourceDurationMs: narration.durationMs,
       sourceWordTimings,
+      ...(clippedEnd ? { clippedEnd } : {}),
     }
   } catch (error) {
     if (error instanceof BudgetExceededError) {
@@ -1139,6 +1178,7 @@ export async function voiceOrReusePointParagraph(input: {
         ...(kept.sourceWordTimings !== undefined
           ? { sourceWordTimings: kept.sourceWordTimings }
           : {}),
+        ...(kept.clippedEnd ? { clippedEnd: true as const } : {}),
       }
     }
     // The same words at another speed: restretch the stored source, no vendor call.
@@ -1179,7 +1219,13 @@ async function rederivePointParagraph(input: {
   const sourceKey = kept.sourceR2Key!
   const sourceDurationMs = kept.sourceDurationMs!
   const sourceWordTimings = kept.sourceWordTimings ?? null
-  const source = { sourceR2Key: sourceKey, sourceDurationMs, sourceWordTimings }
+  // The mark travels with the source: its fade was made before it was stored.
+  const source = {
+    sourceR2Key: sourceKey,
+    sourceDurationMs,
+    sourceWordTimings,
+    ...(kept.clippedEnd ? { clippedEnd: true as const } : {}),
+  }
   if (speed === 1) {
     return {
       ok: true,

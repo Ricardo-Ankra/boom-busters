@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { ValidationError } from '@boom-busters/schemas'
+import { wavDataOffset } from './audio'
 import type { PcmStretcher } from './speed'
 
 /** Folder of the ffmpeg binary Remotion packages per platform (the same one @remotion/renderer uses). */
@@ -23,12 +24,7 @@ export function ffmpegBinaryDir(): string {
  * are unknown on a pipe, so find the `data` chunk and take everything after its header.
  */
 export function wavData(wav: Buffer): Buffer {
-  let at = 12
-  while (at + 8 <= wav.length) {
-    if (wav.toString('ascii', at, at + 4) === 'data') return wav.subarray(at + 8)
-    at += 8 + wav.readUInt32LE(at + 4)
-  }
-  throw new Error('ffmpeg output had no WAV data chunk.')
+  return wav.subarray(wavDataOffset(wav))
 }
 
 /** How long one stretch may take before the child is killed. A narration paragraph takes well under a second. */
