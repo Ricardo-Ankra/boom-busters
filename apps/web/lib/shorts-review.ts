@@ -14,6 +14,7 @@ import {
   estimateRenderCostUsd,
   PointScriptRecordSchema,
   PointVoiceRecordSchema,
+  shortRulesFor,
   teaserTextHash,
   TeaserFetchesRecordSchema,
   TeaserScriptRecordSchema,
@@ -147,8 +148,9 @@ export interface PointCardModel {
 /**
  * A point card's notes, recomputed from the stored records on every read, so a
  * saved script (its cold read becomes `edited`) or a paragraph voiced again
- * (its take loses `clippedEnd`) clears them by itself. Paragraphs are stored in
- * phase order, so the number counts down the studio's script from 1.
+ * (its take loses `clippedEnd`) clears them by itself. A faded paragraph is
+ * named as the studio names it: its part's label, numbered when the part has
+ * more than one.
  */
 function pointNotes(script: PointScriptRecord, storedVoice: unknown): string[] {
   const notes: string[] = []
@@ -161,11 +163,19 @@ function pointNotes(script: PointScriptRecord, storedVoice: unknown): string[] {
 
   const voice = PointVoiceRecordSchema.safeParse(storedVoice)
   if (!voice.success || voice.data.scriptVersion !== script.scriptVersion) return notes
+  const { labels } = shortRulesFor(script.format)
   for (const [index, paragraph] of script.paragraphs.entries()) {
     const take = voice.data.paragraphs[index]
     // A take of earlier words is not what the paragraph will be heard as.
     if (!take?.clippedEnd || take.textHash !== teaserTextHash(paragraph.text)) continue
-    notes.push(`Paragraph ${index + 1} stopped mid-sound twice, so its ending was faded.`)
+    const same = script.paragraphs.filter((other) => other.phase === paragraph.phase)
+    const name =
+      same.length < 2
+        ? labels[paragraph.phase]
+        : `${labels[paragraph.phase]} ${same.indexOf(paragraph) + 1}`
+    notes.push(
+      `"${name}" stopped mid-sound twice, so its ending was faded. Change its words and voice it again for a new take.`,
+    )
   }
   return notes
 }

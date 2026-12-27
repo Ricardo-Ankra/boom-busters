@@ -216,11 +216,13 @@ describeDb('pointStudioModel', () => {
     expect(await notesOf()).toEqual(['The first-listener check did not run.'])
   })
 
-  it('names the faded paragraph, counted from 1, until it is voiced again', async () => {
+  it("names the faded part by its format's label, until it is voiced again", async () => {
+    const note = (label: string) =>
+      `"${label}" stopped mid-sound twice, so its ending was faded. Change its words and voice it again for a new take.`
     await storeClipped([2])
-    expect(await notesOf()).toEqual([
-      'Paragraph 3 stopped mid-sound twice, so its ending was faded.',
-    ])
+    expect(await notesOf()).toEqual([note('Delivery')])
+    await storeScript({ format: 'study' })
+    expect(await notesOf()).toEqual([note('The test')])
     await storeClipped([])
     expect(await notesOf()).toEqual([])
   })

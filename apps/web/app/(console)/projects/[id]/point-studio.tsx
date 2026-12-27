@@ -247,7 +247,7 @@ export function PointStudio({
               </div>
               {block.paragraphs.length === 0 ? (
                 <p className="text-[12px] text-[var(--color-text-muted)]">
-                  This script has no {block.phase} paragraph.
+                  This script has no &quot;{rules.labels[block.phase]}&quot; paragraph.
                 </p>
               ) : null}
               {flat.map((paragraph, index) =>

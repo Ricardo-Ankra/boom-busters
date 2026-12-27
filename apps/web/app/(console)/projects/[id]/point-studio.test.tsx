@@ -282,6 +282,19 @@ describe('PointStudio', () => {
     expect(screen.getByRole('button', { name: `Tighten to ${aim} s` })).toBeInTheDocument()
   })
 
+  it('names a missing part by its label, not by its stored phase', () => {
+    renderStudio(
+      studioModel({
+        format: 'study',
+        phases: studioModel().phases.map((block) =>
+          block.phase === 'delivery' ? { ...block, paragraphs: [] } : block,
+        ),
+      }),
+    )
+
+    expect(screen.getByText('This script has no "The test" paragraph.')).toBeInTheDocument()
+  })
+
   it('names the format target when a long cut asks to render anyway', async () => {
     const user = userEvent.setup()
     renderStudio(

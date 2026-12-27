@@ -340,7 +340,7 @@ describe('ShortsScreen', () => {
         pointCard({
           notes: [
             'A first-time listener may not follow: who the two men are',
-            'Paragraph 3 stopped mid-sound twice, so its ending was faded.',
+            '"The test" stopped mid-sound twice, so its ending was faded. Change its words and voice it again for a new take.',
           ],
         }),
       ])
@@ -349,7 +349,9 @@ describe('ShortsScreen', () => {
         screen.getByText('A first-time listener may not follow: who the two men are'),
       ).toBeInTheDocument()
       expect(
-        screen.getByText('Paragraph 3 stopped mid-sound twice, so its ending was faded.'),
+        screen.getByText(
+          '"The test" stopped mid-sound twice, so its ending was faded. Change its words and voice it again for a new take.',
+        ),
       ).toBeInTheDocument()
     })
 
