@@ -183,7 +183,8 @@ const LOOP_POINTER =
  * and each refusal costs a paid call.
  */
 const FORMATTED_POINTERS = [
-  /\b(?:full|whole|longer)\s+video\b/i,
+  /\b(?:full|whole|long|longer|complete)\s+video\b/i,
+  /\b(?:full|long|longer|complete)\s+version\b/i,
   /\bfull\s+(?:story|film|version)\s+is\s+on\b/i,
   /\bthe\s+full\s+(?:film|documentary|episode)\b/i,
   /\bon (?:the|our|this) channel\b/i,
