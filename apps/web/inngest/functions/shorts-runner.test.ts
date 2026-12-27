@@ -246,9 +246,11 @@ describeDb('shorts-runner', () => {
     'at review, with an approved set of three and one built, builds the other two',
     { timeout: 120_000 },
     async () => {
-      await storeApprovedSet()
+      const points = await storeApprovedSet()
       await at('review')
       await builtPointShort(POINT_IDS[0]!)
+      await storeScript(points[1]!)
+      await storeScript(points[2]!)
 
       const { result } = await run()
 
@@ -271,22 +273,67 @@ describeDb('shorts-runner', () => {
   )
 
   it(
-    'at review, asks again for a point whose build was cut off, a draft row with no master',
+    'at review, asks again for points whose builds were cut off, drafts with scripts and no master',
     { timeout: 120_000 },
     async () => {
-      await storeApprovedSet()
+      const points = await storeApprovedSet()
       await at('review')
-      await insertShort(db, {
-        projectId: FIXTURE_PROJECT_ID,
-        title: 'Draft',
-        segmentRef: { chapterId: TEASER_CHAPTER_ID, fromParagraph: 0, toParagraph: 4 },
-        kind: 'point',
-        pointId: POINT_IDS[0]!,
-      })
+      for (const point of points) await storeScript(point)
 
       const { result } = await run()
 
       expect(result).toMatchObject({ outcome: 'builds-requested', requested: 3, kept: 0 })
+      expect(sentEvents().map(({ name }) => name)).toEqual(
+        POINT_IDS.map(() => 'shorts/point.build.requested'),
+      )
+    },
+  )
+
+  it(
+    'at review, sends a point with no script back to the scripts screen and builds nothing',
+    { timeout: 120_000 },
+    async () => {
+      await storeApprovedSet()
+      await at('review')
+      await builtPointShort(POINT_IDS[0]!)
+      await builtPointShort(POINT_IDS[1]!)
+
+      const { result } = await run()
+
+      expect(result).toMatchObject({ outcome: 'scripts-requested', requested: 1 })
+      expect(sentEvents()).toEqual([scriptRequest(POINT_IDS[2]!)])
+      expect(await getProject(db, FIXTURE_PROJECT_ID)).toMatchObject({
+        stageStatus: 'running',
+        shortsPhase: 'scripts',
+      })
+    },
+  )
+
+  it(
+    'still builds when the plan is replayed from before there were script screens',
+    { timeout: 120_000 },
+    async () => {
+      await storeApprovedSet()
+      await at('review')
+      engine = new InngestTestEngine({
+        function: shortsRunner,
+        steps: [
+          {
+            id: 'plan-shorts-stage',
+            handler: () => ({ approved: true, replaced: 0, total: 3, toBuild: [POINT_IDS[2]!] }),
+          },
+        ],
+      })
+
+      const { result } = await run()
+
+      expect(result).toMatchObject({ outcome: 'builds-requested', requested: 1, kept: 2 })
+      expect(sentEvents()).toEqual([
+        {
+          name: 'shorts/point.build.requested',
+          data: { projectId: FIXTURE_PROJECT_ID, pointId: POINT_IDS[2] },
+        },
+      ])
     },
   )
 

@@ -27,10 +27,10 @@ import { markStageFailed } from '../lib/gates'
  * shorts-runner: `project/master.ready` hands the Shorts stage to talking
  * points (playbook Shorts design 3.1 and 3.5). With no approved set it asks
  * the talking-points runner for a proposal, and that runner parks the stage
- * at `points`. With an approved set, a project already at `review` requests one
- * build per approved point that has no Short yet. Before that (study Shorts
- * design) it requests a script per point that has none and leaves the stage at
- * `scripts`, so no voice is bought until the owner has read them. A newer set
+ * at `points`. With an approved set, a project already at `review` whose points
+ * without a Short all have their scripts requests one build for each. Otherwise
+ * (study Shorts design) it requests a script per point that has none and leaves
+ * the stage at `scripts`, so no voice is bought until the owner has read them. A newer set
  * waiting at `points` is left for the owner, and nothing is sent.
  *
  * Re-entry (the master re-rendered, `master.ready` fired again): an approved
@@ -134,7 +134,13 @@ export const shortsRunner = inngest.createFunction(
           return { ...found, toBuild, next: 'points' as const }
         }
       }
-      if (project.shortsPhase === 'review' || toBuild.length === 0) return { ...found, toBuild }
+      // At review a build goes on only for a point whose script is stored.
+      // The build runner would write a missing one, read it cold and buy its
+      // voice and pictures at once, so words nobody read would be paid for:
+      // such a set goes back to the scripts screen, as at any other phase.
+      if (toBuild.length === 0 || (project.shortsPhase === 'review' && toWrite.length === 0)) {
+        return { ...found, toBuild }
+      }
 
       // The phase is set before any request goes out, so the run that finishes
       // last finds the stage it is to settle.
