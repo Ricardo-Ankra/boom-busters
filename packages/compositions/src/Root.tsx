@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 import { AbsoluteFill, Composition } from 'remotion'
 import { gainAt, timelineDurationMs } from '@boom-busters/schemas'
 import type {
@@ -139,6 +139,12 @@ const PAPER_BRAND: BrandKitTokens = {
     semantic: { collapse: '#a63232', recovery: '#4a7c59' },
   },
   look: { ...FIXTURE_BRAND.look, graphicGround: 'paper' },
+}
+
+/** The seal card with its fonts loaded, as the film's own component loads them. */
+function SealCardFixture(props: ComponentProps<typeof CardOverlay>) {
+  loadBrandFonts(props.brand.typography)
+  return <CardOverlay {...props} />
 }
 
 /** The skyline, as a materialised picture card carries it. */
@@ -739,6 +745,32 @@ export function Root() {
           title: "The Money That Wasn't There",
           pictureCard: { number: 2, total: 5, src: PICTURE_CARD_SRC },
           brand: PAPER_BRAND,
+          durationInFrames: 135,
+        }}
+      />
+
+      {/* The seal card (decision 587): a banknote seal holding the number, no picture. */}
+      <Composition
+        id="ChapterCardSealWide"
+        component={SealCardFixture}
+        durationInFrames={135}
+        {...WIDE}
+        defaultProps={{
+          title: "The Money That Wasn't There",
+          sealCard: { number: 2, total: 5 },
+          brand: FIXTURE_BRAND,
+          durationInFrames: 135,
+        }}
+      />
+      <Composition
+        id="ChapterCardSealTall"
+        component={SealCardFixture}
+        durationInFrames={135}
+        {...TALL}
+        defaultProps={{
+          title: "The Money That Wasn't There",
+          sealCard: { number: 2, total: 5 },
+          brand: FIXTURE_BRAND,
           durationInFrames: 135,
         }}
       />

@@ -160,6 +160,9 @@ export function DocumentaryMaster({ timeline }: { timeline: Timeline }) {
                   {...(overlay.kind === 'chapterCard' && overlay.pictureCard !== undefined
                     ? { pictureCard: overlay.pictureCard }
                     : {})}
+                  {...(overlay.kind === 'chapterCard' && overlay.sealCard !== undefined
+                    ? { sealCard: overlay.sealCard }
+                    : {})}
                   brand={brand}
                   durationInFrames={msToFrames(overlay.durationMs, fps)}
                 />

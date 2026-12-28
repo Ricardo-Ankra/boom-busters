@@ -102,6 +102,9 @@ const CASES: SnapshotCase[] = [
   // highlighter across, before the fade out at 3.8 s.
   { id: 'ChapterCardPictureWide', frame: 100, maxDiffRatio: 0.06 },
   { id: 'ChapterCardPictureTall', frame: 100, maxDiffRatio: 0.06 },
+  // The seal card (decision 587), settled: lines whole, words and ticks in.
+  { id: 'ChapterCardSealWide', frame: 85, maxDiffRatio: 0.06 },
+  { id: 'ChapterCardSealTall', frame: 85, maxDiffRatio: 0.06 },
   { id: 'KaraokeCaptionsWide', frame: 20, maxDiffRatio: 0.06 },
   { id: 'KaraokeCaptionsTall', frame: 20, maxDiffRatio: 0.06 },
   { id: 'DocumentaryMaster', frame: 200, maxDiffRatio: 0.06 },

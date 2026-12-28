@@ -8,6 +8,11 @@ export function easeInOut(t: number): number {
   return clamped * clamped * (3 - 2 * clamped)
 }
 
+/** How far through `[fromMs, fromMs + lengthMs]` the clock is, eased, 0 to 1. */
+export function arrived(tMs: number, fromMs: number, lengthMs: number): number {
+  return easeInOut((tMs - fromMs) / lengthMs)
+}
+
 /**
  * The Ken Burns scale at `progress` through a slot. `in` pushes from 1 to
  * 1 + intensity; `out` starts pushed in and settles back. Intensity is the

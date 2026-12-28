@@ -12,8 +12,8 @@ import { frameScale, inkOn, typeStyle, withAlpha } from './brand'
  * CHAPTER_OVERLAP_MS so the slot swap underneath happens while the card is
  * still opaque.
  *
- * This card draws its title only, never a number; the numbered card is
- * `PictureCard` (decision 572). `index` stays in the props
+ * This card draws its title only, never a number; the numbered cards are
+ * `PictureCard` (decision 572) and `SealCard` (decision 587). `index` stays in the props
  * because the preview matches a card to its chapter by it.
  *
  * `TitledCard` is the one presentational function both this card and
