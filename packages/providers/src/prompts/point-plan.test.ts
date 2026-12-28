@@ -350,6 +350,8 @@ describe('New for the Short', () => {
     expect(flat).not.toContain('may be shown twice')
     expect(flat).not.toContain('the same library photo, still or archival picture')
     expect(flat).toContain('Every still is new and shown once')
+    // Decision 588: only a picture is zoomed; a drawn hook moves by itself.
+    expect(flat).toContain('A drawn card or graphic there is "static"')
     expect(flat).toContain(
       'Designed graphics, new ones and the library entries marked (graphic-code)',
     )
@@ -631,6 +633,14 @@ describe('Graphics only (decision 581)', () => {
     expect(flat).toContain('biggest number')
     expect(flat).toContain('main claim')
     expect(flat).toContain('starts at word 0')
+  })
+
+  // Decision 588: a drawing moves by itself and is never zoomed.
+  it('never asks for a zoom, in the request or the mock plan', () => {
+    expect(r.system.toLowerCase()).not.toContain('punch')
+    expect(flat).toContain('"motion": "static"')
+    const planned = mockPointPlan(words, gLibrary, 'graphics', 2)
+    expect(planned.map((shot) => shot.motion)).toEqual(planned.map(() => 'static'))
   })
 
   it('asks for the short settle and not the long hold', () => {

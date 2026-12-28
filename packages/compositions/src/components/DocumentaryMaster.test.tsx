@@ -174,6 +174,27 @@ describe('SlotView punch wrapper (playbook Shorts, spec 4.5)', () => {
     frameState.frame = 0
   })
 
+  it('zooms a clip as well as a still', () => {
+    frameState.frame = 9
+    const slot: TimelineSlot = { ...VIDEO_SLOT, motion: PUNCH_SLOT.motion }
+    expect(scaleOf(renderToStaticMarkup(<SlotView slot={slot} brand={FIXTURE_BRAND} />))).toBe(
+      '1.15',
+    )
+    frameState.frame = 0
+  })
+
+  // Decision 588: a drawing is laid out to its margins and moves by itself.
+  it.each([
+    ['a designed graphic', GRAPHIC_CODE_SLOT],
+    ['a chart', CHART_SLOT],
+  ])('never zooms %s, even when its stored motion is a punch', (_name, drawn) => {
+    frameState.frame = 9
+    const slot: TimelineSlot = { ...drawn, motion: PUNCH_SLOT.motion }
+    const markup = renderToStaticMarkup(<SlotView slot={slot} brand={FIXTURE_BRAND} />)
+    expect(scaleOf(markup)).toBeUndefined()
+    frameState.frame = 0
+  })
+
   it('adds no scaling container to a slot without a punch', () => {
     frameState.frame = 9
     const markup = renderToStaticMarkup(<SlotView slot={IMAGE_SLOT} brand={FIXTURE_BRAND} />)

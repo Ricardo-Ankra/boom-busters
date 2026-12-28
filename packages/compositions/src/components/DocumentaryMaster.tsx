@@ -251,8 +251,13 @@ export function SlotView({ slot, brand }: { slot: TimelineSlot; brand: BrandKitT
   const graded = (child: ReactNode) =>
     grade ? <AbsoluteFill style={{ filter: grade }}>{child}</AbsoluteFill> : child
 
+  // Everything else is drawn: laid out on the whole frame, in motion by itself.
+  const photographic = slot.payload.kind === 'image' || slot.payload.kind === 'video'
+
+  // Only a picture is zoomed (decision 588): the zoom stays on for the whole shot
+  // and pushed a drawing past its margins, into the captions.
   const punch =
-    slot.motion.kind === 'punch'
+    photographic && slot.motion.kind === 'punch'
       ? punchScale(slot.motion.scale, slot.motion.durationMs, (frame / fps) * 1000)
       : undefined
 
@@ -296,7 +301,6 @@ export function SlotView({ slot, brand }: { slot: TimelineSlot; brand: BrandKitT
   // In an end card's frame (decision 481) a photo or clip covers the box by
   // itself; anything laid out on the whole frame keeps the frame's size and
   // is scaled to fit inside the box, whole, on the frame's surface.
-  const photographic = slot.payload.kind === 'image' || slot.payload.kind === 'video'
   const content =
     box === null || photographic ? (
       drawn
@@ -321,8 +325,8 @@ export function SlotView({ slot, brand }: { slot: TimelineSlot; brand: BrandKitT
       {punch === undefined ? (
         content
       ) : (
-        // The punch-in (playbook Shorts, spec 4.5): any payload kind scales
-        // about the frame centre; the opacity wrapper stays outside it.
+        // The punch-in (playbook Shorts, spec 4.5) scales a picture about the
+        // frame centre; the opacity wrapper stays outside it.
         <AbsoluteFill style={{ transform: `scale(${punch})`, transformOrigin: 'center center' }}>
           {content}
         </AbsoluteFill>

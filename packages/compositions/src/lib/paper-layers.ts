@@ -73,7 +73,7 @@ export function paperHtml(colors: Colors): string {
   const layers = paperLayers(colors)
   const [tr, tg, tb] = channels(layers.fibre.tint).map((value) => value / 255)
   return [
-    `<div style="position:absolute;inset:0;background-color:${layers.base}">`,
+    `<div style="position:absolute;inset:0;background-color:${layers.base};will-change:transform">`,
     '<svg width="100%" height="100%" style="position:absolute;inset:0;display:block" aria-hidden="true">',
     '<defs>',
     '<filter id="bb-paper-fibre" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">',

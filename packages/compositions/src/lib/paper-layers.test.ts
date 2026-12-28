@@ -14,4 +14,8 @@ describe('paperHtml', () => {
     expect(html).toContain(`seed="${layers.fibre.seed}"`)
     expect(html).toContain(`stop-color="${layers.vignette.color}"`)
   })
+
+  it('sits on a layer of its own, as PaperGround does (decision 588)', () => {
+    expect(paperHtml(colors)).toMatch(/^<div style="[^"]*will-change:transform/)
+  })
 })

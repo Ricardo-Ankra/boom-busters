@@ -11,6 +11,11 @@ export type { PaperLayers } from './paper-layers'
  * Draws the layers as a filled box. A plain component: no Remotion hooks, so
  * the board's still can render it outside a composition. No blend mode either,
  * which keeps the Player's repaint cost down; the texture is static.
+ *
+ * `willChange` gives the paper a layer of its own. In the drawing's layer the
+ * fibre filter ran again for every tile the drawing moved over, and without a
+ * graphics card (Remotion Lambda has none) Chrome kept tiles of earlier frames on
+ * screen: ghost copies that flickered behind the drawing (decision 588).
  */
 export function PaperGround({ colors }: { colors: Colors }) {
   const layers = paperLayers(colors)
@@ -24,7 +29,14 @@ export function PaperGround({ colors }: { colors: Colors }) {
     number,
   ]
   return (
-    <div style={{ position: 'absolute', inset: 0, backgroundColor: layers.base }}>
+    <div
+      style={{
+        position: 'absolute',
+        inset: 0,
+        backgroundColor: layers.base,
+        willChange: 'transform',
+      }}
+    >
       <svg
         width="100%"
         height="100%"
