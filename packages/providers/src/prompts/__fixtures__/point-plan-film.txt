@@ -14,9 +14,9 @@ Designed graphics, the library entries marked (graphic-code):
 - A graphic shot has no longest time: it runs as long as its figures are being said, then its hold. Pick graphics whose figures the script actually says.
 
 The hook:
-- The first shot starts at word 0, and is the hook picture from the first frame. Give it the "punch" motion, which scales in within the first 1.2 seconds. Use "punch" again only on an emphasis word.
+- The first shot starts at word 0, and is the hook picture from the first frame. When it is a photo, still or clip, give it the "punch" motion, which scales in within the first 1.2 seconds. A drawn card or graphic there is "static": it moves by itself. Use "punch" again only on a picture, on an emphasis word.
 
-Motion, one per shot: "kenburns-in" or "kenburns-out" for every photo, still and archival picture so none sits still; "punch" for the hook and for emphasis; "static" only for a code-drawn card (headline, social, chart, map, graphic) that is being read.
+Motion, one per shot: "kenburns-in" or "kenburns-out" for every photo, still and archival picture so none sits still; "punch" for a hook picture and for emphasis on a picture; "static" for every code-drawn card (headline, social, chart, map, graphic), which is never zoomed.
 
 Reusing the library:
 - Prefer pictures from chapters 0, 1, then the rest of the library.

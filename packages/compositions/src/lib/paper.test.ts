@@ -35,6 +35,14 @@ describe('paper', () => {
     expect(darken('#102030', 1)).toBe('#000000')
   })
 
+  // Decision 588: in the drawing's own layer the fibre filter is worked out again
+  // for every tile the drawing touches, and without a graphics card that leaves
+  // pieces of earlier frames on screen.
+  it('sits on a layer of its own, so a drawing moving over it never redraws it', () => {
+    const markup = renderToStaticMarkup(createElement(PaperGround, { colors }))
+    expect(markup).toMatch(/^<div style="[^"]*will-change:transform/)
+  })
+
   it('two grounds on one page get different filter and gradient ids, and no blend mode', () => {
     const markup = renderToStaticMarkup(
       createElement(

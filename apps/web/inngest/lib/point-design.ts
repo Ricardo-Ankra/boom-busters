@@ -592,7 +592,8 @@ export function keptNotices(
  * A shot whose design could not be made. A graphic made for the Short becomes
  * the still it named to fall back on; the film's graphic keeps the film's
  * design, and a redesign keeps the one it has, saying why. `brief`, when given,
- * stays on the still, so the graphic can be drawn again from it.
+ * stays on the still, so the graphic can be drawn again from it. A still that opens
+ * the Short gets the hook's zoom, which its graphic was planned without (decision 588).
  */
 function fellBack(
   shot: PointPlanShot,
@@ -604,6 +605,7 @@ function fellBack(
     ? {
         ...shot,
         pending: { kind: 'still', prompt: pendingGraphic.fallback },
+        ...(shot.startWord === 0 ? { motion: 'punch' as const } : {}),
         ...(brief ? { graphicBrief: brief } : {}),
         shortDesign: { outcome: 'kept', issue },
       }

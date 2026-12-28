@@ -18070,3 +18070,40 @@ instant-dislike Shorts meanwhile. Before planning them again, have both
 channels' live script rules read for an old loop or Short rule, once you have
 said that a read of the live database is fine. Then press **Plan these Shorts
 again** on that film, and read the scripts before approving them.
+
+## The flicker behind drawn graphics, and no zoom on them (decision 588)
+
+2026-12-28. The owner saw the first graphic of the instant-dislike Shorts jump
+about. In four of the five, faded copies of the drawing flashed behind it in
+blocks of 512 pixels. The later graphics did not show it.
+
+Two causes, both fixed:
+
+- **The paper.** A painted channel's graphics sit on a live noise filter
+  (`feTurbulence`), in the same Chrome layer as the drawing. Each move of the
+  drawing made Chrome work the filter out again for every tile it touched.
+  Remotion Lambda has no graphics card, so Chrome could not keep up and left tiles
+  of earlier frames on screen. `PaperGround` and `paperHtml` now have a layer of
+  their own (`will-change: transform`). The paper looks the same.
+- **The zoom.** The Graphics only planner asked for "punch" on the first shot: a
+  zoom to 1.15 that stays on for the whole shot. It set the fault off in a vertical
+  frame, and it pushed drawings past their margins and into the captions.
+  `SlotView` now zooms only stills and clips, so a stored plan is fixed by
+  rendering it again. The planners no longer ask for the zoom on a drawing, and the
+  "hook has no punch-in" note is only for a hook that is a picture. A still that
+  opens a Short because its graphic could not be drawn is given the zoom.
+
+Measured on the real openings with Lambda's drawing method (`gl: 'swangle'`), each
+frame against the same frame drawn on a graphics card: in a landscape frame with no
+zoom, 57 of 60 and 50 of 60 frames were broken on two drawings (48 of 60 on a
+repeat); with the paper on its own layer, none on four. In a vertical frame with
+both changes, none on four.
+
+No automated test draws the fault itself. It depends on the drawing and on timing:
+the repo's sample drawing and three made for the purpose stayed clean. The tests
+hold the layer and the missing zoom in the markup instead. To look for it again,
+render frames in order with `gl: 'swangle'`; a render on a graphics card, the app's
+preview and a single still all look clean.
+
+Release: the Vercel deploy and `deploy:remotion`. No migration, no broker redeploy.
+A finished video keeps the fault until it is rendered again.

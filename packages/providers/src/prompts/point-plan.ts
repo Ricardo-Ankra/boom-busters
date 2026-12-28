@@ -96,9 +96,9 @@ ${isNew ? 'Designed graphics, new ones and the library entries marked (graphic-c
 - A graphic shot has no longest time: it runs as long as its figures are being said, then its hold. Pick graphics whose figures the script actually says.
 
 The hook:
-- The first shot starts at word 0, and is the hook picture from the first frame. Give it the "punch" motion, which scales in within the first ${seconds(R.hookPunchByMs)} seconds. Use "punch" again only on an emphasis word.
+- The first shot starts at word 0, and is the hook picture from the first frame. When it is a photo, still or clip, give it the "punch" motion, which scales in within the first ${seconds(R.hookPunchByMs)} seconds. A drawn card or graphic there is "static": it moves by itself. Use "punch" again only on a picture, on an emphasis word.
 
-Motion, one per shot: "kenburns-in" or "kenburns-out" for every photo, still and archival picture so none sits still; "punch" for the hook and for emphasis; "static" only for a code-drawn card (headline, social, chart, map, graphic) that is being read.`
+Motion, one per shot: "kenburns-in" or "kenburns-out" for every photo, still and archival picture so none sits still; "punch" for a hook picture and for emphasis on a picture; "static" for every code-drawn card (headline, social, chart, map, graphic), which is never zoomed.`
 }
 
 export function buildPointPlanRequest(input: {
@@ -286,7 +286,7 @@ function buildGraphicsPointPlanRequest(
 Every shot is a designed graphic, from the first frame to the last. There are no photographs, no footage and no generated pictures.
 
 The opening:
-- The first shot starts at word 0 and is what stops someone scrolling. It shows the Short's biggest number, large and moving from the first frame. When the script has no number, it shows the main claim as a drawn idea, never as a plain sentence. Give it the "punch" motion.
+- The first shot starts at word 0 and is what stops someone scrolling. It shows the Short's biggest number, large and moving from the first frame. When the script has no number, it shows the main claim as a drawn idea, never as a plain sentence.
 - Say in its "idea" what is already on screen in the first half second. It must never open on an empty frame.
 - The opening graphic is the exception to the pacing below: its number is on screen from the start, before the voice says it. Do not stretch the shot to reach the sentence that says it; give it the opening line alone.
 
@@ -309,12 +309,12 @@ The graphics:
 - Vary the graphics: no two in a row built the same way.
 - A figure is a quantity the claims state: a number, percentage, ratio, fraction or count. A year, a date, an ordinal or an age used as a label is not a figure.
 
-Motion: "punch" for the first shot, "static" for every other. Crop: "centre".
+Motion: "static" for every shot; a graphic moves by itself. Crop: "centre".
 
 Limits (the app checks them): startWord is a word number from the list below, 0 to ${last}, and each shot's startWord is greater than the one before.
 
 Return exactly:
-{"shots": [{"startWord": number, "crop": "centre", "motion": "static" | "punch", "source": {"kind": "library", "ref": number} | {"kind": "graphic", "idea": string, "claims": [number], "fallback": string}}], "figures": [string]}
+{"shots": [{"startWord": number, "crop": "centre", "motion": "static", "source": {"kind": "library", "ref": number} | {"kind": "graphic", "idea": string, "claims": [number], "fallback": string}}], "figures": [string]}
 "figures" lists, as the words are voiced, every figure the script says.`,
       input.bible,
     ),
@@ -842,7 +842,7 @@ function mockGraphicsPointPlan(
     shots.push({
       startWord: at,
       crop: 'centre',
-      motion: n === 0 ? 'punch' : 'static',
+      motion: 'static',
       source:
         n === 1 && reused !== undefined
           ? { kind: 'library', ref: reused.ref }

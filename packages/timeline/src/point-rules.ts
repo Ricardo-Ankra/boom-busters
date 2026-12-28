@@ -167,11 +167,14 @@ export function checkShortRules(input: {
     }
   }
 
-  // "Within the first 1.2 s" read as a punch-in that starts by then.
+  // "Within the first 1.2 s" read as a punch-in that starts by then. A drawn hook
+  // moves by itself and is never zoomed (decision 588), so none is asked of it.
+  const hook = timeline.slots[0]
+  const hookIsPicture = hook?.payload.kind === 'image' || hook?.payload.kind === 'video'
   const punched = timeline.slots.some(
     (slot) => slot.motion.kind === 'punch' && slot.startMs <= rules.hookPunchByMs,
   )
-  if (timeline.slots.length > 0 && !punched) {
+  if (hookIsPicture && !punched) {
     findings.push({
       rule: 'hook-punch',
       message: `The hook has no punch-in in its first ${limit(rules.hookPunchByMs)}; the rule book wants one by then`,

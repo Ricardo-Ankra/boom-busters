@@ -167,6 +167,21 @@ describe('checkShortRules', () => {
     expect(finding.message).toContain('1.2 s')
   })
 
+  it('asks for no punch-in when the hook is drawn, which is never zoomed (decision 588)', () => {
+    const base = clean()
+    const timeline = structuredClone(base.timeline)
+    const chart = timeline.slots.find((slot) => slot.type === 'chart')!
+    timeline.slots[0] = {
+      ...timeline.slots[0]!,
+      type: 'chart',
+      payload: chart.payload,
+      motion: { kind: 'static' },
+    }
+    expect(checkShortRules({ ...base, timeline }).filter((f) => f.rule === 'hook-punch')).toEqual(
+      [],
+    )
+  })
+
   it('flags a bridge that runs long', () => {
     const base = clean()
     const finding = only(

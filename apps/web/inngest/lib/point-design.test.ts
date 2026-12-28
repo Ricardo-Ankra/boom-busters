@@ -595,6 +595,15 @@ describe('designShortGraphics: a graphic made for the Short (New for the Short)'
     expect(result.kept[0]).toMatch(/^Shot \d+ is a still: its graphic could not be made: /)
   })
 
+  // Decision 588: a graphic is planned "static"; the still that opens in its place is a picture, and zooms.
+  it('zooms a fallback still that opens the Short, and leaves a later one as planned', async () => {
+    designGraphic.mockResolvedValue({ ok: false, issue: 'the figure is not cited' })
+    const result = await designOf({ plan: plan([pendingShot(0), pendingShot(30)]) })
+    if (!result.ok) throw new Error('unreachable')
+    expect(result.plan.shots.map((s) => s.pending?.kind)).toEqual(['still', 'still'])
+    expect(result.plan.shots.map((s) => s.motion)).toEqual(['punch', 'static'])
+  })
+
   it('turns a graphic whose review fails into its fallback still', async () => {
     designGraphic.mockResolvedValue({ ok: true, code: SHORT_CODE })
     reviewGraphic.mockRejectedValue(new StepError('short-graphic-0-review', new Error('boom')))
