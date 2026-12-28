@@ -45,9 +45,18 @@ vi.mock('remotion', () => ({
 vi.mock('@boom-busters/compositions', async () => ({
   CaptionsOnContext: (await import('react')).createContext(true),
   GraphicCode: () => <div data-testid="graphic-code" />,
-  CardOverlay: ({ title, pictureCard }: { title: string; pictureCard?: { number: number } }) => (
+  CardOverlay: ({
+    title,
+    pictureCard,
+    sealCard,
+  }: {
+    title: string
+    pictureCard?: { number: number }
+    sealCard?: { number: number; total: number }
+  }) => (
     <div data-testid="card-overlay">
       {pictureCard ? `numbered ${pictureCard.number} ` : ''}
+      {sealCard ? `seal ${sealCard.number} of ${sealCard.total} ` : ''}
       {title}
     </div>
   ),
@@ -103,6 +112,19 @@ describe('BrandSpecimenPanel', () => {
     )
     expect(
       screen.getByText("Chapter card · number, title and a picture from each film's chapter"),
+    ).toBeInTheDocument()
+  })
+
+  it('plays the seal card when the look asks for it (decision 587)', () => {
+    const seal = structuredClone(settings())
+    seal.brandKit.look.chapterCardVariant = 'seal'
+    render(<BrandSpecimenPanel settings={seal} reel={REEL} />)
+    expect(screen.getByTestId('card-overlay')).toHaveTextContent(
+      `seal 1 of 5 ${SPECIMEN_CARD_TITLE}`,
+    )
+    expect(screen.getByTestId('card-overlay')).not.toHaveTextContent('numbered')
+    expect(
+      screen.getByText('Chapter card · number in a banknote seal, and the title'),
     ).toBeInTheDocument()
   })
 

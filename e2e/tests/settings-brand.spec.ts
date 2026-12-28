@@ -53,6 +53,32 @@ test('the Brand Kit tab offers the numbered picture card and keeps the choice', 
   await expect(page.getByLabel('Chapter card')).toHaveValue('full')
 })
 
+/** The numbered seal card (decision 587); put back to `full` at the end. */
+test('the Brand Kit tab offers the numbered seal card, plays it and keeps the choice', async ({
+  page,
+}) => {
+  await signIn(page)
+  await page.goto(channelPath('/settings?tab=brand-kit'))
+
+  await expect(page.getByLabel('Chapter card')).toHaveValue('full')
+  await page.getByLabel('Chapter card').selectOption('seal')
+  await expect(page.getByText('Saved').first()).toBeVisible()
+  await expect(
+    page.getByText('Chapter card · number in a banknote seal, and the title'),
+  ).toBeVisible()
+  if (process.env['E2E_SHOTS']) {
+    await page.getByRole('button', { name: 'Portrait 9:16' }).scrollIntoViewIfNeeded()
+    await page.screenshot({ path: `${process.env['E2E_SHOTS']}/seal-card.png`, fullPage: true })
+  }
+
+  await page.reload()
+  await expect(page.getByLabel('Chapter card')).toHaveValue('seal')
+  await page.getByLabel('Chapter card').selectOption('full')
+  await expect(page.getByText('Saved').first()).toBeVisible()
+  await page.reload()
+  await expect(page.getByLabel('Chapter card')).toHaveValue('full')
+})
+
 /**
  * The font picker (decision 493): every Google font, browsable and
  * searchable from a Change font button, not only the names matching what is

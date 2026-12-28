@@ -268,6 +268,7 @@ BrandKitTokens = {
             captionHighlight, semantic: {collapse: red, recovery: green} },
   look: { logoR2Key, watermarkPlacement, grainPreset, lowerThirdVariant, chapterCardVariant, chapterMarking },
       // chapterCardVariant 'picture': number, bold title, a still from the chapter (decision 572)
+      // chapterCardVariant 'seal': number in a banknote seal, bold title, no picture (decision 587)
   voice: { provider, voiceId, stylePrompt, pacing, locked: true },  // unlock = typed confirmation "CHANGE VOICE"
   music: { longFormStyle, shortsStyle, bedGainDb, duckDepthDb }
 }
