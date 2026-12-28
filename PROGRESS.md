@@ -18120,3 +18120,9 @@ timeline schema) and `deploy:remotion` (the card).** Pick the card on a channel
 only after all three: the old broker refuses a timeline whose variant is `seal`.
 Cards are written at assembly, so a film already assembled keeps its old ones
 until it is assembled again. No migration.
+
+Verification (2026-12-28, mock providers): lint, types and formatting clean.
+Packages: schemas 1606, timeline 503, providers 2663, cost 42, case-finder 168,
+ui-tokens 30, db 802, infra 87 and compositions 408, all passed. Web: 6,031 of
+6,031; the title sizing fix landed while it ran, and the two settings files it
+touches were run again after it. Browser tests, after the fix: 201 of 201.
