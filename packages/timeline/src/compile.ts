@@ -297,7 +297,7 @@ export function compileTimelineWithReport(input: CompileInput): {
   const chapterBreaks = new Map<number, { cardStartMs?: number }>()
   const chapters: { id: string; title: string }[] = []
   const seenChapters = new Set<string>()
-  const pictureCards = input.brand.look.chapterCardVariant === 'picture'
+  const cardVariant = input.brand.look.chapterCardVariant
   /** Every chapter after the opening has a card. */
   const cardTotal = new Set(input.paragraphs.map((paragraph) => paragraph.chapterId)).size - 1
   let oldClock = 0
@@ -315,29 +315,26 @@ export function compileTimelineWithReport(input: CompileInput): {
           case 'cards': {
             const durationMs = cardDurationMs(paragraph.chapterTitle)
             const picture = input.chapterPictures?.[paragraph.chapterId]
+            const counted = { number: chapters.length - 1, total: cardTotal }
             overlayParagraph.push({
               overlay: {
                 kind: 'chapterCard',
                 startMs: leadMs,
                 durationMs,
                 props: { index: paragraph.chapterIndex + 1, title: paragraph.chapterTitle },
-                ...(pictureCards
-                  ? {
-                      pictureCard: {
-                        number: chapters.length - 1,
-                        total: cardTotal,
-                        ...(picture ? { src: picture } : {}),
-                      },
-                    }
-                  : input.cardCode?.chapter
-                    ? {
-                        code: {
-                          ...input.cardCode.chapter,
-                          words: cardWords(paragraph.chapterTitle),
-                          durationMs,
-                        },
-                      }
-                    : {}),
+                ...(cardVariant === 'picture'
+                  ? { pictureCard: { ...counted, ...(picture ? { src: picture } : {}) } }
+                  : cardVariant === 'seal'
+                    ? { sealCard: counted }
+                    : input.cardCode?.chapter
+                      ? {
+                          code: {
+                            ...input.cardCode.chapter,
+                            words: cardWords(paragraph.chapterTitle),
+                            durationMs,
+                          },
+                        }
+                      : {}),
               },
               paragraph: paragraphIndex,
             })

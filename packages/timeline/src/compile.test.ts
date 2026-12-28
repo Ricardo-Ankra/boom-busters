@@ -398,6 +398,29 @@ describe('compileTimeline', () => {
     expect(timeline.narration).toEqual(plain.narration)
     // Every other variant ignores the pictures.
     expect(plain.overlays.every((overlay) => !('pictureCard' in overlay))).toBe(true)
+    expect(timeline.overlays.every((overlay) => !('sealCard' in overlay))).toBe(true)
+  })
+
+  it('seal variant: numbers the cards and carries no picture and no design (decision 587)', () => {
+    const chapter = { version: 1, compiled: 'export default 1', title: 'The collapse' }
+    const input = threeChapterInput({
+      cardCode: { chapter },
+      chapterPictures: { [CHAPTER_TWO]: { r2Key: 'boom-busters/stills/two.png' } },
+    })
+    const plain = compileTimeline(input)
+    const brand = structuredClone(input.brand)
+    brand.look.chapterCardVariant = 'seal'
+    const timeline = compileTimeline({ ...input, brand })
+
+    const cards = timeline.overlays.filter((overlay) => overlay.kind === 'chapterCard')
+    expect(cards.map((card) => card.sealCard)).toEqual([
+      { number: 1, total: 2 },
+      { number: 2, total: 2 },
+    ])
+    expect(cards.map((card) => card.props.index)).toEqual([2, 3])
+    expect(cards.some((card) => 'pictureCard' in card || 'code' in card)).toBe(false)
+    expect(timeline.narration).toEqual(plain.narration)
+    expect(plain.overlays.every((overlay) => !('sealCard' in overlay))).toBe(true)
   })
 
   it('card code for a title with an abbreviation has no word but the last ending in a full stop', () => {
