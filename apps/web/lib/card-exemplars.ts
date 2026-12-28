@@ -76,17 +76,17 @@ async function cardFor(
  * The exemplar code for the film's chapter and title cards (spec 2026-11-11).
  * Each card uses the channel's approved exemplar when its sample is title only,
  * else the house design (chapter-title, film-title), with a note saying so.
- * Only a card the film draws can leave a note (decision 577): the picture card
+ * Only a card the film draws can leave a note (decision 577): a numbered card
  * replaces the chapter design by the owner's own choice.
  */
 export async function cardCodesFor(
   db: Database,
   channelId: string,
-  film: { marking: ChapterMarking; pictureCards: boolean },
+  film: { marking: ChapterMarking; numberedCards: boolean },
 ): Promise<{ chapter: CardCodeSource | null; title: CardCodeSource | null; notes: string[] }> {
   const notes: string[] = []
   const chapter =
-    film.marking === 'cards' && !film.pictureCards
+    film.marking === 'cards' && !film.numberedCards
       ? await cardFor(db, channelId, 'chapter-title', 'Chapter title', notes)
       : null
   const title =

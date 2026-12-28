@@ -465,13 +465,19 @@ export const BrandLookSchema = z.object({
   lowerThirdVariant: z.enum(['bar', 'stack', 'minimal']).default('bar'),
   /**
    * `picture` (decision 572) is the number, a bold title and a picture from the
-   * chapter. The others draw the channel's card exemplar, and choose the plain
-   * card it falls back to.
+   * chapter. `seal` (decision 587) is the number in a banknote seal beside a
+   * bold title. The others draw the channel's card exemplar, and choose the
+   * plain card it falls back to.
    */
-  chapterCardVariant: z.enum(['full', 'corner', 'minimal', 'picture']).default('full'),
+  chapterCardVariant: z.enum(['full', 'corner', 'minimal', 'picture', 'seal']).default('full'),
   /** How a film marks its chapters unless its format chooses otherwise. */
   chapterMarking: z.enum(CHAPTER_MARKINGS).default('cards'),
 })
+
+/** The cards the app draws itself, number and all, in place of the channel's design. */
+export const drawsNumberedCard = (
+  variant: z.infer<typeof BrandLookSchema>['chapterCardVariant'],
+): boolean => variant === 'picture' || variant === 'seal'
 
 export const BrandMusicSchema = z.object({
   longFormStyle: z.string().default('documentary-tension'),

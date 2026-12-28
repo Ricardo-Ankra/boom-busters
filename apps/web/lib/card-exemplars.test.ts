@@ -28,8 +28,8 @@ vi.mock('@/lib/graphic-code/compile', async (importOriginal) => {
 import { cardCodesFor, isTitleOnlySample } from './card-exemplars'
 
 const db = {} as Database
-const CHAPTERS = { marking: 'cards', pictureCards: false } as const
-const TITLE = { marking: 'title', pictureCards: false } as const
+const CHAPTERS = { marking: 'cards', numberedCards: false } as const
+const TITLE = { marking: 'title', numberedCards: false } as const
 const words = (...texts: string[]) => texts.map((text, i) => ({ text, atMs: 300 + 250 * i }))
 
 function row(version: number, codeWords: ReturnType<typeof words>) {
@@ -137,9 +137,9 @@ describe('cardCodesFor', () => {
   it('says nothing about a design the film was never going to use (decision 577)', async () => {
     approved.row = row(2, words('Part', 'one.', 'The', 'missing', 'billion.'))
     for (const film of [
-      { marking: 'cards', pictureCards: true },
-      { marking: 'title', pictureCards: false },
-      { marking: 'none', pictureCards: false },
+      { marking: 'cards', numberedCards: true },
+      { marking: 'title', numberedCards: false },
+      { marking: 'none', numberedCards: false },
     ] as const) {
       expect((await cardCodesFor(db, 'ch1', film)).notes).toEqual([])
     }

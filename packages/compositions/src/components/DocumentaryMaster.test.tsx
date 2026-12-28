@@ -42,6 +42,13 @@ vi.mock('./KenBurnsImage', () => ({ KenBurnsImage: () => <div data-testid="image
 vi.mock('./StockClip', () => ({ StockClip: () => <div data-testid="video" /> }))
 vi.mock('./ChartReveal', () => ({ ChartReveal: () => <div data-testid="chart" /> }))
 vi.mock('./GraphicCode', () => ({ GraphicCode: () => <div data-testid="graphic-code" /> }))
+vi.mock('./CardOverlay', () => ({
+  CardOverlay: (props: { title: string; pictureCard?: object; sealCard?: object }) => (
+    <div data-testid="card">
+      {JSON.stringify({ picture: props.pictureCard ?? null, seal: props.sealCard ?? null })}
+    </div>
+  ),
+}))
 
 const IMAGE_SLOT: TimelineSlot = {
   type: 'stock',
@@ -215,5 +222,32 @@ describe('DocumentaryMaster narration trim', () => {
     renderToStaticMarkup(<DocumentaryMaster timeline={narrationTimeline()} />)
     expect(audioProps.calls.length).toBeGreaterThan(0)
     expect(audioProps.calls[0]).not.toHaveProperty('trimBefore')
+  })
+})
+
+describe('numbered chapter cards', () => {
+  const cardIn = (card: object) => {
+    const timeline: Timeline = {
+      ...FIXTURE_TIMELINE,
+      overlays: [
+        {
+          kind: 'chapterCard',
+          startMs: 0,
+          durationMs: 3400,
+          props: { index: 2, title: 'The free download' },
+          ...card,
+        },
+      ],
+    }
+    const html = renderToStaticMarkup(<DocumentaryMaster timeline={timeline} />)
+    const drawn = /data-testid="card">([^<]*)</.exec(html)![1]!
+    return JSON.parse(drawn.replaceAll('&quot;', '"')) as unknown
+  }
+
+  it('hands the film its seal or picture card (decisions 572 and 587)', () => {
+    const count = { number: 1, total: 6 }
+    expect(cardIn({ sealCard: count })).toEqual({ picture: null, seal: count })
+    expect(cardIn({ pictureCard: count })).toEqual({ picture: count, seal: null })
+    expect(cardIn({})).toEqual({ picture: null, seal: null })
   })
 })

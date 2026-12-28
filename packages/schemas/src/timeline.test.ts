@@ -623,6 +623,19 @@ describe('playbook Shorts additions', () => {
       })
       expect(without).not.toHaveProperty('code')
     })
+    it('keeps the seal card on a chapter card, and refuses a number below 1 (decision 587)', () => {
+      const card = {
+        kind: 'chapterCard',
+        startMs: 0,
+        durationMs: 3400,
+        props: { index: 2, title: 'T' },
+      }
+      const sealCard = { number: 1, total: 2 }
+      expect(OverlaySchema.parse({ ...card, sealCard })).toHaveProperty('sealCard', sealCard)
+      expect(OverlaySchema.safeParse({ ...card, sealCard: { number: 0, total: 2 } }).success).toBe(
+        false,
+      )
+    })
     it('accepts a title card carrying code', () => {
       const parsed = OverlaySchema.parse({
         kind: 'titleCard',

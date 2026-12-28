@@ -142,6 +142,99 @@ describe('CardOverlay', () => {
     expect(host.querySelector('img')).toBeNull()
   })
 
+  it('draws the seal card instead of card code, with its number and ticks (decision 587)', async () => {
+    clock.frame = 80
+    const host = await mount(
+      <CardOverlay
+        title="The Card Title"
+        code={WORDS_CODE}
+        sealCard={{ number: 2, total: 5 }}
+        brand={FIXTURE_BRAND}
+        durationInFrames={120}
+      />,
+    )
+    // The title is set on two lines, "The Card" over "Title".
+    expect(host.textContent).toBe('2The CardTitle')
+    expect(host.querySelector('img')).toBeNull()
+    const ticks = [...host.querySelectorAll('[data-tick]')]
+    expect(ticks.map((tick) => tick.getAttribute('data-tick'))).toEqual([
+      'past',
+      'current',
+      'next',
+      'next',
+      'next',
+    ])
+  })
+
+  it('draws the seal before the last word, holds still, then fades like every card', async () => {
+    const at = async (frame: number) => {
+      clock.frame = frame
+      return mount(
+        <CardOverlay
+          title="The Card Title"
+          sealCard={{ number: 2, total: 5 }}
+          brand={FIXTURE_BRAND}
+          durationInFrames={120}
+        />,
+      )
+    }
+    const early = await at(10)
+    expect(early.querySelectorAll('[stroke-dasharray]').length).toBeGreaterThan(0)
+    // Settled: every line whole, and nothing moves until the fade begins.
+    const rest = await at(60)
+    expect(rest.querySelector('[stroke-dasharray]')).toBeNull()
+    // The border's two lines, its ticks and corners, and the ring's six strands.
+    expect(rest.querySelectorAll('svg rect[stroke-width]')).toHaveLength(2)
+    expect(rest.querySelectorAll('svg rect[stroke="none"]')).toHaveLength(4)
+    expect(rest.querySelectorAll('svg path')).toHaveLength(7)
+    expect(rest.querySelectorAll('svg circle')).toHaveLength(2)
+    expect((await at(95)).innerHTML).toBe(rest.innerHTML)
+    const end = await at(119)
+    expect(Number((end.firstElementChild as HTMLElement).style.opacity)).toBeLessThan(0.1)
+  })
+
+  it('sets a hyphenated title without digit-wide gaps round the hyphen', async () => {
+    clock.frame = 80
+    const host = await mount(
+      <CardOverlay
+        title="The switch-off"
+        sealCard={{ number: 4, total: 6 }}
+        brand={FIXTURE_BRAND}
+        durationInFrames={120}
+      />,
+    )
+    const word = [...host.querySelectorAll('span')].find((s) => s.textContent === 'switch-off')!
+    const set = word.closest<HTMLElement>('[style*="font-family"]')!
+    expect(set.style.fontVariantNumeric).toBe('lining-nums')
+    expect(host.querySelector('text')!.style.fontVariantNumeric).toContain('tabular-nums')
+  })
+
+  it('keeps the number readable on the seal of a dark and a light channel', async () => {
+    clock.frame = 80
+    const light = {
+      ...FIXTURE_BRAND,
+      colors: {
+        ...FIXTURE_BRAND.colors,
+        accent: '#14b8a6',
+        background: '#f6f5f1',
+        surface: '#ffffff',
+        textPrimary: '#0f172a',
+      },
+    }
+    for (const brand of [FIXTURE_BRAND, light]) {
+      const host = await mount(
+        <CardOverlay
+          title="The Card Title"
+          sealCard={{ number: 12, total: 15 }}
+          brand={brand}
+          durationInFrames={120}
+        />,
+      )
+      const fill = host.querySelector('text')!.getAttribute('fill')!
+      expect(contrast(fill, brand.colors.accent)).toBeGreaterThanOrEqual(4.5)
+    }
+  })
+
   it('keeps the words on the highlighter readable on a dark and a light channel', () => {
     for (const [ground, accent, ink] of [
       ['#ecdcc0', '#b8561f', '#2b2119'],

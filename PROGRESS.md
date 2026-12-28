@@ -18070,3 +18070,59 @@ instant-dislike Shorts meanwhile. Before planning them again, have both
 channels' live script rules read for an old loop or Short rule, once you have
 said that a read of the live database is fine. Then press **Plan these Shorts
 again** on that film, and read the scripts before approving them.
+
+## A banknote seal chapter card for Boom & Busters (decision 587)
+
+Owner request, 2026-12-28: give Boom & Busters a chapter card as strong as the
+one Human Psychology Explained got in decision 572, in the engraved-banknote
+style of its motion graphics. The owner saw six designs, asked for one with no
+photo, and chose the giant red number seal. Design and plan:
+`docs/superpowers/specs/2026-12-28-seal-chapter-card-design.md` and
+`docs/superpowers/plans/2026-12-28-seal-chapter-card.md`.
+
+- [x] `brandKit.look.chapterCardVariant` takes `seal`, set on the Brand Kit tab
+      (**Chapter card**). `full` stays the default, so no channel changes until
+      its owner picks it.
+- [x] `SealCard`: a ticked certificate border, the number on a disc in the
+      accent colour inside an engraved ring, the title in heavy type, and a tick
+      per card. The seal sits above the title on a tall frame. The lines draw on
+      in 0.7 s, the title arrives word by word, then nothing moves.
+- [x] The line work is plain geometry in `lib/engraving.ts`. Two-digit numbers
+      shrink to stay inside the disc, and ticks narrow so a long film's row fits.
+- [x] The compiler writes `sealCard` (number, total) on each `chapterCard`
+      overlay, in place of the exemplar's code. It counts cards, not chapters,
+      as decision 572 does. There is no picture, so preview and broker resolve
+      nothing new.
+- [x] The Brand Kit's live specimen plays it, wide and tall.
+- [x] All six chapter titles of the Mistral film rendered in the channel's own
+      colours, with a 14-word title, a 20-letter word, card 12 of 15 and a light
+      channel beside them.
+- [x] Compression: a 1080p encode at 1 Mbit/s keeps the ring and border crisp,
+      with 0.17% of pixels changing over 0.8 s of the still card. The number and
+      title read at 360p.
+
+Decisions made: the seal takes its colours from the Brand Kit, so it is red
+because the channel's accent is. The title is set with proportional figures,
+because the shared tabular style sets a hyphen as wide as a digit and opened
+gaps in "switch-off". The picture card shares the new `CardWord` and `arrived`
+helpers and renders as before. An uploaded exemplar could not do this job: card
+code is handed the title alone, never the card's number.
+
+An independent review found titles heavy in m and w running into the ring
+("Management meltdown"), because type was sized by an average letter. The card
+now measures its own title once its face is loaded, holding a rendered frame
+until then, and shrinks to fit. The picture card and the graphics keep the
+estimate. Tests check rendered pixels between title and ring, and that the
+film's own component hands the card over.
+
+**Ships with the Vercel deploy, `deploy:stacks boom-busters-broker` (the
+timeline schema) and `deploy:remotion` (the card).** Pick the card on a channel
+only after all three: the old broker refuses a timeline whose variant is `seal`.
+Cards are written at assembly, so a film already assembled keeps its old ones
+until it is assembled again. No migration.
+
+Verification (2026-12-28, mock providers): lint, types and formatting clean.
+Packages: schemas 1606, timeline 503, providers 2663, cost 42, case-finder 168,
+ui-tokens 30, db 802, infra 87 and compositions 408, all passed. Web: 6,031 of
+6,031; the title sizing fix landed while it ran, and the two settings files it
+touches were run again after it. Browser tests, after the fix: 201 of 201.

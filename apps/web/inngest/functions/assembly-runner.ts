@@ -19,6 +19,7 @@ import type { AssetRow } from '@boom-busters/db'
 import { mockProvidersEnabled } from '@boom-busters/providers'
 import { referencePhotos } from '@boom-busters/schemas'
 import {
+  drawsNumberedCard,
   newId,
   parseEventData,
   resolveBrandKit,
@@ -472,7 +473,7 @@ export const assemblyRunner = inngest.createFunction(
         // step results, so nothing here may come from outside it.
         const cards = await cardCodesFor(db, channelId, {
           marking: setup.chapterMarking ?? 'cards',
-          pictureCards: setup.brand.look.chapterCardVariant === 'picture',
+          numberedCards: drawsNumberedCard(setup.brand.look.chapterCardVariant),
         })
         const { timeline, readingHold } = compileTimelineWithReport({
           brand: setup.brand,

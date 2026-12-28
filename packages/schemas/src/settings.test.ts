@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  drawsNumberedCard,
   BrandKitStoredSchema,
   BrandKitTokensSchema,
   BrandLookSchema,
@@ -47,6 +48,14 @@ describe('gradePreset (decision 287)', () => {
     const settings = structuredClone(DEFAULT_SETTINGS)
     settings.brandKit.look.gradePreset = 'strong'
     expect(resolveBrandKit(settings).look.gradePreset).toBe('strong')
+  })
+})
+
+describe('drawsNumberedCard (decision 587)', () => {
+  it('is true only for the cards the app draws itself', () => {
+    expect(
+      (['full', 'corner', 'minimal', 'picture', 'seal'] as const).filter(drawsNumberedCard),
+    ).toEqual(['picture', 'seal'])
   })
 })
 

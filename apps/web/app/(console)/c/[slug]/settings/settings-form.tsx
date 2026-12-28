@@ -1,6 +1,7 @@
 'use client'
 
 import {
+  drawsNumberedCard,
   type BibleDraft,
   type ChannelCharacter,
   type GradePreset,
@@ -729,14 +730,20 @@ function BrandKitTab({
             <Select
               id="look-chapter-card"
               aria-label="Chapter card"
-              value={settings.brandKit.look.chapterCardVariant === 'picture' ? 'picture' : 'full'}
+              // `corner` and `minimal` only choose the plain fallback, so they show as the design.
+              value={
+                drawsNumberedCard(settings.brandKit.look.chapterCardVariant)
+                  ? settings.brandKit.look.chapterCardVariant
+                  : 'full'
+              }
               disabled={saving}
               onChange={(event) =>
-                setLook('chapterCardVariant', event.target.value as 'full' | 'picture')
+                setLook('chapterCardVariant', event.target.value as 'full' | 'picture' | 'seal')
               }
             >
               <option value="full">The channel&apos;s chapter card design</option>
               <option value="picture">A number, a bold title and a picture from the chapter</option>
+              <option value="seal">A large number in a banknote seal, with a bold title</option>
             </Select>
           </div>
         </CardContent>
