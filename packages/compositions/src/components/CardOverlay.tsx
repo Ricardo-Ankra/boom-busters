@@ -3,15 +3,19 @@ import type {
   BrandKitTokens,
   CardCode,
   PictureCard as PictureCardProps,
+  SealCard as SealCardProps,
 } from '@boom-busters/schemas'
 import { easeInOut } from '../lib/motion'
 import { FADE_MS, TitledCard } from './ChapterCard'
 import { GraphicCode } from './GraphicCode'
 import { PictureCard } from './PictureCard'
+import { SealCard } from './SealCard'
 
 /**
  * A chapter or title card overlay. With `pictureCard` it is the number, title
- * and picture (decision 572), whatever `code` came with it. Without `code` it is today's `TitledCard`.
+ * and picture (decision 572), and with `sealCard` the title beside a numbered
+ * seal (decision 587), whatever `code` came with it. Without `code` it is
+ * today's `TitledCard`.
  * With `code` it plays the exemplar the designer wrote for the card, through
  * the same sandbox as a graphic slot, and falls back to `TitledCard` (not the
  * graphic's plain title) if that code throws or its version is unknown.
@@ -24,12 +28,14 @@ export function CardOverlay({
   title,
   code,
   pictureCard,
+  sealCard,
   brand,
   durationInFrames,
 }: {
   title: string
   code?: CardCode
   pictureCard?: PictureCardProps
+  sealCard?: SealCardProps
   brand: BrandKitTokens
   durationInFrames: number
 }) {
@@ -43,6 +49,11 @@ export function CardOverlay({
         brand={brand}
         durationInFrames={durationInFrames}
       />
+    )
+  }
+  if (sealCard !== undefined) {
+    return (
+      <SealCard title={title} card={sealCard} brand={brand} durationInFrames={durationInFrames} />
     )
   }
   const titled = <TitledCard title={title} brand={brand} durationInFrames={durationInFrames} />

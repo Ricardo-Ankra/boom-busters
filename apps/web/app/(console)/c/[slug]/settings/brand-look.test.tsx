@@ -259,6 +259,22 @@ describe('the Photographic look card (decision 287)', () => {
     )
   })
 
+  it('offers the numbered seal card, and shows it once it is the saved choice (decision 587)', async () => {
+    const user = userEvent.setup()
+    await openBrandKitTab()
+    const card = screen.getByLabelText<HTMLSelectElement>('Chapter card')
+    await user.selectOptions(card, 'A large number in a banknote seal, with a bold title')
+    expect(saveSettings).toHaveBeenCalledWith(
+      '01J00000000000000000000001',
+      expect.objectContaining({
+        brandKit: expect.objectContaining({
+          look: expect.objectContaining({ chapterCardVariant: 'seal' }),
+        }),
+      }),
+    )
+    expect(card.value).toBe('seal')
+  })
+
   it('a Brand Kit change carries no thumbnail setting', async () => {
     const user = userEvent.setup()
     await openBrandKitTab()

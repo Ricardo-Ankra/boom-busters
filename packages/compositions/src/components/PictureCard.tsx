@@ -5,8 +5,9 @@ import type { BrandKitTokens, PictureCard as PictureCardProps } from '@boom-bust
 import { cardTitleLayout, highlightedWords } from '../lib/card-title'
 import { mediaCrossOrigin } from '../lib/cross-origin'
 import { glyphAdvanceEm } from '../lib/graphic'
-import { easeInOut } from '../lib/motion'
+import { arrived } from '../lib/motion'
 import { contrast, fixedTypeStyle, frameScale, inkOn, withAlpha } from './brand'
+import { CARD_ENTER_MS, CardWord } from './CardWord'
 import { FADE_MS } from './ChapterCard'
 import { GraphicBackdrop } from './GraphicBackdrop'
 
@@ -20,7 +21,6 @@ import { GraphicBackdrop } from './GraphicBackdrop'
  * chapter overlap, so the shot underneath changes while the card is opaque.
  */
 
-const ENTER_MS = 350
 const HIGHLIGHT_MS = 450
 /** Nothing on the card is lighter than bold, whatever weight the role carries. */
 const BOLD = 700
@@ -33,10 +33,6 @@ const TORN_BOTTOM = 'polygon(0 0, 100% 0, 100% 93%, 82% 100%, 63% 97%, 41% 99%, 
 /** One pass of a highlighter: rough at both ends, a little off level. */
 const HIGHLIGHTER =
   'M 1 9 L 14 5 L 33 8 L 52 3 L 71 6 L 88 2 L 99 6 L 98 24 L 100 41 L 98.4 58 L 99.6 77 L 98 93 L 80 97 L 61 94 L 42 98 L 22 95 L 2 98 L 0.6 80 L 1.8 61 L 0 43 L 1.6 26 Z'
-
-/** How far through `[from, from + length]` the card is, eased, 0 to 1. */
-const arrived = (tMs: number, fromMs: number, lengthMs: number) =>
-  easeInOut(Math.min(1, Math.max(0, (tMs - fromMs) / lengthMs)))
 
 /** `over` at `alpha` on `under`, as the colour the eye meets. */
 function mix(under: string, over: string, alpha: number): string {
@@ -74,7 +70,10 @@ export function PictureCard({
 
   const tMs = (frame / fps) * 1000
   const totalMs = (durationInFrames / fps) * 1000
-  const opacity = Math.min(arrived(tMs, 0, ENTER_MS), 1 - arrived(tMs, totalMs - FADE_MS, FADE_MS))
+  const opacity = Math.min(
+    arrived(tMs, 0, CARD_ENTER_MS),
+    1 - arrived(tMs, totalMs - FADE_MS, FADE_MS),
+  )
 
   const ink = inkOn(colors.background, colors)
   // Set at 230 px the number is large type, which needs 3:1.
@@ -99,30 +98,16 @@ export function PictureCard({
   const lastWordMs = words.at(-1)?.atMs ?? 0
   const swept = arrived(tMs, lastWordMs + 300, HIGHLIGHT_MS)
 
-  const drawWord = (index: number) => {
-    const word = words[index]!
-    const shown = arrived(tMs, word.atMs, ENTER_MS)
-    return (
-      <span
-        key={index}
-        style={{
-          position: 'relative',
-          display: 'inline-block',
-          opacity: shown,
-          transform: `translateY(${24 * scale * (1 - shown)}px)`,
-        }}
-      >
-        {word.text}
-      </span>
-    )
-  }
+  const drawWord = (index: number) => (
+    <CardWord key={index} word={words[index]!} tMs={tMs} scale={scale} />
+  )
   const spaced = (indexes: readonly number[]) =>
     indexes.flatMap((index, at) => (at === 0 ? [drawWord(index)] : [' ', drawWord(index)]))
 
   const pictureBox: CSSProperties = tall
     ? { left: 0, top: 0, width: '100%', height: '46%', clipPath: TORN_BOTTOM }
     : { right: 0, top: 0, width: '46%', height: '100%', clipPath: TORN_LEFT }
-  const rise = arrived(tMs, 0, ENTER_MS)
+  const rise = arrived(tMs, 0, CARD_ENTER_MS)
 
   return (
     <AbsoluteFill style={{ opacity }}>

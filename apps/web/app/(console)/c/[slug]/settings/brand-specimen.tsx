@@ -44,12 +44,24 @@ interface PlayablePiece {
   frames: number
   /** A chapter or film title: the render plays these through the card overlay and its exit fade. */
   card: boolean
-  /** The chapter card, which the `picture` look draws in place of the design. */
+  /** The chapter card, which the `picture` and `seal` looks draw in place of the design. */
   chapterCard: boolean
 }
 
-/** What the specimen's numbered card says; the picture is each film's own. */
-const SPECIMEN_PICTURE_CARD = { number: 1, total: 5 }
+/** What the specimen's numbered cards say; the picture is each film's own. */
+const SPECIMEN_CARD_COUNT = { number: 1, total: 5 }
+
+/** How the reel's list describes a chapter card the app draws itself. */
+const NUMBERED_CARD_NOTES = {
+  picture: "number, title and a picture from each film's chapter",
+  seal: 'number in a banknote seal, and the title',
+} as const
+
+/** The numbered card the look asks for, or null when the channel's design plays. */
+function numberedCard(brand: BrandKitTokens): keyof typeof NUMBERED_CARD_NOTES | null {
+  const variant = brand.look.chapterCardVariant
+  return variant === 'picture' || variant === 'seal' ? variant : null
+}
 
 const framesOf = (ms: number) => Math.max(1, Math.round((ms * FPS) / 1000))
 
@@ -64,6 +76,7 @@ function Specimen({
 }) {
   // Idempotent; @remotion/google-fonts handles delayRender internally.
   loadBrandFonts(brand.typography)
+  const numbered = numberedCard(brand)
   let from = 0
   return (
     // The captions play last, over nothing, so every piece has the whole frame.
@@ -84,8 +97,11 @@ function Specimen({
                     words: piece.payload.words,
                     durationMs: piece.payload.durationMs,
                   }}
-                  {...(piece.chapterCard && brand.look.chapterCardVariant === 'picture'
-                    ? { pictureCard: SPECIMEN_PICTURE_CARD }
+                  {...(piece.chapterCard && numbered === 'picture'
+                    ? { pictureCard: SPECIMEN_CARD_COUNT }
+                    : {})}
+                  {...(piece.chapterCard && numbered === 'seal'
+                    ? { sealCard: SPECIMEN_CARD_COUNT }
                     : {})}
                   brand={brand}
                   durationInFrames={piece.frames}
@@ -112,6 +128,7 @@ function Specimen({
 
 export function BrandSpecimenPanel({ settings, reel }: { settings: Settings; reel: ReelPiece[] }) {
   const brand = React.useMemo(() => resolveBrandKit(settings), [settings])
+  const numbered = numberedCard(brand)
   const [portrait, setPortrait] = React.useState(false)
 
   const pieces = React.useMemo<PlayablePiece[]>(
@@ -185,8 +202,8 @@ export function BrandSpecimenPanel({ settings, reel }: { settings: Settings; ree
       <ul className="text-[12px] text-[var(--color-text-muted)]">
         {reel.map((piece) => (
           <li key={piece.technique}>
-            {piece.technique === 'chapter-title' && brand.look.chapterCardVariant === 'picture'
-              ? `${piece.label} · number, title and a picture from each film's chapter`
+            {piece.technique === 'chapter-title' && numbered !== null && piece.payload
+              ? `${piece.label} · ${NUMBERED_CARD_NOTES[numbered]}`
               : piece.issue
                 ? `${piece.label} · could not compile: ${piece.issue}`
                 : `${piece.label} · ${piece.source === 'channel' ? 'channel version' : 'house design'}`}

@@ -439,6 +439,10 @@ export const PictureCardSchema = z.object({
 })
 export type PictureCard = z.infer<typeof PictureCardSchema>
 
+/** What the `seal` chapter card draws beside its title (decision 587), counted as above. */
+export const SealCardSchema = PictureCardSchema.pick({ number: true, total: true })
+export type SealCard = z.infer<typeof SealCardSchema>
+
 export const OverlaySchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('lowerThird'),
@@ -454,6 +458,8 @@ export const OverlaySchema = z.discriminatedUnion('kind', [
     code: CardCodeSchema.optional(),
     /** Present means the picture card draws this overlay, never `code`. */
     pictureCard: PictureCardSchema.optional(),
+    /** Present means the seal card draws this overlay, never `code`. */
+    sealCard: SealCardSchema.optional(),
   }),
   /** The film's title, shown once after the opening (`chapterMarking: 'title'`). */
   z.object({
