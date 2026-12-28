@@ -202,7 +202,7 @@ export function BrandSpecimenPanel({ settings, reel }: { settings: Settings; ree
       <ul className="text-[12px] text-[var(--color-text-muted)]">
         {reel.map((piece) => (
           <li key={piece.technique}>
-            {piece.technique === 'chapter-title' && numbered !== null
+            {piece.technique === 'chapter-title' && numbered !== null && piece.payload
               ? `${piece.label} · ${NUMBERED_CARD_NOTES[numbered]}`
               : piece.issue
                 ? `${piece.label} · could not compile: ${piece.issue}`

@@ -183,6 +183,11 @@ describe('CardOverlay', () => {
     // Settled: every line whole, and nothing moves until the fade begins.
     const rest = await at(60)
     expect(rest.querySelector('[stroke-dasharray]')).toBeNull()
+    // The border's two lines, its ticks and corners, and the ring's six strands.
+    expect(rest.querySelectorAll('svg rect[stroke-width]')).toHaveLength(2)
+    expect(rest.querySelectorAll('svg rect[stroke="none"]')).toHaveLength(4)
+    expect(rest.querySelectorAll('svg path')).toHaveLength(7)
+    expect(rest.querySelectorAll('svg circle')).toHaveLength(2)
     expect((await at(95)).innerHTML).toBe(rest.innerHTML)
     const end = await at(119)
     expect(Number((end.firstElementChild as HTMLElement).style.opacity)).toBeLessThan(0.1)

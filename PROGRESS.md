@@ -18108,6 +18108,13 @@ gaps in "switch-off". The picture card shares the new `CardWord` and `arrived`
 helpers and renders as before. An uploaded exemplar could not do this job: card
 code is handed the title alone, never the card's number.
 
+An independent review found titles heavy in m and w running into the ring
+("Management meltdown"), because type was sized by an average letter. The card
+now measures its own title once its face is loaded, holding a rendered frame
+until then, and shrinks to fit. The picture card and the graphics keep the
+estimate. Tests check rendered pixels between title and ring, and that the
+film's own component hands the card over.
+
 **Ships with the Vercel deploy, `deploy:stacks boom-busters-broker` (the
 timeline schema) and `deploy:remotion` (the card).** Pick the card on a channel
 only after all three: the old broker refuses a timeline whose variant is `seal`.

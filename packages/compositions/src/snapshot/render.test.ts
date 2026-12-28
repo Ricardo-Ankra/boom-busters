@@ -232,4 +232,25 @@ describe("the designer's raised layers stay inside their slot", () => {
   it('shows none of it once the closing card has settled over the hold', async () => {
     expect(await magentaShare(msToFrames(closing.startMs + 2000, 30))).toBe(0)
   })
+
+  // Real type in a real browser: letters as wide as m and w once ran a title
+  // into the engraved ring (decision 587), which an estimated width cannot show.
+  for (const title of ['Mammoth mismanagement', 'WeWork, MMM, WMWM']) {
+    it(`the seal card keeps "${title}" clear of its ring`, async () => {
+      const base = await selectComposition({ serveUrl, id: 'ChapterCardSealWide' })
+      const inputProps = { ...base.defaultProps, title }
+      const composition = await selectComposition({ serveUrl, id: base.id, inputProps })
+      const output = path.join(outDir, `seal-${title.length}.png`)
+      await renderStill({ composition, serveUrl, output, frame: 85, scale: 0.5, inputProps })
+      const { data, width } = PNG.sync.read(readFileSync(output))
+      // The clear air, 964 to 1000 of 1920, beside the title; the ring starts at 1004.
+      const bright: number[] = []
+      for (let y = 100; y < 440; y += 1) {
+        for (let x = 484; x < 500; x += 1) {
+          if (data[(y * width + x) * 4]! > 90) bright.push(x)
+        }
+      }
+      expect(bright).toEqual([])
+    }, 120_000)
+  }
 })

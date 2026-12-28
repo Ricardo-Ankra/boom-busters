@@ -1,7 +1,15 @@
-import type { CSSProperties } from 'react'
-import { AbsoluteFill, useCurrentFrame, useVideoConfig } from 'remotion'
+import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import {
+  AbsoluteFill,
+  continueRender,
+  delayRender,
+  getRemotionEnvironment,
+  useCurrentFrame,
+  useVideoConfig,
+} from 'remotion'
 import { cardWords } from '@boom-busters/schemas'
 import type { BrandKitTokens, SealCard as SealCardProps } from '@boom-busters/schemas'
+import { loadBrandFonts } from '../fonts/load'
 import { cardTitleLayout } from '../lib/card-title'
 import {
   borderTicks,
@@ -53,6 +61,52 @@ const DIGIT_EM = 0.64
 const TICK = { width: 56, height: 14, gap: 14, line: 2 }
 
 const RING_PATHS = rosettePaths(RING)
+
+/**
+ * The drawn width of the title, in em, once its face is in; null until then.
+ * The layout sizes type by an average letter, and a title heavy in m and w is a
+ * tenth wider than that, enough to run into the ring. `offsetWidth` ignores the
+ * transforms the player and the words carry.
+ */
+function useDrawnWidthEm(title: string, typography: BrandKitTokens['typography']) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [drawn, setDrawn] = useState<{ em: number | null; loaded: boolean }>({
+    em: null,
+    loaded: false,
+  })
+  // A render holds its frame until the title is sized by its own face.
+  const [hold] = useState(() =>
+    getRemotionEnvironment().isRendering ? delayRender('Sizing the chapter title') : null,
+  )
+  useLayoutEffect(() => {
+    let live = true
+    const measure = (loaded: boolean) => {
+      const block = ref.current
+      if (!live || !block) return
+      const width = block.offsetWidth
+      const em = width === 0 ? null : width / parseFloat(getComputedStyle(block).fontSize)
+      setDrawn({ em, loaded })
+    }
+    measure(false)
+    const settled = () => measure(true)
+    // A failed face has already failed the render; the console draws a fallback.
+    loadBrandFonts(typography).then(settled, settled)
+    return () => {
+      live = false
+    }
+  }, [title, typography])
+  // After the commit that drew the title at its size, or when the card leaves.
+  useLayoutEffect(() => {
+    if (drawn.loaded && hold !== null) continueRender(hold)
+  }, [drawn.loaded, hold])
+  useLayoutEffect(
+    () => () => {
+      if (hold !== null) continueRender(hold)
+    },
+    [hold],
+  )
+  return { ref, widthEm: drawn.em }
+}
 
 export function SealCard({
   title,
@@ -107,6 +161,9 @@ export function SealCard({
       lineHeight: LINE_HEIGHT,
     },
   )
+
+  const { ref, widthEm } = useDrawnWidthEm(title, typography)
+  const titlePx = widthEm === null ? layout.px : Math.min(layout.px, (column * 0.99) / widthEm)
 
   const drawn = arrived(tMs, 0, DRAW_MS)
   const landed = arrived(tMs, SEAL_FROM_MS, CARD_ENTER_MS)
@@ -217,8 +274,10 @@ export function SealCard({
           }}
         >
           <div
+            ref={ref}
             style={{
-              ...fixedTypeStyle(heading, layout.px, scale),
+              ...fixedTypeStyle(heading, titlePx, scale),
+              width: 'max-content',
               // Tabular figures would also set a hyphen as wide as a digit.
               fontVariantNumeric: 'lining-nums',
               lineHeight: LINE_HEIGHT,
