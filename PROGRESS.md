@@ -18163,3 +18163,12 @@ preview and a single still all look clean.
 
 Release: the Vercel deploy and `deploy:remotion`. No migration, no broker redeploy.
 A finished video keeps the fault until it is rendered again.
+
+Verification (2026-12-28, merged with decision 587, mock providers): lint, types
+and formatting clean. Packages: schemas 1606, timeline 504, providers 2664, cost 42,
+case-finder 168, ui-tokens 30, db 802 and compositions 413, all passed; cost and db
+first failed one test each because they ran together on one database, and passed on
+their own. Web: 6,028 of 6,032 under load. Three of the four passed when run alone;
+the fourth, `visual-assets.test.ts` "stores a data: image under the type it names",
+expects two parallel uploads in a fixed order and passes on most runs. Browser
+tests: 201 of 201.
