@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import { useRouter } from 'next/navigation'
-import { CAST_PHOTO_VIEWS, MAX_CAST_PHOTOS, noticesFor } from '@boom-busters/schemas'
+import { CAST_PHOTO_VIEWS, MAX_CAST_PHOTOS, noticesFor, soloPerson } from '@boom-busters/schemas'
 import type {
   CastMember,
   CastMode,
@@ -753,6 +753,8 @@ function UnusedRealRow({
   act: Act
 }) {
   const rowBusy = busy !== null && busy.startsWith(member.id)
+  // One portrait cannot be the face of two people.
+  const onePerson = soloPerson(member.name) !== null
   return (
     <section
       aria-label={member.name}
@@ -761,24 +763,28 @@ function UnusedRealRow({
       <div className="space-y-1">
         <p className="text-[14px] font-medium">{member.name}</p>
         <p className="text-[12px] text-[var(--color-text-secondary)]">
-          A real person. This film&apos;s pictures do not show them until you have them painted.
+          {onePerson
+            ? "A real person. This film's pictures do not show them until you have them painted."
+            : 'Not one named person, so no portrait can stand for them. A held shot on the visual board can paint each person on their own.'}
         </p>
       </div>
       <div className="flex flex-wrap gap-2">
-        <Button
-          variant="outline"
-          busy={rowBusy}
-          disabled={busy !== null}
-          onClick={() =>
-            void act(
-              `${member.id}:paint`,
-              () => paintCastMemberAction(member.id),
-              `${member.name} painted`,
-            )
-          }
-        >
-          Paint as a cast member · ≈${priceUsd.toFixed(2)}
-        </Button>
+        {onePerson ? (
+          <Button
+            variant="outline"
+            busy={rowBusy}
+            disabled={busy !== null}
+            onClick={() =>
+              void act(
+                `${member.id}:paint`,
+                () => paintCastMemberAction(member.id),
+                `${member.name} painted`,
+              )
+            }
+          >
+            Paint as a cast member · ≈${priceUsd.toFixed(2)}
+          </Button>
+        ) : null}
         <ConfirmButton
           variant="outline"
           busy={rowBusy}

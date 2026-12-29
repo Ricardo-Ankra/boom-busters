@@ -379,6 +379,16 @@ describe('CastCard', () => {
       expect(actions.removeCastMemberAction).toHaveBeenCalledWith(gilovich.id)
     })
 
+    it('offers no portrait for a row that names two people', () => {
+      renderInvented([
+        { ...emad, name: 'Kristin Stecher and Scott Counts', photos: [], kind: 'real' },
+      ])
+      const row = within(screen.getByRole('region', { name: 'Kristin Stecher and Scott Counts' }))
+      expect(row.getByText(/no portrait can stand for them/)).toBeInTheDocument()
+      expect(row.queryByRole('button', { name: /^Paint/ })).toBeNull()
+      expect(row.getByRole('button', { name: 'Remove person' })).toBeInTheDocument()
+    })
+
     it('gives a painted real person a full row that says who they are (decision 589)', () => {
       renderInvented([{ ...maya, name: 'Thomas Gilovich', kind: 'real' }])
       const row = within(screen.getByRole('region', { name: 'Thomas Gilovich' }))

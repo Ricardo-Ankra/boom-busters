@@ -130,7 +130,7 @@ import { isFetching } from '@/lib/visuals-fetching'
 import { backToPlanRefusal, reopenRefusal } from '@/lib/visuals-reopen'
 import { timecode } from '@/lib/visuals-reuse'
 import { castAndPaint } from '@/lib/paint-real-person'
-import { paintableIn, withheldFor } from '@/lib/withheld'
+import { filmPeopleFor, paintableIn } from '@/lib/withheld'
 
 /**
  * The visual board's buttons (build spec section 11.3): select a candidate,
@@ -735,7 +735,7 @@ export async function retypeSlotAction(
     if (mechanical.type === 'still') {
       const { bible } = await channelForProject(db, projectId)
       const issue = realPersonIssue(mechanical, {
-        withheld: await withheldFor(projectId),
+        ...(await filmPeopleFor(projectId)),
         painted: bible.medium === 'painting',
       })
       if (issue) {
@@ -2474,8 +2474,9 @@ export async function paintRealPersonAction(
     slotId,
     paintedPersonBrief(
       current.data,
-      { name: person.name, role: painted.member.role },
-      { withheld: await withheldFor(projectId), painted: bible.medium === 'painting' },
+      // The cast's own name: it is what joins the shot to the portrait.
+      { name: painted.member.name, role: painted.member.role },
+      { ...(await filmPeopleFor(projectId)), painted: bible.medium === 'painting' },
     ),
   )
   const project = await getProject(db, projectId)

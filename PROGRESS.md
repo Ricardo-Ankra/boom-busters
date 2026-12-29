@@ -18185,6 +18185,10 @@ painting made by the app, as a cast member, so the face is the same in every sho
   before, and removing the person, or their last picture, holds them back again. A
   film with a real cast is unchanged: "archival-only" there is the producer's own
   choice, made on the Direction card.
+- **A shot must list the person.** The portrait travels with a shot, and the person
+  reaches Publish's record, only through the shot's "depicts" list. So a prompt that
+  names a painted person without listing them is still held, with "Show <name>'s
+  painted portrait here" on its card. One cast row that names two people lifts nothing.
 - **The board.** A held shot offers "Paint <name> as a cast member" with its price
   first. One press adds the person to the cast, paints one portrait in the channel's
   style, rewrites the shot as a painting of them and, on the board, fetches it. Once

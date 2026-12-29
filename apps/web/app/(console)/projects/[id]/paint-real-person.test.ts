@@ -27,8 +27,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type * as CastPortraits from '@/lib/cast-portraits'
 import type * as Storage from '@/lib/storage'
 import { db } from '@/lib/db'
+import { depictedFrom } from '@/lib/still-prompt'
+import { prepareStill, stillScopeForProject } from '@/lib/visual-assets'
 import { visualsReviewModel } from '@/lib/visuals-review'
-import { withheldFor } from '@/lib/withheld'
+import { filmPeopleFor } from '@/lib/withheld'
 import { paintRealPersonAction } from './visuals-actions'
 
 /**
@@ -154,7 +156,7 @@ describeDb('painting a held real person (decision 589)', () => {
 
   it('casts and paints them as a real person, rewrites the shot and fetches it', async () => {
     const { projectId, slotId } = await film()
-    expect(await withheldFor(projectId)).toEqual([NAME, 'Kenneth Savitsky'])
+    expect((await filmPeopleFor(projectId)).withheld).toEqual([NAME, 'Kenneth Savitsky'])
     expect(await paintable(projectId)).toMatchObject({ name: NAME, hasPortrait: false })
 
     expect(await paintRealPersonAction(projectId, slotId)).toEqual({ ok: true })
@@ -172,7 +174,7 @@ describeDb('painting a held real person (decision 589)', () => {
     expect((slot!.brief as StillBrief).prompt).not.toMatch(/real portrait/)
     expect(inngest.send).toHaveBeenCalledTimes(1)
     // Nobody else is let through.
-    expect(await withheldFor(projectId)).toEqual(['Kenneth Savitsky'])
+    expect((await filmPeopleFor(projectId)).withheld).toEqual(['Kenneth Savitsky'])
   })
 
   it('fetches nothing while the plan is still being reviewed', async () => {
@@ -200,7 +202,7 @@ describeDb('painting a held real person (decision 589)', () => {
     expect(failed.ok).toBe(false)
     expect(failed.error).toContain('The model is busy.')
     expect(await getShotSlot(db, slotId)).toMatchObject({ refusal: { withheld: true }, brief })
-    expect(await withheldFor(projectId)).toContain(NAME)
+    expect((await filmPeopleFor(projectId)).withheld).toContain(NAME)
 
     expect(await paintRealPersonAction(projectId, slotId)).toEqual({ ok: true })
     expect(await listCastMembers(db, projectId)).toHaveLength(1)
@@ -212,6 +214,48 @@ describeDb('painting a held real person (decision 589)', () => {
     await dismissCastMember(db, member.id)
     expect(await paintRealPersonAction(projectId, slotId)).toEqual({ ok: true })
     expect((await listCastMembers(db, projectId))[0]!.photos).toHaveLength(1)
+  })
+
+  it('uses the name the cast has, so the portrait travels with the shot', async () => {
+    const { projectId, slotId } = await film()
+    const member = await insertCastMember(db, {
+      projectId,
+      name: `Dr. ${NAME}`,
+      role: 'psychologist',
+      identityString: 'Archival photographs only.',
+    })
+    expect(await paintRealPersonAction(projectId, slotId)).toEqual({ ok: true })
+    const cast = await listCastMembers(db, projectId)
+    expect(cast).toHaveLength(1)
+    // Never painted from "archival photographs only".
+    expect(cast[0]!.identityString).toBe('psychologist, an adult in everyday professional clothing')
+    const brief = (await getShotSlot(db, slotId))!.brief as StillBrief
+    expect(depictedFrom(brief, cast).map((shown) => shown.id)).toEqual([member.id])
+  })
+
+  it('casts the person alone when the cast has them in a group', async () => {
+    const { projectId, slotId } = await film()
+    const group = await insertCastMember(db, {
+      projectId,
+      name: `${NAME} and Kenneth Savitsky`,
+      role: 'psychologists',
+    })
+    await setCastPhotos(db, group.id, [PHOTO])
+    // One portrait is not the face of two people.
+    expect((await filmPeopleFor(projectId)).withheld).toEqual([NAME, 'Kenneth Savitsky'])
+    expect(await paintRealPersonAction(projectId, slotId)).toEqual({ ok: true })
+    expect((await filmPeopleFor(projectId)).withheld).toEqual(['Kenneth Savitsky'])
+  })
+
+  it('sends no still that names a painted person without listing them', async () => {
+    const { projectId, brief } = await film()
+    const member = await insertCastMember(db, { projectId, name: NAME, role: 'psychologist' })
+    await setCastPhotos(db, member.id, [PHOTO])
+    const scope = await stillScopeForProject(projectId)
+    const lectern = { ...brief, prompt: 'Gilovich at a lectern.' }
+    await expect(prepareStill(lectern, scope)).rejects.toThrow('does not list')
+    const listed = await prepareStill({ ...lectern, depicts: [NAME] }, scope)
+    expect(listed.castNames).toEqual([NAME])
   })
 
   it('buys no second portrait for someone already painted', async () => {
@@ -246,7 +290,7 @@ describeDb('painting a held real person (decision 589)', () => {
     const { projectId, slotId } = await film({ castMode: 'real' })
     const member = await insertCastMember(db, { projectId, name: NAME, role: 'psychologist' })
     await setCastPhotos(db, member.id, [PHOTO])
-    expect(await withheldFor(projectId)).toContain(NAME)
+    expect((await filmPeopleFor(projectId)).withheld).toContain(NAME)
     expect(await paintable(projectId)).toBeNull()
     expect((await paintRealPersonAction(projectId, slotId)).ok).toBe(false)
   })

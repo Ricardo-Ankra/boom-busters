@@ -21,6 +21,7 @@ import {
   PAINTING_BANNED_WORDS,
   realPersonIssue,
   realPersonLook,
+  soloPerson,
   withheldPeople,
   withheldPersonIn,
 } from './direction'
@@ -820,6 +821,7 @@ describe('repairTargets, repairSummary and findingContext', () => {
       bannedWords: [],
       painted: false,
       withheld: [],
+      ownerCast: [],
     })
     expect(findingContext({ direction: null, cast: [], sets: [] })).toEqual({
       motifs: [],
@@ -830,6 +832,7 @@ describe('repairTargets, repairSummary and findingContext', () => {
       bannedWords: [],
       painted: false,
       withheld: [],
+      ownerCast: [],
     })
     expect(findingContext({ direction: null, cast: [], sets: [], painted: true }).painted).toBe(
       true,
@@ -1094,6 +1097,31 @@ describe('a real person the owner cast (decision 589)', () => {
     expect(withheldPeople(held, ['Tom'])).toEqual(['Thomas Gilovich', 'Kenneth Savitsky'])
   })
 
+  it('is one person: a portrait never stands for a group', () => {
+    expect(soloPerson('Prof. Thomas Gilovich (Cornell)')).toBe('Thomas Gilovich')
+    expect(soloPerson('Thomas Gilovich, psychologist')).toBe('Thomas Gilovich')
+    expect(soloPerson('Thomas Gilovich and Kenneth Savitsky')).toBeNull()
+    expect(soloPerson('The raters')).toBeNull()
+    const group = 'Thomas Gilovich and Kenneth Savitsky'
+    expect(ownerCastNames('invented', [{ name: group, photographed: true }])).toEqual([])
+    expect(withheldPeople(held, [group])).toHaveLength(2)
+  })
+
+  it('may be named only by a shot that lists them as the cast does', () => {
+    const film = { withheld: [], ownerCast: ['Dr. Thomas Gilovich'] }
+    const prompt = 'Gilovich at a lectern.'
+    expect(realPersonIssue({ prompt }, film)).toContain('does not list')
+    expect(realPersonIssue({ prompt, depicts: ['Gilovich'] }, film)).toContain('does not list')
+    expect(realPersonIssue({ prompt, depicts: ['Dr. Thomas Gilovich'] }, film)).toBeNull()
+    expect(realPersonIssue({ prompt: 'An empty desk.' }, film)).toBeNull()
+    const painted = paintedPersonBrief(
+      still({ prompt, depicts: ['Gilovich', 'Maya'] }),
+      { ...gilovich, name: 'Dr. Thomas Gilovich' },
+      film,
+    )
+    expect(painted).toMatchObject({ prompt, depicts: ['Maya', 'Dr. Thomas Gilovich'] })
+  })
+
   it('is told apart from the characters for the planner', () => {
     expect(castRealPeople(held, ['Maya', 'Thomas Gilovich'])).toEqual(['Thomas Gilovich'])
     expect(castRealPeople(null, ['Thomas Gilovich'])).toEqual([])
@@ -1156,14 +1184,16 @@ describe('a real person the owner cast (decision 589)', () => {
       'A man of about 45, grey jacket.',
     )
     const fallback = 'psychologist at Cornell, an adult in everyday professional clothing'
+    const own = 'A man never without his round glasses.'
+    expect(realPersonLook({ role, identityString: own })).toBe(own)
     for (const identityString of ['', 'Archival photographs only.', 'Never shown on screen.']) {
       expect(realPersonLook({ role, identityString })).toBe(fallback)
     }
   })
 
   it('raises no real-person finding for them, and none for leaving them out', () => {
-    const slots = (prompt: string) => [
-      { brief: { type: 'still', coversText: 'Gilovich ran it.', prompt } },
+    const slots = (prompt: string, depicts: string[] = []) => [
+      { brief: { type: 'still', coversText: 'Gilovich ran it.', prompt, depicts } },
     ]
     const context = (castMode: 'real' | 'invented') =>
       findingContext({
@@ -1172,10 +1202,13 @@ describe('a real person the owner cast (decision 589)', () => {
         sets: [],
         castMode,
       })
-    expect(craftFindings(slots('Thomas Gilovich at a desk.'), context('invented'))).toEqual([])
+    const listed = slots('Thomas Gilovich at a desk.', ['Thomas Gilovich'])
+    expect(craftFindings(listed, context('invented'))).toEqual([])
+    const [unlisted] = craftFindings(slots('Thomas Gilovich at a desk.'), context('invented'))
+    expect(unlisted?.message).toContain('list them in "depicts"')
     expect(craftFindings(slots('An empty desk.'), context('invented'))).toEqual([])
     expect(
       craftFindings(slots('Thomas Gilovich at a desk.'), context('real')).map((f) => f.kind),
-    ).toEqual(['real-person'])
+    ).toContain('real-person')
   })
 })

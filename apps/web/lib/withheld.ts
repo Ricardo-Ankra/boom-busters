@@ -1,5 +1,6 @@
 import { channelForProject, getProject, listCastMembers } from '@boom-busters/db'
 import {
+  castRealPeople,
   DirectorsBookSchema,
   ownerCastNames,
   withheldPeople,
@@ -14,27 +15,37 @@ import { db } from '@/lib/db'
  * the book's archival-only people, less the ones the owner has cast.
  */
 
-/** The people a film holds back, from rows already loaded. */
-export function withheldFrom(
+/** Whom a film's pictures may not show, and whom only when they are listed. */
+export interface FilmPeople {
+  withheld: string[]
+  /** Real people the owner cast and had painted, by the names the cast uses. */
+  ownerCast: string[]
+}
+
+const NOBODY: FilmPeople = { withheld: [], ownerCast: [] }
+
+/** A film's real people, from rows already loaded. */
+export function filmPeopleFrom(
   book: DirectorsBook | null,
   castMode: CastMode,
   cast: readonly Pick<CastMember, 'name' | 'photos'>[],
-): string[] {
-  return withheldPeople(book, ownerCastNames(castMode, withPortraits(cast)))
+): FilmPeople {
+  const ownerCast = castRealPeople(book, ownerCastNames(castMode, withPortraits(cast)))
+  return { withheld: withheldPeople(book, ownerCast), ownerCast }
 }
 
-/** The real people a project's pictures may not show; none without a readable book. */
-export async function withheldFor(projectId: string): Promise<string[]> {
+/** A project's real people; nobody without a readable book. */
+export async function filmPeopleFor(projectId: string): Promise<FilmPeople> {
   const project = await getProject(db, projectId)
   const book = DirectorsBookSchema.safeParse(project?.direction)
-  if (!book.success) return []
+  if (!book.success) return NOBODY
   // Most films hold nobody back, and then the cast changes nothing.
-  if (withheldPeople(book.data).length === 0) return []
+  if (withheldPeople(book.data).length === 0) return NOBODY
   const [{ bible }, cast] = await Promise.all([
     channelForProject(db, projectId),
     listCastMembers(db, projectId),
   ])
-  return withheldFrom(book.data, bible.castMode, cast)
+  return filmPeopleFrom(book.data, bible.castMode, cast)
 }
 
 /**
@@ -49,7 +60,7 @@ export function paintableIn(
   cast: readonly Pick<CastMember, 'name' | 'photos'>[],
 ): { name: string; hasPortrait: boolean } | null {
   if (castMode !== 'invented') return null
-  const held = withheldPersonIn(brief, withheldFrom(book, castMode, cast))
+  const held = withheldPersonIn(brief, filmPeopleFrom(book, castMode, cast).withheld)
   if (held !== null) return { name: held, hasPortrait: false }
   const drawn = withheldPersonIn(brief, withheldPeople(book))
   return drawn === null ? null : { name: drawn, hasPortrait: true }

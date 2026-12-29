@@ -4,7 +4,7 @@ import {
   listCastMembers,
   updateCastMember,
 } from '@boom-busters/db'
-import { realPersonLook, withheldPeople } from '@boom-busters/schemas'
+import { nameMatches, realPersonLook, soloPerson, withheldPeople } from '@boom-busters/schemas'
 import type { CastMember, DirectorsBook } from '@boom-busters/schemas'
 import { makePortrait } from '@/inngest/lib/cast-portraits'
 import { db } from '@/lib/db'
@@ -27,21 +27,29 @@ function principalFor(book: DirectorsBook, name: string) {
   )
 }
 
-/** The cast member who is this person and no one else, with or without a title. */
+/** The cast member who is this person and no one else, with or without a title; a painted one first. */
 async function memberFor(projectId: string, name: string): Promise<CastMember | undefined> {
-  const alone = (entry: string) =>
-    withheldPeople({ principals: [{ name: entry, depiction: 'archival-only' }] })
-  return (await listCastMembers(db, projectId)).find((member) => {
-    const people = alone(member.name)
-    return people.length === 1 && people[0]!.toLowerCase() === name.toLowerCase()
-  })
+  const members = (await listCastMembers(db, projectId)).filter((member) =>
+    nameMatches(soloPerson(member.name) ?? '', name),
+  )
+  return members.find((member) => member.photos.length > 0) ?? members[0]
 }
 
 /** One portrait for a member who has none. A failure keeps the member, so a second press only paints. */
 export async function paintMember(member: CastMember): Promise<Painted> {
   if (!storageConfigured()) return { ok: false, error: NO_STORAGE }
-  if (member.identityString.trim() === '') {
-    await updateCastMember(db, member.id, { identityString: realPersonLook(member) })
+  if (member.kind === 'real') {
+    if (soloPerson(member.name) === null) {
+      return {
+        ok: false,
+        error: `${member.name} is not one named person, so no portrait can stand for them. A held shot on the visual board can paint each person on their own.`,
+      }
+    }
+    // A book that keeps someone off screen says "archival photographs only" for a look.
+    const look = realPersonLook(member)
+    if (look !== member.identityString.trim()) {
+      await updateCastMember(db, member.id, { identityString: look })
+    }
   }
   const portrait = await makePortrait(member.id)
   if (!portrait.ok) {
