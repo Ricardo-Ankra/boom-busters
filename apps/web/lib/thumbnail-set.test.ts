@@ -393,6 +393,32 @@ describeDb('thumbnail set (mock mode)', () => {
         expect((await plan('paper', undefined)).highlight).toBe('')
       })
 
+      it('torn paper is told who in the cast is real', async () => {
+        const real = await insertCastMember(db, {
+          projectId: FIXTURE_PROJECT_ID,
+          name: 'Zelda Quillfeather',
+          role: 'Witness',
+          kind: 'real',
+        })
+        const invented = await insertCastMember(db, {
+          projectId: FIXTURE_PROJECT_ID,
+          name: 'Helen Marrow',
+          role: 'Witness',
+          kind: 'invented',
+        })
+        try {
+          const line = (system: string) =>
+            system.split('\n').find((row) => row.startsWith('- Real people in the cast:'))
+          const paper = line((await plan('paper', 'like')).system)
+          expect(paper).toContain('"Zelda Quillfeather"')
+          expect(paper).not.toContain('Helen Marrow')
+          expect(line((await plan('fade', 'like')).system)).toBeUndefined()
+        } finally {
+          await deleteCastMember(db, real.id)
+          await deleteCastMember(db, invented.id)
+        }
+      })
+
       it('the fade neither asks for them nor takes them', async () => {
         const fade = await plan('fade', 'like')
         expect(fade.system).not.toContain('"highlight"')
@@ -1657,6 +1683,63 @@ describeDb('thumbnail set (mock mode)', () => {
         expect(compose.composeThumbnail).toHaveBeenLastCalledWith(
           expect.objectContaining({ layout }),
         )
+      }
+    })
+
+    it('a real person on torn paper comes with a warning about the headline', async () => {
+      const WARNING =
+        "This shows a real person. Check that the headline doesn't read as their words."
+      vi.stubEnv('MOCK_PROVIDERS', '0')
+      storage.configured = true
+      compose.composeThumbnail.mockResolvedValue({
+        jpeg: Buffer.from('jpeg'),
+        warnings: ['Other.'],
+      })
+      const { inserted } = await replaceUnusedGenerated(db, recordId, [planned('person')])
+      const id = inserted[0]!.id
+      const made: string[] = []
+      const person = async (name: string, kind: 'real' | 'invented') => {
+        const member = await insertCastMember(db, {
+          projectId: FIXTURE_PROJECT_ID,
+          name,
+          role: 'Witness',
+          kind,
+        })
+        made.push(member.id)
+        return member.id
+      }
+      const warned = async (
+        layout: 'fade' | 'paper',
+        depicts: string[],
+        headline = 'Still cringing',
+      ) => {
+        await setThumbnailSettings({ ...originalThumbnails, layout })
+        await db
+          .update(thumbnails)
+          .set({
+            pictureKey: `boom-busters/thumbs/${FIXTURE_PROJECT_ID}/art-rrr.png`,
+            headline,
+            depicts,
+          })
+          .where(eq(thumbnails.id, id))
+        await composeThumbnail(id)
+        return (await getThumbnail(db, id))!.warnings
+      }
+      try {
+        await person('Zelda Quillfeather', 'real')
+        await person('Helen Marrow', 'invented')
+        const removed = await person('Oswin Tarrant', 'real')
+        await dismissCastMember(db, removed)
+
+        expect(await warned('paper', ['Zelda Quillfeather'])).toEqual(['Other.', WARNING])
+        // The picture is still of them after they leave the cast.
+        expect(await warned('paper', ['Oswin Tarrant'])).toEqual(['Other.', WARNING])
+        expect(await warned('paper', ['Helen Marrow'])).toEqual(['Other.'])
+        expect(await warned('paper', [])).toEqual(['Other.'])
+        expect(await warned('paper', ['Zelda Quillfeather'], ' ')).toEqual(['Other.'])
+        expect(await warned('fade', ['Zelda Quillfeather'])).toEqual(['Other.'])
+      } finally {
+        for (const member of made) await deleteCastMember(db, member)
       }
     })
 

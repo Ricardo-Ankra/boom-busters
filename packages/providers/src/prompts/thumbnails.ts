@@ -81,6 +81,17 @@ const PAPER_HEADLINE_RULES =
   '- Write the headline as a thought in the first person, two to four words, in sentence case: what someone living this story would think, never a label.\n' +
   '- "highlight" is the one or two words of the headline that carry the feeling, copied exactly as the headline has them.\n'
 
+/** The exception to a first-person headline: beside a real face it reads as a quote they never gave. */
+function realPeopleRule(cast: readonly { name: string; real?: boolean }[]): string {
+  const real = cast.filter((member) => member.real === true)
+  if (real.length === 0) return ''
+  return `- Real people in the cast: ${real
+    .map((member) => quoted(member.name))
+    .join(
+      ', ',
+    )}. When "depicts" names one of them, the headline must not read as their thought, feeling or words, so it is never in the first person: write two to four words about the finding or the story instead, resting on the claims.\n`
+}
+
 export function buildThumbnailSetRequest(input: {
   /** The channel bible the project froze. */
   bible: BibleInUse
@@ -91,8 +102,8 @@ export function buildThumbnailSetRequest(input: {
   hook: string
   /** Verified claims, with the ids a package must cite. */
   claims: ScriptClaim[]
-  /** The cast that is not dismissed, with each person's guardrail. */
-  cast: { name: string; role: string; guardrail: string }[]
+  /** The cast that is not dismissed, with each person's guardrail. `real` is read on torn paper only. */
+  cast: { name: string; role: string; guardrail: string; real?: boolean }[]
   /** The film's stills a picture can be built from. */
   stills: { slotId: string; shows: string; depicts: string[] }[]
   /** How many packages to plan: the free places. */
@@ -148,7 +159,7 @@ ${ideaLines}
 - A person may appear only if they are in the cast, and only with a still that shows them: "depicts" holds only a person who is in the cast, and "stillSlotIds" must include a still that shows that person. A picture with nobody named needs no still.
 - The picture description must not name or describe a real person unless that person is listed in "depicts". A "person" package must list who is shown in "depicts". A person who is shown appears as in the named film still.
 - The headline is at most ${HEADLINE_WORDS_MAX} words and adds to the title, never repeats it: the title carries the subject, the headline carries the tension.
-${paper ? PAPER_HEADLINE_RULES : ''}${titleRules({
+${paper ? PAPER_HEADLINE_RULES + realPeopleRule(input.cast) : ''}${titleRules({
       bible: input.bible,
       target: 'master',
       searchBrief: input.searchBrief,

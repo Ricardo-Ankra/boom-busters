@@ -16,6 +16,7 @@ import {
   landPaintedPicture,
   listCastMembers,
   listDismissedCastNames,
+  listRemovedCastForBook,
   listShotSlots,
   listPlaces,
   listThumbnails,
@@ -287,6 +288,7 @@ export async function planThumbnailSet(input: {
           name: member.name,
           role: member.role,
           guardrail: member.guardrail,
+          real: member.kind === 'real',
         })),
         stills: stills.map((still) => ({
           slotId: still.slotId,
@@ -741,6 +743,26 @@ async function markSource(logoKey: string): Promise<string> {
   return loadable(logoKey)
 }
 
+const REAL_PERSON_WARNING =
+  "This shows a real person. Check that the headline doesn't read as their words."
+
+/**
+ * Torn paper sets its headline as a thought, which beside a real face reads as
+ * a quote. Someone since removed from the cast is still in the picture, so they count.
+ */
+async function realPersonWarnings(
+  projectId: string,
+  row: { headline: string; depicts: string[] },
+): Promise<string[]> {
+  if (row.headline.trim() === '' || row.depicts.length === 0) return []
+  const [members, removed] = await Promise.all([
+    listCastMembers(db, projectId),
+    listRemovedCastForBook(db, projectId),
+  ])
+  const shown = depictedMembers(row.depicts, [...members, ...removed])
+  return shown.some((member) => member.kind === 'real') ? [REAL_PERSON_WARNING] : []
+}
+
 /** Sets the headline and the mark on a package's picture. Never throws: a failure becomes a failed row, the picture kept. */
 export async function composeThumbnail(thumbnailId: string): Promise<void> {
   const row = await getThumbnail(db, thumbnailId)
@@ -764,7 +786,8 @@ export async function composeThumbnail(thumbnailId: string): Promise<void> {
     const channel = await channelForProject(db, projectId)
     const kit = resolveBrandKit(channel.settings, { name: channel.name, handle: channel.handle })
     const logoKey = kit.look.logoR2Key
-    const { jpeg, warnings } = await composeThumbnailJpeg({
+    const { layout } = channel.settings.thumbnails
+    const { jpeg, warnings: drawn } = await composeThumbnailJpeg({
       pictureSrc: await loadable(row.pictureKey),
       headline: row.headline,
       textSide: row.textSide === 'right' ? 'right' : 'left',
@@ -772,8 +795,10 @@ export async function composeThumbnail(thumbnailId: string): Promise<void> {
       mark: logoKey ? { src: await markSource(logoKey) } : { wordmark: channel.name },
       markPlacement: channel.settings.thumbnails.markPlacement,
       highlight: row.highlight,
-      layout: channel.settings.thumbnails.layout,
+      layout,
     })
+    const warnings =
+      layout === 'paper' ? [...drawn, ...(await realPersonWarnings(projectId, row))] : drawn
     const contentHash = createHash('sha256').update(jpeg).digest('hex')
     const composedKey = thumbnailComposedKey({ targetId, contentHash })
     await putObject(composedKey, jpeg, 'image/jpeg')

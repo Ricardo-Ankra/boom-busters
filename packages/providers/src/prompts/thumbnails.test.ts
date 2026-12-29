@@ -552,6 +552,28 @@ describe('planning for torn paper', () => {
     )
   })
 
+  it('keeps the first person away from a picture of a real person', () => {
+    const cast = [
+      { name: 'Thomas Gilovich', role: 'psychologist', guardrail: '', real: true },
+      { name: 'Helen', role: 'office worker', guardrail: '', real: false },
+      { name: 'Emad Mostaque', role: 'founder', guardrail: '', real: true },
+    ]
+    const ask = (over: Partial<Parameters<typeof buildThumbnailSetRequest>[0]>) =>
+      buildThumbnailSetRequest({ ...baseInput, layout: 'paper', cast, ...over }).system
+    const rule =
+      '- Real people in the cast: "Thomas Gilovich", "Emad Mostaque". When "depicts" names one of them, the headline must not read as their thought, feeling or words, so it is never in the first person: write two to four words about the finding or the story instead, resting on the claims.'
+    expect(ask({})).toContain(rule)
+    // It follows the rule it is the exception to.
+    expect(ask({}).indexOf(rule)).toBeGreaterThan(ask({}).indexOf('a thought in the first person'))
+    expect(ask({ cast: [cast[1]!] })).not.toContain('Real people in the cast')
+    expect(ask({ layout: 'fade' })).toBe(
+      buildThumbnailSetRequest({
+        ...baseInput,
+        cast: cast.map(({ name, role, guardrail }) => ({ name, role, guardrail })),
+      }).system,
+    )
+  })
+
   it('asks a channel on the fade for neither', () => {
     expect(buildThumbnailSetRequest({ ...baseInput, layout: 'fade' }).system).toBe(
       buildThumbnailSetRequest(baseInput).system,
