@@ -30,7 +30,7 @@ const texts = (lines: PaperRun[][]) => lines.map((line) => line.map((run) => run
 
 describe('paperHeadline', () => {
   it('breaks the approved finals as they were drawn', () => {
-    expect(texts(set("I don't like him").lines)).toEqual(["I don't", 'like', 'him'])
+    expect(texts(set("I don't like him").lines)).toEqual(['I don’t', 'like', 'him'])
     expect(texts(set('Still cringing').lines)).toEqual(['Still', 'cringing'])
     expect(texts(set('We just clicked').lines)).toEqual(['We just', 'clicked'])
     expect(texts(set('Bankrupt').lines)).toEqual(['Bankrupt'])
@@ -52,7 +52,7 @@ describe('paperHeadline', () => {
 
   it('marks the highlighted word and leaves the rest plain', () => {
     expect(set("I don't like him", 'like').lines).toEqual([
-      [{ text: "I don't", marked: false }],
+      [{ text: 'I don’t', marked: false }],
       [{ text: 'like', marked: true }],
       [{ text: 'him', marked: false }],
     ])
@@ -63,12 +63,17 @@ describe('paperHeadline', () => {
     expect(lines).toEqual([
       [
         { text: 'I', marked: false },
-        { text: "don't", marked: true },
+        { text: 'don’t', marked: true },
       ],
       [{ text: 'like', marked: true }],
       [{ text: 'him', marked: false }],
     ])
-    expect(texts(lines).join(' ')).toBe("I don't like him")
+    expect(texts(lines).join(' ')).toBe('I don’t like him')
+  })
+
+  it('sets a typed apostrophe as a curved one, and still finds the highlight', () => {
+    expect(set("Why I don't", "don't").lines.flat()).toContainEqual({ text: 'don’t', marked: true })
+    expect(texts(set("My friends' lies").lines).join(' ')).toBe('My friends’ lies')
   })
 
   it('marks nothing when the highlight is not in the headline', () => {

@@ -227,7 +227,7 @@ describe('the torn-paper page', () => {
   const tagOf = (html: string, role: string) =>
     new RegExp(`<[^>]*data-role="${role}"[^>]*>`).exec(html)?.[0] ?? ''
 
-  it('sets the words as typed on paper, with no fade', () => {
+  it('sets the words in their own case on paper, with no fade', () => {
     const html = paper({ highlight: 'like' })
     expect(html).not.toContain('data-role="scrim"')
     expect(html).toContain('data-role="paper"')
@@ -237,7 +237,7 @@ describe('the torn-paper page', () => {
     expect(headline).toContain('font-weight:900')
     expect(headline).toContain('color:#2b2119')
     expect(headline).not.toContain('uppercase')
-    expect(html).toContain('I don&#39;t')
+    expect(html).toContain('I don’t')
     expect(tagOf(html, 'highlight')).toContain('background:#b8561f')
     expect(html).toContain('linear-gradient(120deg,#f5ebd7,#ecdcc0)')
     expect(html).toContain('filter:saturate(1.22) contrast(1.1)')

@@ -103,8 +103,10 @@ export function paperHeadline(input: {
     for (let index = from; index < to; index += 1) {
       const marked = index >= first && index <= last
       const open = runs.at(-1)
-      if (open && open.marked === marked) open.text += ` ${words[index]}`
-      else runs.push({ text: words[index]!, marked })
+      // Models type a straight apostrophe, which reads as a wedge at this size.
+      const word = words[index]!.replace(/(?<=\p{L})'/gu, '’')
+      if (open && open.marked === marked) open.text += ` ${word}`
+      else runs.push({ text: word, marked })
     }
     return runs
   })
