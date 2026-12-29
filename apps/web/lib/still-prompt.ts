@@ -106,12 +106,15 @@ export function depictedFrom(brief: StillBrief, cast: readonly CastMember[]): Ca
   const photographed = depictedMembers(brief.depicts, cast).filter(
     (member) => member.photos.length > 0,
   )
-  // The channel's recurring character is spent first: when a still depicts more
-  // people than the reference budget carries, the extras are the ones left out.
+  // The channel's recurring character is spent first, then real people, whose
+  // face must never be made up (decision 589): when a still depicts more people
+  // than the reference budget carries, the extras are the ones left out.
   // Each group keeps the cast's own order.
   const channel = photographed.filter((member) => member.channelCharacterId)
-  const extras = photographed.filter((member) => !member.channelCharacterId)
-  return [...channel, ...extras].slice(0, MAX_CHARACTER_REFERENCES)
+  const others = photographed.filter((member) => !member.channelCharacterId)
+  const real = others.filter((member) => member.kind === 'real')
+  const extras = others.filter((member) => member.kind !== 'real')
+  return [...channel, ...real, ...extras].slice(0, MAX_CHARACTER_REFERENCES)
 }
 
 /**

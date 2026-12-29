@@ -4,6 +4,7 @@ import {
   renderDirectorsBook,
   ShotBriefSchema,
   ValidationError,
+  castRealPeople,
 } from '@boom-busters/schemas'
 import type { BibleInUse, DirectorsBook, ShotBrief } from '@boom-busters/schemas'
 import { z } from 'zod'
@@ -83,7 +84,12 @@ be specific enough that they know a correct result when they see one.`,
  * 276): a redraft may put a photographed person in one of the film's sets
  * exactly as the plan does.
  */
-function stillShape(hasSets: boolean, bible: BibleInUse, protagonist?: string): string {
+function stillShape(
+  hasSets: boolean,
+  bible: BibleInUse,
+  protagonist?: string,
+  ownerCast: readonly string[] = [],
+): string {
   const setFields = hasSets
     ? `,
    "set"?: the exact name of one set listed in the first message, alone,
@@ -104,7 +110,7 @@ Keep ${kept} from the current brief while the new idea still shows those
 people${hasSets ? ' in that room' : ''}. When the producer's steer names a person or a room from
 the lists in the first message, the new brief shows them: ${steered}.
 
-${fieldRule(hasSets)}${peopleRules(bible, protagonist)}${GROUP_FRAMING_RULE(MAX_CHARACTER_REFERENCES)}${hasSets ? setRules(bible.bible.medium) : ''}`
+${fieldRule(hasSets)}${peopleRules(bible, protagonist, ownerCast)}${GROUP_FRAMING_RULE(MAX_CHARACTER_REFERENCES)}${hasSets ? setRules(bible.bible.medium) : ''}`
 }
 
 export function buildRebriefRequest(input: RebriefInput): LLMTaskRequest {
@@ -150,7 +156,7 @@ follow it, and keep every craft rule that does not conflict with it.
 ${directionCraft(input.bible.bible)}${directionRules(input.bible)}
 
 The target shape:
-${input.brief.type === 'still' ? stillShape(sets.length > 0, input.bible, input.protagonist) : TARGET_SHAPE[input.brief.type]}
+${input.brief.type === 'still' ? stillShape(sets.length > 0, input.bible, input.protagonist, castRealPeople(input.direction, photographed)) : TARGET_SHAPE[input.brief.type]}
 
 "motion" is {"kind": "static"} or {"kind": "kenburns", "direction": "in"|"out",
 "speed": "slow"|"medium"|"fast"}. Never "pan": the renderer cannot do one.

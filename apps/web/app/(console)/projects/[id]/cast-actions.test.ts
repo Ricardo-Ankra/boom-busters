@@ -52,6 +52,7 @@ import {
   describeCastMemberAction,
   finaliseCastPhotoAction,
   keepRedrawnPortraitAction,
+  paintCastMemberAction,
   redrawPortraitsAction,
   removeCastMemberAction,
   removeCastPhotoAction,
@@ -309,6 +310,37 @@ describeDb('cast actions (mock mode)', () => {
         await chooseCastPortraitAction({ memberId: real.id, ...candidate, view: 'front' }),
       ).toEqual({ ok: false, error: 'Only an invented cast member has a generated portrait.' })
       expect((await getCastMember(db, real.id))!.photos).toHaveLength(0)
+    })
+
+    it('paints a real member in an invented film, who then has portraits like a character (decision 589)', async () => {
+      frozenCastMode.value = 'invented'
+      const real = await maya('real')
+      expect(await paintCastMemberAction(real.id)).toEqual({ ok: true })
+      expect(await getCastMember(db, real.id)).toMatchObject({
+        kind: 'real',
+        photos: [{ origin: 'generated', view: 'front' }],
+      })
+      expect(await generateCastPortraitAction(real.id, 'front')).toMatchObject({ ok: true })
+    })
+
+    it('writes a look from the role when the member has none', async () => {
+      frozenCastMode.value = 'invented'
+      const bare = await insertCastMember(db, {
+        projectId: FIXTURE_PROJECT_ID,
+        name: 'Thomas Gilovich',
+        role: 'psychologist',
+      })
+      await paintCastMemberAction(bare.id)
+      expect((await getCastMember(db, bare.id))!.identityString).toBe(
+        'psychologist, an adult in everyday professional clothing',
+      )
+    })
+
+    it('paints nobody real in a real-cast film', async () => {
+      frozenCastMode.value = 'real'
+      const real = await maya('real')
+      expect((await paintCastMemberAction(real.id)).ok).toBe(false)
+      expect(portraits.generate).not.toHaveBeenCalled()
     })
 
     it('refuses to keep a candidate beside an uploaded front', async () => {

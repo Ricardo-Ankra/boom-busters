@@ -41,6 +41,7 @@ import {
   ValidationError,
 } from '@boom-busters/schemas'
 import type {
+  CastMode,
   ColdRead,
   PointFetchesRecord,
   PointPending,
@@ -536,6 +537,7 @@ async function newPictureContext(
   projectId: string,
   sourceChapters: readonly number[],
   pictures: 'new' | 'graphics',
+  castMode: CastMode,
 ): Promise<NewPictureContext> {
   // Loaded lazily: point-claims reaches the graphic compiler (esbuild), which the studio
   // and Shorts review pages, importing this module for its pure helpers, must not bundle.
@@ -546,12 +548,17 @@ async function newPictureContext(
     pointGraphicContext(projectId, sourceChapters),
   ])
   return {
-    cast: members.map((m) => ({
-      name: m.name,
-      role: m.role,
-      look: m.identityString,
-      photographed: m.photos.length > 0,
-    })),
+    // An invented film shows a real person only once the owner has cast them with a
+    // portrait (decision 589); one without would be planned and then held back.
+    cast: members
+      .filter((m) => castMode !== 'invented' || m.kind === 'invented' || m.photos.length > 0)
+      .map((m) => ({
+        name: m.name,
+        role: m.role,
+        look: m.identityString,
+        photographed: m.photos.length > 0,
+        ...(m.kind === 'real' ? { real: true } : {}),
+      })),
     sets: sets.map((s) => ({ name: s.name, look: s.look, layout: s.layout })),
     claims: context.claims.map((claim, i) => ({ n: i + 1, text: claim.text })),
     claimIds: context.claims.map((claim) => claim.id),
@@ -639,7 +646,9 @@ export async function planPointShots(
   // handed a field outside a step: absent means the film.
   const pictures: ShortPictures = frozen.settings?.features?.shortPictures ?? 'film'
   const newContext =
-    pictures === 'film' ? null : await newPictureContext(projectId, input.sourceChapters, pictures)
+    pictures === 'film'
+      ? null
+      : await newPictureContext(projectId, input.sourceChapters, pictures, frozen.bible.castMode)
   let planned
   let repairs: Repair[] = []
   if (mockProvidersEnabled()) {

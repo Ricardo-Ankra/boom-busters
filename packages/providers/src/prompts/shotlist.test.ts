@@ -28,6 +28,7 @@ import {
 import { MIN_SHOT_RULE } from './stretch'
 import { minShotRule } from './min-shot-rule'
 import type { ShotParagraph } from './shotlist'
+import type { DirectorsBook } from '@boom-busters/schemas'
 import { mockDirectorsBook } from './direction'
 import type { ScriptClaim } from './script'
 import { MAX_OUTPUT_TOKENS, outputBudget, SHOT_LIST_THINKING_TOKENS } from '../llm/types'
@@ -1620,5 +1621,54 @@ describe('a documentary shot plan (decision 582)', () => {
     expect(plain).toContain('Prefer "chart" wherever the narration cites numbers')
     expect(plain).toContain(GRAPHIC_INTENT_RULES)
     expect(plain).not.toContain('earns its place only when it compares things')
+  })
+})
+
+describe('a real person the owner cast (decision 589)', () => {
+  const invented = {
+    ...FIRST_CHANNEL_IN_USE,
+    bible: { ...FIRST_CHANNEL_IN_USE.bible, castMode: 'invented' as const },
+  }
+  const direction: DirectorsBook = {
+    ...mockDirectorsBook({ caseTitle: 'Wirecard', chapterCount: 1 }),
+    principals: [
+      {
+        name: 'Thomas Gilovich',
+        role: 'psychologist',
+        depiction: 'archival-only',
+        identityString: 'A man of about 45.',
+        guardrail: 'None.',
+      },
+    ],
+    characters: [],
+  }
+  const base = {
+    bible: invented,
+    caseTitle: 'Wirecard',
+    chapterTitle: 'The Missing Billions',
+    paragraphs: PARAGRAPHS,
+    claims: CLAIMS,
+    direction,
+  }
+  const rule = 'One exception to (c)'
+
+  it('may be shown, by name, once photographed', () => {
+    const { system } = buildShotListRequest({ ...base, photographed: ['Mara', 'Thomas Gilovich'] })
+    expect(system).toContain(rule)
+    expect(system).toContain('for these names only: Thomas Gilovich.')
+  })
+
+  it('changes nothing with no portrait, or on a real-cast channel', () => {
+    expect(buildShotListRequest(base).system).not.toContain(rule)
+    expect(buildShotListRequest({ ...base, photographed: ['Mara'] }).system).toBe(
+      buildShotListRequest(base).system,
+    )
+    expect(
+      buildShotListRequest({
+        ...base,
+        bible: FIRST_CHANNEL_IN_USE,
+        photographed: ['Thomas Gilovich'],
+      }).system,
+    ).not.toContain(rule)
   })
 })

@@ -190,6 +190,28 @@ describe('the point plan request', () => {
     )
   })
 
+  it('may show a real person the owner cast, once photographed (decision 589)', () => {
+    const system = (photographed: boolean) =>
+      buildPointPlanRequest({
+        bible: {
+          ...FIRST_CHANNEL_IN_USE,
+          bible: { ...FIRST_CHANNEL_IN_USE.bible, castMode: 'invented' },
+        },
+        script,
+        words,
+        library,
+        sourceChapters: [0],
+        note: null,
+        pictures: 'new',
+        cast: [
+          { name: 'Thomas Gilovich', role: 'psychologist', look: '', photographed, real: true },
+          { name: 'Helen', role: 'the viewer', look: 'tall', photographed: true },
+        ],
+      }).system
+    expect(system(true)).toContain('for these names only: Thomas Gilovich.')
+    expect(system(false)).not.toContain('for these names only')
+  })
+
   it('leaves the note out when there is none', () => {
     const none = buildPointPlanRequest({
       bible: FIRST_CHANNEL_IN_USE,

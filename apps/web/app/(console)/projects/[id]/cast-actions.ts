@@ -52,6 +52,7 @@ import { isOutOfStyle, ownPicturesOf } from '@/lib/portrait-style'
 import { portraitStyleKey } from '@/lib/portrait-style-key'
 import { db } from '@/lib/db'
 import { recordRepairs } from '@/lib/notices'
+import { paintMember } from '@/lib/paint-real-person'
 import { fetchRemoteImage } from '@/lib/remote-image'
 import { NO_BOOK_YET } from '@/lib/restore-from-book'
 import {
@@ -86,16 +87,29 @@ export interface ActionResult {
 const NO_STORAGE = 'Photo uploads need R2 configured; there is nowhere to store them.'
 
 /**
- * The photos an invented member keeps when a new face arrives: the generated
- * front is replaced, never mixed with the producer's upload. `replaced` is
+ * The photos a member keeps when a new face arrives: a generated front is
+ * replaced, never mixed with the producer's upload. `replaced` is
  * the photo to delete once the new list is saved.
  */
 function afterNewFace(member: CastMember): { kept: CastPhoto[]; replaced?: CastPhoto } {
-  const replaced = member.kind === 'invented' ? generatedFrontOf(member) : undefined
+  const replaced = generatedFrontOf(member)
   return {
     kept: replaced ? member.photos.filter((photo) => photo !== replaced) : [...member.photos],
     ...(replaced ? { replaced } : {}),
   }
+}
+
+/**
+ * Why this member may not have a generated portrait, or null. Characters may,
+ * and so may a real person the owner casts in an invented film (decision 589);
+ * a real-cast film shows its people from photographs.
+ */
+async function portraitRefusal(member: CastMember): Promise<ActionResult | null> {
+  if (member.kind === 'invented') return null
+  const { bible } = await channelForProject(db, member.projectId)
+  return bible.castMode === 'invented'
+    ? null
+    : { ok: false, error: 'Only an invented cast member has a generated portrait.' }
 }
 
 /** Reference photos are small by nature; a 15 MB ceiling leaves room for a full-frame JPEG. */
@@ -183,9 +197,31 @@ export async function addCharacterAction(
 }
 
 /**
- * Candidates for an invented member's casting portrait. Refused before the
- * generator is called when the result could not be kept: a real person has no
- * generated portrait, another angle needs the front one, a full member has
+ * "Paint as a cast member" on the Cast card (decision 589): a first portrait
+ * for a real person in an invented film. Until they have one the film's
+ * pictures never show them.
+ */
+export async function paintCastMemberAction(memberId: string): Promise<ActionResult> {
+  await requireOwner()
+  const invalid = badIds(memberId)
+  if (invalid) return invalid
+  const member = await getCastMember(db, memberId)
+  if (!member) return { ok: false, error: 'This cast member no longer exists.' }
+  const refused = await portraitRefusal(member)
+  if (refused) return refused
+  try {
+    const painted = await paintMember(member)
+    refresh(member.projectId)
+    return painted.ok ? { ok: true } : painted
+  } catch (error) {
+    return failure(error, 'The portrait could not be painted.')
+  }
+}
+
+/**
+ * Candidates for a member's casting portrait. Refused before the
+ * generator is called when the result could not be kept: a real-cast film has no
+ * generated portraits, another angle needs the front one, a full member has
  * nowhere to put it. `chooseCastPortraitAction` keeps one.
  */
 export async function generateCastPortraitAction(
@@ -198,9 +234,8 @@ export async function generateCastPortraitAction(
   if (view !== 'front' && view !== 'three-quarter') return { ok: false, error: 'Unknown view.' }
   const member = await getCastMember(db, memberId)
   if (!member) return { ok: false, error: 'This cast member no longer exists.' }
-  if (member.kind !== 'invented') {
-    return { ok: false, error: 'Only an invented cast member has a generated portrait.' }
-  }
+  const refused = await portraitRefusal(member)
+  if (refused) return refused
   if (view === 'three-quarter' && !member.photos.some((photo) => photo.view === 'front')) {
     return { ok: false, error: 'Another angle needs the front portrait first.' }
   }
@@ -253,9 +288,8 @@ export async function chooseCastPortraitAction(input: {
   }
   const member = await getCastMember(db, input.memberId)
   if (!member) return { ok: false, error: 'This cast member no longer exists.' }
-  if (member.kind !== 'invented') {
-    return { ok: false, error: 'Only an invented cast member has a generated portrait.' }
-  }
+  const refused = await portraitRefusal(member)
+  if (refused) return refused
   if (uploadedFrontOf(member)) {
     return { ok: false, error: 'Remove the uploaded photo to keep a generated one.' }
   }
@@ -303,8 +337,9 @@ export async function redrawPortraitsAction(
     const frozen = await channelForProject(db, projectId)
     const look = imageLookOf(frozen.bible)
     const character = await getActiveChannelCharacter(db, frozen.channelId)
+    // In a real-cast film a real person's portrait is never a generated one.
     const members = (await listCastMembers(db, projectId)).filter(
-      (member) => member.kind === 'invented',
+      (member) => member.kind === 'invented' || frozen.bible.castMode === 'invented',
     )
     const jobs: { member: CastMember; view: PortraitView; from: CastPhoto | undefined }[] = []
     for (const member of members) {
@@ -390,9 +425,8 @@ export async function keepRedrawnPortraitAction(input: {
   }
   const member = await getCastMember(db, input.memberId)
   if (!member) return { ok: false, error: 'This cast member no longer exists.' }
-  if (member.kind !== 'invented') {
-    return { ok: false, error: 'Only an invented cast member has a generated portrait.' }
-  }
+  const refused = await portraitRefusal(member)
+  if (refused) return refused
   try {
     // The owner's own picture is never replaced, even when it sits in the film as a generated copy.
     const { channelId } = await channelForProject(db, member.projectId)

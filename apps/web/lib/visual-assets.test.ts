@@ -1612,7 +1612,12 @@ References attached: 1 photograph of Emad Mostaque.`
             ],
             scope,
           )
-          expect(put.mock.calls.map(([, , type]) => type)).toEqual(['image/jpeg', 'image/png'])
+          // By content: the two are stored side by side, so either may be first.
+          const types = put.mock.calls.map(([, body, type]) => [String(body), type])
+          expect(Object.fromEntries(types)).toEqual({
+            [`jpeg-${salt}`]: 'image/jpeg',
+            [`bare-${salt}`]: 'image/png',
+          })
         } finally {
           put.mockRestore()
           for (const data of [jpeg, bare]) {
