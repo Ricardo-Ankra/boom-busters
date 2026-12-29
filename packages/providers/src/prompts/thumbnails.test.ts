@@ -440,3 +440,54 @@ describe('buildThumbnailChangePrompt', () => {
     expect(prompt).toContain('No recognisable real person appears other than Adam Neumann.')
   })
 })
+
+// Taken before the prompts knew a layout or a painted look. A photograph channel on the
+// fade sends exactly this, so a change here changes what Boom & Busters buys.
+describe('a photograph channel on the fade is asked as before', () => {
+  const picture: PictureBrief = {
+    subject: 'A towering stack of cash.',
+    framing: 'Low angle',
+    textSide: 'left',
+    stillSlotIds: ['slot-7'],
+    depicts: ['Emad Mostaque'],
+  }
+  const guardrails = [{ name: 'Emad Mostaque', guardrail: 'Show him as a man in a suit.' }]
+
+  it('the picture, with a person', () => {
+    expect(
+      buildThumbnailPicturePrompt({
+        picture,
+        styleNote: 'Dark and cinematic.',
+        guardrails,
+        attached: { people: ['Emad Mostaque'], stills: 1, styles: 2 },
+      }),
+    ).toMatchSnapshot()
+  })
+
+  it('the picture, with nobody', () => {
+    expect(
+      buildThumbnailPicturePrompt({
+        picture: { ...picture, framing: '', textSide: 'right', depicts: [], stillSlotIds: [] },
+        styleNote: '',
+        guardrails: [],
+        attached: { people: [], stills: 0, styles: 1 },
+      }),
+    ).toMatchSnapshot()
+  })
+
+  it('a change', () => {
+    expect(
+      buildThumbnailChangePrompt({
+        note: 'fewer people in the queue',
+        textSide: 'left',
+        styleNote: 'Cold light.',
+        guardrails,
+        attached: { people: ['Emad Mostaque'] },
+      }),
+    ).toMatchSnapshot()
+  })
+
+  it('the plan', () => {
+    expect(buildThumbnailSetRequest(baseInput).system).toMatchSnapshot()
+  })
+})

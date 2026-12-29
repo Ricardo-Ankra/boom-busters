@@ -211,6 +211,25 @@ describe('thumbnailDocument', () => {
   })
 })
 
+// Taken before the torn-paper layout existed. Boom & Busters draws this page, so a
+// change here is a change to its published thumbnails: never regenerate it in passing.
+describe('the fade page is unchanged', () => {
+  const LOGO = { src: 'https://cdn.example/logo.png' }
+  it.each([
+    ['left, plain', {}],
+    ['right, plain', { textSide: 'right' as const }],
+    ['left, highlighted', { highlight: 'crash' }],
+    ['right, highlighted over two words', { textSide: 'right' as const, highlight: 'nobody saw' }],
+    ['left, logo', { mark: LOGO }],
+    ['right, logo bottom left', { textSide: 'right' as const, mark: LOGO, markPlacement: 'bl' }],
+    ['left, wordmark bottom left', { markPlacement: 'bl' as const }],
+    ['left, no mark placed', { markPlacement: 'none' as const }],
+    ['no headline', { headline: '' }],
+  ] as [string, Partial<Parameters<typeof thumbnailDocument>[0]>][])('%s', (_name, over) => {
+    expect(document(over)).toMatchSnapshot()
+  })
+})
+
 describe('headlineFontPx', () => {
   it('sizes type between the ceiling and the floor', () => {
     expect(headlineFontPx('12345678')).toBe(220)
