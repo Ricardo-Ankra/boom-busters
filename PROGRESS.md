@@ -18217,3 +18217,56 @@ as often on master; the tests are corrected and passed on repeated runs. Browser
 200 of 201. The last, the render preview, got a 404 for the progress route all through
 that run and passed after `apps/web/.next` was cleared. No real provider has painted a
 person through this yet.
+
+## Torn-paper thumbnails for painted channels (decision 590)
+
+2026-12-29. Human Psychology Explained needed a thumbnail style of its own. The
+owner chose "the thought on paper": a viewer's thought in large type on a torn
+sheet of paper, one phrase in a coloured marker, and a drawn face beside it. Design:
+`docs/superpowers/specs/2026-12-29-torn-paper-thumbnail-layout-design.md`.
+
+- **The setting.** Settings, Thumbnails has a "Layout": "Fade", the default and
+  what every channel had, or "Torn paper". No migration; stored settings read as
+  Fade.
+- **The page.** `apps/web/lib/thumbnail-paper.ts` draws the paper, breaks the lines
+  so the type runs biggest, and fits it between 120 and 270 px in the page itself.
+  Colours and fonts come from the brand kit. Words keep the case they are typed in,
+  with curved apostrophes and quotation marks. The warnings read the drawn page:
+  type past the paper's edge, under the size floor, or too low in contrast.
+- **The marker.** The planner names the phrase to mark, on torn paper only. A phrase
+  that is not in the headline is ignored.
+- **Painted pictures.** A channel whose bible paints its stills now gets painted
+  thumbnails on either layout. The bible's style picture is sent first, because
+  some models take one style image and the thumbnail references carry lettering. On
+  such a model the references reach the planner through their notes only, and the
+  settings card says so.
+
+Boom & Busters does not change. Its page and its three prompts were pinned with
+snapshots before any code changed, and two of its thumbnails composed on the old
+and the new code were the same byte for byte.
+
+Known limits:
+
+- A picture painted for the fade leaves only a third of the frame plain, so
+  "Compose again" on torn paper can put the paper over part of a face. It needs a new
+  picture.
+- The fit waits for the font without a limit, while the photograph waits three
+  seconds. If Google Fonts is slower than that, the type can be photographed at its
+  estimated size.
+- The planner can mark more than the one or two words it is asked for. The owner can
+  shorten it on the Publish screen.
+- The Publish screen does not say so when the routed model takes no style images and
+  the style picture is left out.
+
+Release: the Vercel deploy only. The channel's own switch to "Torn paper", with its
+mark set to "None", and one paid test picture are separate steps for the owner.
+
+Verification (2026-12-29, merged with decision 589, mock providers): lint, types and
+formatting clean. Packages: schemas 1621, timeline 504, providers 2680, cost 42,
+case-finder 168, ui-tokens 30, llm-bridge 50, db 804 and compositions 413, all passed.
+Web: 6,109 of 6,109. Browser tests: 199 of 201 in the full run; the other two ran out of
+their five seconds, most likely on pages still compiling, and passed twice each when
+their files were run alone. `visuals-runner.test.ts` "a bridge park in one lane" takes
+21 to 26 seconds of its 30 on master too, and timed out twice under load before the
+merge. The paper page was compared with the three approved finals at full size and at
+168 px wide. No real provider has painted a picture with the new prompts yet.

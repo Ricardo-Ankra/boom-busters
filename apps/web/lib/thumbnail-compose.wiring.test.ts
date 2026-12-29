@@ -12,8 +12,12 @@ vi.mock('./graphic-code/frames', async (importActual) => ({
 }))
 
 import { composeThumbnail } from './thumbnail-compose'
+import { paperMarkerInk } from './thumbnail-paper'
 
 const DURATION = 'The headline sits where YouTube draws the duration.'
+const SMALL = "The headline's type is under the size floor."
+const UNREADABLE = 'The headline does not stand out enough from what is behind it.'
+const PAST = 'The headline runs past the edge of the paper.'
 const ACCENT = 'The highlighted words do not stand out enough from the accent colour.'
 
 function box(over: Partial<TextBox>): TextBox {
@@ -101,5 +105,66 @@ describe('composeThumbnail wiring', () => {
     shows([box({ node: 1, text: 'THE CRASH NOBODY SAW' })])
     const { warnings } = await compose({ brand: MUDDY, highlight: '' })
     expect(warnings).not.toContain(ACCENT)
+  })
+})
+
+describe('composeThumbnail wiring on torn paper', () => {
+  const CREAM = {
+    colors: {
+      background: '#ecdcc0',
+      surface: '#f5ebd7',
+      textPrimary: '#2b2119',
+      accent: '#b8561f',
+    },
+    fonts: { heading: 'Fraunces', body: 'Nunito' },
+  } as unknown as Parameters<typeof composeThumbnail>[0]['brand']
+  const onPaper = (over: Partial<Parameters<typeof composeThumbnail>[0]> = {}) =>
+    compose({
+      layout: 'paper',
+      brand: CREAM,
+      headline: "I don't like him",
+      highlight: 'like',
+      ...over,
+    })
+  /** The three runs of the headline, then the wordmark. */
+  const runs = (last: Partial<TextBox> = {}, wordmark: Partial<TextBox> = {}): TextBox[] => [
+    box({ node: 1, text: "I don't", x: 77 }),
+    box({ node: 2, text: 'like', x: 77, y: 320 }),
+    box({ node: 3, text: 'him', x: 77, y: 540, ...last }),
+    box({ node: 5, text: 'HUMAN PSYCHOLOGY', x: 60, y: 40, height: 80, ...wordmark }),
+  ]
+
+  it("the approved colours pass, though the fade's own marker colour would not", async () => {
+    expect(contrastRatio(CREAM.colors.background, CREAM.colors.accent)).toBeLessThan(4.5)
+    expect(paperMarkerInk(CREAM).contrast).toBeGreaterThanOrEqual(4.5)
+    shows(runs())
+    expect((await onPaper()).warnings).toEqual([])
+  })
+
+  it('reads the last run of the headline, and not the wordmark', async () => {
+    shows(runs({ width: 900 }))
+    expect((await onPaper()).warnings).toContain(PAST)
+    shows(runs({}, { width: 900 }))
+    expect((await onPaper()).warnings).toEqual([])
+  })
+
+  it('reads a size a hair under the floor as the floor', async () => {
+    // The browser measures type set at 120 px as 119.97.
+    shows(runs({ fontPx: 119.97 }))
+    expect((await onPaper()).warnings).toEqual([])
+  })
+
+  it('judges the size that was drawn, not an estimate', async () => {
+    shows(runs({ fontPx: 90 }))
+    expect((await onPaper()).warnings).toContain(SMALL)
+  })
+
+  it('measures the words against both ends of the paper', async () => {
+    shows(runs())
+    // The sheet runs from the surface colour to the background colour: either end can fail.
+    for (const end of ['surface', 'background'] as const) {
+      const uneven = { ...CREAM, colors: { ...CREAM.colors, [end]: '#5a4a3a' } }
+      expect((await onPaper({ brand: uneven })).warnings, end).toContain(UNREADABLE)
+    }
   })
 })

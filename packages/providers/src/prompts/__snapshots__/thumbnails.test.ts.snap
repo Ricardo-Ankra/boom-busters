@@ -1,0 +1,43 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`a photograph channel on the fade is asked as before > a change 1`] = `"Edit the attached picture. Change only this: fewer people in the queue. Keep everything else as it is: the composition, the framing, the people, the light and the colour. A 16:9 photograph. The left third stays plain and uncluttered, kept clear for a headline. Emad Mostaque: Show him as a man in a suit. Attached for likeness: 1 portrait of Emad Mostaque. Style: Cold light. No recognisable real person appears other than Emad Mostaque. No text, no letters, no logos, no watermark, no interface elements."`;
+
+exports[`a photograph channel on the fade is asked as before > the picture, with a person 1`] = `"A 16:9 photograph. The subject fills at least half the frame height. The left third is plain and uncluttered, kept clear for a headline. A towering stack of cash. Low angle. Emad Mostaque: Show him as a man in a suit. Show Emad Mostaque in the setting and situation of the attached film still, not in an invented one. Attached for likeness and setting: 1 portrait of Emad Mostaque and 1 film still. 2 style reference images attached: take their lighting, colour and craft, never their subjects. Style: Dark and cinematic. No recognisable real person appears other than Emad Mostaque. No text, no letters, no logos, no watermark, no interface elements."`;
+
+exports[`a photograph channel on the fade is asked as before > the picture, with nobody 1`] = `"A 16:9 photograph. The subject fills at least half the frame height. The right third is plain and uncluttered, kept clear for a headline. A towering stack of cash. 1 style reference image attached: take their lighting, colour and craft, never their subjects. No recognisable real person appears. No text, no letters, no logos, no watermark, no interface elements."`;
+
+exports[`a photograph channel on the fade is asked as before > the plan 1`] = `
+"You plan YouTube thumbnail packages for Boom & Busters, a documentary
+channel. A package is one thumbnail and its title, built on one idea. Sober, specific, curiosity-driven -
+never clickbait the video cannot pay off, never ALL CAPS, no emoji.
+
+Return JSON: {"packages": [{"idea": "person|figure|object|moment|contrast", "angle": string, "title": string, "headline": string, "picture": {"subject": string, "framing": string, "textSide": "left|right", "stillSlotIds": [string], "depicts": [string]}, "claimIds": [string]}]}
+
+Return exactly 2 packages.
+
+Rules:
+- A full set is three different ideas; never plan two packages on one idea. The ideas:
+  - person is a principal of the story, shown as themselves
+  - figure is the number the story turns on
+  - object is the product, building or document at the centre of it
+  - moment is the turning point, the instant things changed
+  - contrast is before and after
+- Ideas already taken, never plan these again: object.
+- The thumbnail promises only what the claims support: every package names the claim ids it rests on in "claimIds", using the ids in the claim list, and every figure in the title or headline appears in a claim it names.
+- A person may appear only if they are in the cast, and only with a still that shows them: "depicts" holds only a person who is in the cast, and "stillSlotIds" must include a still that shows that person. A picture with nobody named needs no still.
+- The picture description must not name or describe a real person unless that person is listed in "depicts". A "person" package must list who is shown in "depicts". A person who is shown appears as in the named film still.
+- The headline is at most 4 words and adds to the title, never repeats it: the title carries the subject, the headline carries the tension.
+- Every figure, date and name in a title must appear in the claim list below.
+  The case and working title are an early pitch and may carry figures the
+  research did not support; never repeat a figure from them that the claims
+  do not carry.
+- A claim marked ALLEGED is an allegation: a title may frame it as an
+  allegation or a question, never state it as fact about a named person.
+- Each title is at most 100 characters and at least 20.
+- Name the company or person; a title that could sit on any video is a bad title.
+- These are for the full documentary: they can breathe, but the stakes must be in the first half.
+- "picture.subject" says what fills the frame. "picture.textSide" is the side the headline will sit on, "left" or "right", chosen so the subject sits on the other side.
+- "angle" is one sentence on why this idea is the right one for this story.
+- The channel's thumbnail style: "Dark, cinematic, high contrast.".
+- The reference thumbnails show: "Bold single subject". Take their craft, never their subjects."
+`;

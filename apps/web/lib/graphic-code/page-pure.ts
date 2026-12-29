@@ -79,6 +79,15 @@ export function fontsHref(fonts: GraphicProps['brand']['fonts']): string | null 
     : null
 }
 
+/** Text made safe for a page's markup and for its double-quoted attributes. */
+export const escapeHtml = (text: string) =>
+  text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+
 /** A colour as `#rrggbb` channels, for laying a scrim over white and black; null when unreadable. */
 export function rgbOf(value: string): { r: number; g: number; b: number } | null {
   const c = cssColour(value)

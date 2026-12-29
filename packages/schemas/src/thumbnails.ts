@@ -41,6 +41,14 @@ export const IDEA_LABELS: Record<ThumbnailIdea, string> = {
 export const THUMB_MARK_PLACEMENTS = ['none', 'tl', 'tr', 'bl'] as const
 export type ThumbMarkPlacement = (typeof THUMB_MARK_PLACEMENTS)[number]
 
+/**
+ * How a generated thumbnail's page is laid out. `fade` lays the headline in
+ * capitals over a fade of the brand's background; `paper` sets it as typed on
+ * a torn-paper side.
+ */
+export const THUMB_LAYOUTS = ['fade', 'paper'] as const
+export type ThumbLayout = (typeof THUMB_LAYOUTS)[number]
+
 export const THUMBNAIL_STATES = ['planned', 'painting', 'ready', 'failed'] as const
 export type ThumbnailState = (typeof THUMBNAIL_STATES)[number]
 
@@ -87,11 +95,16 @@ export const PictureBriefSchema = z.object({
 })
 export type PictureBrief = z.infer<typeof PictureBriefSchema>
 
+/** The longest highlight the owner can name: a run of the headline's words. */
+export const HIGHLIGHT_MAX = 60
+
 export const PlannedPackageSchema = z.object({
   idea: z.enum(THUMBNAIL_IDEAS),
   angle: z.string().trim().min(1).max(240),
   title: z.string().trim().min(1).max(100),
   headline: z.string().trim().max(60),
+  /** The headline's marked words, asked for on torn paper only. A bad one is dropped, not the package. */
+  highlight: z.string().trim().max(HIGHLIGHT_MAX).optional().catch(undefined),
   picture: PictureBriefSchema,
   claimIds: z.array(z.string()).min(1),
 })
@@ -110,6 +123,7 @@ export const ThumbnailSettingsSchema = z
   .object({
     styleNote: z.string().trim().max(600).default(''),
     markPlacement: z.enum(THUMB_MARK_PLACEMENTS).default('tl'),
+    layout: z.enum(THUMB_LAYOUTS).default('fade'),
     references: z.array(ThumbnailReferenceSchema).max(THUMB_REFERENCES_MAX).default([]),
   })
   .refine(
@@ -120,9 +134,6 @@ export type ThumbnailSettings = z.infer<typeof ThumbnailSettingsSchema>
 
 /** The longest note the owner can write to ask for a change to a picture. */
 export const PICTURE_CHANGE_MAX = 300
-
-/** The longest highlight the owner can name: a run of the headline's words. */
-export const HIGHLIGHT_MAX = 60
 
 export const ThumbnailSetRequestedSchema = z
   .object({
@@ -202,6 +213,12 @@ export function headlineHighlight(
     }
   }
   return null
+}
+
+/** The planner's marked words when the headline has them, else none. */
+export function plannedHighlight(headline: string, highlight: string | undefined): string {
+  const wanted = highlight?.trim() ?? ''
+  return headlineHighlight(headline, wanted) === null ? '' : wanted
 }
 
 /** Every number in a text, commas removed, so "47,000" and "47000" are one figure. */

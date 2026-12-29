@@ -7,6 +7,7 @@ import {
   IDEA_LABELS,
   THUMB_REFERENCES_MAX,
   WINS_MIN_TESTS,
+  type ThumbLayout,
   type ThumbMarkPlacement,
   type ThumbnailIdea,
 } from '@boom-busters/schemas'
@@ -25,8 +26,8 @@ import {
 
 /**
  * The channel's thumbnail references: up to six pictures the owner kept as
- * style examples, three of them in use at a time, plus a style note and the
- * corner the channel mark takes on a generated thumbnail. The image model is
+ * style examples, three of them in use at a time, plus a style note, the
+ * layout and the corner the channel mark takes on a generated thumbnail. The image model is
  * shown the in-use pictures as style references; they are never published.
  *
  * Every field keeps a local draft and saves with its own button, so nothing
@@ -63,6 +64,11 @@ const CORNERS: { value: ThumbMarkPlacement; label: string }[] = [
   { value: 'none', label: 'None' },
 ]
 
+const LAYOUTS: { value: ThumbLayout; label: string }[] = [
+  { value: 'fade', label: 'Fade' },
+  { value: 'paper', label: 'Torn paper' },
+]
+
 function offered(placement: ThumbMarkPlacement): ThumbMarkPlacement {
   return placement === 'tr' ? 'tl' : placement
 }
@@ -79,6 +85,7 @@ export function ThumbnailsTab({
   slug,
   styleNote,
   markPlacement,
+  layout,
   references,
   ideaOutcomes,
   testTotals,
@@ -86,6 +93,7 @@ export function ThumbnailsTab({
   slug: string
   styleNote: string
   markPlacement: ThumbMarkPlacement
+  layout: ThumbLayout
   references: ThumbnailReferenceView[]
   /** Per idea, in the order of the ideas, counted on the server. */
   ideaOutcomes: IdeaResult[]
@@ -97,10 +105,12 @@ export function ThumbnailsTab({
   const [busy, setBusy] = React.useState(false)
   const [noteDraft, setNoteDraft] = React.useState(styleNote)
   const [cornerDraft, setCornerDraft] = React.useState<ThumbMarkPlacement>(offered(markPlacement))
+  const [layoutDraft, setLayoutDraft] = React.useState<ThumbLayout>(layout)
   // What the server last accepted, so Save wakes only for a real change.
   const [savedStyle, setSavedStyle] = React.useState({
     styleNote,
     markPlacement: offered(markPlacement),
+    layout,
   })
 
   const run = async (work: () => Promise<Outcome>, success: string): Promise<boolean> => {
@@ -127,7 +137,9 @@ export function ThumbnailsTab({
   }
 
   const styleChanged =
-    noteDraft.trim() !== savedStyle.styleNote.trim() || cornerDraft !== savedStyle.markPlacement
+    noteDraft.trim() !== savedStyle.styleNote.trim() ||
+    cornerDraft !== savedStyle.markPlacement ||
+    layoutDraft !== savedStyle.layout
   const full = references.length >= THUMB_REFERENCES_MAX
 
   return (
@@ -136,8 +148,8 @@ export function ThumbnailsTab({
         <CardHeader>
           <CardTitle>Thumbnail style</CardTitle>
           <CardDescription>
-            A few plain words on how this channel&apos;s thumbnails should look, and where the
-            channel mark sits on them.
+            A few plain words on how this channel&apos;s thumbnails should look, how they are laid
+            out, and where the channel mark sits on them.
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
@@ -151,6 +163,25 @@ export function ThumbnailsTab({
               placeholder="One face, big flat colour, four words at most"
               onChange={(event) => setNoteDraft(event.target.value)}
             />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="thumbnail-layout">Layout</Label>
+            <Select
+              id="thumbnail-layout"
+              value={layoutDraft}
+              className="sm:w-48"
+              onChange={(event) => setLayoutDraft(event.target.value as ThumbLayout)}
+            >
+              {LAYOUTS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </Select>
+            <p className="text-[12px] text-[var(--color-text-muted)]">
+              Torn paper sets the headline on a paper side, as you type it. New thumbnails use it at
+              once. Compose again applies it to one you already have, for free.
+            </p>
           </div>
           <div className="space-y-1">
             <Label htmlFor="thumbnail-mark-corner">Mark on thumbnails</Label>
@@ -179,9 +210,14 @@ export function ThumbnailsTab({
                   const result = await saveThumbnailStyle(slug, {
                     styleNote: noteDraft,
                     markPlacement: cornerDraft,
+                    layout: layoutDraft,
                   })
                   if (result.ok) {
-                    setSavedStyle({ styleNote: noteDraft, markPlacement: cornerDraft })
+                    setSavedStyle({
+                      styleNote: noteDraft,
+                      markPlacement: cornerDraft,
+                      layout: layoutDraft,
+                    })
                   }
                   return result
                 }, 'Thumbnail style saved')
@@ -198,7 +234,9 @@ export function ThumbnailsTab({
           <CardTitle>Reference thumbnails</CardTitle>
           <CardDescription>
             Up to six pictures, PNG, JPEG or WebP, 8 MB or less each. Switch on up to three to show
-            the image model as style references.
+            the image model as style references. On a painted channel the bible’s style picture goes
+            first, so a model that takes one style image sees only that. The notes on these still
+            guide the plan.
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">

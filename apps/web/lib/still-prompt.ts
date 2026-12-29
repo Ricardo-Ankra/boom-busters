@@ -14,7 +14,7 @@
  */
 
 import { stripBannedWordsFor } from '@boom-busters/providers'
-import type { ReferenceLimits } from '@boom-busters/providers'
+import type { ImageReference, ReferenceLimits } from '@boom-busters/providers'
 import {
   FULL_BLEED_LINE,
   plateLine,
@@ -38,6 +38,7 @@ import type {
   ModelRouting,
   ProjectSet,
   SetCamera,
+  StylePicture,
   SetPlate,
   SetPlateDirection,
   ShotBrief,
@@ -183,6 +184,18 @@ export const REFERENCE_MARKER = 'References attached:'
 
 /** What the inventory calls the channel's style picture, and the drawing-style instruction that goes with it. */
 export const STYLE_PICTURE_NAME = "the channel's style picture"
+
+/** The channel's style picture as a reference: followed for line, colour, shading and finish only. */
+export function styleReference(
+  picture: StylePicture,
+): Pick<ImageReference, 'name' | 'kind' | 'mimeType' | 'styleFor'> {
+  return {
+    name: STYLE_PICTURE_NAME,
+    kind: 'style',
+    mimeType: picture.mimeType,
+    styleFor: 'drawing',
+  }
+}
 export const STYLE_PICTURE_SENTENCE =
   "Draw the whole image, every person and the room, in the drawing style of the channel's style picture: its line, colour, shading, texture, light and finish."
 

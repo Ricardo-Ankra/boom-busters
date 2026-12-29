@@ -308,6 +308,29 @@ describe('merging the thumbnail settings', () => {
     expect(merged.thumbnails.references).toHaveLength(1)
   })
 
+  it('a layout patch and a mark patch leave each other alone', () => {
+    const paper = mergeSettings(
+      DEFAULT_SETTINGS,
+      SettingsPatchSchema.parse({
+        thumbnails: { styleNote: 'Bold and plain', references: [ref(ids[0]!, true)] },
+      }),
+    )
+    const chosen = mergeSettings(
+      paper,
+      SettingsPatchSchema.parse({ thumbnails: { layout: 'paper' } }),
+    )
+    expect(chosen.thumbnails.layout).toBe('paper')
+    expect(chosen.thumbnails.styleNote).toBe('Bold and plain')
+    expect(chosen.thumbnails.references).toHaveLength(1)
+
+    const moved = mergeSettings(
+      chosen,
+      SettingsPatchSchema.parse({ thumbnails: { markPlacement: 'bl' } }),
+    )
+    expect(moved.thumbnails.layout).toBe('paper')
+    expect(moved.thumbnails.markPlacement).toBe('bl')
+  })
+
   it('a patch with four references in use is refused at the merge', () => {
     const patch = SettingsPatchSchema.parse({
       thumbnails: { references: ids.map((id) => ref(id, true)) },

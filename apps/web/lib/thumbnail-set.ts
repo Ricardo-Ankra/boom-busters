@@ -50,6 +50,8 @@ import {
   PublishDraftSchema,
   rankTitles,
   freePlaces,
+  imageLookOf,
+  plannedHighlight,
   replaceableThumbnails,
   resolveBrandKit,
   ShotBriefSchema,
@@ -76,6 +78,7 @@ import {
   thumbnailComposedKey,
   thumbnailPictureKey,
 } from '@/lib/storage'
+import { styleReference } from '@/lib/still-prompt'
 import { titleSubjectOf } from '@/lib/text-context'
 import { scoreTitles } from '@/lib/title-steps'
 import { composeThumbnail as composeThumbnailJpeg } from '@/lib/thumbnail-compose'
@@ -304,6 +307,7 @@ export async function planThumbnailSet(input: {
           .filter((reference) => reference.inUse)
           .map((reference) => reference.note),
         ...(pastResults === null ? {} : { pastResults }),
+        layout: settings.thumbnails.layout,
       }),
       parse: (text) => parseThumbnailSet(text),
       complete: completeForProject(projectId, { estimateOutputTokens: 1500 }),
@@ -355,7 +359,13 @@ export async function planThumbnailSet(input: {
     return cannotPlan(droppedWords === '' ? 'The planner offered no package.' : droppedWords)
   }
 
-  const { inserted, orphanedKeys, cut } = await replaceUnusedGenerated(db, publishRecordId, kept)
+  // Only torn paper asks the planner for marked words; on the fade the owner names them.
+  const onPaper = frozen.settings.thumbnails.layout === 'paper'
+  const marked = kept.map((item) => ({
+    ...item,
+    highlight: onPaper ? plannedHighlight(item.headline, item.highlight) : '',
+  }))
+  const { inserted, orphanedKeys, cut } = await replaceUnusedGenerated(db, publishRecordId, marked)
   if (storageConfigured()) {
     for (const key of orphanedKeys) {
       await deleteObject(key).catch((error: unknown) => {
@@ -480,9 +490,9 @@ export async function paintThumbnailPicture(
     const projectId = await masterOf(row.publishRecordId)
     const targetId = projectId
     const mocked = mockProvidersEnabled()
-    const { settings, route, catalogue, live } = await thumbnailRoute(
-      (await channelForProject(db, projectId)).channelId,
-    )
+    const frozen = await channelForProject(db, projectId)
+    const look = imageLookOf(frozen.bible)
+    const { settings, route, catalogue, live } = await thumbnailRoute(frozen.channelId)
     const provider = route.provider
     const keys = mocked ? {} : await visualCredentials(db, env.SECRETS_ENCRYPTION_KEY)
     const apiKey = provider === 'google' ? keys.google : keys.fal
@@ -519,13 +529,19 @@ export async function paintThumbnailPicture(
       depicted,
       Math.min(MAX_CHARACTER_REFERENCES, limits.characters),
     )
-    // A change edits the picture it is given: the film's stills and the style references stay out.
+    // A change edits the picture it is given: the film's stills and every style image stay out.
     const objectShots = note !== undefined ? [] : stills.slice(0, Math.max(0, limits.objects))
+    // A painted channel's own style picture leads: the references are finished
+    // thumbnails, with lettering on them, and some models take one style image.
+    const drawing =
+      note === undefined && limits.styles > 0 && look.medium === 'painting'
+        ? look.stylePicture
+        : undefined
     const styleShots =
       note === undefined && limits.styles > 0
         ? settings.thumbnails.references
             .filter((reference) => reference.inUse)
-            .slice(0, limits.styles)
+            .slice(0, limits.styles - (drawing === undefined ? 0 : 1))
         : []
 
     const references: ImageReference[] = []
@@ -567,6 +583,18 @@ export async function paintThumbnailPicture(
       })
       storedKeys.push(still.r2Key)
     }
+    let stylePicture = false
+    if (drawing !== undefined) {
+      try {
+        const data = await referenceBytes(drawing.r2Key, mocked)
+        references.push({ ...styleReference(drawing), data })
+        storedKeys.push(drawing.r2Key)
+        stylePicture = true
+      } catch (error) {
+        // The thumbnail is worth more than its style picture: it is painted without.
+        console.error('[thumbnails] the style picture could not be read', drawing.r2Key, error)
+      }
+    }
     for (const style of styleShots) {
       references.push({
         name: style.note.trim() === '' ? 'Style reference' : style.note,
@@ -597,12 +625,21 @@ export async function paintThumbnailPicture(
             styleNote: settings.thumbnails.styleNote,
             guardrails,
             attached: { people },
+            look,
+            layout: settings.thumbnails.layout,
           })
         : buildThumbnailPicturePrompt({
             picture,
             styleNote: settings.thumbnails.styleNote,
             guardrails,
-            attached: { people, stills: objectShots.length, styles: styleShots.length },
+            attached: {
+              people,
+              stills: objectShots.length,
+              styles: styleShots.length,
+              stylePicture,
+            },
+            look,
+            layout: settings.thumbnails.layout,
           })
 
     const billed = live.referenceRoute?.(route.model, referenceUrls.length, '2K') ?? null
@@ -735,6 +772,7 @@ export async function composeThumbnail(thumbnailId: string): Promise<void> {
       mark: logoKey ? { src: await markSource(logoKey) } : { wordmark: channel.name },
       markPlacement: channel.settings.thumbnails.markPlacement,
       highlight: row.highlight,
+      layout: channel.settings.thumbnails.layout,
     })
     const contentHash = createHash('sha256').update(jpeg).digest('hex')
     const composedKey = thumbnailComposedKey({ targetId, contentHash })

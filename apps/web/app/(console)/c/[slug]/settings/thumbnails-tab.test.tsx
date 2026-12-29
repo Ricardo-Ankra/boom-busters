@@ -40,12 +40,14 @@ function renderTab(
     results: [],
     finished: { withWinner: 0, same: 0, inconclusive: 0 },
   },
+  layout = 'fade' as 'fade' | 'paper',
 ) {
   return render(
     <ThumbnailsTab
       slug="first"
       styleNote={styleNote}
       markPlacement={markPlacement}
+      layout={layout}
       references={references}
       ideaOutcomes={wins.results}
       testTotals={wins.finished}
@@ -97,6 +99,15 @@ describe('the Thumbnails tab', () => {
 
     expect(
       screen.getByText('References steer the look. They are never published and never copied.'),
+    ).toBeInTheDocument()
+  })
+
+  it('says when a painted channel keeps the references from the image model', () => {
+    renderTab()
+    expect(
+      screen.getByText(
+        /On a painted channel the bible’s style picture goes first, so a model that takes one style image sees only that\./,
+      ),
     ).toBeInTheDocument()
   })
 
@@ -197,7 +208,41 @@ describe('the Thumbnails tab', () => {
     expect(actions.saveThumbnailStyle).toHaveBeenCalledWith('first', {
       styleNote: 'Calm',
       markPlacement: 'bl',
+      layout: 'fade',
     })
+  })
+
+  it('the layout is the fade or the torn paper, and saves with the rest', async () => {
+    renderTab()
+
+    const layout = screen.getByRole('combobox', { name: 'Layout' })
+    expect(Array.from(layout.querySelectorAll('option')).map((o) => o.textContent)).toEqual([
+      'Fade',
+      'Torn paper',
+    ])
+    expect(layout).toHaveValue('fade')
+    expect(
+      screen.getByText(
+        'Torn paper sets the headline on a paper side, as you type it. New thumbnails use it at once. Compose again applies it to one you already have, for free.',
+      ),
+    ).toBeInTheDocument()
+
+    const save = screen.getByRole('button', { name: 'Save' })
+    expect(save).toBeDisabled()
+    await userEvent.selectOptions(layout, 'paper')
+    await userEvent.click(save)
+    expect(actions.saveThumbnailStyle).toHaveBeenCalledWith('first', {
+      styleNote: 'Plain and loud',
+      markPlacement: 'tl',
+      layout: 'paper',
+    })
+    await vi.waitFor(() => expect(save).toBeDisabled())
+  })
+
+  it('a stored torn paper opens as the torn paper', () => {
+    renderTab(REFERENCES, 'Plain and loud', 'tl', undefined, 'paper')
+    expect(screen.getByRole('combobox', { name: 'Layout' })).toHaveValue('paper')
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
   })
 
   it('uploads a picture and stops at six references', async () => {

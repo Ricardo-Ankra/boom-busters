@@ -869,7 +869,7 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   features: { heroSlots: false, graphicReview: true, shortPictures: 'film' },
   motion: DEFAULT_MOTION_IDENTITY,
-  thumbnails: { styleNote: '', markPlacement: 'tl', references: [] },
+  thumbnails: { styleNote: '', markPlacement: 'tl', layout: 'fade', references: [] },
   music: { defaultBedId: null },
 }
 

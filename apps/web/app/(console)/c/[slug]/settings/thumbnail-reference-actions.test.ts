@@ -230,7 +230,11 @@ describeDb('thumbnail reference actions', () => {
 
   it("saves the style note and the mark's corner", async () => {
     expect(
-      await saveThumbnailStyle(slug, { styleNote: ' Flat colour, one face ', markPlacement: 'bl' }),
+      await saveThumbnailStyle(slug, {
+        styleNote: ' Flat colour, one face ',
+        markPlacement: 'bl',
+        layout: 'paper',
+      }),
     ).toEqual({
       ok: true,
     })
@@ -238,6 +242,7 @@ describeDb('thumbnail reference actions', () => {
     const saved = await current()
     expect(saved.thumbnails.styleNote).toBe('Flat colour, one face')
     expect(saved.thumbnails.markPlacement).toBe('bl')
+    expect(saved.thumbnails.layout).toBe('paper')
   })
 
   it('saving the style sends no brandKit patch', async () => {
@@ -247,23 +252,41 @@ describeDb('thumbnail reference actions', () => {
     const before = await current()
     dbSpy.patches = []
 
-    expect(await saveThumbnailStyle(slug, { styleNote: 'Calm', markPlacement: 'tr' })).toEqual({
+    expect(
+      await saveThumbnailStyle(slug, { styleNote: 'Calm', markPlacement: 'tr', layout: 'paper' }),
+    ).toEqual({
       ok: true,
     })
 
-    expect(dbSpy.patches).toEqual([{ thumbnails: { styleNote: 'Calm', markPlacement: 'tr' } }])
+    expect(dbSpy.patches).toEqual([
+      { thumbnails: { styleNote: 'Calm', markPlacement: 'tr', layout: 'paper' } },
+    ])
     expect('brandKit' in (dbSpy.patches[0] as object)).toBe(false)
     expect((await current()).brandKit).toEqual(before.brandKit)
+  })
+
+  it('refuses a layout the app does not draw', async () => {
+    const bad = await saveThumbnailStyle(slug, {
+      styleNote: '',
+      markPlacement: 'tl',
+      layout: 'torn' as unknown as 'paper',
+    })
+    expect(bad.ok).toBe(false)
   })
 
   it('refuses a corner the player draws over, and an unknown channel', async () => {
     const bad = await saveThumbnailStyle(slug, {
       styleNote: '',
       markPlacement: 'br' as unknown as 'tl',
+      layout: 'fade',
     })
     expect(bad.ok).toBe(false)
     expect(
-      await saveThumbnailStyle('no-such-channel', { styleNote: '', markPlacement: 'tl' }),
+      await saveThumbnailStyle('no-such-channel', {
+        styleNote: '',
+        markPlacement: 'tl',
+        layout: 'fade',
+      }),
     ).toEqual({
       ok: false,
       error: 'Unknown channel',
