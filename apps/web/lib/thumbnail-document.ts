@@ -15,7 +15,7 @@ import {
 import type { ThumbLayout } from '@boom-busters/schemas'
 import type { TextBox } from './graphic-code/frames'
 import { contrastRatio, escapeHtml, fontsHref, rgbOf } from './graphic-code/page-pure'
-import { paperFontHref, paperSide } from './thumbnail-paper'
+import { paperFontHref, paperSide, pastThePaper } from './thumbnail-paper'
 
 /**
  * The thumbnail's page: the picture the image model painted (no text), then
@@ -292,6 +292,8 @@ export function thumbnailWarnings(input: {
   boxes: readonly TextBox[]
   contrast: number | null
   highlightContrast?: number | null
+  /** The side the paper is on, when the headline sits on torn paper. */
+  paperSide?: 'left' | 'right'
 }): string[] {
   if (input.headline.trim() === '') return []
   const warnings: string[] = []
@@ -318,6 +320,10 @@ export function thumbnailWarnings(input: {
       box.y + box.height > THUMB_HEIGHT,
   )
   if (outside) warnings.push('The headline runs outside the frame.')
+  const side = input.paperSide
+  if (side !== undefined && input.boxes.some((box) => pastThePaper(box, side))) {
+    warnings.push('The headline runs past the edge of the paper.')
+  }
   const keepOutLeft = THUMB_KEEP_OUT.left * THUMB_WIDTH
   const keepOutTop = THUMB_KEEP_OUT.top * THUMB_HEIGHT
   const entersKeepOut = input.boxes.some(

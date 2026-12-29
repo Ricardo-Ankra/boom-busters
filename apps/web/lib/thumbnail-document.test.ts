@@ -281,6 +281,27 @@ describe('the torn-paper page', () => {
   })
 })
 
+describe('the paper edge warning', () => {
+  const PAST = 'The headline runs past the edge of the paper.'
+  const warned = (paperSide: 'left' | 'right' | undefined, x: number, width: number) =>
+    thumbnailWarnings({
+      ...OK,
+      boxes: [box({ x, width })],
+      ...(paperSide === undefined ? {} : { paperSide }),
+    }).includes(PAST)
+
+  it('is given only for words past the limit, on either side', () => {
+    expect(warned('left', 77, 870 - 77)).toBe(false)
+    expect(warned('left', 77, 871 - 77)).toBe(true)
+    expect(warned('right', 1050, 700)).toBe(false)
+    expect(warned('right', 1049, 700)).toBe(true)
+  })
+
+  it('is never given on the fade', () => {
+    expect(warned(undefined, 77, 1000)).toBe(false)
+  })
+})
+
 // Taken before the torn-paper layout existed. Boom & Busters draws this page, so a
 // change here is a change to its published thumbnails: never regenerate it in passing.
 describe('the fade page is unchanged', () => {

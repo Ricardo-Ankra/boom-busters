@@ -1,6 +1,11 @@
 import { availableFont } from '@boom-busters/compositions/fonts'
 import type { GraphicProps } from '@boom-busters/compositions/graphic-code-pure'
-import { HEADLINE_MIN_PX, THUMB_HEIGHT, headlineHighlight } from '@boom-busters/schemas'
+import {
+  HEADLINE_MIN_PX,
+  THUMB_HEIGHT,
+  THUMB_WIDTH,
+  headlineHighlight,
+} from '@boom-busters/schemas'
 import { contrastRatio, escapeHtml, rgbOf } from './graphic-code/page-pure'
 
 /**
@@ -197,4 +202,19 @@ export function paperSide(input: {
     `<div style="display:inline-block;font-size:${px}px">${words}</div></div>`,
     fitScript(area),
   ].join('')
+}
+
+/** The text's contrast on the paper: the lower of the two colours the sheet runs between. */
+export function paperContrast(brand: Brand): number | null {
+  const { textPrimary, surface, background } = brand.colors
+  const onSurface = contrastRatio(textPrimary, surface)
+  const onBackground = contrastRatio(textPrimary, background)
+  return onSurface === null || onBackground === null ? null : Math.min(onSurface, onBackground)
+}
+
+/** Whether a box of the headline runs past the paper it sits on. */
+export function pastThePaper(box: { x: number; width: number }, side: Side): boolean {
+  return side === 'left'
+    ? box.x + box.width > PAPER_TEXT_LIMIT_PX
+    : box.x < THUMB_WIDTH - PAPER_TEXT_LIMIT_PX
 }
