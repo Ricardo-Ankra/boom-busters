@@ -18270,3 +18270,32 @@ their files were run alone. `visuals-runner.test.ts` "a bridge park in one lane"
 21 to 26 seconds of its 30 on master too, and timed out twice under load before the
 merge. The paper page was compared with the three approved finals at full size and at
 168 px wide. No real provider has painted a picture with the new prompts yet.
+
+## Torn paper and real people (decision 591)
+
+2026-12-29. Torn paper (decision 590) asks for a headline in the first person, and
+decision 589 lets a painted channel show a real person. Together they could put a
+thought beside a real face that reads as a quote the person never gave. The owner
+asked for both of these:
+
+- **The rule.** On torn paper the planner is told which of the cast are real. When a
+  picture shows one of them, the headline is about the finding or the story, never in
+  the first person, and rests on the claims.
+- **The warning.** A torn-paper thumbnail that shows a real person says "This shows a
+  real person. Check that the headline doesn't read as their words." It is worked out
+  at each compose, so a headline the owner types is covered too, and it counts
+  someone since removed from the cast, because the picture still shows them. It blocks
+  nothing.
+
+The fade is unchanged: neither the rule nor the warning applies there. A thumbnail
+composed before this has no warning until it is composed again.
+
+Release: the Vercel deploy only.
+
+Verification (2026-12-29, mock providers): lint, types and formatting clean. Packages:
+schemas 1621, timeline 504, providers 2681, cost 42, case-finder 168, ui-tokens 30,
+llm-bridge 50, db 804 and compositions 413, all passed. Web: 6,111 of 6,111. Browser
+tests: 201 of 201. GitHub's run on decision 590's merge failed one test,
+`script-review.test.ts` "runs the loop with the protected sentences", on the order of
+readings taken by parallel replays; it passed in every run here and is not changed.
+No real provider has planned a set with this rule yet.
