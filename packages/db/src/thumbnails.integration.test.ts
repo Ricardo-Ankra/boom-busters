@@ -118,6 +118,16 @@ suite('thumbnail packages', () => {
     return title!
   }
 
+  it('a planned row keeps its marked words, and has none when none were named', async () => {
+    await withRecord(async (record) => {
+      const { inserted } = await replaceUnusedGenerated(db, record.id, [
+        { ...planned('Marked'), highlight: 'FALL' },
+        { ...planned('Plain'), idea: 'object' },
+      ])
+      expect(inserted.map((row) => row.highlight)).toEqual(['FALL', ''])
+    })
+  })
+
   it('replaces generated thumbnails no variant uses and keeps uploaded and lined-up ones', async () => {
     await withRecord(async (record) => {
       const lined = await seedRow(record.id, 0, { pictureKey: 'p0.png', composedKey: 'c0.jpg' })

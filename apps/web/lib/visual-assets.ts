@@ -49,7 +49,6 @@ import type {
   StillProvider,
   StillRoute,
   StockBrief,
-  StylePicture,
 } from '@boom-busters/schemas'
 import {
   buildScoringRequest,
@@ -88,7 +87,7 @@ import {
   referenceBudgets,
   routeForBrief,
   setFrom,
-  STYLE_PICTURE_NAME,
+  styleReference,
   stillOccupants,
 } from '@/lib/still-prompt'
 import { styleLeftOut, styleLeftOutNote } from '@/lib/style-left-out'
@@ -333,18 +332,6 @@ function plateReference(
     kind: 'object',
     mimeType: plate.mimeType,
     ...(isOccupied ? { facing: 'north' as const } : plateFacing(plate.view)),
-  }
-}
-
-/** The channel's style picture as a reference: followed for line, colour, shading and finish only. */
-function styleReference(
-  picture: StylePicture,
-): Pick<ImageReference, 'name' | 'kind' | 'mimeType' | 'styleFor'> {
-  return {
-    name: STYLE_PICTURE_NAME,
-    kind: 'style',
-    mimeType: picture.mimeType,
-    styleFor: 'drawing',
   }
 }
 

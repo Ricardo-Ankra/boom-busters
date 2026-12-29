@@ -32,7 +32,12 @@ import {
   newId,
 } from '@boom-busters/schemas'
 import type { ImageGenRequest } from '@boom-busters/providers'
-import type { PlannedPackage, SearchBrief, ThumbnailIdea } from '@boom-busters/schemas'
+import type {
+  ChannelBible,
+  PlannedPackage,
+  SearchBrief,
+  ThumbnailIdea,
+} from '@boom-busters/schemas'
 import { eq, sql } from 'drizzle-orm'
 import sharp from 'sharp'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -59,6 +64,8 @@ const tests = vi.hoisted(() => ({
   searchBrief: null as SearchBrief | null,
   // The format's intent the planner is told, set here so the shared channel is never written.
   intent: null as 'tension' | 'calm' | null,
+  // Parts of the frozen bible, for the same reason.
+  bible: null as Partial<ChannelBible> | null,
 }))
 vi.mock('@boom-busters/db', async (importOriginal) => {
   const actual = await importOriginal<typeof DbModule>()
@@ -66,9 +73,11 @@ vi.mock('@boom-busters/db', async (importOriginal) => {
     ...actual,
     channelForProject: async (...args: Parameters<typeof actual.channelForProject>) => {
       const frozen = await actual.channelForProject(...args)
-      return tests.intent
-        ? { ...frozen, format: { ...frozen.format, intent: tests.intent } }
-        : frozen
+      return {
+        ...frozen,
+        ...(tests.intent ? { format: { ...frozen.format, intent: tests.intent } } : {}),
+        ...(tests.bible ? { bible: { ...frozen.bible, ...tests.bible } } : {}),
+      }
     },
     getProject: async (...args: Parameters<typeof actual.getProject>) => {
       const project = await actual.getProject(...args)
@@ -274,6 +283,7 @@ describeDb('thumbnail set (mock mode)', () => {
     tests.keys = null
     tests.searchBrief = null
     tests.intent = null
+    tests.bible = null
     await db.delete(publishVariants).where(eq(publishVariants.publishRecordId, recordId))
     await resyncOnVideo(db, recordId)
     await mergePublishMetadata(db, recordId, {}, ['waitingTitles'])
@@ -360,6 +370,34 @@ describeDb('thumbnail set (mock mode)', () => {
       expect(rows.map((row) => row.idea)).toEqual([null, 'figure', 'object'])
       expect(rows.map((row) => row.id).slice(2)).toEqual(result.inserted)
       expect(rows[2]!.state).toBe('planned')
+    })
+
+    describe('the marked words', () => {
+      const plan = async (layout: 'fade' | 'paper', highlight: string | undefined) => {
+        await setThumbnailSettings({ ...originalThumbnails, layout })
+        answer.callForAnswer.mockResolvedValue({
+          ok: true,
+          value: [planned('object', { headline: "I don't like him", highlight })],
+          calls: 1,
+        })
+        await planThumbnailSet({ projectId: FIXTURE_PROJECT_ID, publishRecordId: recordId })
+        const system = answer.callForAnswer.mock.calls.at(-1)![0].request.system as string
+        return { system, highlight: (await listThumbnails(db, recordId))[0]!.highlight }
+      }
+
+      it('torn paper asks for them and keeps the ones the headline has', async () => {
+        const kept = await plan('paper', 'like')
+        expect(kept.system).toContain('"highlight": string')
+        expect(kept.highlight).toBe('like')
+        expect((await plan('paper', 'hate')).highlight).toBe('')
+        expect((await plan('paper', undefined)).highlight).toBe('')
+      })
+
+      it('the fade neither asks for them nor takes them', async () => {
+        const fade = await plan('fade', 'like')
+        expect(fade.system).not.toContain('"highlight"')
+        expect(fade.highlight).toBe('')
+      })
     })
 
     it('tells the planner the ideas already held', async () => {
@@ -801,6 +839,110 @@ describeDb('thumbnail set (mock mode)', () => {
       expect(requestOf(1).references?.map((reference) => reference.kind)).toEqual(['style'])
       expect(requestOf(1).size).toBe('2K')
       expect(requestOf(1).count).toBe(1)
+    })
+
+    describe('a painted channel', () => {
+      const STYLE_KEY = 'boom-busters/style/x/drawing.png'
+      const PAINTED: Partial<ChannelBible> = {
+        medium: 'painting',
+        paintedStyleLine: 'A drawing in bold dark ink.',
+        stylePicture: {
+          r2Key: STYLE_KEY,
+          contentHash: 'drawing',
+          mimeType: 'image/png',
+          width: 1600,
+          height: 900,
+        },
+      }
+      const DRAWING = '1 drawing style picture attached'
+      const reference = (name: string) => ({
+        id: newId(),
+        r2Key: `boom-busters/thumb-refs/x/${name}.png`,
+        mimeType: 'image/png' as const,
+        note: name,
+        inUse: true,
+      })
+      const stylesOf = (call: number) =>
+        (requestOf(call).references ?? [])
+          .filter((sent) => sent.kind === 'style')
+          .map((sent) => sent.name)
+
+      beforeEach(async () => {
+        tests.bible = PAINTED
+        await setThumbnailSettings({
+          styleNote: '',
+          markPlacement: 'tl',
+          layout: 'paper',
+          references: ['One', 'Two', 'Three'].map(reference),
+        })
+      })
+
+      it("sends the channel's own style picture first, then references while there is room", async () => {
+        adapter.styles = 1
+        await paintThumbnailPicture(ids[0]!)
+        expect(requestOf(0).references).toEqual([
+          expect.objectContaining({
+            name: "the channel's style picture",
+            kind: 'style',
+            styleFor: 'drawing',
+            mimeType: 'image/png',
+          }),
+        ])
+        expect(requestOf(0).prompt).toContain(DRAWING)
+        expect(requestOf(0).prompt).not.toContain('style reference image')
+
+        adapter.styles = 3
+        await paintThumbnailPicture(ids[1]!)
+        expect(stylesOf(1)).toEqual(["the channel's style picture", 'One', 'Two'])
+        expect(requestOf(1).prompt).toContain(DRAWING)
+        expect(requestOf(1).prompt).toContain('2 style reference images attached')
+      })
+
+      it('is asked for an illustration, with half the frame clear on torn paper', async () => {
+        await paintThumbnailPicture(ids[0]!)
+        const { prompt } = requestOf(0)
+        expect(prompt).toContain(
+          'not a photograph. A drawing in bold dark ink. The subject fills at least half the frame height. The left half is plain',
+        )
+        expect(prompt).toContain('Do not paint any paper')
+      })
+
+      it('sends no style picture to a model that takes none', async () => {
+        adapter.styles = 0
+        await paintThumbnailPicture(ids[0]!)
+        expect(requestOf(0).references ?? []).toEqual([])
+        expect(requestOf(0).prompt).not.toContain(DRAWING)
+      })
+
+      it('paints without the style picture when it cannot be read', async () => {
+        vi.stubEnv('MOCK_PROVIDERS', '0')
+        storage.configured = true
+        tests.keys = { google: 'key' }
+        storage.unreadable.add(STYLE_KEY)
+        adapter.styles = 1
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+
+        await paintThumbnailPicture(ids[0]!)
+
+        expect(stylesOf(0)).toEqual([])
+        expect(requestOf(0).prompt).not.toContain(DRAWING)
+        // The references carry paper and lettering, so they do not take its place.
+        expect(requestOf(0).prompt).not.toContain('style reference image')
+        const row = await getThumbnail(db, ids[0]!)
+        expect(row?.error).toBeNull()
+        expect(row?.pictureKey).not.toBeNull()
+        expect(logged).toHaveBeenCalledTimes(1)
+        logged.mockRestore()
+      })
+
+      it('a change stays an illustration and sends no style picture', async () => {
+        await paintThumbnailPicture(ids[0]!)
+        const base = (await getThumbnail(db, ids[0]!))!.pictureKey
+        await paintThumbnailPicture(ids[0]!, { baseKey: base, note: 'a calmer face' })
+        expect(requestOf(1).references?.map((sent) => sent.kind)).toEqual(['base'])
+        expect(requestOf(1).prompt).toContain('not a photograph. A drawing in bold dark ink.')
+        expect(requestOf(1).prompt).toContain('The left half stays plain')
+      })
     })
 
     it('names every depicted person in the picture prompt', async () => {
@@ -1496,6 +1638,26 @@ describeDb('thumbnail set (mock mode)', () => {
       expect(row?.error).toBe('The browser would not start.')
       expect(row?.pictureKey).toBe(pictureKey)
       expect(row?.composedKey).toBeNull()
+    })
+
+    it("a compose uses the channel's layout", async () => {
+      vi.stubEnv('MOCK_PROVIDERS', '0')
+      storage.configured = true
+      compose.composeThumbnail.mockResolvedValue({ jpeg: Buffer.from('jpeg'), warnings: [] })
+      const { inserted } = await replaceUnusedGenerated(db, recordId, [planned('figure')])
+      const id = inserted[0]!.id
+      await db
+        .update(thumbnails)
+        .set({ pictureKey: `boom-busters/thumbs/${FIXTURE_PROJECT_ID}/art-eee.png` })
+        .where(eq(thumbnails.id, id))
+
+      for (const layout of ['paper', 'fade'] as const) {
+        await setThumbnailSettings({ ...originalThumbnails, layout })
+        await composeThumbnail(id)
+        expect(compose.composeThumbnail).toHaveBeenLastCalledWith(
+          expect.objectContaining({ layout }),
+        )
+      }
     })
 
     it("a compose sets the package's highlight", async () => {

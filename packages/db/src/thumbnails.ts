@@ -220,6 +220,7 @@ async function insertPlanned(
         idea: item.idea,
         angle: item.angle,
         headline: item.headline,
+        highlight: item.highlight ?? '',
         picture: item.picture,
         claimIds: item.claimIds,
         depicts: item.picture.depicts,
