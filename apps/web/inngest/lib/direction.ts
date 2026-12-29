@@ -61,6 +61,7 @@ import type {
   CraftFinding,
   DirectorsBook,
   LogoIndex,
+  CastMode,
   Medium,
   PlannedSlot,
   ShotBrief,
@@ -102,6 +103,8 @@ export function planFindings(input: {
   sets: readonly { name: string; occupants?: string }[]
   /** The film's medium, for the banned words; absent (a setup saved before it existed) is a photograph. */
   medium?: Medium | undefined
+  /** Whose people the film draws; absent (a setup saved before it existed), nobody real is cast. */
+  castMode?: CastMode | undefined
 }): {
   findings: CraftFinding[]
   slots: { row: number; brief: ShotBrief; chapterId: string }[]
@@ -134,6 +137,7 @@ export function planFindings(input: {
       sets: input.sets,
       bannedWords: bannedWordsFor(input.medium ?? 'photograph'),
       painted: input.medium === 'painting',
+      castMode: input.castMode,
     }),
   )
   return {

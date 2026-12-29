@@ -12,6 +12,7 @@ import {
   splitSentences,
   STILL_GENERATIONS,
   ValidationError,
+  castRealPeople,
 } from '@boom-busters/schemas'
 import type {
   BibleInUse,
@@ -245,7 +246,12 @@ export function referencesPrefix(
  * channel's own, so the rules are a function of the bible; the result goes
  * into a prompt whose own `fillSlots` leaves the owner's text as typed.
  */
-export function peopleRules(inUse: BibleInUse, protagonist?: string): string {
+export function peopleRules(
+  inUse: BibleInUse,
+  protagonist?: string,
+  /** Real people the owner cast in an invented film (`castRealPeople`, decision 589). */
+  ownerCast: readonly string[] = [],
+): string {
   const invented = inUse.bible.castMode === 'invented'
   const template = invented ? INVENTED_PEOPLE_RULES_TEMPLATE : PEOPLE_RULES_TEMPLATE
   const rules = literalBibleText(
@@ -256,8 +262,25 @@ export function peopleRules(inUse: BibleInUse, protagonist?: string): string {
   )
   // The channel's recurring character: shown for the viewer, nowhere else.
   const name = protagonist?.trim()
-  if (!invented || !name) return rules
-  return `${rules}  Show ${name} only where the sentence addresses or describes the viewer; shots about other people, rooms, apparatus, a metaphor without a person, graphics and archive do not carry them. Where the sentence speaks of the viewer's partner, wife or husband, show the character the book makes ${name}'s wife or husband. Never show another character in ${name}'s place.\n`
+  if (!invented) return rules
+  const exception = ownerCast.length > 0 ? ownerCastRule(ownerCast) : ''
+  if (!name) return `${rules}${exception}`
+  return `${rules}${exception}  Show ${name} only where the sentence addresses or describes the viewer; shots about other people, rooms, apparatus, a metaphor without a person, graphics and archive do not carry them. Where the sentence speaks of the viewer's partner, wife or husband, show the character the book makes ${name}'s wife or husband. Never show another character in ${name}'s place.\n`
+}
+
+/**
+ * The exception to rule (c) for the real people the owner cast (decision 589).
+ * It names them, so nobody else the claims mention is let in, and it keeps them
+ * out of scenes the claims do not establish.
+ */
+function ownerCastRule(names: readonly string[]): string {
+  const list = names.join(', ')
+  return `  One exception to (c), and to every other rule that keeps real people out of
+  stills, for these names only: ${list}. The producer has cast them, and they are
+  written as (a) says. Show one only where the sentence is about them, in a plain
+  portrait or at their own work, never doing something the claims do not say they
+  did. Every other real person stays out.
+`
 }
 
 const PEOPLE_RULES_TEMPLATE = `  People come in three kinds and they never mix:
@@ -549,7 +572,7 @@ ${input.documentary ? DOCUMENTARY_PICTURE_RULES : PREFER_DRAWN}
   bible's "What a still prompt must contain" says: prose, subject first, the
   detail the sentence names, the light of the moment, then lens and camera height
   (a still that names a set is the exception: its lens and camera height go in "camera" instead).
-${peopleRules(input.bible, input.protagonist)}${GROUP_FRAMING_RULE(MAX_CHARACTER_REFERENCES)}${sets.length > 0 ? setRules(medium) : ''}  Never quote the guardrail:
+${peopleRules(input.bible, input.protagonist, castRealPeople(input.direction ?? null, photographed))}${GROUP_FRAMING_RULE(MAX_CHARACTER_REFERENCES)}${sets.length > 0 ? setRules(medium) : ''}  Never quote the guardrail:
   it decides what you plan, not what the image model reads, and a model
   reads [[example:shotlist-guardrail-negation]]. Put its concrete
   nouns in "negativePrompt" instead.

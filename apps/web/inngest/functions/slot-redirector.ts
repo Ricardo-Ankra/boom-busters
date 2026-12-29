@@ -22,12 +22,12 @@ import {
   StillRouteSchema,
   realPersonIssue,
   ValidationError,
-  withheldPeople,
 } from '@boom-busters/schemas'
 import type { StillBrief } from '@boom-busters/schemas'
 import { NonRetriableError } from 'inngest'
 import { db } from '@/lib/db'
 import { slotRefusalOf } from '@/lib/slot-refusal'
+import { filmPeopleFor } from '@/lib/withheld'
 import { callForAnswer, type Answer } from '@/lib/answer'
 import { completeForProject } from '@/lib/answer-call'
 import { recordRepairs } from '@/lib/notices'
@@ -101,6 +101,7 @@ export const slotRedirector = inngest.createFunction(
         try {
           // Read here, inside the step that builds the request, before any mock branch.
           const bible = requireCompleteBible(await channelForProject(db, projectId))
+          const people = await filmPeopleFor(projectId)
           answer = mockProvidersEnabled()
             ? { ok: true, value: mockRedirectedBrief(original), calls: 1 }
             : await callForAnswer({
@@ -115,7 +116,7 @@ export const slotRedirector = inngest.createFunction(
                   const next = parseRedirectedBrief(text, original, note)
                   // Asked again rather than stored and held back at the image call (decision 574).
                   const issue = realPersonIssue(next, {
-                    withheld: withheldPeople(book.success ? book.data : null),
+                    ...people,
                     painted: bible.bible.medium === 'painting',
                   })
                   if (issue) throw new ValidationError(issue, { field: 'redirected brief' })

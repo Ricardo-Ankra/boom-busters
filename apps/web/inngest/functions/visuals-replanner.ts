@@ -235,6 +235,7 @@ export const visualsReplanner = inngest.createFunction(
           cast: setup.cast,
           sets: setup.sets,
           medium: setup.medium,
+          castMode: setup.castMode,
         }
         const { findings, slots: briefs } = planFindings({ rows: stored, ...context })
         const targets = repairTargets(findings, ['auto', 'manual'])
@@ -536,6 +537,7 @@ export const visualsReplanner = inngest.createFunction(
           cast: setup.cast,
           sets: setup.sets,
           medium: setup.medium,
+          castMode: setup.castMode,
         }).findings
         // Gaps in the chapters that took the new plan; a kept chapter's are the old plan's.
         const gaps = narrationGaps(

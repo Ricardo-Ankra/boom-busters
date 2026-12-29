@@ -13,7 +13,6 @@ import {
   logoById,
   upsertAssetByHash,
   visualCredentials,
-  getProject,
 } from '@boom-busters/db'
 import {
   applyScores,
@@ -26,10 +25,8 @@ import {
   SlotCandidateSchema,
   STILL_GENERATIONS,
   ValidationError,
-  DirectorsBookSchema,
   realPersonIssue,
   RealPersonError,
-  withheldPeople,
 } from '@boom-busters/schemas'
 import { SOCIAL_FRAMES, socialSlotIssues } from '@boom-busters/compositions/social'
 import type {
@@ -93,6 +90,7 @@ import {
 import { styleLeftOut, styleLeftOutNote } from '@/lib/style-left-out'
 import { routeStyleWarnings } from '@/lib/style-routes'
 import type { StillKind } from '@/lib/still-prompt'
+import { filmPeopleFor } from '@/lib/withheld'
 import { getObjectBytes, presignGet, putObject, stillKey, storageConfigured } from '@/lib/storage'
 import { trimDrawnFrame } from './picture-frame'
 import { picturesInUse, stockInOrder } from './visuals-reuse'
@@ -723,16 +721,16 @@ export async function generateStillCandidates(
   const projectCast =
     brief.depicts && brief.depicts.length > 0 ? await listCastMembers(db, projectId) : []
   const projectSets = brief.set ? await listProjectSets(db, projectId) : []
-  const [{ settings, bible }, withheld] = await Promise.all([
+  const [{ settings, bible }, people] = await Promise.all([
     channelForProject(db, projectId),
-    withheldFor(projectId),
+    filmPeopleFor(projectId),
   ])
   return generateStillsInScope(
     brief,
     {
       settings,
       imageLook: imageLookOf(bible),
-      withheld,
+      ...people,
       projectId,
       channelId: null,
       cast: projectCast,
@@ -741,12 +739,6 @@ export async function generateStillCandidates(
     },
     { stored, kind },
   )
-}
-
-/** The real people a project's book never draws (decision 574); none without a readable book. */
-export async function withheldFor(projectId: string): Promise<string[]> {
-  const book = DirectorsBookSchema.safeParse((await getProject(db, projectId))?.direction)
-  return withheldPeople(book.success ? book.data : null)
 }
 
 /**
@@ -762,6 +754,8 @@ export interface StillScope {
   imageLook: ImageLook
   /** Real people the film's book never draws (decision 574); absent outside a film. */
   withheld?: readonly string[]
+  /** Real people it draws only when the brief lists them (decision 589). */
+  ownerCast?: readonly string[]
   projectId: string | null
   /** Recorded on the cost row when there is no project to derive it from. */
   channelId: string | null
@@ -919,6 +913,7 @@ export async function prepareStill(
   if (!options.namesOnly && (kind === 'still' || kind === 'short' || kind === 'teaser')) {
     const issue = realPersonIssue(brief, {
       withheld: scope.withheld ?? [],
+      ownerCast: scope.ownerCast ?? [],
       painted: scope.imageLook.medium === 'painting',
     })
     if (issue) throw new RealPersonError(issue, { field: 'prompt' })
@@ -1070,16 +1065,16 @@ export function stillBatchLine(prepared: PreparedStill, key: string): StillBatch
  * cast and sets, so a batch of stills shares one read instead of one per still.
  */
 export async function stillScopeForProject(projectId: string): Promise<StillScope> {
-  const [cast, sets, { settings, bible }, withheld] = await Promise.all([
+  const [cast, sets, { settings, bible }, people] = await Promise.all([
     listCastMembers(db, projectId),
     listProjectSets(db, projectId),
     channelForProject(db, projectId),
-    withheldFor(projectId),
+    filmPeopleFor(projectId),
   ])
   return {
     settings,
     imageLook: imageLookOf(bible),
-    withheld,
+    ...people,
     projectId,
     channelId: null,
     cast,

@@ -40,6 +40,8 @@ export async function loadPlanInputs(projectId: string) {
     // The painted medium's banned words reach the craft notes through this (a setup
     // saved before it existed has none, and reads as a photograph).
     medium: bible.medium,
+    // Whether a cast real person may be drawn (decision 589).
+    castMode: bible.castMode,
     caseTitle: project.title,
     direction: book.success ? book.data : null,
     chapters: sources.chapters.map((chapter) => ({ id: chapter.id, title: chapter.title })),

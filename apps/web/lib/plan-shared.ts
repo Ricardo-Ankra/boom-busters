@@ -142,6 +142,7 @@ export function chapterFindingContext(input: PlanChapterInput): FindingContext {
     })),
     bannedWords: bannedWordsFor(input.bible.bible.medium),
     painted: input.bible.bible.medium === 'painting',
+    castMode: input.bible.bible.castMode,
   })
 }
 
