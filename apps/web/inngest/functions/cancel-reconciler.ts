@@ -67,7 +67,8 @@ export const cancelReconciler = inngest.createFunction(
     })
 
     // Stop the Google jobs the stopped fetch left running, so they stop costing
-    // money. The rows stay uncollected: a later Fetch visuals adopts them. A
+    // money. The rows stay uncollected: a later Fetch visuals closes each one and sends
+    // its stills in a new batch, or adopts it when the job finished first. A
     // `sending` row has no job name yet and is left to the checker's stale rule.
     await step.run('cancel-still-batches', async () => {
       const open = (await listProjectOpenStillBatches(db, projectId)).filter(
