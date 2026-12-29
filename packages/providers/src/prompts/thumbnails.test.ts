@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { FIRST_CHANNEL_IN_USE, THUMBNAIL_IDEAS } from '@boom-busters/schemas'
-import type { PictureBrief, SearchBrief } from '@boom-busters/schemas'
+import type { ImageLook, PictureBrief, SearchBrief } from '@boom-busters/schemas'
 import { buildTitlesRequest, titleRules } from './metadata'
 import {
   buildThumbnailChangePrompt,
@@ -438,6 +438,135 @@ describe('buildThumbnailChangePrompt', () => {
     expect(prompt).toContain('Attached for likeness: 1 portrait of Adam Neumann.')
     expect(prompt).toContain('Style: Cold light.')
     expect(prompt).toContain('No recognisable real person appears other than Adam Neumann.')
+  })
+})
+
+describe('painted channels and torn paper', () => {
+  const PAINTED: ImageLook = { medium: 'painting', styleLine: 'A drawing in bold dark ink.' }
+  const PHOTO = 'A 16:9 photograph.'
+  const OPENING =
+    'A 16:9 hand-drawn or painted illustration, not a photograph. A drawing in bold dark ink.'
+  const CLOSING = 'No text, no letters, no logos, no watermark, no interface elements.'
+  const NO_PAPER = 'Do not paint any paper, torn edge, sign or lettering.'
+  const DRAWING =
+    '1 drawing style picture attached: follow its line, colour, shading and finish, never its room, objects or layout.'
+  const picture: PictureBrief = {
+    subject: 'A wary man',
+    framing: '',
+    textSide: 'left',
+    stillSlotIds: [],
+    depicts: [],
+  }
+  type PictureInput = Parameters<typeof buildThumbnailPicturePrompt>[0]
+  const paint = (over: Partial<PictureInput> = {}) =>
+    buildThumbnailPicturePrompt({
+      picture,
+      styleNote: '',
+      guardrails: [],
+      attached: { people: [], stills: 0, styles: 0 },
+      ...over,
+    })
+  const change = (over: Partial<Parameters<typeof buildThumbnailChangePrompt>[0]> = {}) =>
+    buildThumbnailChangePrompt({
+      note: 'a calmer face',
+      textSide: 'left',
+      styleNote: '',
+      guardrails: [],
+      attached: { people: [] },
+      ...over,
+    })
+
+  it('a painted channel is asked for an illustration in its own style', () => {
+    const prompt = paint({ look: PAINTED })
+    expect(prompt.startsWith(OPENING)).toBe(true)
+    expect(prompt).not.toContain(PHOTO)
+    // The fade still needs a third, and nothing here is about paper.
+    expect(prompt).toContain('The left third is plain and uncluttered, kept clear for a headline.')
+    expect(prompt).not.toContain('paper')
+    expect(prompt.endsWith(CLOSING)).toBe(true)
+
+    const changed = change({ look: PAINTED })
+    expect(changed).toContain(OPENING)
+    expect(changed).not.toContain(PHOTO)
+    expect(changed).not.toContain('paper')
+    expect(changed.startsWith('Edit the attached picture. Change only this: a calmer face.')).toBe(
+      true,
+    )
+  })
+
+  it('a style line without a full stop still ends its sentence', () => {
+    expect(paint({ look: { medium: 'painting', styleLine: 'Gouache ' } })).toContain(
+      'not a photograph. Gouache. The subject',
+    )
+  })
+
+  it('torn paper asks for half the frame clear and the face in the other half', () => {
+    const left = paint({ look: PAINTED, layout: 'paper' })
+    expect(left).toContain(
+      'The left half is plain and uncluttered, and nothing important is in it. The subject sits in the middle of the right half; a person is one large face there.',
+    )
+    expect(left).not.toContain('third')
+    expect(left.endsWith(`${NO_PAPER} ${CLOSING}`)).toBe(true)
+    const right = paint({ layout: 'paper', picture: { ...picture, textSide: 'right' } })
+    expect(right).toContain('The right half is plain')
+    expect(right).toContain('in the middle of the left half')
+    // The layout does not decide the medium.
+    expect(right.startsWith(PHOTO)).toBe(true)
+  })
+
+  it('a change on torn paper keeps the half clear', () => {
+    const prompt = change({ look: PAINTED, layout: 'paper' })
+    expect(prompt).toContain(
+      'The left half stays plain and uncluttered, and nothing important is in it.',
+    )
+    expect(prompt).not.toContain('third')
+    expect(prompt.endsWith(`${NO_PAPER} ${CLOSING}`)).toBe(true)
+  })
+
+  it('says what the drawing style picture and the references are for', () => {
+    const both = paint({
+      look: PAINTED,
+      layout: 'paper',
+      attached: { people: [], stills: 0, styles: 2, stylePicture: true },
+    })
+    expect(both).toContain(DRAWING)
+    expect(both).toContain(
+      '2 style reference images attached: take their lighting, colour and craft, never their subjects, paper or lettering.',
+    )
+    const fade = paint({ look: PAINTED, attached: { people: [], stills: 0, styles: 1 } })
+    expect(fade).toContain('lighting, colour and craft, never their subjects.')
+    expect(fade).not.toContain('drawing style picture')
+  })
+})
+
+describe('planning for torn paper', () => {
+  const system = buildThumbnailSetRequest({ ...baseInput, layout: 'paper' }).system
+
+  it('asks for a thought in the first person and the words to mark', () => {
+    expect(system).toContain('"headline": string, "highlight": string, "picture"')
+    expect(system).toContain(
+      '- Write the headline as a thought in the first person, two to four words, in sentence case: what someone living this story would think, never a label.',
+    )
+    expect(system).toContain(
+      '- "highlight" is the one or two words of the headline that carry the feeling, copied exactly as the headline has them.',
+    )
+  })
+
+  it('asks a channel on the fade for neither', () => {
+    expect(buildThumbnailSetRequest({ ...baseInput, layout: 'fade' }).system).toBe(
+      buildThumbnailSetRequest(baseInput).system,
+    )
+  })
+
+  it('keeps a good highlight, and never loses a package to a bad one', () => {
+    const answer = (highlight: unknown) =>
+      parseThumbnailSet(JSON.stringify({ packages: [validPackage({ highlight })] }))
+    expect(answer(' big ')[0]?.highlight).toBe('big')
+    for (const bad of [7, 'x'.repeat(61), null, ['big']]) {
+      const kept = answer(bad)
+      expect(kept).toHaveLength(1)
+      expect(kept[0]?.highlight).toBeUndefined()
+    }
   })
 })
 

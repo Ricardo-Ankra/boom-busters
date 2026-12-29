@@ -6,9 +6,11 @@ import {
 } from '@boom-busters/schemas'
 import type {
   BibleInUse,
+  ImageLook,
   PictureBrief,
   PlannedPackage,
   SearchBrief,
+  ThumbLayout,
   ThumbnailIdea,
 } from '@boom-busters/schemas'
 import { z } from 'zod'
@@ -75,6 +77,10 @@ function stillsBlock(
   return `Stills:\n${lines.join('\n')}`
 }
 
+const PAPER_HEADLINE_RULES =
+  '- Write the headline as a thought in the first person, two to four words, in sentence case: what someone living this story would think, never a label.\n' +
+  '- "highlight" is the one or two words of the headline that carry the feeling, copied exactly as the headline has them.\n'
+
 export function buildThumbnailSetRequest(input: {
   /** The channel bible the project froze. */
   bible: BibleInUse
@@ -109,7 +115,10 @@ export function buildThumbnailSetRequest(input: {
   referenceNotes: string[]
   /** How earlier ideas performed, when the channel has tests to report. */
   pastResults?: string
+  /** The channel's layout; absent or 'fade' changes nothing in the prompt. */
+  layout?: ThumbLayout
 }): LLMTaskRequest {
+  const paper = input.layout === 'paper'
   const ideaLines = THUMBNAIL_IDEAS.map((idea) => `  - ${IDEA_MEANINGS[idea]}`).join('\n')
   const held = input.heldIdeas.length > 0 ? input.heldIdeas.join(', ') : 'none'
   const notes = input.referenceNotes.filter((note) => note.trim() !== '')
@@ -118,7 +127,7 @@ export function buildThumbnailSetRequest(input: {
 
   const shape =
     'Return JSON: {"packages": [{"idea": "person|figure|object|moment|contrast", ' +
-    '"angle": string, "title": string, "headline": string, ' +
+    `"angle": string, "title": string, "headline": string, ${paper ? '"highlight": string, ' : ''}` +
     '"picture": {"subject": string, "framing": string, "textSide": "left|right", ' +
     '"stillSlotIds": [string], "depicts": [string]}, "claimIds": [string]}]}'
 
@@ -139,13 +148,13 @@ ${ideaLines}
 - A person may appear only if they are in the cast, and only with a still that shows them: "depicts" holds only a person who is in the cast, and "stillSlotIds" must include a still that shows that person. A picture with nobody named needs no still.
 - The picture description must not name or describe a real person unless that person is listed in "depicts". A "person" package must list who is shown in "depicts". A person who is shown appears as in the named film still.
 - The headline is at most ${HEADLINE_WORDS_MAX} words and adds to the title, never repeats it: the title carries the subject, the headline carries the tension.
-${titleRules({
-  bible: input.bible,
-  target: 'master',
-  searchBrief: input.searchBrief,
-  titleFrame: input.titleFrame,
-  intent: input.intent,
-})}${
+${paper ? PAPER_HEADLINE_RULES : ''}${titleRules({
+      bible: input.bible,
+      target: 'master',
+      searchBrief: input.searchBrief,
+      titleFrame: input.titleFrame,
+      intent: input.intent,
+    })}${
       candidates.length > 0
         ? '\n- The titles already written are listed best first. Each package takes the highest title on the list that its idea can carry; write a new title only when the idea needs one. No two packages take the same title.'
         : ''
@@ -268,19 +277,31 @@ const plural = (count: number, one: string): string => `${count} ${one}${count =
  * instructions, and a named detail pulls itself into the frame. So it opens
  * with the format, the subject's size and the clear third, then the subject,
  * then the people and the style, and closes on what must not appear.
+ *
+ * A painted channel is asked for an illustration in its own style line. Torn
+ * paper covers the headline's half, so it asks for half the frame clear, and for
+ * no painted paper or lettering, which the references show.
  */
 export function buildThumbnailPicturePrompt(input: {
   picture: PictureBrief
   styleNote: string
   guardrails: { name: string; guardrail: string }[]
   /** What actually travels with the request; a count of zero says nothing. */
-  attached: { people: string[]; stills: number; styles: number }
+  attached: { people: string[]; stills: number; styles: number; stylePicture?: boolean }
+  /** The bible's image look; absent means a photograph. */
+  look?: ImageLook
+  /** Absent means the fade. */
+  layout?: ThumbLayout
 }): string {
   const { picture, attached } = input
+  const paper = input.layout === 'paper'
+  const other = picture.textSide === 'left' ? 'right' : 'left'
   const parts: string[] = [
-    'A 16:9 photograph.',
+    formatLine(input.look),
     'The subject fills at least half the frame height.',
-    `The ${picture.textSide} third is plain and uncluttered, kept clear for a headline.`,
+    paper
+      ? `The ${picture.textSide} half is plain and uncluttered, and nothing important is in it. The subject sits in the middle of the ${other} half; a person is one large face there.`
+      : `The ${picture.textSide} third is plain and uncluttered, kept clear for a headline.`,
     `${picture.subject.trim().replace(/[.]+$/, '')}.`,
   ]
   if (picture.framing.trim() !== '') parts.push(`${picture.framing.trim().replace(/[.]+$/, '')}.`)
@@ -304,14 +325,19 @@ export function buildThumbnailPicturePrompt(input: {
   if (travelling.length > 0) {
     parts.push(`Attached for likeness and setting: ${travelling.join(' and ')}.`)
   }
+  if (attached.stylePicture === true) {
+    parts.push(
+      '1 drawing style picture attached: follow its line, colour, shading and finish, never its room, objects or layout.',
+    )
+  }
   if (attached.styles > 0) {
     parts.push(
-      `${plural(attached.styles, 'style reference image')} attached: take their lighting, colour and craft, never their subjects.`,
+      `${plural(attached.styles, 'style reference image')} attached: take their lighting, colour and craft, never their subjects${paper ? ', paper or lettering' : ''}.`,
     )
   }
   if (input.styleNote.trim() !== '') parts.push(`Style: ${input.styleNote.trim()}`)
 
-  parts.push(...closingLines(input.guardrails))
+  parts.push(...closingLines(input.guardrails, paper))
   return parts.join(' ')
 }
 
@@ -328,13 +354,20 @@ export function buildThumbnailChangePrompt(input: {
   guardrails: { name: string; guardrail: string }[]
   /** What actually travels with the request, besides the picture to edit. */
   attached: { people: string[] }
+  /** The bible's image look; absent means a photograph. */
+  look?: ImageLook
+  /** Absent means the fade. */
+  layout?: ThumbLayout
 }): string {
+  const paper = input.layout === 'paper'
   const parts: string[] = [
     'Edit the attached picture.',
     `Change only this: ${input.note.trim().replace(/[.]+$/, '')}.`,
     'Keep everything else as it is: the composition, the framing, the people, the light and the colour.',
-    'A 16:9 photograph.',
-    `The ${input.textSide} third stays plain and uncluttered, kept clear for a headline.`,
+    formatLine(input.look),
+    paper
+      ? `The ${input.textSide} half stays plain and uncluttered, and nothing important is in it.`
+      : `The ${input.textSide} third stays plain and uncluttered, kept clear for a headline.`,
   ]
   for (const guard of input.guardrails) parts.push(guardrailLine(guard))
   if (input.attached.people.length > 0) {
@@ -343,8 +376,15 @@ export function buildThumbnailChangePrompt(input: {
     )
   }
   if (input.styleNote.trim() !== '') parts.push(`Style: ${input.styleNote.trim()}`)
-  parts.push(...closingLines(input.guardrails))
+  parts.push(...closingLines(input.guardrails, paper))
   return parts.join(' ')
+}
+
+/** What kind of picture is asked for: a photograph, or an illustration in the channel's style line. */
+function formatLine(look: ImageLook | undefined): string {
+  if (look?.medium !== 'painting') return 'A 16:9 photograph.'
+  const style = look.styleLine.trim().replace(/[.]+$/, '')
+  return `A 16:9 hand-drawn or painted illustration, not a photograph. ${style}.`
 }
 
 /** One person's line: what the picture shows of them, or that they appear as themselves. */
@@ -353,11 +393,15 @@ function guardrailLine(guard: { name: string; guardrail: string }): string {
   return `${guard.name}: ${text === '' ? 'shown as themselves.' : text}`
 }
 
-/** The two closing lines every picture prompt ends on. */
-function closingLines(guardrails: { name: string }[]): string[] {
+/** The closing lines every picture prompt ends on; torn paper adds one of its own. */
+function closingLines(guardrails: { name: string }[], paper: boolean): string[] {
   const people =
     guardrails.length === 0
       ? 'No recognisable real person appears.'
       : `No recognisable real person appears other than ${guardrails.map((guard) => guard.name).join(', ')}.`
-  return [people, 'No text, no letters, no logos, no watermark, no interface elements.']
+  return [
+    people,
+    ...(paper ? ['Do not paint any paper, torn edge, sign or lettering.'] : []),
+    'No text, no letters, no logos, no watermark, no interface elements.',
+  ]
 }

@@ -8,6 +8,7 @@ import {
   figuresIn,
   headlineHighlight,
   headlineWords,
+  plannedHighlight,
   ownerBrief,
   thumbnailInFlight,
   THUMBNAIL_STALE_MS,
@@ -694,5 +695,16 @@ describe('thumbnailInFlight', () => {
   it('a ready or failed package is never in flight', () => {
     expect(thumbnailInFlight({ state: 'ready', updatedAt: now }, now)).toBe(false)
     expect(thumbnailInFlight({ state: 'failed', updatedAt: now }, now)).toBe(false)
+  })
+})
+
+describe('plannedHighlight', () => {
+  it('keeps words the headline has, and nothing else', () => {
+    expect(plannedHighlight("I don't like him", 'like')).toBe('like')
+    expect(plannedHighlight("I don't like him", ' like him ')).toBe('like him')
+    expect(plannedHighlight("I don't like him", 'hate')).toBe('')
+    expect(plannedHighlight("I don't like him", '')).toBe('')
+    expect(plannedHighlight("I don't like him", undefined)).toBe('')
+    expect(plannedHighlight('', 'like')).toBe('')
   })
 })
