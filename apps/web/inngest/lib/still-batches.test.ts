@@ -347,6 +347,103 @@ describeDb('still batches', () => {
       ])
       expect(plan.instant).toEqual([])
     })
+
+    /** A batch Stop cancelled, with what Google says about it now. */
+    async function stoppedBatch(
+      slots: readonly OwedSlot[],
+      status: { state: string; outputFile: string | null },
+    ): Promise<string> {
+      const batchId = await send(slots)
+      await setStillBatchState(db, batchId, 'cancelled')
+      batchApi.status.mockResolvedValue(status)
+      return batchId
+    }
+
+    it('puts the stills of a stopped batch in new batches with the rest, and frees its reservation', async () => {
+      const owed = await seedBoard(
+        Array.from({ length: 30 }, (_, at) => ({ brief: stillBrief(`s${at}`) })),
+      )
+      const batchId = await stoppedBatch(owed.slice(0, 25), {
+        state: 'cancelled',
+        outputFile: null,
+      })
+
+      const plan = await planStillBatches(projectId, owed)
+
+      expect(plan).toEqual({
+        batches: [
+          { model: FLASH, slotIds: owed.slice(0, 25).map((slot) => slot.id) },
+          { model: FLASH, slotIds: owed.slice(25).map((slot) => slot.id) },
+        ],
+        instant: [],
+        adopt: [],
+      })
+      expect((await getStillBatch(db, batchId))?.state).toBe('collected')
+      expect(await listLedger(db, { projectId })).toHaveLength(0)
+
+      // A retried plan step finds the row closed and plans the same.
+      expect(await planStillBatches(projectId, owed)).toEqual(plan)
+    })
+
+    it('cancels a stopped job Google still runs before its stills join a new batch', async () => {
+      const owed = await seedBoard([{ brief: stillBrief('a') }])
+      await stoppedBatch(owed, { state: 'running', outputFile: null })
+
+      const plan = await planStillBatches(projectId, owed)
+
+      expect(batchApi.cancel).toHaveBeenCalledTimes(1)
+      expect(plan.batches).toEqual([{ model: FLASH, slotIds: [owed[0]!.id] }])
+      expect(plan.adopt).toEqual([])
+    })
+
+    it('plans nothing over a stopped job it cannot cancel, and leaves the row for the retry', async () => {
+      const owed = await seedBoard([{ brief: stillBrief('a') }])
+      const batchId = await stoppedBatch(owed, { state: 'running', outputFile: null })
+      batchApi.cancel.mockRejectedValue(new Error('google is down'))
+
+      await expect(planStillBatches(projectId, owed)).rejects.toThrow('google is down')
+
+      expect((await getStillBatch(db, batchId))?.state).toBe('cancelled')
+      expect(await listLedger(db, { projectId })).toHaveLength(1)
+    })
+
+    it('puts the stills of a stopped job Google no longer knows in a new batch', async () => {
+      const owed = await seedBoard([{ brief: stillBrief('a') }])
+      await stoppedBatch(owed, { state: 'cancelled', outputFile: null })
+      batchApi.status.mockRejectedValue(new StillBatchGoneError(404, 'not found'))
+
+      const plan = await planStillBatches(projectId, owed)
+
+      expect(plan.batches).toEqual([{ model: FLASH, slotIds: [owed[0]!.id] }])
+      expect(plan.adopt).toEqual([])
+    })
+
+    it('adopts a stopped batch that finished before the cancel, so its paid images are kept', async () => {
+      const owed = await seedBoard([{ brief: stillBrief('a') }])
+      const batchId = await stoppedBatch(owed, { state: 'succeeded', outputFile: 'files/done' })
+
+      const plan = await planStillBatches(projectId, owed)
+
+      expect(plan.batches).toEqual([])
+      expect(plan.adopt).toEqual([{ batchId, slotIds: [owed[0]!.id] }])
+      expect((await getStillBatch(db, batchId))?.state).toBe('cancelled')
+    })
+
+    it.each(['sent', 'expired', 'finish-now'] as const)(
+      'still adopts a %s batch, without asking Google',
+      async (state) => {
+        const owed = await seedBoard([{ brief: stillBrief('a') }])
+        const batchId = await send(owed)
+        await setStillBatchState(db, batchId, state)
+        batchApi.status.mockClear()
+
+        const plan = await planStillBatches(projectId, owed)
+
+        expect(plan.adopt).toEqual([{ batchId, slotIds: [owed[0]!.id] }])
+        expect(plan.batches).toEqual([])
+        expect(batchApi.status).not.toHaveBeenCalled()
+      },
+    )
   })
 
   describe('sendStillBatch', () => {

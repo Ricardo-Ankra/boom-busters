@@ -103,7 +103,9 @@ function stampOf(slot: { brief: unknown; route: unknown }): string {
  * loaded. Google-routed, batch-supported still slots grouped by model then
  * board order, at most `STILL_BATCH_SIZE` a group; everything else instant.
  * Slots an open row already covers with the same stamp are left out of both
- * and returned as adoptable, per row.
+ * and returned as adoptable, per row. A row Stop cancelled is adopted only when
+ * its job finished first; otherwise it is closed here and its slots are routed
+ * afresh, so they join the new batches at the batch price.
  */
 export async function planStillBatches(
   projectId: string,
@@ -118,10 +120,16 @@ export async function planStillBatches(
     return { batches: [], instant: owed.map((slot) => slot.id), adopt: [] }
   }
 
+  const stamps = new Map(
+    entries.filter((entry) => entry.brief).map(({ slot }) => [slot.id, stampOf(slot)]),
+  )
+
   // Rows that went out and still cover slots, the latest row winning a slot.
   const covered = new Map<string, { batchId: string; briefHash: string }>()
   for (const row of await listProjectOpenStillBatches(db, projectId)) {
     if (row.batchName === null || row.state === 'sending') continue
+    const owedHere = row.items.some((item) => stamps.get(item.slotId) === item.briefHash)
+    if (row.state === 'cancelled' && owedHere && (await closeStoppedBatch(row))) continue
     for (const item of row.items) {
       covered.set(item.slotId, { batchId: row.id, briefHash: item.briefHash })
     }
@@ -131,7 +139,7 @@ export async function planStillBatches(
   const toRoute: typeof entries = []
   for (const entry of entries) {
     const cover = covered.get(entry.slot.id)
-    if (entry.brief && cover && cover.briefHash === stampOf(entry.slot)) {
+    if (cover && cover.briefHash === stamps.get(entry.slot.id)) {
       adopt.set(cover.batchId, [...(adopt.get(cover.batchId) ?? []), entry.slot.id])
     } else {
       toRoute.push(entry)
@@ -161,6 +169,28 @@ export async function planStillBatches(
     instant,
     adopt: [...adopt].map(([batchId, slotIds]) => ({ batchId, slotIds })),
   }
+}
+
+/**
+ * Closes a row Stop cancelled when its job has nothing to hand over: true when
+ * closed. Adopting such a row would draw every one of its stills at full price
+ * as a leftover (decision 592). `collectStillBatch` does the closing, so a job
+ * that still runs is cancelled again first (a cancel that fails throws, and the
+ * step retries rather than planning over a live job) and the reservation is
+ * released. A job that finished before the cancel landed has images that are
+ * paid for: false, and the row is adopted and collected as usual. Safe to retry:
+ * a closed row is no longer listed.
+ */
+async function closeStoppedBatch(row: StillBatchRow): Promise<boolean> {
+  const { api, options } = await batchService()
+  try {
+    if ((await api.status(row.batchName!, options)).outputFile !== null) return false
+  } catch (error) {
+    // A job Google no longer knows has no images either. Anything else is for the retry.
+    if (!(error instanceof StillBatchGoneError)) throw error
+  }
+  await collectStillBatch(row.id)
+  return true
 }
 
 // ---------------------------------------------------------------------------

@@ -16371,7 +16371,8 @@ Decisions made:
   abandoned after 48 hours; Google's retention is unverified.
 - **Stop cancels sent jobs, and the rows stay.** A later fetch adopts them.
   Cancel returns nothing from a job that has not finished, so unreturned
-  stills are drawn again at full price.
+  stills are drawn again at full price. (Changed by decision 592: they join a
+  new batch.)
 - **Finish now at full price acts only on sent rows.** It cancels them, and
   the run redraws what Google had not returned.
 - **A run parked before the deploy re-plans without buying stills it already
@@ -18299,3 +18300,31 @@ tests: 201 of 201. GitHub's run on decision 590's merge failed one test,
 `script-review.test.ts` "runs the loop with the protected sentences", on the order of
 readings taken by parallel replays; it passed in every run here and is not changed.
 No real provider has planned a set with this rule yet.
+
+## A stopped fetch's stills go back into a batch (decision 592)
+
+2026-12-29. Carl Icahn's film was stopped seven seconds after its first batch of 25
+stills went to Google. The next Fetch visuals would have adopted that cancelled
+batch, found nothing in it, and drawn all 25 at full price, while the button quoted
+the batch price.
+
+- **At planning, a batch Stop cancelled is closed when its job has nothing to hand
+  over.** Its reservation is released and its stills are routed afresh, so they fill
+  new batches with the rest of the board, on the model the channel uses now. This
+  happens inside the `plan-still-batches` step: no new step, no extra wait.
+- **A job that finished before the cancel landed is still adopted.** Its images are
+  paid for, so they are collected as before.
+- **A job Google still runs is cancelled again first.** If that cancel fails, the step
+  retries and nothing is planned over a live job.
+- **Unchanged:** a batch that expired or failed at Google is drawn instantly, and so
+  is one the owner ended with "Finish now at full price".
+
+Known limit: a Fetch visuals pressed in the seconds before Stop has finished
+cancelling at Google still sees the batch as sent, adopts it, and draws it at full
+price.
+
+Release: the Vercel deploy only. No migration.
+
+Verification (2026-12-29, mock providers): lint, types and formatting clean. Web: 6,117
+of 6,117. Package and browser tests were not run; no package changed. No real Google
+batch has been through this yet.
