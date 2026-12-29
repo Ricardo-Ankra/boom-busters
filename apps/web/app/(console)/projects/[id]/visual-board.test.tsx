@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, configure, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderToString } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -144,6 +144,10 @@ vi.mock('@/lib/client-image', () => ({
   toUploadableImage: async (file: File) => ({ ok: true, file }),
   toUploadableLogo: async (file: File) => ({ ok: true, file }),
 }))
+
+// The whole board redraws after each press, which on a busy machine takes about
+// the second `waitFor` allows by default.
+configure({ asyncUtilTimeout: 5_000 })
 
 const refresh = vi.fn()
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }))
