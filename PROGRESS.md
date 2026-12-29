@@ -18208,3 +18208,12 @@ The rule is in one place, `apps/web/lib/withheld.ts`, read by the format picker,
 redirect, the board, the plan checks and the image call.
 
 Release: the Vercel deploy. No migration, no stack deploy, no broker redeploy.
+
+Verification (2026-12-29, merged with master, mock providers): lint, types and
+formatting clean. Packages: schemas 1618, timeline 504, providers 2668, cost 42,
+case-finder 168, ui-tokens 30, db 802 and compositions 413, all passed. Web: 6,052 of
+6,055 in the full run. The three were tests that depend on timing, two of them failing
+as often on master; the tests are corrected and passed on repeated runs. Browser tests:
+200 of 201. The last, the render preview, got a 404 for the progress route all through
+that run and passed after `apps/web/.next` was cleared. No real provider has painted a
+person through this yet.
