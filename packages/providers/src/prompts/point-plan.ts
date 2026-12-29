@@ -58,6 +58,8 @@ export interface PointPlanCast {
   role: string
   look: string
   photographed: boolean
+  /** A real person the owner cast in an invented film (decision 589). */
+  real?: boolean
 }
 
 /** A library entry drawn in code: a designed graphic or a chart card. */
@@ -232,7 +234,13 @@ Pictures in this plan:
 - Every figure the script says is shown by a graphic, a new one or one from the library, up to ${R.newGraphicsMax} graphics in all. A new graphic is {"kind": "graphic", "idea": string, "claims": [number], "fallback": string}: "idea" says what it must get across, "claims" lists the numbers of the claims below whose figures it draws, and "fallback" is a still prompt for the same moment, used if the graphic cannot be drawn.
 ${castBlock}
 
-${literalBibleText(peopleRules(input.bible, input.protagonist))}
+${literalBibleText(
+  peopleRules(
+    input.bible,
+    input.protagonist,
+    cast.filter((c) => c.real && c.photographed).map((c) => c.name),
+  ),
+)}
 Limits (the app checks them): startWord is a word number from the list below, 0 to ${last}, and each shot's startWord is greater than the one before.
 
 Return exactly:

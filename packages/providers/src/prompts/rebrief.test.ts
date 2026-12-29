@@ -263,6 +263,26 @@ describe('a rebriefed still and the channel character', () => {
     expect(buildRebriefRequest(base).system).not.toContain('addresses or describes the viewer')
   })
 
+  it('may show a real person the owner cast, and nobody else real (decision 589)', () => {
+    const direction = {
+      ...mockDirectorsBook({ caseTitle: 'Stanford', chapterCount: 1 }),
+      principals: [
+        {
+          name: 'Thomas Gilovich',
+          role: 'psychologist',
+          depiction: 'archival-only' as const,
+          identityString: 'A man of about 45.',
+          guardrail: 'None.',
+        },
+      ],
+    }
+    const exception = 'for these names only: Thomas Gilovich.'
+    expect(
+      buildRebriefRequest({ ...base, direction, photographed: ['Thomas Gilovich'] }).system,
+    ).toContain(exception)
+    expect(buildRebriefRequest({ ...base, direction }).system).not.toContain(exception)
+  })
+
   it('does not apply to a stock brief or a real-cast channel', () => {
     expect(
       buildRebriefRequest({ ...base, brief: stock, protagonist: 'Mara' }).system,
