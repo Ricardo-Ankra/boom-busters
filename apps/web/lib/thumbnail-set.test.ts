@@ -780,6 +780,7 @@ describeDb('thumbnail set (mock mode)', () => {
       await setThumbnailSettings({
         styleNote: '',
         markPlacement: 'tl',
+        layout: 'fade',
         references: [
           {
             id: newId(),
@@ -942,6 +943,7 @@ describeDb('thumbnail set (mock mode)', () => {
           await setThumbnailSettings({
             styleNote: '',
             markPlacement: 'tl',
+            layout: 'fade',
             references: [
               {
                 id: newId(),
@@ -1229,6 +1231,7 @@ describeDb('thumbnail set (mock mode)', () => {
           await setThumbnailSettings({
             styleNote: '',
             markPlacement: 'tl',
+            layout: 'fade',
             references: [
               {
                 id: newId(),

@@ -41,6 +41,14 @@ export const IDEA_LABELS: Record<ThumbnailIdea, string> = {
 export const THUMB_MARK_PLACEMENTS = ['none', 'tl', 'tr', 'bl'] as const
 export type ThumbMarkPlacement = (typeof THUMB_MARK_PLACEMENTS)[number]
 
+/**
+ * How a generated thumbnail's page is laid out. `fade` lays the headline in
+ * capitals over a fade of the brand's background; `paper` sets it as typed on
+ * a torn-paper side.
+ */
+export const THUMB_LAYOUTS = ['fade', 'paper'] as const
+export type ThumbLayout = (typeof THUMB_LAYOUTS)[number]
+
 export const THUMBNAIL_STATES = ['planned', 'painting', 'ready', 'failed'] as const
 export type ThumbnailState = (typeof THUMBNAIL_STATES)[number]
 
@@ -110,6 +118,7 @@ export const ThumbnailSettingsSchema = z
   .object({
     styleNote: z.string().trim().max(600).default(''),
     markPlacement: z.enum(THUMB_MARK_PLACEMENTS).default('tl'),
+    layout: z.enum(THUMB_LAYOUTS).default('fade'),
     references: z.array(ThumbnailReferenceSchema).max(THUMB_REFERENCES_MAX).default([]),
   })
   .refine(

@@ -26,6 +26,7 @@ import {
   newId,
   SettingsPatchSchema,
   THUMB_REFERENCES_MAX,
+  type ThumbLayout,
   type ThumbMarkPlacement,
   type ThumbnailReference,
 } from '@boom-busters/schemas'
@@ -255,14 +256,18 @@ export async function removeThumbnailReference(slug: string, id: string): Promis
 
 export async function saveThumbnailStyle(
   slug: string,
-  input: { styleNote: string; markPlacement: ThumbMarkPlacement },
+  input: { styleNote: string; markPlacement: ThumbMarkPlacement; layout: ThumbLayout },
 ): Promise<ActionResult> {
   await requireOwner()
   const found = await writableChannel(slug)
   if ('refusal' in found) return found.refusal
 
   const parsed = SettingsPatchSchema.safeParse({
-    thumbnails: { styleNote: input.styleNote.trim(), markPlacement: input.markPlacement },
+    thumbnails: {
+      styleNote: input.styleNote.trim(),
+      markPlacement: input.markPlacement,
+      layout: input.layout,
+    },
   })
   if (!parsed.success) {
     const first = parsed.error.issues[0]

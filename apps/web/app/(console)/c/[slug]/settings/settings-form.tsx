@@ -452,6 +452,7 @@ export function SettingsForm({
               slug={channelSlug}
               styleNote={initialSettings.thumbnails.styleNote}
               markPlacement={initialSettings.thumbnails.markPlacement}
+              layout={initialSettings.thumbnails.layout}
               references={thumbnailReferences}
               ideaOutcomes={thumbnailIdeaResults}
               testTotals={thumbnailFinishedTests}

@@ -553,8 +553,19 @@ describe('thumbnail settings', () => {
     const { thumbnails: _t, ...older } = DEFAULT_SETTINGS
     const { thumbnails: _r, ...routing } = older.modelRouting
     const parsed = SettingsSchema.parse({ ...older, modelRouting: routing })
-    expect(parsed.thumbnails).toEqual({ styleNote: '', markPlacement: 'tl', references: [] })
+    expect(parsed.thumbnails).toEqual({
+      styleNote: '',
+      markPlacement: 'tl',
+      layout: 'fade',
+      references: [],
+    })
     expect(parsed.modelRouting.thumbnails).toEqual(DEFAULT_THUMBNAIL_ROUTE)
+  })
+
+  it('reads thumbnails stored before the layout as the fade', () => {
+    const { layout: _l, ...stored } = DEFAULT_SETTINGS.thumbnails
+    const parsed = SettingsSchema.parse({ ...DEFAULT_SETTINGS, thumbnails: stored })
+    expect(parsed.thumbnails.layout).toBe('fade')
   })
 
   it('refuses a bottom right mark, where the duration badge sits', () => {

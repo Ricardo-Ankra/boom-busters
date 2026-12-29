@@ -89,6 +89,14 @@ describe('ThumbnailSettingsSchema markPlacement', () => {
   })
 })
 
+describe('ThumbnailSettingsSchema layout', () => {
+  it('is the fade until a channel chooses the torn paper', () => {
+    expect(ThumbnailSettingsSchema.parse({}).layout).toBe('fade')
+    expect(ThumbnailSettingsSchema.parse({ layout: 'paper' }).layout).toBe('paper')
+    expect(ThumbnailSettingsSchema.safeParse({ layout: 'torn' }).success).toBe(false)
+  })
+})
+
 describe('headlineWords', () => {
   it('counts headline words', () => {
     expect(headlineWords('')).toBe(0)
