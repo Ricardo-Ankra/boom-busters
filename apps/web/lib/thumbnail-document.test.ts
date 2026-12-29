@@ -64,6 +64,7 @@ describe('headline weight', () => {
     expect(headlineWeight('Inter')).toBe(800)
     expect(headlineWeight('JetBrains Mono')).toBe(700)
     expect(headlineWeight('Heavy', [{ family: 'Heavy', weights: [400, 900] }])).toBe(800)
+    expect(headlineWeight('Heavy', [{ family: 'Heavy', weights: [400, 900] }], 1000)).toBe(900)
     expect(document({ brand: { ...BRAND, fonts: fonts('JetBrains Mono') } })).toContain(
       'font-weight:700',
     )
@@ -208,6 +209,75 @@ describe('thumbnailDocument', () => {
         else expect(mark).toContain(`${textSide}:`)
       }
     }
+  })
+})
+
+describe('the torn-paper page', () => {
+  const CREAM = {
+    colors: {
+      background: '#ecdcc0',
+      surface: '#f5ebd7',
+      accent: '#b8561f',
+      textPrimary: '#2b2119',
+    },
+    fonts: { heading: 'Fraunces', body: 'Nunito' },
+  } as unknown as typeof BRAND
+  const paper = (over: Partial<Parameters<typeof thumbnailDocument>[0]> = {}) =>
+    document({ layout: 'paper', brand: CREAM, headline: "I don't like him", ...over })
+  const tagOf = (html: string, role: string) =>
+    new RegExp(`<[^>]*data-role="${role}"[^>]*>`).exec(html)?.[0] ?? ''
+
+  it('sets the words as typed on paper, with no fade', () => {
+    const html = paper({ highlight: 'like' })
+    expect(html).not.toContain('data-role="scrim"')
+    expect(html).toContain('data-role="paper"')
+    const headline = tagOf(html, 'headline')
+    expect(headline).toContain('left:77px')
+    expect(headline).toContain('width:765px')
+    expect(headline).toContain('font-weight:900')
+    expect(headline).toContain('color:#2b2119')
+    expect(headline).not.toContain('uppercase')
+    expect(html).toContain('I don&#39;t')
+    expect(tagOf(html, 'highlight')).toContain('background:#b8561f')
+    expect(html).toContain('linear-gradient(120deg,#f5ebd7,#ecdcc0)')
+    expect(html).toContain('filter:saturate(1.22) contrast(1.1)')
+  })
+
+  it('mirrors the paper, its shadow and the column for the right side', () => {
+    const left = paper()
+    const right = paper({ textSide: 'right' })
+    expect(tagOf(left, 'paper')).toContain('drop-shadow(10px 0 14px rgba(30,18,8,.55))')
+    expect(tagOf(right, 'paper')).toContain('drop-shadow(-10px 0 14px rgba(30,18,8,.55))')
+    expect(tagOf(right, 'headline')).toContain('right:77px')
+    expect(tagOf(right, 'headline')).toContain('text-align:left')
+  })
+
+  it('gives letters that hang below the line a taller marker', () => {
+    expect(tagOf(paper({ highlight: 'like' }), 'highlight')).toContain('line-height:0.98')
+    expect(
+      tagOf(paper({ headline: 'Still cringing', highlight: 'cringing' }), 'highlight'),
+    ).toContain('line-height:1.12')
+  })
+
+  it('escapes the headline', () => {
+    const html = paper({ headline: '<b>big</b>', highlight: '<b>big</b>' })
+    expect(html).toContain('&lt;b&gt;big&lt;/b&gt;')
+    expect(html).not.toContain('<b>big</b>')
+  })
+
+  it("loads only the heading's display cut", () => {
+    const html = paper()
+    expect(html).toContain('family=Fraunces:opsz,wght@144,900')
+    expect(html).not.toContain('Nunito')
+  })
+
+  it('an empty headline shows the picture and the mark, with no paper over half of it', () => {
+    const html = paper({ headline: ' ' })
+    expect(html).toContain('id="frame"')
+    expect(html).not.toContain('data-role="paper"')
+    expect(html).not.toContain('data-role="headline"')
+    expect(html).not.toContain('<script>')
+    expect(html).toContain('data-role="mark"')
   })
 })
 

@@ -12,13 +12,18 @@ import {
   headlineHighlight,
   headlineWords,
 } from '@boom-busters/schemas'
+import type { ThumbLayout } from '@boom-busters/schemas'
 import type { TextBox } from './graphic-code/frames'
-import { contrastRatio, fontsHref, rgbOf } from './graphic-code/page-pure'
+import { contrastRatio, escapeHtml, fontsHref, rgbOf } from './graphic-code/page-pure'
+import { paperFontHref, paperSide } from './thumbnail-paper'
 
 /**
  * The thumbnail's page: the picture the image model painted (no text), then
  * the headline and the channel's mark set over it. Pure, so a client
  * component and the tests can import it; `thumbnail-compose.ts` photographs it.
+ *
+ * The `fade` layout is drawn here; the `paper` one takes its paper and words
+ * from `thumbnail-paper.ts`.
  */
 
 /** How much of the brand background the scrim lays over the picture. */
@@ -64,16 +69,17 @@ const HEADLINE_WEIGHT_UNKNOWN = 700
 
 /**
  * The headline's weight from the font catalogue: the heaviest the face offers,
- * capped at 800. A single-weight display face gets its own weight, never a
+ * up to `cap`. A single-weight display face gets its own weight, never a
  * synthesised bold; a face the catalogue does not hold gets 700.
  */
 export function headlineWeight(
   family: string,
   catalogue?: readonly { family: string; weights: readonly number[] }[],
+  cap = HEADLINE_WEIGHT_MAX,
 ): number {
   const known = catalogue ? catalogue.find((font) => font.family === family) : availableFont(family)
   if (!known || known.weights.length === 0) return HEADLINE_WEIGHT_UNKNOWN
-  return Math.min(HEADLINE_WEIGHT_MAX, Math.max(...known.weights))
+  return Math.min(cap, Math.max(...known.weights))
 }
 
 /** 220 px for up to 8 characters, falling linearly to the floor at 28, never below it. */
@@ -110,14 +116,6 @@ export function scrimContrast(
   if (overWhite === null || overBlack === null) return null
   return Math.min(overWhite, overBlack)
 }
-
-const escapeHtml = (text: string) =>
-  text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;')
 
 /**
  * The type on a highlight block: the brand's background or its primary text
@@ -183,10 +181,15 @@ export function thumbnailDocument(input: {
   mark: { src: string } | { wordmark: string } | null
   markPlacement: 'none' | 'tl' | 'tr' | 'bl'
   highlight: string
+  /** Absent means the fade. */
+  layout?: ThumbLayout
 }): string {
   const { brand, textSide } = input
   const headline = input.headline.trim()
-  const href = fontsHref(brand.fonts)
+  const paper = input.layout === 'paper'
+  // The torn paper has no weight cap: its words have the column to themselves.
+  const paperWeight = headlineWeight(brand.fonts.heading, undefined, Infinity)
+  const href = paper ? paperFontHref(brand.fonts.heading, paperWeight) : fontsHref(brand.fonts)
   const rgb = rgbOf(brand.colors.background) ?? { r: 0, g: 0, b: 0 }
   const scrimColour = `rgba(${rgb.r},${rgb.g},${rgb.b},${SCRIM_ALPHA})`
   const toward = textSide === 'left' ? 'right' : 'left'
@@ -224,6 +227,19 @@ export function thumbnailDocument(input: {
         : `<div data-role="mark" style="position:absolute;${corner};font-family:'${heading}',sans-serif;font-size:${wordmarkPx(input.mark.wordmark)}px;letter-spacing:0.08em;text-transform:uppercase;white-space:nowrap;opacity:${THUMB_MARK_ALPHA};filter:${MARK_SHADOW};color:${brand.colors.textPrimary}">${escapeHtml(input.mark.wordmark)}</div>`
   }
 
+  const side = paper
+    ? headline === ''
+      ? ''
+      : paperSide({
+          headline,
+          highlight: input.highlight,
+          textSide,
+          markCorner: input.mark === null ? null : cornerPlacement,
+          brand,
+          weight: paperWeight,
+        })
+    : scrim + text
+
   return [
     '<!doctype html><html><head><meta charset="utf-8">',
     href ? `<link rel="stylesheet" href="${href}">` : '',
@@ -231,9 +247,8 @@ export function thumbnailDocument(input: {
     `body{width:${THUMB_WIDTH}px;height:${THUMB_HEIGHT}px;background:${brand.colors.background}}`,
     `#frame{position:relative;width:${THUMB_WIDTH}px;height:${THUMB_HEIGHT}px;overflow:hidden}</style>`,
     '</head><body><div id="frame">',
-    `<img src="${escapeHtml(input.pictureSrc)}" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover">`,
-    scrim,
-    text,
+    `<img src="${escapeHtml(input.pictureSrc)}" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover${paper ? ';filter:saturate(1.22) contrast(1.1)' : ''}">`,
+    side,
     mark,
     '</div></body></html>',
   ].join('')
