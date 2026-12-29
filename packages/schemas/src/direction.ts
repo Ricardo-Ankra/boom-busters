@@ -1,7 +1,8 @@
 import { z } from 'zod'
 import { nameMatches } from './cast'
+import type { CastMode } from './channels'
 import { parseOccupants } from './sets'
-import type { ShotBrief } from './visuals'
+import type { ShotBrief, StillBrief } from './visuals'
 
 /**
  * The Director's Book (decision 252): the per-film layer of visual direction.
@@ -648,37 +649,75 @@ const EVERYDAY_SURNAMES = new Set(
   ).split(' '),
 )
 
-/**
- * The real people the book keeps off the image model (decision 574): every
- * archival-only principal, one name each ("Kristin Stecher and Scott Counts"
- * is two people), without a character of the film's own. A group ("The raters")
- * is no one person and holds nothing back.
- */
-export function withheldPeople(
-  direction: {
-    principals?: readonly { name: string; depiction: string }[]
-    characters?: readonly { name: string }[]
-  } | null,
-): string[] {
-  const characters = direction?.characters ?? []
-  const names = (direction?.principals ?? [])
-    .filter((person) => person.depiction === 'archival-only')
-    .flatMap((person) =>
-      person.name.replace(/\([^)]*\)/g, ' ').split(/\s+(?:and|&)\s+|\s*[,;/]\s*/),
-    )
+/** The people one entry names, without their titles: "Dr. A Gray and B Hall" is two. */
+function peopleNamed(entry: string): string[] {
+  return entry
+    .replace(/\([^)]*\)/g, ' ')
+    .split(/\s+(?:and|&)\s+|\s*[,;/]\s*/)
     .map((name) =>
       name
         .replace(/^(?:(?:dr|prof|professor|mr|mrs|ms|sir)\b\.?\s+)+/i, '')
         .replace(/\s+(?:jr|sr|ii|iii|phd)\.?$/i, '')
         .trim(),
     )
+}
+
+/**
+ * The cast members whose portrait lifts the hold on them (decision 589): in an
+ * invented film a real person is drawn only when the owner cast them, and the
+ * portrait is that permission. A real-cast film lifts nobody here, because
+ * "archival-only" there is the producer's own call, changed on the Direction card.
+ */
+export function ownerCastNames(
+  castMode: CastMode | undefined,
+  cast: readonly { name: string; photographed: boolean }[],
+): string[] {
+  return castMode === 'invented'
+    ? cast.filter((member) => member.photographed).map((member) => member.name)
+    : []
+}
+
+/**
+ * The real people the book keeps off the image model (decision 574): every
+ * archival-only principal, one name each ("Kristin Stecher and Scott Counts"
+ * is two people), without a character of the film's own and without anyone in
+ * `ownerCast` (decision 589). A group ("The raters") is no one person and
+ * holds nothing back.
+ */
+export function withheldPeople(
+  direction: {
+    principals?: readonly { name: string; depiction: string }[]
+    characters?: readonly { name: string }[]
+  } | null,
+  ownerCast: readonly string[] = [],
+): string[] {
+  const characters = direction?.characters ?? []
+  const names = (direction?.principals ?? [])
+    .filter((person) => person.depiction === 'archival-only')
+    .flatMap((person) => peopleNamed(person.name))
     .filter(
       (name) =>
         name.length > 2 && !/^the\s/i.test(name) && /^\p{Lu}(?:.*\s\p{Lu})?\S*$/u.test(name),
     )
+  const drawn = ownerCast.flatMap(peopleNamed)
   return [...new Set(names)].filter(
-    (name) => !characters.some((character) => nameMatches(character.name, name)),
+    (name) =>
+      !characters.some((character) => nameMatches(character.name, name)) &&
+      !drawn.some((cast) => nameMatches(cast, name)),
   )
+}
+
+/**
+ * Which of `photographed` are real people the book keeps off screen and the
+ * owner has cast all the same (decision 589): whom the planner must be told it
+ * may show. By the names the cast uses, since "depicts" carries those.
+ */
+export function castRealPeople(
+  direction: Parameters<typeof withheldPeople>[0],
+  photographed: readonly string[],
+): string[] {
+  const held = withheldPeople(direction).length
+  return photographed.filter((name) => withheldPeople(direction, [name]).length < held)
 }
 
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -704,6 +743,14 @@ function personNamedIn(text: string, people: readonly string[]): string | null {
   return null
 }
 
+/** The first of `people` a brief asks a picture of, by its prompt or its "depicts" list. */
+export function withheldPersonIn(
+  brief: { prompt?: string | undefined; depicts?: readonly string[] | undefined },
+  people: readonly string[],
+): string | null {
+  return personNamedIn([brief.prompt ?? '', ...(brief.depicts ?? [])].join('\n'), people)
+}
+
 /** A request for a picture that exists, which an image model can only make up. */
 const REAL_PICTURE =
   /\b(?:genuine|real|actual|authentic|archival|archive) (?:\w+ )?(?:photographs?|photos?|pictures?|portraits?|footage)\b/i
@@ -718,11 +765,61 @@ export function realPersonIssue(
   brief: { prompt?: string | undefined; depicts?: readonly string[] | undefined },
   film: { withheld?: readonly string[]; painted?: boolean },
 ): string | null {
-  const prompt = brief.prompt ?? ''
-  const person = personNamedIn([prompt, ...(brief.depicts ?? [])].join('\n'), film.withheld ?? [])
+  const person = withheldPersonIn(brief, film.withheld ?? [])
   if (person !== null) return `${person} is a real person, and this film never draws them`
-  const asked = film.painted ? REAL_PICTURE.exec(prompt) : null
+  const asked = film.painted ? REAL_PICTURE.exec(brief.prompt ?? '') : null
   return asked ? `the prompt asks for a "${asked[0].toLowerCase()}", which would be made up` : null
+}
+
+/** A book's identity string that says how a person is kept off screen, not how they look. */
+const NO_LOOK =
+  /\b(?:archiv\w*|photographs?|footage|never|not (?:shown|drawn|depicted|generated))\b/i
+
+/**
+ * The look a real person's portrait is painted from (decision 589): the book's
+ * identity string, or their role alone where the book only says they are
+ * archival. It guesses nothing else about them; the owner edits it on the card.
+ */
+export function realPersonLook(person: { role: string; identityString: string }): string {
+  const look = person.identityString.trim()
+  return look !== '' && !NO_LOOK.test(look)
+    ? look
+    : `${person.role.trim()}, an adult in everyday professional clothing`
+}
+
+/**
+ * A held shot, once the owner has cast the person in it (decision 589). Its own
+ * prompt is kept where naming the person was the only trouble. One that would
+ * still be held (it asks for a real photograph, or names someone else the film
+ * never draws) becomes a plain portrait of this person alone. `film.withheld`
+ * is the list without them.
+ */
+export function paintedPersonBrief(
+  brief: StillBrief,
+  person: { name: string; role: string },
+  film: { withheld?: readonly string[]; painted?: boolean },
+): StillBrief {
+  const depicts = brief.depicts ?? []
+  const kept: StillBrief = {
+    ...brief,
+    depicts: depicts.some((entry) => nameMatches(entry, person.name))
+      ? depicts
+      : [...depicts, person.name],
+  }
+  if (realPersonIssue(kept, film) === null) return kept
+  const { set: _set, camera: _camera, occupants: _occupants, ...rest } = brief
+  const portrait = (who: string): StillBrief => ({
+    ...rest,
+    shotSize: 'close',
+    description: `A plain portrait of ${who}.`,
+    prompt:
+      `${who}, in a plain head and shoulders portrait, calm and facing the viewer, ` +
+      'against a simple background in soft daylight.',
+    depicts: [person.name],
+  })
+  const full = portrait(`${person.name}, ${person.role}`)
+  // A role can name someone else ("Savitsky's co-author"); the name alone cannot.
+  return realPersonIssue(full, film) === null ? full : portrait(person.name)
 }
 
 const LIKENESS_TYPES = new Set(['still', 'hero'])
@@ -748,8 +845,11 @@ export function findingContext(input: {
   sets: readonly { name: string; occupants?: string }[]
   bannedWords?: readonly string[]
   painted?: boolean
+  /** Whose people the film draws (decision 589); absent, no real person has been cast. */
+  castMode?: CastMode | undefined
 }): FindingContext {
   const principals = input.direction?.principals ?? []
+  const archival = withheldPeople(input.direction)
   return {
     motifs: input.direction?.motifs ?? [],
     eraLocks: input.direction?.eraLocks.map((lock) => lock.rules) ?? [],
@@ -758,7 +858,9 @@ export function findingContext(input: {
         !principals.some(
           (principal) =>
             principal.depiction !== 'likeness' && nameMatches(principal.name, member.name),
-        ),
+        ) &&
+        // The book may carry a title the cast does not ("Dr. Thomas Gilovich").
+        !peopleNamed(member.name).some((name) => archival.includes(name)),
     ),
     sets: input.sets.map((set) => set.name),
     occupants: input.sets
@@ -769,7 +871,7 @@ export function findingContext(input: {
       .filter((entry) => entry.labels.length > 0),
     bannedWords: input.bannedWords ?? [],
     painted: input.painted ?? false,
-    withheld: withheldPeople(input.direction),
+    withheld: withheldPeople(input.direction, ownerCastNames(input.castMode, input.cast)),
   }
 }
 
