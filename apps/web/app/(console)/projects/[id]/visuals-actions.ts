@@ -36,6 +36,7 @@ import {
   setVisualsJob,
   setVisualsPhase,
   unlinkSlotReuse,
+  listCastMembers,
   updateSlotBrief,
   upsertAssetByHash,
   recordVerdict,
@@ -75,8 +76,10 @@ import {
   SocialBriefSchema,
   StillRouteSchema,
   UlidSchema,
+  paintedPersonBrief,
+  StillBriefSchema,
+  ValidationError,
   realPersonIssue,
-  withheldPeople,
 } from '@boom-busters/schemas'
 import {
   SOCIAL_EXCERPT_NOT_VERBATIM,
@@ -126,6 +129,8 @@ import { hasLiveStretch, liveSlotJob, STRETCH_RUNNING } from '@/lib/stretch-jobs
 import { isFetching } from '@/lib/visuals-fetching'
 import { backToPlanRefusal, reopenRefusal } from '@/lib/visuals-reopen'
 import { timecode } from '@/lib/visuals-reuse'
+import { castAndPaint } from '@/lib/paint-real-person'
+import { paintableIn, withheldFor } from '@/lib/withheld'
 
 /**
  * The visual board's buttons (build spec section 11.3): select a candidate,
@@ -729,9 +734,8 @@ export async function retypeSlotAction(
     // and offers the redirect or an upload; nothing is fetched.
     if (mechanical.type === 'still') {
       const { bible } = await channelForProject(db, projectId)
-      const book = DirectorsBookSchema.safeParse(project?.direction)
       const issue = realPersonIssue(mechanical, {
-        withheld: withheldPeople(book.success ? book.data : null),
+        withheld: await withheldFor(projectId),
         painted: bible.medium === 'painting',
       })
       if (issue) {
@@ -2394,6 +2398,93 @@ export async function redirectSceneAction(
   }
   refresh(projectId)
   return { ok: true }
+}
+
+/**
+ * "Paint <name> as a cast member" (decision 589): the way on for a shot the
+ * app held back because it names a real person. They join the cast and get a
+ * painted portrait, the shot becomes a painting of them, and on the board it
+ * is fetched. A person who already has their portrait costs the still alone.
+ *
+ * The portrait is bought inside the request, as the Cast card's own portraits
+ * are. If it fails the shot stays held and a second press starts from there.
+ */
+export async function paintRealPersonAction(
+  projectId: string,
+  slotId: string,
+): Promise<ActionResult> {
+  await requireOwner()
+  const invalid = badIds(projectId, slotId)
+  if (invalid) return invalid
+
+  const slot = await getShotSlot(db, slotId)
+  if (!slot || slot.projectId !== projectId) {
+    return { ok: false, error: 'This slot no longer exists.' }
+  }
+  const linked = await linkedSlotRefusal(slot)
+  if (linked) return linked
+  if (liveSlotJob(slot.pendingJob) !== null) {
+    return { ok: false, error: 'Wait for the job running on this shot to finish.' }
+  }
+  const brief = StillBriefSchema.safeParse(slot.brief)
+  if (!brief.success) return { ok: false, error: 'Only an AI image slot can be painted.' }
+
+  const book = DirectorsBookSchema.safeParse((await getProject(db, projectId))?.direction)
+  const { bible } = await channelForProject(db, projectId)
+  const person = book.success
+    ? paintableIn(brief.data, book.data, bible.castMode, await listCastMembers(db, projectId))
+    : null
+  if (!book.success || person === null) {
+    return { ok: false, error: 'This shot names nobody the film is holding back.' }
+  }
+
+  let painted
+  try {
+    painted = await castAndPaint(projectId, book.data, person.name)
+  } catch (error) {
+    console.error('[visuals] could not cast a real person', slotId, error)
+    return {
+      ok: false,
+      error:
+        error instanceof ValidationError
+          ? error.message
+          : `${person.name} could not be added to the cast.`,
+    }
+  }
+  // The person may be in the cast now even when the portrait failed.
+  refresh(projectId)
+  if (!painted.ok) return painted
+
+  // Read again: a portrait takes long enough for the shot to be edited or given a job.
+  const now = await getShotSlot(db, slotId)
+  const current = StillBriefSchema.safeParse(now?.brief)
+  if (
+    !now ||
+    !current.success ||
+    liveSlotJob(now.pendingJob) !== null ||
+    JSON.stringify(current.data) !== JSON.stringify(brief.data)
+  ) {
+    return {
+      ok: false,
+      error: `${person.name} is painted, but this shot changed meanwhile and was left as it is.`,
+    }
+  }
+  await updateSlotBrief(
+    db,
+    slotId,
+    paintedPersonBrief(
+      current.data,
+      { name: person.name, role: painted.member.role },
+      { withheld: await withheldFor(projectId), painted: bible.medium === 'painting' },
+    ),
+  )
+  const project = await getProject(db, projectId)
+  const sent: ActionResult =
+    project?.visualsPhase === 'board'
+      ? await sendRefetch(projectId, slotId, `${person.name} cast and painted`)
+      : { ok: true }
+  refresh(projectId)
+  return sent
 }
 
 /** The longest note the owner may give a stretch re-plan; the event repeats it. */

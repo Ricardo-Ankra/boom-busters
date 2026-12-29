@@ -28,6 +28,7 @@ import {
   finaliseCastPhotoAction,
   generateCastPortraitAction,
   keepRedrawnPortraitAction,
+  paintCastMemberAction,
   redrawPortraitsAction,
   removeCastMemberAction,
   removeCastPhotoAction,
@@ -85,6 +86,8 @@ export interface CastCardProps {
   outOfStyleHashes?: readonly string[]
   /** What one portrait costs on the portrait route, for the redraw button's estimate. */
   redrawPortraitPriceUsd?: number
+  /** What a first portrait costs, for a real person who has none (decision 589). */
+  paintPortraitPriceUsd?: number
 }
 
 /** A redraw waiting to be kept or discarded. */
@@ -99,6 +102,7 @@ export function CastCard({
   castMode = 'real',
   outOfStyleHashes = [],
   redrawPortraitPriceUsd = 0,
+  paintPortraitPriceUsd = 0,
 }: CastCardProps) {
   const invented = castMode === 'invented'
   const router = useRouter()
@@ -114,8 +118,8 @@ export function CastCard({
       members.some((member) => member.photos.length === 0) ||
       members.some((member) => noticesFor(notices, 'cast', member.id).length > 0),
   )
-  // In an invented film a real person (left by a book drafted for real people)
-  // is never drawn, so only the characters count towards what needs a face.
+  // In an invented film a real person is drawn only once the owner has them
+  // painted (decision 589), so only the characters count towards what needs a face.
   const counted = invented ? members.filter((member) => member.kind === 'invented') : members
   const unphotographed = counted.filter((member) => member.photos.length === 0).length
 
@@ -159,7 +163,7 @@ export function CastCard({
           <CardTitle>{invented ? 'Cast (invented for this film)' : 'Cast'}</CardTitle>
           <CardDescription>
             {invented
-              ? 'The characters this film invents: stand-ins for the viewer, never real people. Each gets a generated casting portrait that goes to the image model as a reference, so every still shows the same face. Generate again if a portrait is wrong, add another angle, or upload a photo of your own.'
+              ? 'The characters this film invents, and any real person you have had painted. Each gets a generated casting portrait that goes to the image model as a reference, so every still shows the same face. Generate again if a portrait is wrong, add another angle, or upload a photo of your own.'
               : null}
             {invented ? null : (
               <>
@@ -247,8 +251,11 @@ export function CastCard({
                 <span className="text-[13px]">
                   {member.name}
                   {member.channelCharacterId ? <ChannelTag /> : null}
-                  {invented && member.kind !== 'invented' ? (
-                    <span className="text-[var(--color-text-muted)]"> · not used in this film</span>
+                  {invented && member.kind !== 'invented' && member.photos.length === 0 ? (
+                    <span className="text-[var(--color-text-muted)]">
+                      {' '}
+                      · not shown in this film
+                    </span>
                   ) : member.photos.length === 0 ? (
                     <span className="text-[var(--color-text-muted)]"> · no photo yet</span>
                   ) : null}
@@ -259,8 +266,14 @@ export function CastCard({
         ) : (
           <>
             {members.map((member) =>
-              invented && member.kind !== 'invented' ? (
-                <UnusedRealRow key={member.id} member={member} busy={busy} act={act} />
+              invented && member.kind !== 'invented' && member.photos.length === 0 ? (
+                <UnusedRealRow
+                  key={member.id}
+                  member={member}
+                  priceUsd={paintPortraitPriceUsd}
+                  busy={busy}
+                  act={act}
+                />
               ) : invented ? (
                 <InventedRow
                   key={member.id}
@@ -724,17 +737,18 @@ function AddPerson({ projectId, busy, act }: { projectId: string; busy: string |
 }
 
 /**
- * A real person on an invented film's cast: left there by a Director's Book
- * drafted for real people before the film moved to invented characters. An
- * invented film never draws a real person, so the row offers no portrait,
- * only removal.
+ * A real person on an invented film's cast with no portrait: left there by a
+ * Director's Book drafted for real people, or cast by the owner when the
+ * portrait failed. The film shows them only once they are painted (decision 589).
  */
 function UnusedRealRow({
   member,
+  priceUsd,
   busy,
   act,
 }: {
   member: CastMember
+  priceUsd: number
   busy: string | null
   act: Act
 }) {
@@ -747,20 +761,35 @@ function UnusedRealRow({
       <div className="space-y-1">
         <p className="text-[14px] font-medium">{member.name}</p>
         <p className="text-[12px] text-[var(--color-text-secondary)]">
-          A real person from a book drafted before this film moved to invented characters. Invented
-          films never draw real people, so this entry is not used. Remove it to tidy the cast.
+          A real person. This film&apos;s pictures do not show them until you have them painted.
         </p>
       </div>
-      <ConfirmButton
-        variant="outline"
-        busy={rowBusy}
-        label="Remove person"
-        confirmLabel={`Remove ${member.name}`}
-        consequence="A redraft of the Director's Book will not add them back."
-        onConfirm={() =>
-          act(`${member.id}:remove`, () => removeCastMemberAction(member.id), 'Person removed')
-        }
-      />
+      <div className="flex flex-wrap gap-2">
+        <Button
+          variant="outline"
+          busy={rowBusy}
+          disabled={busy !== null}
+          onClick={() =>
+            void act(
+              `${member.id}:paint`,
+              () => paintCastMemberAction(member.id),
+              `${member.name} painted`,
+            )
+          }
+        >
+          Paint as a cast member · ≈${priceUsd.toFixed(2)}
+        </Button>
+        <ConfirmButton
+          variant="outline"
+          busy={rowBusy}
+          label="Remove person"
+          confirmLabel={`Remove ${member.name}`}
+          consequence="A redraft of the Director's Book will not add them back."
+          onConfirm={() =>
+            act(`${member.id}:remove`, () => removeCastMemberAction(member.id), 'Person removed')
+          }
+        />
+      </div>
     </section>
   )
 }
@@ -918,6 +947,13 @@ function InventedRow({
               {isChannel ? <ChannelTag /> : null}
             </p>
             <p className="text-[12px] text-[var(--color-text-muted)]">{member.role}</p>
+            {member.kind === 'real' ? (
+              <p className="text-[12px] text-[var(--color-text-secondary)]">
+                {uploadedFront
+                  ? 'A real person, painted from your photo.'
+                  : 'A real person. The face is painted from the look below, not from a photo, so it is not a true likeness.'}
+              </p>
+            ) : null}
           </div>
           {editing ? (
             <div className="space-y-2">

@@ -13,7 +13,6 @@ import {
   logoById,
   upsertAssetByHash,
   visualCredentials,
-  getProject,
 } from '@boom-busters/db'
 import {
   applyScores,
@@ -26,10 +25,8 @@ import {
   SlotCandidateSchema,
   STILL_GENERATIONS,
   ValidationError,
-  DirectorsBookSchema,
   realPersonIssue,
   RealPersonError,
-  withheldPeople,
 } from '@boom-busters/schemas'
 import { SOCIAL_FRAMES, socialSlotIssues } from '@boom-busters/compositions/social'
 import type {
@@ -94,6 +91,7 @@ import {
 import { styleLeftOut, styleLeftOutNote } from '@/lib/style-left-out'
 import { routeStyleWarnings } from '@/lib/style-routes'
 import type { StillKind } from '@/lib/still-prompt'
+import { withheldFor } from '@/lib/withheld'
 import { getObjectBytes, presignGet, putObject, stillKey, storageConfigured } from '@/lib/storage'
 import { trimDrawnFrame } from './picture-frame'
 import { picturesInUse, stockInOrder } from './visuals-reuse'
@@ -754,12 +752,6 @@ export async function generateStillCandidates(
     },
     { stored, kind },
   )
-}
-
-/** The real people a project's book never draws (decision 574); none without a readable book. */
-export async function withheldFor(projectId: string): Promise<string[]> {
-  const book = DirectorsBookSchema.safeParse((await getProject(db, projectId))?.direction)
-  return withheldPeople(book.success ? book.data : null)
 }
 
 /**

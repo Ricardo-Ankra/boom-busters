@@ -200,16 +200,27 @@ export default async function ProjectPage({
   // against the film's own bible. A copy of the channel character's own picture is never one.
   const outOfStyleHashes: string[] = []
   let redrawPortraitPriceUsd = 0
+  let paintPortraitPriceUsd = 0
   if (showCast && castMode === 'invented') {
     const look = imageLookOf(channel.bible)
     const character = await getActiveChannelCharacter(db, channel.channelId)
-    for (const member of cast.filter((entry) => entry.kind === 'invented')) {
+    for (const member of cast) {
       const own = ownPicturesOf(member, character)
       for (const photo of member.photos) {
         if (isOutOfStyle(photo, look, own)) outOfStyleHashes.push(photo.contentHash)
       }
     }
-    const sample = cast.find((entry) => entry.kind === 'invented')
+    // A real person with no portrait has a button that paints one (decision 589).
+    const unpainted = cast.find((entry) => entry.kind === 'real' && entry.photos.length === 0)
+    if (unpainted) {
+      paintPortraitPriceUsd = await stillsEstimateUsd(
+        [portraitBrief(unpainted, 'front')],
+        project.id,
+        undefined,
+        'portrait',
+      )
+    }
+    const sample = cast.find((entry) => entry.photos.length > 0)
     if (outOfStyleHashes.length > 0 && sample) {
       // One portrait on the portrait route, the price every portrait button is bought at.
       redrawPortraitPriceUsd = await stillsEstimateUsd(
@@ -669,6 +680,7 @@ export default async function ProjectPage({
           castMode={castMode}
           outOfStyleHashes={outOfStyleHashes}
           redrawPortraitPriceUsd={redrawPortraitPriceUsd}
+          paintPortraitPriceUsd={paintPortraitPriceUsd}
         />
       ) : null}
 

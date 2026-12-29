@@ -38,6 +38,7 @@ const redraftDirectionAction = vi.fn()
 const replanShotsAction = vi.fn()
 const repairPlanAction = vi.fn()
 const redirectSceneAction = vi.fn()
+const paintRealPersonAction = vi.fn()
 const saveHeadlineAction = vi.fn()
 const setHeadlineArticleAction = vi.fn()
 const refetchArticleAction = vi.fn()
@@ -73,6 +74,7 @@ vi.mock('./visuals-actions', () => ({
   dismissRetypeAction: (...args: unknown[]) => dismissRetypeAction(...args),
   saveDirectionAction: (...args: unknown[]) => saveDirectionAction(...args),
   redraftDirectionAction: (...args: unknown[]) => redraftDirectionAction(...args),
+  paintRealPersonAction: (...args: unknown[]) => paintRealPersonAction(...args),
   redraftDirectionFreshAction: vi.fn(),
   replanShotsAction: (...args: unknown[]) => replanShotsAction(...args),
   repairPlanAction: (...args: unknown[]) => repairPlanAction(...args),
@@ -255,6 +257,7 @@ const stockSlot: SlotView = {
   needsFetch: false,
   retype: null,
   refusal: null,
+  paintable: null,
   job: null,
   article: null,
   reuse: null,
@@ -306,6 +309,7 @@ const chartSlot: SlotView = {
   needsFetch: false,
   retype: null,
   refusal: null,
+  paintable: null,
   job: null,
   article: null,
   reuse: null,
@@ -348,6 +352,7 @@ const headlineSlot: SlotView = {
   needsFetch: false,
   retype: null,
   refusal: null,
+  paintable: null,
   job: null,
   article: {
     url: 'https://financialrecord.example/2023/03/14/auditors',
@@ -419,6 +424,7 @@ const graphicSlot: SlotView = {
   needsFetch: false,
   retype: null,
   refusal: null,
+  paintable: null,
   job: null,
   article: null,
   reuse: null,
@@ -487,6 +493,7 @@ const brokenSlot: SlotView = {
   needsFetch: true,
   retype: null,
   refusal: null,
+  paintable: null,
   job: null,
   article: null,
   reuse: null,
@@ -2392,6 +2399,53 @@ describe('a refused still (decision 252)', () => {
     expect(within(card).getByRole('button', { name: /Redirect the scene/ })).toBeInTheDocument()
     expect(within(card).getByRole('button', { name: /Upload/ })).toBeInTheDocument()
   })
+
+  describe('painting the person as a cast member (decision 589)', () => {
+    const held = (paintable: SlotView['paintable']): SlotView => ({
+      ...refused,
+      refusal: {
+        reason: 'Thomas Gilovich is a real person, and this film never draws them',
+        at: '2026-12-25T00:00:00.000Z',
+        withheld: true,
+      },
+      paintable,
+    })
+    const card = (slot: SlotView) => {
+      render(
+        <VisualBoard
+          projectId={PROJECT}
+          channelId={CHANNEL}
+          model={model([slot])}
+          colors={COLORS}
+          brand={BRAND}
+        />,
+      )
+      return within(screen.getByRole('group', { name: 'Not drawn' }))
+    }
+
+    it('offers it with its cost, and says the face is made up', async () => {
+      paintRealPersonAction.mockResolvedValue({ ok: true })
+      const box = card(held({ name: 'Thomas Gilovich', hasPortrait: false, estimateUsd: 0.28 }))
+      expect(box.getByText(/Without a photo the painted face is made up/)).toBeInTheDocument()
+      await userEvent.click(
+        box.getByRole('button', { name: 'Paint Thomas Gilovich as a cast member · ≈$0.28' }),
+      )
+      expect(paintRealPersonAction).toHaveBeenCalledWith(PROJECT, SLOT_C)
+      expect(box.getByRole('button', { name: /Redirect the scene/ })).toBeInTheDocument()
+      expect(box.getByRole('button', { name: /Upload/ })).toBeInTheDocument()
+    })
+
+    it('says the portrait exists once it does, with no price where nothing is bought', () => {
+      const box = card(held({ name: 'Thomas Gilovich', hasPortrait: true, estimateUsd: 0 }))
+      expect(
+        box.getByRole('button', { name: "Show Thomas Gilovich's painted portrait here" }),
+      ).toBeInTheDocument()
+    })
+
+    it('is not offered where the film has nobody to paint', () => {
+      expect(card(held(null)).queryByRole('button', { name: /Paint/ })).toBeNull()
+    })
+  })
 })
 
 describe('the model select on a shot (decision 264)', () => {
@@ -3188,6 +3242,7 @@ const socialSlot: SlotView = {
   needsFetch: false,
   retype: null,
   refusal: null,
+  paintable: null,
   job: null,
   article: null,
   reuse: null,

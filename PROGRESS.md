@@ -18172,3 +18172,35 @@ their own. Web: 6,028 of 6,032 under load. Three of the four passed when run alo
 the fourth, `visual-assets.test.ts` "stores a data: image under the type it names",
 expects two parallel uploads in a fixed order and passes on most runs. Browser
 tests: 201 of 201.
+
+## Painting a real person as a cast member (decision 589)
+
+2026-12-29. A shot in the embarrassing-moments film was held back with "Thomas
+Gilovich is a real person, and this film never draws them" (decision 574), and the
+card offered only Redirect and Upload. The owner wants the person shown as a
+painting made by the app, as a cast member, so the face is the same in every shot.
+
+- **The portrait is the permission.** In a film with an invented cast, a real person
+  in the cast with at least one picture may be drawn. Everyone else is held back as
+  before, and removing the person, or their last picture, holds them back again. A
+  film with a real cast is unchanged: "archival-only" there is the producer's own
+  choice, made on the Direction card.
+- **The board.** A held shot offers "Paint <name> as a cast member" with its price
+  first. One press adds the person to the cast, paints one portrait in the channel's
+  style, rewrites the shot as a painting of them and, on the board, fetches it. Once
+  the portrait exists, the next held shot of them costs the still alone. If the
+  portrait fails, the shot stays held and a second press carries on from there.
+- **The Cast card.** A real person with no picture has "Paint as a cast member"
+  beside Remove; one with a picture has the same row as an invented character, marked
+  as a real person.
+- **The records.** The person stays `kind: 'real'`, so Publish still lists them as an
+  AI likeness of a real person. The look comes from the Director's Book, or from
+  their role alone where the book only says "archival". The planner may show them
+  plainly or at their own work, never doing something the claims do not say.
+- **What it is not.** Without a photo the painting is not a true likeness, and the row
+  says so. A photo can be uploaded there.
+
+The rule is in one place, `apps/web/lib/withheld.ts`, read by the format picker, the
+redirect, the board, the plan checks and the image call.
+
+Release: the Vercel deploy. No migration, no stack deploy, no broker redeploy.

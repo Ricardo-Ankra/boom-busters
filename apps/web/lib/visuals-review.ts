@@ -42,6 +42,7 @@ import {
   latestTakes,
   nameMatches,
   bookPredatesInventedCast,
+  CastMemberSchema,
   castWarnings,
   claimCarriesPost,
   imageLookOf,
@@ -50,6 +51,7 @@ import {
   parsePostUrl,
   referencePhotos,
   occupantWarnings,
+  paintedPersonBrief,
   parseOccupants,
   referenceWarnings,
   resolveBrandKit,
@@ -65,6 +67,7 @@ import {
   visualsApprovalBlockedReason,
   visualsCoverage,
   VisualsJobSchema,
+  withheldPeople,
 } from '@boom-busters/schemas'
 import type {
   ArticleMetadata,
@@ -83,17 +86,20 @@ import type {
   SocialBrief,
   SocialPayload,
   SocialPostRecord,
+  StillBrief,
   StillRoute,
   VisualsCoverage,
   VisualsJobOp,
 } from '@boom-busters/schemas'
 import { anchoredTimes, timedParagraphs } from '@/inngest/lib/shot-list'
 import { bodyPaceWarnings, narrationGaps, timingFindings } from '@/inngest/lib/timing-findings'
+import { portraitBrief } from './cast-portraits'
 import { boardFilmNotes } from './film-checks'
 import { stillCatalogue, stillModelOptions } from './model-catalogue'
 import type { StillModelOption } from './model-catalogue'
 import { presignGet, storageConfigured } from './storage'
 import { sceneOf } from './still-prompt'
+import type { StillKind } from './still-prompt'
 import {
   routeForBrief,
   stillBriefPriceUsd,
@@ -110,6 +116,7 @@ import {
   type ReuseSource,
 } from './visuals-reuse'
 import { runningReplan } from './replan-running'
+import { paintableIn } from './withheld'
 import { isFetching } from './visuals-fetching'
 import {
   backToPlanOffered,
@@ -271,6 +278,12 @@ export interface SlotView {
   retype: SlotDraftState | null
   /** An image model declined this slot's prompt (decision 252). */
   refusal: SlotRefusal | null
+  /**
+   * The real person a held shot could show as a cast member (decision 589):
+   * whether their portrait is painted already, and what the press costs. Null
+   * when nothing is held, and on a real-cast film.
+   */
+  paintable: { name: string; hasPortrait: boolean; estimateUsd: number } | null
   /** A background job running on this slot (decision 286), or null. */
   job: SlotJobView | null
   /**
@@ -1146,6 +1159,64 @@ export async function visualsReviewModel(
   }
   const socialBrand = resolveBrandKit(settings)
 
+  /**
+   * "Paint as a cast member" on a held shot (decision 589): who it is and what
+   * the press costs. The portrait where there is none, and on the board the
+   * still too, priced with that portrait as its reference.
+   */
+  const heldBook = DirectorsBookSchema.safeParse(project?.direction)
+  const paintableView = (
+    refusal: unknown,
+    brief: ShotBrief | null,
+    route: StillRoute | null,
+  ): SlotView['paintable'] => {
+    const held = SlotRefusalSchema.safeParse(refusal)
+    if (!held.success || !held.data.withheld || brief?.type !== 'still' || !heldBook.success) {
+      return null
+    }
+    const person = paintableIn(brief, heldBook.data, bible.castMode, cast)
+    if (person === null) return null
+    const price = (of: StillBrief, shown: CastMember, stored: StillRoute | null, kind: StillKind) =>
+      stillBriefPriceUsd(of, [shown], sets, settings.modelRouting, stored, catalogue, kind, {
+        imageLook: imageLookOf(bible),
+      })
+    const painted = CastMemberSchema.parse({
+      id: person.name,
+      projectId,
+      name: person.name,
+      role: 'a real person',
+      identityString: '',
+      guardrail: '',
+      photos: [
+        {
+          r2Key: 'portrait',
+          contentHash: 'portrait',
+          mimeType: 'image/png',
+          width: 1,
+          height: 1,
+          view: 'front',
+          origin: 'generated',
+        },
+      ],
+    })
+    const portrait = person.hasPortrait
+      ? 0
+      : price(portraitBrief(painted, 'front'), painted, null, 'portrait')
+    const still =
+      project?.visualsPhase === 'board'
+        ? price(
+            paintedPersonBrief(brief, painted, {
+              withheld: withheldPeople(heldBook.data, [person.name]),
+              painted: bible.medium === 'painting',
+            }),
+            painted,
+            route,
+            'still',
+          )
+        : 0
+    return { ...person, estimateUsd: portrait + still }
+  }
+
   const slots: SlotView[] = rows.map((row, at) => {
     const parsed = briefs[at]!
     const candidates = parseCandidates(row.candidates)
@@ -1237,6 +1308,7 @@ export async function visualsReviewModel(
         const state = SlotRefusalSchema.safeParse(row.refusal)
         return state.success ? state.data : null
       })(),
+      paintable: paintableView(row.refusal, parsed.success ? parsed.data : null, storedRoute),
       job: slotJobView(row.pendingJob),
       reuse: reuseView(reusable[at]!, reusable),
       route: storedRoute,
@@ -1396,6 +1468,7 @@ export async function visualsReviewModel(
       sets,
       bannedWords: bannedWordsFor(bible.medium),
       painted: bible.medium === 'painting',
+      castMode: bible.castMode,
     }),
   )
   // `slotIndex` counts the briefed slots from zero, which no card shows, so

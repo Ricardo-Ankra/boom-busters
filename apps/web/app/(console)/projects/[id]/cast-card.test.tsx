@@ -8,6 +8,7 @@ const actions = vi.hoisted(() => ({
   addCastMemberAction: vi.fn(),
   addCastPhotoFromUrlAction: vi.fn(),
   updateCastMemberAction: vi.fn(),
+  paintCastMemberAction: vi.fn(),
   removeCastMemberAction: vi.fn(),
   createCastPhotoUploadAction: vi.fn(),
   finaliseCastPhotoAction: vi.fn(),
@@ -362,18 +363,29 @@ describe('CastCard', () => {
       expect(screen.queryByRole('button', { name: /Describe from photos/ })).toBeNull()
     })
 
-    it('shows a real person left by an earlier book as unused, with Remove and no portrait', async () => {
+    it('says an unpainted real person is not shown, and offers to paint or remove them', async () => {
       const gilovich: CastMember = { ...emad, name: 'Thomas Gilovich', photos: [], kind: 'real' }
+      actions.paintCastMemberAction.mockResolvedValue({ ok: true })
       renderInvented([{ ...maya, photos: [] }, gilovich])
       // Only the character counts towards the portraits still needed.
       expect(screen.getByText('1 character still needs a portrait.')).toBeInTheDocument()
       const row = screen.getByRole('region', { name: 'Thomas Gilovich' })
-      expect(within(row).getByText(/Invented films never draw real people/)).toBeInTheDocument()
-      expect(within(row).queryByRole('button', { name: /Generate/ })).toBeNull()
+      expect(within(row).getByText(/do not show them until you have them painted/)).toBeVisible()
       expect(screen.getAllByRole('button', { name: 'Generate portrait' })).toHaveLength(1)
+      await userEvent.click(within(row).getByRole('button', { name: /^Paint as a cast member/ }))
+      expect(actions.paintCastMemberAction).toHaveBeenCalledWith(gilovich.id)
       await userEvent.click(within(row).getByRole('button', { name: 'Remove person' }))
       await userEvent.click(screen.getByRole('button', { name: 'Remove Thomas Gilovich' }))
       expect(actions.removeCastMemberAction).toHaveBeenCalledWith(gilovich.id)
+    })
+
+    it('gives a painted real person a full row that says who they are (decision 589)', () => {
+      renderInvented([{ ...maya, name: 'Thomas Gilovich', kind: 'real' }])
+      const row = within(screen.getByRole('region', { name: 'Thomas Gilovich' }))
+      expect(row.getByText(/A real person\. The face is painted from the look/)).toBeInTheDocument()
+      for (const name of ['Edit', 'Generate again', 'Upload a photo instead', 'Remove']) {
+        expect(row.getByRole('button', { name })).toBeInTheDocument()
+      }
     })
 
     it('offers Generate portrait to a character with no photo', () => {

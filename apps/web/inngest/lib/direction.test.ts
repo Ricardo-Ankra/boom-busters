@@ -1351,6 +1351,51 @@ describe('planFindings on a setup saved before it carried the cast', () => {
   })
 })
 
+// Decision 589: the portrait is the permission, and only in an invented film.
+describe('planFindings and a real person the owner cast', () => {
+  const NAME = 'Thomas Gilovich'
+  const direction = DirectorsBookSchema.parse({
+    ...mockDirectorsBook({ caseTitle: 'Embarrassing', chapterCount: 1 }),
+    characters: [],
+    principals: [
+      {
+        name: `Dr. ${NAME}`,
+        role: 'psychologist',
+        depiction: 'archival-only',
+        identityString: 'Archival photographs only.',
+        guardrail: 'None.',
+      },
+    ],
+  })
+  const brief = {
+    type: 'still',
+    coversText: 'x',
+    description: 'x',
+    shotSize: 'wide',
+    motion: { kind: 'static' },
+    transition: 'cut',
+    prompt: `${NAME} at a desk.`,
+    depicts: [NAME],
+  }
+  const run = (photographed: boolean, castMode?: 'real' | 'invented') =>
+    planFindings({
+      rows: [{ brief, chapterId: 'c1' }],
+      chapters: [{ id: 'c1' }],
+      direction,
+      cast: [{ name: NAME, photographed }],
+      sets: [],
+      ...(castMode ? { castMode } : {}),
+    }).findings.some((finding) => JSON.stringify(finding).includes('never draws them'))
+
+  it('lifts the hold for a painted member of an invented film, and nowhere else', () => {
+    expect(run(true, 'invented')).toBe(false)
+    expect(run(false, 'invented')).toBe(true)
+    expect(run(true, 'real')).toBe(true)
+    // A setup saved before it carried the cast mode.
+    expect(run(true)).toBe(true)
+  })
+})
+
 describe('planFindings and set occupants', () => {
   const brief = (extra: Record<string, unknown> = {}) => ({
     type: 'still',

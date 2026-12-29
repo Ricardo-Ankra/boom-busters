@@ -78,6 +78,7 @@ import {
   editBriefAction,
   finaliseOwnUploadAction,
   finishStillBatchesNow,
+  paintRealPersonAction,
   redirectSceneAction,
   refetchArticleAction,
   refetchSlotAction,
@@ -2837,13 +2838,39 @@ function SlotCard({
                 : `The image model declined this person: ${slot.refusal.reason}`}
             </p>
             <p className="text-[12px] text-[var(--color-text-secondary)]">
-              Redirect the scene to the same beat without the likeness, or upload a real image. It
-              should show: {brief.description}
+              {slot.paintable
+                ? slot.paintable.hasPortrait
+                  ? `${slot.paintable.name} has a painted portrait: show it here, redirect the scene to the same beat without them, or upload a real image. It should show:`
+                  : `Paint ${slot.paintable.name} as a cast member, redirect the scene to the same beat without the likeness, or upload a real image. Without a photo the painted face is made up. It should show:`
+                : 'Redirect the scene to the same beat without the likeness, or upload a real image. It should show:'}{' '}
+              {brief.description}
               {brief.depicts?.length ? ` Showing ${brief.depicts.join(', ')}.` : ''}
             </p>
             <div className="flex flex-wrap gap-2">
+              {slot.paintable ? (
+                <Button
+                  variant="primary"
+                  busy={pressed === 'paint'}
+                  disabled={busy}
+                  onClick={() =>
+                    act(
+                      slot.id,
+                      () => paintRealPersonAction(projectId, slot.id),
+                      `${slot.paintable!.name} is in the cast`,
+                      'paint',
+                    )
+                  }
+                >
+                  {slot.paintable.hasPortrait
+                    ? `Show ${slot.paintable.name}'s painted portrait here`
+                    : `Paint ${slot.paintable.name} as a cast member`}
+                  {slot.paintable.estimateUsd > 0
+                    ? ` · ≈$${slot.paintable.estimateUsd.toFixed(2)}`
+                    : ''}
+                </Button>
+              ) : null}
               <Button
-                variant="primary"
+                variant={slot.paintable ? 'outline' : 'primary'}
                 busy={pressed === 'redirect'}
                 disabled={busy}
                 onClick={() =>

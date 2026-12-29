@@ -762,9 +762,11 @@ describe('planPointShots for New for the Short', () => {
     })
   })
 
-  function newFrozen(shortPictures: 'film' | 'new' | 'graphics') {
+  function newFrozen(shortPictures: 'film' | 'new' | 'graphics', castMode?: 'real' | 'invented') {
+    const frozen = frozenBible('photograph')
     return {
-      ...frozenBible('photograph'),
+      ...frozen,
+      bible: { ...frozen.bible, ...(castMode ? { castMode } : {}) },
       settings: {
         ...DEFAULT_SETTINGS,
         features: { ...DEFAULT_SETTINGS.features, shortPictures },
@@ -877,6 +879,52 @@ describe('planPointShots for New for the Short', () => {
     })
     expect(pendings[2]).toEqual({ kind: 'still', prompt: 'an empty desk' })
   })
+
+  it.each([
+    ['invented', ['Helen Voss', 'Thomas Gilovich']],
+    ['real', ['Helen Voss', 'Thomas Gilovich', 'Kenneth Savitsky']],
+  ] as const)(
+    'offers a real person to an %s film as decision 589 allows',
+    async (castMode, offered) => {
+      vi.stubEnv('MOCK_PROVIDERS', '')
+      dbMocks.channelForProject.mockResolvedValue(newFrozen('new', castMode))
+      const real = (name: string, photos: unknown[]) => ({
+        id: name,
+        name,
+        kind: 'real',
+        role: 'psychologist',
+        identityString: 'grey beard',
+        photos,
+        channelCharacterId: null,
+      })
+      dbMocks.listCastMembers.mockResolvedValue([
+        {
+          ...real('Helen Voss', [{ r2Key: 'x' }]),
+          kind: 'invented',
+        },
+        real('Thomas Gilovich', [{ r2Key: 'y' }]),
+        real('Kenneth Savitsky', []),
+      ])
+      answers.planPointShotsWith.mockResolvedValue({
+        shots: [
+          {
+            startWord: 0,
+            crop: 'centre',
+            motion: 'punch',
+            source: { kind: 'still', prompt: 'a hall', depicts: [], set: null },
+          },
+        ],
+        repairs: [],
+      })
+      await planPointShots('P', planInput())
+      const { cast } = answers.planPointShotsWith.mock.calls[0]![1] as {
+        cast: { name: string; real?: boolean }[]
+      }
+      expect(cast.map((member) => member.name)).toEqual(offered)
+      expect(cast[0]).not.toHaveProperty('real')
+      expect(cast[1]).toMatchObject({ real: true })
+    },
+  )
 
   it('plans Graphics only from the claims, with no cast, and stamps the plan', async () => {
     vi.stubEnv('MOCK_PROVIDERS', '')

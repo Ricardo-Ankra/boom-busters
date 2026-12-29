@@ -419,6 +419,7 @@ export const visualsRunner = inngest.createFunction(
           cast: film.cast,
           sets: film.sets,
           medium: planBible.medium,
+          castMode: planBible.castMode,
         }).findings
         // Timing notes (the stretch re-plan design, 3.1): the rows are already
         // anchored by `plannedToRows`, so their times go in as they stand.
