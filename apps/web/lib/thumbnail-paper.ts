@@ -70,6 +70,16 @@ function breaks(count: number, parts: number, from = 0): [number, number][][] {
   return out
 }
 
+/** A word's straight quote marks as curved ones: a straight one reads as a wedge at this size. */
+function curved(word: string): string {
+  return word
+    .replace(/^'(?=\d)/, '’')
+    .replace(/^'/, '‘')
+    .replace(/^"/, '“')
+    .replace(/'/g, '’')
+    .replace(/"/g, '”')
+}
+
 /**
  * The headline broken into the one to four lines that let its type run biggest,
  * fewer lines on a tie, with the highlighted words marked. `px` is the size the
@@ -103,8 +113,7 @@ export function paperHeadline(input: {
     for (let index = from; index < to; index += 1) {
       const marked = index >= first && index <= last
       const open = runs.at(-1)
-      // Models type a straight apostrophe, which reads as a wedge at this size.
-      const word = words[index]!.replace(/(?<=\p{L})'/gu, '’')
+      const word = curved(words[index]!)
       if (open && open.marked === marked) open.text += ` ${word}`
       else runs.push({ text: word, marked })
     }

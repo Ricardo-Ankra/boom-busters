@@ -76,6 +76,17 @@ describe('paperHeadline', () => {
     expect(texts(set("My friends' lies").lines).join(' ')).toBe('My friends’ lies')
   })
 
+  it('sets typed quotation marks as a curved pair', () => {
+    const shown = (headline: string) => texts(set(headline).lines).join(' ')
+    expect(shown("She said 'sorry'")).toBe('She said ‘sorry’')
+    expect(shown('She said "sorry."')).toBe('She said “sorry.”')
+    expect(shown("The '90s")).toBe('The ’90s')
+    expect(set("She said 'sorry'", "'sorry'").lines.flat()).toContainEqual({
+      text: '‘sorry’',
+      marked: true,
+    })
+  })
+
   it('marks nothing when the highlight is not in the headline', () => {
     const { lines } = set("I don't like him", 'hate')
     expect(lines.flat().some((run) => run.marked)).toBe(false)

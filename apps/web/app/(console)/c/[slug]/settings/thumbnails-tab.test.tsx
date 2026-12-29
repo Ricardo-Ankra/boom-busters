@@ -102,6 +102,15 @@ describe('the Thumbnails tab', () => {
     ).toBeInTheDocument()
   })
 
+  it('says when a painted channel keeps the references from the image model', () => {
+    renderTab()
+    expect(
+      screen.getByText(
+        /On a painted channel the bible’s style picture goes first, so a model that takes one style image sees only that\./,
+      ),
+    ).toBeInTheDocument()
+  })
+
   it('shows the counts and how many tests are still needed', () => {
     renderTab(REFERENCES, 'Plain and loud', 'tl', {
       results: [

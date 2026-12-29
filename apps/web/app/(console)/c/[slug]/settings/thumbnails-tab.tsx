@@ -234,7 +234,9 @@ export function ThumbnailsTab({
           <CardTitle>Reference thumbnails</CardTitle>
           <CardDescription>
             Up to six pictures, PNG, JPEG or WebP, 8 MB or less each. Switch on up to three to show
-            the image model as style references.
+            the image model as style references. On a painted channel the bible’s style picture goes
+            first, so a model that takes one style image sees only that. The notes on these still
+            guide the plan.
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
